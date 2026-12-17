@@ -2,7 +2,7 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from compression import zstd
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from itertools import takewhile
 from pathlib import Path
 from typing import get_args
@@ -10,7 +10,7 @@ from typing import get_args
 import orjson
 from pydantic import ValidationError
 
-from .agents import agent_name
+from .agents import agent_name, name_key
 from .catalog import Entry
 from .models import (
     Ability,
@@ -31,7 +31,7 @@ from .models import (
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
 from .round_clock import round_clock
 from .score import running_score
-from .weapons import SIDEARMS, carried_gun, carried_guns
+from .weapons import GUNS_BY_KEY, SIDEARMS, carried_gun, carried_guns
 
 
 def records(path: Path):
@@ -116,6 +116,8 @@ KILL_EVENTS = {
     "player-teamkilled-player": "teamkill",
     "player-selfkilled-player": "selfkill",
 }
+# How far behind the event before it each ultimate orb can be written and leave the round's times usable (D-052).
+LATE_ORB = timedelta(seconds=5)
 RESPAWN_EVENTS = {"game-respawned-player", "player-respawned-player"}
 # The sides a round can record for a team.
 SIDES: tuple[Side, ...] = get_args(Side.__value__)
@@ -149,6 +151,16 @@ def placed_time(recorded: datetime | None, floor: datetime | None, ceiling: date
     return floor if floor is not None and recorded < floor else recorded
 
 
+def is_late_orb(kind, recorded_at: datetime | None, moment: datetime) -> bool:
+    """Whether this is an ultimate orb the feed wrote down a moment after it was taken, behind events that came later
+    (D-052)."""
+    return (
+        kind == "player-completed-captureUltimateOrb"
+        and recorded_at is not None
+        and timedelta(0) < moment - recorded_at <= LATE_ORB
+    )
+
+
 def moves_spike(event) -> bool:
     """Whether a player picked up or dropped the spike. The feed records that as it does any other item."""
     return event["type"].endswith("-item") and text_id(event_object(event, "target")) == "spike"
@@ -156,6 +168,25 @@ def moves_spike(event) -> bool:
 
 def is_spike_action(event) -> bool:
     return "bomb" in event["type"].lower() or moves_spike(event)
+
+
+def kill_weapon(event) -> tuple[str | None, str | None]:
+    """The gun a kill was made with, or why it can't be told. Neither means an ability or the knife: the feed lists no
+    weapon for an ability, also one that is itself a gun, such as Chamber's Tour De Force."""
+    round_delta = as_object(event_object(event, "actor", "stateDelta").get("round"))
+    weapons = round_delta.get("weaponKills")
+    if not isinstance(weapons, dict):
+        return None, "a kill did not record its weapon"
+    if not weapons:
+        return None, None
+    if len(weapons) == 1:
+        ((name, amount),) = weapons.items()
+        if charge_count(amount) == 1:
+            if name == "melee":
+                return None, None
+            if gun := GUNS_BY_KEY.get(name_key(name)):
+                return gun, None
+    return None, "a kill did not record one recognised weapon"
 
 
 def reported_event(event, at, supplement, time_recorded):
@@ -177,8 +208,15 @@ def reported_event(event, at, supplement, time_recorded):
             position_source="supplement" if sample.point else "feed" if point else None,
         )
     if kind in KILL_EVENTS:
+        weapon, weapon_unknown = kill_weapon(event)
         return Kill(
-            at=at, time_recorded=time_recorded, killer_id=actor["id"], victim_id=target["id"], label=KILL_EVENTS[kind]
+            at=at,
+            time_recorded=time_recorded,
+            killer_id=actor["id"],
+            victim_id=target["id"],
+            label=KILL_EVENTS[kind],
+            weapon=weapon,
+            weapon_unknown=weapon_unknown,
         )
     if is_spike_action(event):
         state = event_object(event, "actor", "state") if actor.get("type") == "player" else {}
@@ -446,6 +484,15 @@ def held_abilities(abilities) -> list[Ability] | None:
     return held
 
 
+def names_every_item(items: list) -> bool:
+    """Whether each entry of an inventory names its item. One that doesn't could be a gun."""
+    return all(
+        isinstance(item, dict)
+        and any(isinstance(text, str) and text.strip() for text in (item.get("name"), item.get("id")))
+        for item in items
+    )
+
+
 def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
     """What each player held at barrier drop. Neither later pickups nor earlier purchases count."""
     players = {}
@@ -463,12 +510,15 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
         agent = character.get("name") or character.get("id")
         abilities = player.get("abilities")
         items = listed_items(player)
-        # A recorded inventory with no recognised gun is an empty list, not a missing one.
+        known_guns = carried_guns(items or [])
         loadout = PlayerLoadout(
             player_id=player_id,
             name=player["name"] if isinstance(player.get("name"), str) else None,
             agent=agent_name(agent) if isinstance(agent, str) else None,
-            guns=carried_guns(items) if items is not None else None,
+            # An inventory with no recognised gun holds none. As for abilities, one with an entry that can't be read
+            # can't say what the player holds, so it counts as not recorded.
+            guns=known_guns if items is not None and names_every_item(items) else None,
+            known_guns=known_guns,
             armor=charge_count(player.get("currentArmor")),
             credits=charge_count(player.get("money")),
             loadout_value=charge_count(player.get("loadoutValue")),
@@ -720,7 +770,8 @@ class RoundData:
             # Events reported together share the same previous event time.
             self.previous_event_at, self.event_at = self.event_at, moment
         if moment != recorded_at:
-            self.times_unusable = True
+            if not is_late_orb(kind, recorded_at, moment):
+                self.times_unusable = True
             # This event follows the earlier reports at this instant. Its move can only happen now.
             self.previous_event_at = moment
         feed_states = self.states

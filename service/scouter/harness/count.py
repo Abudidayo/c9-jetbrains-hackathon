@@ -21,6 +21,7 @@ from ..round_parts import RoundPart, round_part
 from ..teams import nonblank_text
 from ..utility import PLACE_RULE, collect_utility_evidence, seconds_since, shown
 from ..utility import RULE as UTILITY_RULE
+from ..weapons import GUNS_BY_KEY
 from .ability_count import (
     UNKNOWN_PLAYER,
     AbilityCount,
@@ -56,6 +57,7 @@ from .spike_count import (
     spike_rows,
     unplaced_rounds,
 )
+from .weapon_count import WEAPON_RULES, WeaponAction, WeaponCount, had_rounds, kill_rounds, weapon_rows
 
 BUY_KINDS: tuple[BuyKind, ...] = ("pistol", "eco", "half buy", "full buy")
 DUEL_ROUND_REASONS = {
@@ -562,8 +564,9 @@ class CountTools:
             team_names=list(dict.fromkeys(self.find.team_label(team) for team in selected_teams.values())),
         )
 
-    def _utility_sources(self, selected, replays, excluded, part, *, listed=False):
-        """What the Utility panel's code reads of each game. With `listed`, also the players only its own list gives."""
+    def _utility_sources(self, selected, replays, excluded, part, *, listed=False, timed=True):
+        """What the Utility panel's code reads of each game. With `listed`, also the players only its own list gives.
+        Without `timed`, a round that code can't place in time is kept too."""
         game_players = []
         evidence = {}
         available = []
@@ -593,7 +596,7 @@ class CountTools:
             reasons = {
                 row.round_number: HEAT_ROUND_REASONS[row.reason]
                 for row in game.excluded_rounds
-                if row.reason != "no_side"
+                if timed and row.reason != "no_side"
             }
             for ref in refs:
                 reason = reasons.get(ref.round_number)
@@ -900,6 +903,77 @@ class CountTools:
             )
             if split_by == "area" and area is None
             else [],
+        )
+
+    @validate_call
+    def weapon_use(
+        self,
+        name: str,
+        round_set: RoundSet,
+        /,
+        *,
+        action: WeaponAction,
+        team: str | None = None,
+        player: str | None = None,
+        gun: str | None = None,
+        split_by: Literal["player"] | None = None,
+    ) -> WeaponCount:
+        if player is not None and split_by == "player":
+            raise ValueError("Choose one player or split the count by player.")
+        if gun is not None:
+            if (known := GUNS_BY_KEY.get(name_key(gun))) is None:
+                raise ValueError(f"No gun matches {gun!r}. Choose one of the game's guns.")
+            gun = known
+
+        team, refs_by_game, selected, replays, excluded, unread, *_ = self._count_sources(
+            round_set, team, spatial=False
+        )
+        evidence, game_players, roster, available = self._utility_sources(
+            selected, replays, excluded, None, listed=True, timed=False
+        )
+        if action == "had":
+            records = had_rounds(replays, selected, roster, excluded, self.find.check_time)
+        else:
+            records = kill_rounds(available, replays, evidence, selected, self.find.check_time)
+        player_id, roster, missing_subject = self._count_player(player, roster, unread)
+        if missing_subject:
+            excluded.extend(exclude(ref, missing_subject) for ref in records)
+            records.clear()
+        labels = {}
+        for entry in selected.values():
+            labels.setdefault(entry.id, self.find.team_label(entry))
+        if not labels:
+            labels[team] = round_set.team_label if team == round_set.team_id and round_set.team_label else team
+        sample = Sample(rounds=list(records), game_ids=[])
+        rows_for, unlisted = weapon_rows(
+            records, labels, roster, player, player_id, gun, split_by, action, self.find.check_time
+        )
+        games, by_game, by_opponent, games_without_opponent = self._team_breakdown(
+            refs_by_game, selected, sample, rows_for
+        )
+        who = recorded_names(roster).get(player_id, UNKNOWN_PLAYER) if player_id else player or "the team"
+        which = gun or "each gun"
+        what = f"had {which} at the end of the buy phase" if action == "had" else f"got a kill with {which}"
+        return WeaponCount(
+            name=name,
+            tool="weapon_use",
+            round_set=round_set.name,
+            definition=f"Rounds where {who} {what} in {round_set.name} ({round_set.definition}).",
+            filters={"action": action, "team": team, "player": player, "gun": gun, "split_by": split_by},
+            games=games,
+            rows=rows_for(list(refs_by_game), sample),
+            by_game=by_game,
+            by_opponent=by_opponent,
+            games_without_opponent=games_without_opponent,
+            sample=sample,
+            excluded_rounds=excluded,
+            opens_in="Economy" if action == "had" else "chat",
+            action=action,
+            split_by=split_by,
+            rule=WEAPON_RULES[action],
+            game_players=game_players,
+            team_names=list(dict.fromkeys(labels.values())),
+            unlisted=unlisted,
         )
 
     def _team_breakdown(self, refs_by_game, selected, sample, rows_for):

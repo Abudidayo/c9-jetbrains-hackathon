@@ -858,7 +858,7 @@ def play_round(feed: Feed, rng: random.Random, plan: RoundPlan, players: dict[st
             moment,
             4,
             "player-killed-player",
-            player_ref(killer),
+            player_ref(killer) | {"stateDelta": {"round": {"weaponKills": {killer.main or killer.sidearm: 1}}}},
             player_ref(victim),
             seriesState=changes(
                 [
