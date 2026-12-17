@@ -251,14 +251,24 @@ function ShieldIcon() {
 
 /**
  * The armor a player had at barrier drop: the shield, then the points. None is said only when the data recorded 0
- * points. Armor the data left out is unknown, with the reason on hover, never a 0 or none.
+ * points. Armor the data left out is unknown, never a 0 or none: a "?" in the narrow column, named "Armor unknown" for
+ * screen readers, with the reason on hover.
  */
 function Armor({ armor, missing }: { armor: number | null; missing: string | undefined }) {
+  if (armor === null) {
+    return (
+      <span className="economy-armor" data-none title={missing ?? "Armor not recorded"}>
+        <ShieldIcon />
+        <span aria-hidden="true">?</span>
+        <span className="sr-only">Armor unknown</span>
+      </span>
+    );
+  }
   return (
     <span className="economy-armor" data-none={armor ? undefined : true}
-      title={armor === null ? missing ?? "Armor not recorded" : armor ? `Armor at barrier drop: ${armor}` : "No armor at barrier drop"}>
+      title={armor ? `Armor at barrier drop: ${armor}` : "No armor at barrier drop"}>
       <ShieldIcon />
-      {armor === null ? "unknown" : armor ? formatValue(armor) : "none"}
+      {armor ? formatValue(armor) : "none"}
     </span>
   );
 }

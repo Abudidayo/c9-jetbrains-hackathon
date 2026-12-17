@@ -437,9 +437,11 @@ it("keeps a row per player with what each column was counted over, and tells unk
   expect(kite.getByText("3,800").closest("td")).toHaveAttribute("title", expect.stringMatching(/^Value: .*barrier drop/));
   const bang = within(within(table).getByRole("row", { name: /Bang/ }));
   // Bang's gun and armor are unknown, each with its reason; the abilities were recorded and there were none.
-  expect(bang.getAllByText("unknown")).toHaveLength(2);
+  // The armor column is narrow, so unknown armor is a "?" that screen readers hear as "Armor unknown".
+  expect(bang.getAllByText("unknown")).toHaveLength(1);
   expect(bang.getByTitle("No gun list.")).toHaveTextContent("unknown");
-  expect(bang.getByTitle("No armor points.")).toHaveTextContent("unknown");
+  expect(bang.getByTitle("No armor points.")).toHaveTextContent("?");
+  expect(bang.getByTitle("No armor points.")).toHaveTextContent("Armor unknown");
   expect(bang.getByText("none")).toBeVisible();
   expect(bang.getByLabelText("Not recorded")).toHaveTextContent("-");
   expect(bang.queryByText("0")).not.toBeInTheDocument();
@@ -494,7 +496,7 @@ it("shows the selected round's equipment by player and distinguishes zero from u
   // The value, with what the player had left under it: a recorded 0 is a 0.
   expect(row.getByText("3,800")).toBeVisible();
   expect(row.getByText("0 left")).toHaveAttribute("title", "Credits left after the buy phase");
-  expect(row.getByTitle("Armor unknown")).toHaveTextContent("unknown");
+  expect(row.getByTitle("Armor unknown")).toHaveTextContent("?");
   choose(1);
   expect(screen.queryByText("Kite")).not.toBeInTheDocument();
 });
