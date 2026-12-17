@@ -153,7 +153,7 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 | `spike` | In how many attack rounds a team or player planted the spike, where they stood and when, and in how many defense rounds with a plant they defused it (D-047). Who carries it waits for a look at the real records. | bomb, positions | Replay |
 | `ability_order` | Which two abilities a team uses within a few seconds of each other, 5 unless the question says otherwise, and in what order (D-046). | abilities, casts | Chat |
 | `responses_to` | For a set of rounds showing one play, what the other side did: abilities used in the area and from where, how many players, and how each round ended. Split per team. | abilities, casts, kills, rounds | Chat |
-| `compare` | The same measure on two round sets, side by side, each with its sample size. | any of the above | Chat |
+| `compare` | The same count on two round sets, side by side, each with its sample size (D-048). A claim cites one of the two counts. | any of the counts above | Chat |
 
 ### Reference - not match data
 
@@ -221,7 +221,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 12. **Stays on topic.** It answers about the games in the app. It is not a general chatbot.
 13. **Only games on this machine.** A wider look reads the local library only. Nothing is fetched from outside.
 14. **Like for like.** A round from another game counts only under the same definition: same side, same buy level.
-    Sides are never mixed. The answer states the definition once.
+    Sides are never mixed. The answer states the definition once. Only `compare` puts two buy levels side by side, for
+    one team in the same games, and then each claim states its own (D-048).
 15. **Every claim names its game.** Each pattern cites opponent, date, map and round numbers. "In this game" and "in
     their other games" are kept apart, and a pattern that differs by opponent is shown per opponent. Counts are
     "n of m rounds across k games", with fight counts on `duels` given in fights over the rounds counted, as in "2 of 3
@@ -245,6 +246,7 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
   and the count (D-046).
 - A claim on `spike` has one fixed sentence too: who planted or defused, the place when its count has one, and the count,
   with "with a plant" after a count of defuses (D-047).
+- A claim that cites `compare` itself is turned down: it cites one of its two counts (D-048).
 - A claim or option with a word of cause or promise is turned down.
 - An option with a number, or with an agent the coach's team did not play and no named game, is turned down.
 - A claim about other games that does not name them, or that mixes sides or buy levels, is turned down.
