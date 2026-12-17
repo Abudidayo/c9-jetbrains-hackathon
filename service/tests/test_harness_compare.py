@@ -84,12 +84,14 @@ def test_two_teams_pair_by_buy_level_and_drop_the_team_from_labels():
     assert {row.team_id for row in result.first.rows} != {row.team_id for row in result.second.rows}
 
 
-def test_duel_rows_pair_by_player_id_after_a_rename():
+@pytest.mark.parametrize("renamed_game", [GAME_ID, SECOND])
+@pytest.mark.parametrize("name", ["New name", None])
+def test_duel_rows_pair_by_player_id_after_a_rename(renamed_game, name):
     source = two_game_runner(new_opponent=False).source
 
     def rename(timeline):
         def renamed(player):
-            return player.model_copy(update={"name": "New name"}) if player.player_id == "kite" else player
+            return player.model_copy(update={"name": name}) if player.player_id == "kite" else player
 
         return timeline.model_copy(
             update={"players": [renamed(p) for p in timeline.players], "roster": [renamed(p) for p in timeline.roster]}
@@ -97,7 +99,7 @@ def test_duel_rows_pair_by_player_id_after_a_rename():
 
     def read(entry):
         detail, data = source.read_game(entry.game.id)
-        if entry.game.id == SECOND:
+        if entry.game.id == renamed_game:
             data = {number: EditedRound(record, rename) for number, record in data.items()}
         return detail, data
 
@@ -111,7 +113,9 @@ def test_duel_rows_pair_by_player_id_after_a_rename():
     )
     assert result.first.rows[0].label != result.second.rows[0].label
     (row,) = result.rows
-    assert row.label == result.first.rows[0].label
+    named = result.second if name is None and renamed_game == GAME_ID else result.first
+    assert row.label == named.rows[0].label
+    assert "Unknown player" not in row.label
     assert row.first is not None and row.second is not None
 
 

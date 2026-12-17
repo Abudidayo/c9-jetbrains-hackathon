@@ -136,16 +136,18 @@ def compare_counts(
 ) -> Comparison:
     different_teams = filters.get("team") is None and first_set.team_id != second_set.team_id
     left, right = _by_key(first), _by_key(second)
-    rows = [
-        ComparedRow(
-            label=_label(left[key], first, different_teams)
-            if key in left
-            else _label(right[key], second, different_teams),
-            first=_count(left.get(key)),
-            second=_count(right.get(key)),
+    rows = []
+    for key in dict.fromkeys((*left, *right)):
+        sides = [(row, count) for row, count in ((left.get(key), first), (right.get(key), second)) if row is not None]
+        # A player only one side names is the same player on the other, so the label uses that name.
+        row, count = next((side for side in sides if side[0].names), sides[0])
+        rows.append(
+            ComparedRow(
+                label=_label(row, count, different_teams),
+                first=_count(left.get(key)),
+                second=_count(right.get(key)),
+            )
         )
-        for key in dict.fromkeys((*left, *right))
-    ]
     second_rounds = set(second_set.rounds)
     return Comparison(
         name=name,
