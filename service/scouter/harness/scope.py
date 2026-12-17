@@ -14,6 +14,12 @@ from .results import CountRow, RoundSet
 # Not "me", as "show me" says nothing about a team.
 WE = re.compile(r"\b(?:we|us|ours?|i|my|mine)\b", re.IGNORECASE)
 THEY = re.compile(r"\b(?:they|them|theirs?)\b", re.IGNORECASE)
+# "On attack and defense", where only the first side has its "on".
+BOTH_SIDES = re.compile(
+    r"\b(?:attack|offen[cs]e)\s+(?:and|or|vs\.?|versus|compared\s+(?:to|with))\s+defen[cs]e\b|"
+    r"\bdefen[cs]e\s+(?:and|or|vs\.?|versus|compared\s+(?:to|with))\s+(?:attack|offen[cs]e)\b",
+    re.IGNORECASE,
+)
 NOT_PISTOL = re.compile(
     r"\b(?:non[ -]?|(?:not|no|without|except|excluding|besides|outside|apart\s+from)\s+"
     r"(?:(?:for|on|in)\s+)?(?:the\s+)?)pistols?\b",
@@ -24,17 +30,34 @@ LOOSE_BUY_WORDS = {
     "eco": re.compile(r"\bsav(?:e|es|ed|ing)\b", re.IGNORECASE),
     "half buy": re.compile(r"\bforc(?:e|es|ed|ing)\b", re.IGNORECASE),
 }
-# "The rounds we won", "rounds that Sentinels lost".
-WON_OR_LOST = re.compile(r"\brounds?\s+(\S+(?:\s+\S+){0,3}?)\s+(win|wins|won|lose|loses|lost)\b", re.IGNORECASE)
+# "The round after a pistol" isn't a pistol round. "After planting on ecos" still means ecos.
+NEXT_TO_A_BUY = re.compile(
+    r"\b(?:after|before|following)\s+(?:(?!(?:on|in|during|when)\b)[\w'\u2019-]+\s+){0,4}?"
+    r"(?:pistols?|ecos?|(?:half|full|force)[ -]?buys?|sav(?:e|es|ed|ing)|forc(?:e|es|ed|ing))\b",
+    re.IGNORECASE,
+)
+# "The rounds we won", "rounds that Sentinels lost". Not "rounds we lost the first duel", where the round isn't lost.
+WON_OR_LOST = re.compile(
+    r"\brounds?\s+(\S+(?:\s+\S+){0,3}?)\s+(win|wins|won|lose|loses|lost)"
+    r"(?=\s*(?:$|[^\w\s])|\s+(?:on|in|as|at|to|with|without|by|for|from|against|during|after|before|when|while|where|"
+    r"what|who|which|how|if|and|or|but|did|do|does|is|are|was|were)\b)",
+    re.IGNORECASE,
+)
+# "The rounds we should have won", "the round after we lost".
+OTHER_ROUNDS = re.compile(
+    r"\b(?:after|before|until|should|could|would|might|may|must|can|to|almost|nearly)\b", re.IGNORECASE
+)
 NOT = re.compile(r"\b(?:not|never)\b|n['\u2019]t\b", re.IGNORECASE)
 
 
 def sides_in(question: str) -> list[Side]:
-    return [side for side, words in SIDE_WORDS.items() if words.search(question)]
+    both = BOTH_SIDES.search(question)
+    return [side for side, words in SIDE_WORDS.items() if both or words.search(question)]
 
 
 def buys_in(question: str, *, loosely: bool = False) -> list[str]:
     """The buy levels a question names. Loosely is enough to get their rounds ready, not to refuse an answer."""
+    question = NEXT_TO_A_BUY.sub(" ", question)
     rest = NOT_PISTOL.sub(" ", question)
     levels = [
         level
@@ -64,7 +87,8 @@ def _teams_in(question: str, teams: dict[str, str | None], coach_team_id: str) -
 
 def winner_in(question: str, teams: dict[str, str | None], coach_team_id: str) -> str | None:
     """The team that won the rounds a question names, as in "the rounds we lost"."""
-    if not (named := WON_OR_LOST.search(question)) or len(teams) != 2:
+    named = WON_OR_LOST.search(question)
+    if named is None or OTHER_ROUNDS.search(named[1]) or len(teams) != 2:
         return None
     subject = _teams_in(named[1], teams, coach_team_id)
     if len(subject) != 1:

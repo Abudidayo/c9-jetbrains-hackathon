@@ -5,7 +5,7 @@ import pytest
 from scouter.catalog import sample_catalog
 from scouter.harness.results import RoundSet
 from scouter.harness.runner import ToolRunner
-from scouter.harness.scope import AskedRounds, buys_in, winner_in
+from scouter.harness.scope import AskedRounds, buys_in, sides_in, winner_in
 from scouter.harness.source import CatalogGameSource
 
 GAME = "showmatch.1.ascent"
@@ -90,10 +90,27 @@ def test_the_reason_names_the_rounds(counted):
         ("What changes without the pistols?", ["non-pistol"]),
         ("Compare the pistol with non-pistol rounds.", ["pistol", "non-pistol"]),
         ("Can we force them off B?", []),
+        # The next round, not the pistol or the eco itself.
+        ("What do they buy the round after we won pistol?", []),
+        ("What do they do after an eco?", []),
+        ("Where do they stand after planting on eco rounds?", ["eco"]),
+        ("Where did we die after the plant in pistol rounds?", ["pistol"]),
     ],
 )
 def test_buy_levels_in_a_question(question, levels):
     assert buys_in(question) == levels
+
+
+@pytest.mark.parametrize(
+    "question, sides",
+    [
+        ("Do they play A differently on attack and defense?", ["attacker", "defender"]),
+        ("How does their defense compare to ours?", []),
+        ("When we attack, how do they set up on defense?", ["defender"]),
+    ],
+)
+def test_sides_in_a_question(question, sides):
+    assert sides_in(question) == sides
 
 
 @pytest.mark.parametrize(
@@ -103,7 +120,13 @@ def test_buy_levels_in_a_question(question, levels):
         ("What did they do in rounds that Sentinels lost?", "blue"),
         ("What did we buy in the rounds we didn't win?", "sentinels"),
         ("What changes in rounds they win?", "sentinels"),
+        ("In the rounds we lost, where did they plant?", "sentinels"),
+        ("In the rounds we won after losing pistol, where did we plant?", "blue"),
         ("Why did we lose?", None),
+        ("What do they buy the round after we won pistol?", None),
+        ("What do they do in the round after they lose?", None),
+        ("Which rounds should we have won on defense?", None),
+        ("Where were we in the rounds we lost the first duel?", None),
         ("Where do they stand in the last round?", None),
     ],
 )
