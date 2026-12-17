@@ -7,6 +7,9 @@ from pydantic import BaseModel, Field
 from test_harness_ability_order import PAIR, drill, edited_casts
 from test_harness_count import find_rounds
 from test_harness_find import EditedRound, variant_runner
+from test_harness_spike import DEFUSE, spike
+from test_harness_spike import drill as spike_drill
+from test_harness_spike import edit as edit_spikes
 
 from scouter.agents import AGENT_NAMES
 from scouter.harness.checker import NOT_IN_DATA, check_draft, data_gap
@@ -3186,3 +3189,94 @@ def test_ability_order_uses_the_side_of_the_team_counted():
     verdict = check_claim(sentence, runner.results, result.name)
     assert verdict.passed, [(p.rule, p.reason) for p in verdict.problems]
     assert 14 in rules(check_claim(sentence.replace("defense", "attack"), runner.results, result.name))
+
+
+@pytest.fixture
+def spike_claims():
+    detail, data = spike_drill()
+    one = data[1]
+    data[1] = edit_spikes(one, spike(one), spike(one, DEFUSE, player="fern", seconds=60))
+    runner = variant_runner(detail, data)
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="attack")
+    team = runner.run("spike", round_set=selected.name, action="plant")
+    player = runner.run("spike", round_set=selected.name, action="plant", player="Kite", area="B Site")
+    defense = runner.run("spike", round_set=selected.name, action="defuse", team="red")
+    return runner, team, player, defense
+
+
+@pytest.mark.parametrize(
+    "idx,sentence",
+    [
+        (1, "On Ascent, Cloud9 planted the spike in 1 of 1 attack round, including round 1 against Team Liquid."),
+        (
+            2,
+            "In this game, Kite planted the spike at B Site, at 0:45 after the barriers dropped in 1 of 1 "
+            "timed plant, in 1 of 1 round.",
+        ),
+        (3, "On 2026-01-01, Team Liquid defused the spike in 1 of 1 defense round with a plant against Cloud9."),
+    ],
+)
+def test_spike_claim_accepts_the_cited_row_and_scope(spike_claims, idx, sentence):
+    runner, *_ = spike_claims
+    result = spike_claims[idx]
+    verdict = check_claim(f"{sentence} Only a few rounds.", runner.results, result.name)
+    assert verdict.passed, [(problem.rule, problem.reason) for problem in verdict.problems]
+
+
+@pytest.mark.parametrize(
+    "idx,sentence",
+    [
+        (1, "Cloud9 planted the spike in 0 of 1 attack round."),
+        (1, "Cloud9 defused the spike in 1 of 1 attack round."),
+        (1, "Cloud9 planted the spike in 1 of 1 attack round with a plant."),
+        (1, "Cloud9 planted the spike in 1 of 1 attack round to win the round."),
+        (1, "Cloud9 planted the spike in 1 of 1 attack round and won."),
+        (1, "Cloud9 planted the spike on purpose in 1 of 1 attack round."),
+        (1, "Cloud9 (Kite) planted the spike in 1 of 1 attack round."),
+        (1, "Cloud9 planted the spike before the plant in 1 of 1 attack round."),
+        (2, "Fern planted the spike at B Site in 1 of 1 round."),
+        (2, "Kite planted the spike at A Site in 1 of 1 round."),
+        (2, "Kite planted the spike at B Site, facing Mid, in 1 of 1 round."),
+        (
+            2,
+            "Kite planted the spike at B Site at 0:46 after the barriers dropped in 1 of 1 timed plant, "
+            "in 1 of 1 round.",
+        ),
+        (3, "Team Liquid defused the spike in 1 of 1 attack round with a plant."),
+        (3, "Team Liquid defused the spike in 1 of 1 defense round."),
+        (3, "Team Liquid defused the spike in 1 of 1 defense round against Cloud9 with a plant."),
+    ],
+)
+def test_spike_claim_rejects_changed_details(spike_claims, idx, sentence):
+    runner, *_ = spike_claims
+    verdict = check_claim(f"{sentence} Only a few rounds.", runner.results, spike_claims[idx].name)
+    assert not verdict.passed
+
+
+def test_spike_claim_cannot_use_the_other_teams_buy_level():
+    detail, data = spike_drill()
+    one = data[1]
+    data[1] = edit_spikes(one, spike(one), spike(one, DEFUSE, player="fern", seconds=60))
+    runner = variant_runner(detail, data)
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="attack")
+    selected.buy_level = "full buy"
+    result = runner.run("spike", round_set=selected.name, action="defuse", team="red")
+    verdict = check_claim(
+        "Team Liquid defused the spike in 1 of 1 defense full buy round with a plant. Only a few rounds.",
+        runner.results,
+        result.name,
+    )
+    assert 14 in rules(verdict)
+
+
+def test_spike_claim_cannot_use_a_name_two_players_share(spike_claims):
+    # Only the one who planted has a row.
+    runner, _, player, _ = spike_claims
+    text = "Kite planted the spike at B Site in 1 of 1 round. Only a few rounds."
+    assert check_claim(text, runner.results, player.name).passed
+    planter = next(member for member in player.game_players if member.player_name == "Kite")
+    player.game_players.append(planter.model_copy(update={"player_id": "other-kite"}))
+    verdict = check_claim(text, runner.results, player.name)
+    assert any("share a name" in problem.reason for problem in verdict.problems)

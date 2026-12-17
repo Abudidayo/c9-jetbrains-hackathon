@@ -81,6 +81,8 @@ class GameEvidence:
     excluded_rounds: list[UtilityExcludedRound] = field(default_factory=list)
     excluded_uses: list[UtilityExcludedUse] = field(default_factory=list)
     roster: dict[PlayerKey, str | None] = field(default_factory=dict)
+    team_of: dict[str, str] = field(default_factory=dict)
+    ambiguous_players: set[str] = field(default_factory=set)
     # The excluded uses again, with their part and place and no team: where a use was can still say what it isn't.
     excluded_casts: list[AbilityUse] = field(default_factory=list)
     # The abilities each player ID held or used in any round of the game, also in rounds that were not asked for.
@@ -171,6 +173,8 @@ def collect_utility_evidence(
         for player_id, found in memberships.items()
         if len(found) == 1 and next(iter(found)) in team_ids
     }
+    evidence.team_of = team_of
+    evidence.ambiguous_players = ambiguous
     # A round whose observations do not name a player's agent or name falls back to the one seen in the game.
     agent_in_game = {player_id: next(iter(found)) for player_id, found in game_agents.items() if len(found) == 1}
 

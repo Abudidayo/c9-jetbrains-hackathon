@@ -67,7 +67,7 @@ def _clock(seconds: int) -> str:
     return f"{seconds // 60}:{seconds % 60:02}"
 
 
-def time_text(time: UsualTime) -> str:
+def time_text(time: UsualTime, noun: str = "use") -> str:
     start, stop = time.from_seconds, time.to_seconds
     if stop < 0:
         text = f"{-start} seconds" if start == stop else f"between {-start} and {-stop} seconds"
@@ -77,7 +77,7 @@ def time_text(time: UsualTime) -> str:
     else:
         text = f"at {_clock(start)}" if start == stop else f"between {_clock(start)} and {_clock(stop)}"
         text += " after the barriers dropped"
-    unit = "use" if time.uses_timed == 1 else "uses"
+    unit = noun if time.uses_timed == 1 else f"{noun}s"
     return f"{text} in {time.uses_in_range} of {time.uses_timed} timed {unit}"
 
 

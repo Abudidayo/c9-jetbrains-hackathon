@@ -68,6 +68,10 @@ two players in the count's games share a name, no claim can use either's count: 
 An ability-order claim has the team, "used", and the two abilities with their order and seconds as the cited row
 writes them. The same count, round and scope checks apply. The sentence adds no place, direction or cast time.
 
+A spike claim names who planted or defused the spike, the place when the row gives one, and its round count.
+The optional plant time is the row's time text. A defuse count says "with a plant" right after its rounds.
+The same count, round and scope checks apply, and the sentence makes no claim about how the round ended.
+
 A buy level says what the team right after "by" or "from" bought, as in "an eco by Team Liquid", or else the team
 named last before it in its sentence, or else the team named first after it. A team named only beside the one the
 claim is about, after words such as "against" or "unlike", is passed over. A buy level right after it, as in "against
@@ -1004,9 +1008,9 @@ class _CountRow:
     times: frozenset[tuple[tuple[str, int], Number | None]] = frozenset()
     thresholds: frozenset[tuple[str, Number]] = frozenset()
     duel: _DuelEvidence | None = None
-    # The IDs of the players an ability or pair count's row names. A row that names only agents gives none.
+    # The IDs of the players an ability, pair or spike count's row names. A row of an agent or a team gives none.
     player_ids: tuple[str, ...] = ()
-    ability_time: str | None = None
+    action_time: str | None = None
     ability_facing: str | None = None
     ability_alias: str | None = None
     ability_both_teams: bool = False
@@ -1041,10 +1045,11 @@ class _CountRow:
                 _, alias = names_in_games.pop()
                 if alias:
                     naming["ability_alias"] = alias.translate(QUOTES)
-            naming["player_ids"] = (row["player_id"],) if row["player_id"] else ()
-            naming["ability_time"] = row["time_text"]
             naming["ability_facing"] = row["facing"]
             naming["ability_both_teams"] = row["on_both_teams"]
+        if "time_text" in row:
+            naming["player_ids"] = (row["player_id"],) if row["player_id"] else ()
+            naming["action_time"] = row["time_text"]
         if names and "first" in row and "second" in row:
             pair = row["first"]["player_id"], row["second"]["player_id"]
             naming["player_ids"] = tuple(player_id for player_id in pair if player_id)
@@ -1159,6 +1164,7 @@ class _Evidence:
     tool: str | None = None
     unit: str | None = None
     area_names: tuple[str, ...] = ()
+    spike_action: str | None = None
     has_part: bool = False
     part: str | None = None
     # The players the result names, on either team, and the IDs each name has.
@@ -1812,6 +1818,8 @@ def _read_results(results: Sequence[BaseModel]):
             )
             if isinstance(tool := dump.get("tool"), str):
                 facts.tool = tool
+                if tool == "spike":
+                    facts.spike_action = dump["action"]
             if isinstance(unit := dump.get("unit"), str):
                 facts.unit = unit
             if isinstance(areas := dump.get("areas"), list):
@@ -2106,7 +2114,7 @@ TEAM_NOUNS = _whole(
     r"(?:the|their|this|that|his|her|whole|entire)\s+(?:team|squad|roster|five|side(?!\s+of(?!\w)))|everyone|"
     r"everybody|all\s+five"
 )
-ABILITY_TOOLS = frozenset({"ability_use", "ability_order"})
+FIXED_SENTENCE_TOOLS = frozenset({"ability_use", "ability_order", "spike"})
 HEAT_TOOLS = frozenset({"position_heat", "count_kills"})
 NOT_COUNTED = {
     "economy": (
@@ -3645,7 +3653,7 @@ def _check_claim(
         # With another team of the same name, the label and the count's team names give the id too.
         own = (_id_key(label) if ID_SUFFIX.search(label) else _team_key(label)) if label else None
         if (
-            facts.tool in (HEAT_TOOLS | ABILITY_TOOLS)
+            facts.tool in (HEAT_TOOLS | FIXED_SENTENCE_TOOLS)
             and own is not None
             and facts.counted_teams
             and own not in facts.counted_teams
@@ -3770,12 +3778,12 @@ _ABILITY_INCLUDE = _whole(rf"including\s+(?:the\s+)?{ROUND.pattern}")
 _ABILITY_ROUND_LINK = re.compile(rf"\s*(?:,\s*(?:and\s+)?|and\s+)(?:the\s+)?{ROUND.pattern}", re.I)
 
 
-def _ability_literal(value: str) -> re.Pattern[str]:
+def _count_literal(value: str) -> re.Pattern[str]:
     return re.compile(re.escape(value.translate(QUOTES)) + r"(?![\w'-])", re.I)
 
 
 @dataclass
-class _AbilitySentence:
+class _CountSentence:
     rest: str
     row: _CountRow
     maps: list[re.Match[str]] = field(default_factory=list)
@@ -3789,14 +3797,14 @@ def _ability_alias(row: _CountRow, facts: _Evidence) -> str | None:
     return alias if alias and len(facts.ids_by_name.get(alias.strip().casefold(), ())) < 2 else None
 
 
-def _ability_sentence(
+def _count_sentence(
     original: str,
     row: _CountRow,
     facts: _Evidence,
     map_names: re.Pattern[str],
     team_names: re.Pattern[str],
     team_spellings: dict[str, set[str]],
-) -> tuple[_AbilitySentence | None, int, str]:
+) -> tuple[_CountSentence | None, int, str]:
     def fail(reason: str):
         return None, offset, reason
 
@@ -3805,7 +3813,7 @@ def _ability_sentence(
     end = few.start() if (few := _ABILITY_FEW.search(text)) else len(text)
     if end and text[end - 1] == ".":
         end -= 1
-    sentence = _AbilitySentence(original, row)
+    sentence = _CountSentence(original, row)
     alias = _ability_alias(row, facts)
     blanks = []
     seen = set()
@@ -3815,7 +3823,7 @@ def _ability_sentence(
         return pattern.match(text, offset, end)
 
     def literal(words: str):
-        return take(_ability_literal(words))
+        return take(_count_literal(words))
 
     def space():
         return take(re.compile(r"\s+"))
@@ -3852,11 +3860,15 @@ def _ability_sentence(
         return False
 
     pair_claim = facts.tool == "ability_order"
+    spike_claim = facts.tool == "spike"
+    area_word = "at" if spike_claim else "from"
     name_problem = (
         "Name the team and the two abilities as the cited result writes them"
         if pair_claim
         else "Name the caster and one ability from the cited result"
     )
+    if spike_claim:
+        name_problem = f"Name the team or player and say '{row.names[1]}'"
     if leading := space():
         offset = leading.end()
     start = offset
@@ -3867,6 +3879,8 @@ def _ability_sentence(
     subject = literal(row.names[0])
     piece("subject", subject, True)
     if bracket := take(re.compile(r"\s+\(([^()]+)\)")):
+        if spike_claim:
+            return fail("Use the team or player's name as the cited result writes it, without a name in brackets")
         if pair_claim:
             return fail("Name the team without a player or agent in brackets")
         if row.ability_alias is None or bracket[1].casefold() != row.ability_alias.casefold():
@@ -3875,37 +3889,48 @@ def _ability_sentence(
             return fail("Two players of these games share the name in brackets, so name the opponent instead")
         piece("alias", bracket, True)
     if not (join := space()):
-        return fail(name_problem if pair_claim else "Say that the caster used the ability")
+        return fail(name_problem if pair_claim or spike_claim else "Say that the caster used the ability")
     offset = join.end()
-    if not (verb := take(re.compile(r"used\s+", re.I) if pair_claim else _ABILITY_VERB)):
-        return fail(
-            "Say that the team 'used' both abilities"
-            if pair_claim
-            else "Say that the caster 'used' the ability, even for a count of 0"
-        )
-    offset = verb.end()
-    # An ability can itself start with an article. Try the verb without that article too.
-    ability = literal(row.names[1])
-    if ability is None and (article := re.search(r"\b(?:the|his|her|their|its|a|an)\s+$", verb[0], re.I)):
-        offset = verb.start() + article.start()
+    if not spike_claim:
+        if not (verb := take(re.compile(r"used\s+", re.I) if pair_claim else _ABILITY_VERB)):
+            return fail(
+                "Say that the team 'used' both abilities"
+                if pair_claim
+                else "Say that the caster 'used' the ability, even for a count of 0"
+            )
+        offset = verb.end()
+        # An ability can itself start with an article. Try the verb without that article too.
         ability = literal(row.names[1])
-    if ability is None:
-        return fail(name_problem if pair_claim else "Give the ability's name as the cited result writes it")
-    piece("ability", ability, True)
+        if ability is None and (article := re.search(r"\b(?:the|his|her|their|its|a|an)\s+$", verb[0], re.I)):
+            offset = verb.start() + article.start()
+            ability = literal(row.names[1])
+        if ability is None:
+            return fail(name_problem if pair_claim else "Give the ability's name as the cited result writes it")
+    else:
+        ability = literal(row.names[1])
+        if ability is None:
+            return fail(name_problem)
+    piece("action", ability, True)
     pair = None
 
     while offset < end:
         if not (join := take(re.compile(r"(?:\s*,\s*|\s+)"))):
-            return fail("Keep the ability use and its count in one sentence")
+            action = "spike action" if spike_claim else "ability use"
+            return fail(f"Keep the {action} and its count in one sentence")
         offset = join.end()
         if offset == end:
             return fail("End the sentence after the last detail")
-        if row.ability_time and "time" not in seen and (match := literal(row.ability_time)):
+        if row.action_time and "time" not in seen and (match := literal(row.action_time)):
             piece("time", match, True)
             continue
         if "count" not in seen and (match := take(_ABILITY_PAIR)):
             pair = match
             piece("count", match)
+            if facts.spike_action == "defuse":
+                planted = take(re.compile(r"\s+with\s+a\s+plant\b", re.I))
+                if planted is None:
+                    return fail("Say 'with a plant' right after the rounds of a defuse count")
+                piece("with a plant", planted, True)
             continue
         if "games" not in seen and (match := take(_ABILITY_GAMES)):
             piece("games", match)
@@ -3920,8 +3945,9 @@ def _ability_sentence(
         if TIME_BAND.match(text, offset, end) or re.match(
             r"(?:between\b|(?:at|from|in|for|within)\s+\d)", text[offset:end], re.I
         ):
-            return fail("Use the row's exact time text" if row.ability_time else "Remove the time detail")
-        if marker := take(re.compile(r"(?:from|in|at|facing)\s+", re.I)):
+            return fail("Use the row's exact time text" if row.action_time else "Remove the time detail")
+        places = r"at" if spike_claim else r"(?:from|in|at|facing)"
+        if marker := take(re.compile(rf"{places}\s+", re.I)):
             role = "facing" if marker[0].strip().lower() == "facing" else "area"
             place = row.ability_facing if role == "facing" else row.area
             offset = marker.end()
@@ -3931,7 +3957,7 @@ def _ability_sentence(
                 blanks.append((marker.start(), match.end()))
                 piece(role, match)
                 continue
-            return fail(f"Say {'facing' if role == 'facing' else 'from'} {place} for this row")
+            return fail(f"Say {'facing' if role == 'facing' else area_word} {place} for this row")
         if "opponent" not in seen and (opening := take(re.compile(r"against\s+", re.I))):
             while match := team_names.match(text, opening.end(), end):
                 suffix = ID_AFTER.match(text, match.end(), end)
@@ -3950,6 +3976,8 @@ def _ability_sentence(
                 opening = more
             if "opponent" in seen:
                 continue
+        if spike_claim:
+            return fail("Keep only the spike action, its recorded place and time, and the rounds it was counted over")
         return fail(
             "Keep only the team, the two abilities with their order and seconds, and the rounds counted"
             if pair_claim
@@ -3960,13 +3988,14 @@ def _ability_sentence(
         player = f"the player in brackets, as in '{row.names[0]} ({alias})', or " if alias else ""
         return fail(f"Both teams played {row.names[0]}, so name {player}the opponent")
     if row.area and "area" not in seen:
-        return fail(f"Add 'from {row.area}' to name the area counted")
+        return fail(f"Add '{area_word} {row.area}' to name the area counted")
     if row.ability_facing and "facing" not in seen:
         return fail(f"Add 'facing {row.ability_facing}' to name the direction counted")
     if facts.part and "part" not in seen:
         return fail(f"Add '{HEAT_PART_NAMES[facts.part]}' to name the part of the round counted")
     if pair is None:
-        return fail("Give the count in the form 'in 5 of 12 rounds'")
+        suffix = " with a plant" if facts.spike_action == "defuse" else ""
+        return fail(f"Give the count in the form 'in 5 of 12 rounds{suffix}'")
     if row.count is None:
         return fail("No round could be counted for that row")
     if (_number(pair[1]), _number(pair[2])) != (row.count, row.rounds):
@@ -3977,7 +4006,7 @@ def _ability_sentence(
     return sentence, offset, ""
 
 
-def _ability_example(row: _CountRow | None, facts: _Evidence) -> str:
+def _count_example(row: _CountRow | None, facts: _Evidence) -> str:
     if row is None or row.count is None:
         return ""
     alias = _ability_alias(row, facts)
@@ -3986,17 +4015,21 @@ def _ability_example(row: _CountRow | None, facts: _Evidence) -> str:
     subject, ability, *_ = row.names
     if row.ability_both_teams:
         subject += f" ({alias})"
-    area = f" from {row.area}" if row.area else ""
+    spike_claim = facts.tool == "spike"
+    area_word = "at" if spike_claim else "from"
+    area = f" {area_word} {row.area}" if row.area else ""
     facing = f", facing {row.ability_facing}," if row.ability_facing else ""
     part = f" {HEAT_PART_NAMES[facts.part]}" if facts.part else ""
     rounds = "round" if row.rounds == 1 else "rounds"
     games = f" across {len(row.games)} games" if len(row.games) > 1 else ""
     few = " Only a few rounds." if row.rounds < MIN_ROUNDS else ""
-    sentence = f"{subject} used {ability}{area}{facing}{part} in {row.count} of {row.rounds} {rounds}{games}.{few}"
+    action = ability if spike_claim else f"used {ability}"
+    suffix = " with a plant" if facts.spike_action == "defuse" else ""
+    sentence = f"{subject} {action}{area}{facing}{part} in {row.count} of {row.rounds} {rounds}{suffix}{games}.{few}"
     return f" For example, '{sentence}'"
 
 
-def _check_ability_claim(
+def _check_fixed_count_claim(
     claim: Claim,
     facts: _Evidence,
     original: str,
@@ -4009,9 +4042,10 @@ def _check_ability_claim(
     notes: dict[str, None],
 ) -> set[str]:
     matches = defaultdict(list)
-    best = (-1, "The cited result has no ability count that can back a claim", None)
+    kind = "spike" if facts.tool == "spike" else "ability"
+    best = (-1, f"The cited result has no {kind} count that can back a claim", None)
     for row in dict.fromkeys(facts.named):
-        parsed, offset, reason = _ability_sentence(original, row, facts, map_names, team_names, team_spellings)
+        parsed, offset, reason = _count_sentence(original, row, facts, map_names, team_names, team_spellings)
         if parsed is not None:
             matches[row.names[:2], row.area, row.ability_facing].append(parsed)
         elif offset > best[0]:
@@ -4026,16 +4060,16 @@ def _check_ability_claim(
             (
                 "Name one pair of abilities in the sentence"
                 if facts.tool == "ability_order"
-                else "Name one ability count in the sentence"
+                else f"Name one {kind} count in the sentence"
             )
             if matches
             else best[1]
         )
-        report(1, f"{reason}.{_ability_example(example, facts)}")
+        report(1, f"{reason}.{_count_example(example, facts)}")
         return set()
     (candidates,) = matches.values()
 
-    def names_every_game(sentence: _AbilitySentence) -> bool:
+    def names_every_game(sentence: _CountSentence) -> bool:
         return all(
             (sentence.date is None or _shown_date(sentence.date, _dates([game_id], labels)))
             and all(_has_map(match[0], labels, [game_id]) for match in sentence.maps)
@@ -4061,7 +4095,7 @@ def _check_ability_claim(
 
     def explain(rule: int, reason: str):
         if rule == 1:
-            reason += _ability_example(row, facts)
+            reason += _count_example(row, facts)
         report(rule, reason)
 
     return _check_claim(
@@ -4113,8 +4147,8 @@ def check_draft(
             add(part, 12, f"'{claim.result}' isn't a result for this question. Cite a result from this question.")
             continue
         original = claim.text.translate(QUOTES)
-        if facts.tool in ABILITY_TOOLS:
-            games = _check_ability_claim(
+        if facts.tool in FIXED_SENTENCE_TOOLS:
+            games = _check_fixed_count_claim(
                 claim,
                 facts,
                 original,

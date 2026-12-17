@@ -503,3 +503,25 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3d).
   for either order. "Of each other" stays, as "within 5 seconds after the plant" would say when in the round it was. The
   checker reads it the way it reads a claim on `ability_use` (D-045), so the seconds are always said.
 - **Where it shows:** in the chat, as no panel shows it.
+
+## D-047 How plants and defuses are counted and said - Proposed
+
+Proposed on 2026-12-17 (C9-39, part 3e). Jessica confirms it before the pull request merges.
+
+- **Plants:** `spike` counts the rounds in which a team, or one player, planted the spike, over its attack rounds. Only
+  a completed plant counts, the one the Replay shows.
+- **Defuses:** it counts the rounds in which a team, or one player, defused the spike, over its defense rounds with a
+  plant. Only a completed defuse counts.
+- **One side:** a team plants on attack and defuses on defense, so the round set must have that side. A round set of
+  both sides is refused, with the side to ask for.
+- **Where:** the place is the nearest named place within 15 metres of where the player stood when they planted or
+  defused, as on the Utility panel. The Replay draws the planted spike there too. The records name no plant site.
+- **When:** the usual time of the plants (D-034), after the barriers dropped.
+- **Missing is not zero:** a round is left out, with the reason, when the records show the spike was planted or defused
+  but not the action itself, when they may stop before the round's end, or, for a count of one player or place, when the
+  action doesn't say who or where.
+- **One fixed sentence:** "Sentinels planted the spike at B Site in 5 of 12 attack rounds", or "Kite defused the spike
+  in 2 of 5 defense rounds with a plant". The checker reads it the way it reads a claim on `ability_use` (D-045).
+- **Who carries it is not counted yet:** GRID's public list of events has a player picking up an item, and none for the
+  spike alone. The service reads only the second, which so far only the invented match has. It waits for a look at the
+  real records.

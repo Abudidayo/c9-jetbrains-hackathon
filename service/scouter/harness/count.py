@@ -31,7 +31,7 @@ from .ability_count import (
     rows_of,
 )
 from .ability_order import AbilityOrderCount, pair_rows
-from .find import FindTools, exclude, game_label, round_ref, team_name
+from .find import FindTools, exclude, game_label, round_ref, side_label, team_name
 from .results import (
     CountByGame,
     CountByOpponent,
@@ -45,6 +45,7 @@ from .results import (
     RoundSet,
     Sample,
 )
+from .spike_count import SPIKE_VERBS, SpikeAction, SpikeCount, SpikeSplit, spike_rounds, spike_rows
 
 BUY_KINDS: tuple[BuyKind, ...] = ("pistol", "eco", "half buy", "full buy")
 DUEL_ROUND_REASONS = {
@@ -553,7 +554,7 @@ class CountTools:
             team_names=list(dict.fromkeys(self.find.team_label(team) for team in selected_teams.values())),
         )
 
-    def _ability_sources(self, selected, replays, excluded, part):
+    def _utility_sources(self, selected, replays, excluded, part):
         game_players = []
         evidence = {}
         available = []
@@ -602,6 +603,21 @@ class CountTools:
         )
         return evidence, game_players, roster, [ref for ref in available if ref.game_id in recorded_in]
 
+    @staticmethod
+    def _count_player(player, roster, unread):
+        player_id = None
+        missing_subject = None
+        if player is not None and roster:
+            try:
+                player_id = resolve_player(player, roster)
+            except ValueError as error:
+                if not unread or not str(error).startswith("No player matches"):
+                    raise
+                missing_subject = "no player of that name was recorded in this game"
+        if player_id:
+            roster = [member for member in roster if member.player_id == player_id]
+        return player_id, roster, missing_subject
+
     @validate_call
     def ability_use(
         self,
@@ -624,22 +640,12 @@ class CountTools:
         )
         area = self._named_place(area, area_names, map_name)
         facing = self._named_place(facing, area_names, map_name, "faced place")
-        evidence, game_players, roster, available = self._ability_sources(selected, replays, excluded, part)
+        evidence, game_players, roster, available = self._utility_sources(selected, replays, excluded, part)
         game_places = {
             game_id: places if spatial else [place for place in places_for_map(detail.game.map) if place.name.strip()]
             for game_id, (detail, _, _) in replays.items()
         }
-        player_id = None
-        missing_subject = None
-        if player is not None and roster:
-            try:
-                player_id = resolve_player(player, roster)
-            except ValueError as error:
-                if not unread or not str(error).startswith("No player matches"):
-                    raise
-                missing_subject = "no player of that name was recorded in this game"
-        if player_id:
-            roster = [member for member in roster if member.player_id == player_id]
+        player_id, roster, missing_subject = self._count_player(player, roster, unread)
         if agent is not None and roster:
             agent_key = name_key(agent_name(agent))
             matched = [member for member in roster if agent_key and name_key(member.agent or "") == agent_key]
@@ -683,7 +689,7 @@ class CountTools:
             raise ValueError(f"No player this would count was recorded on an agent with {ability!r} in these games.")
         for row in rows:
             kept[row.team_id, row.agent, row.player_id, row.ability].add((row.area, row.facing))
-        games, by_game, by_opponent, games_without_opponent = self._ability_breakdown(
+        games, by_game, by_opponent, games_without_opponent = self._team_breakdown(
             refs_by_game, selected, sample, rows_for
         )
         return AbilityCount(
@@ -739,7 +745,7 @@ class CountTools:
         team, refs_by_game, selected, replays, excluded, unread, *_ = self._count_sources(
             round_set, team, spatial=False
         )
-        evidence, game_players, roster, available = self._ability_sources(selected, replays, excluded, part)
+        evidence, game_players, roster, available = self._utility_sources(selected, replays, excluded, part)
         sample = Sample(rounds=available, game_ids=[])
         team_labels = {}
         for entry in selected.values():
@@ -757,7 +763,7 @@ class CountTools:
             self.find.check_time,
         )
         rows = rows_for(list(refs_by_game), sample)
-        games, by_game, by_opponent, games_without_opponent = self._ability_breakdown(
+        games, by_game, by_opponent, games_without_opponent = self._team_breakdown(
             refs_by_game, selected, sample, rows_for
         )
         return AbilityOrderCount(
@@ -792,7 +798,88 @@ class CountTools:
             team_names=list(dict.fromkeys(self.find.team_label(entry) for entry in selected.values())),
         )
 
-    def _ability_breakdown(self, refs_by_game, selected, sample, rows_for):
+    @validate_call
+    def spike(
+        self,
+        name: str,
+        round_set: RoundSet,
+        /,
+        *,
+        action: SpikeAction,
+        team: str | None = None,
+        player: str | None = None,
+        area: str | None = None,
+        split_by: SpikeSplit | None = None,
+    ) -> SpikeCount:
+        if player is not None and split_by == "player":
+            raise ValueError("Choose one player or split the count by player.")
+        required = "attacker" if action == "plant" else "defender"
+        spatial = area is not None or split_by == "area"
+        team, refs_by_game, selected, replays, excluded, unread, map_name, places, area_names = self._count_sources(
+            round_set, team, spatial=spatial
+        )
+        other = "defender" if required == "attacker" else "attacker"
+        same_team = {entry.id == round_set.team_id for entry in selected.values()}
+        if not same_team:
+            same_team = {team == round_set.team_id or name_key(team) == name_key(round_set.team_label or "")}
+        needed = {required if own else other for own in same_team}
+        # A round set that found no game of its team has no ID for it, and no rounds.
+        if round_set.team_id is not None and needed != {round_set.side}:
+            sides = " or ".join(side_label(side) for side in (required, other) if side in needed)
+            raise ValueError(f"Choose a round set of {sides} rounds to count this team's {action}s.")
+
+        area = self._named_place(area, area_names, map_name)
+        evidence, game_players, roster, available = self._utility_sources(selected, replays, excluded, None)
+        player_id, roster, missing_subject = self._count_player(player, roster, unread)
+        if missing_subject:
+            excluded.extend(exclude(ref, missing_subject) for ref in available)
+            available = []
+        labels = {}
+        for entry in selected.values():
+            self.find.check_time()
+            if entry.id not in labels:
+                labels[entry.id] = self.find.team_label(entry)
+        if not labels:
+            labels[team] = round_set.team_label if True in same_team and round_set.team_label else team
+        rounds, missing = spike_rounds(available, replays, evidence, selected, action, places, self.find.check_time)
+        excluded.extend(missing)
+        sample = Sample(rounds=list(rounds), game_ids=[])
+        rows_for = spike_rows(
+            sample, rounds, labels, roster, player, player_id, area, split_by, action, self.find.check_time
+        )
+        rows = rows_for(list(refs_by_game), sample)
+        games, by_game, by_opponent, games_without_opponent = self._team_breakdown(
+            refs_by_game, selected, sample, rows_for
+        )
+        counted = (player or "the team") + f" {SPIKE_VERBS[action]}" + (f" at {area}" if area else "")
+        over = "attack rounds" if action == "plant" else "defense rounds with a plant"
+        return SpikeCount(
+            name=name,
+            tool="spike",
+            round_set=round_set.name,
+            definition=f"Rounds where {counted} in {round_set.name} ({round_set.definition}).",
+            filters={"action": action, "team": team, "player": player, "area": area, "split_by": split_by},
+            games=games,
+            rows=rows,
+            by_game=by_game,
+            by_opponent=by_opponent,
+            games_without_opponent=games_without_opponent,
+            sample=sample,
+            excluded_rounds=excluded,
+            opens_in="Replay",
+            action=action,
+            split_by=split_by,
+            map=map_name if sample.round_count else None,
+            areas=list(area_names.values()),
+            rule=(
+                f"A round counts if the team, or the player counted, {SPIKE_VERBS[action]}, out of the team's {over}. "
+                "The place is the nearest named place within 15 metres of where the player stood."
+            ),
+            game_players=game_players,
+            team_names=list(dict.fromkeys(labels.values())),
+        )
+
+    def _team_breakdown(self, refs_by_game, selected, sample, rows_for):
         games = self._game_labels(refs_by_game)
         team_ids = {entry.id for entry in selected.values()}
         counted_team = next(iter(team_ids)) if len(team_ids) == 1 else None
