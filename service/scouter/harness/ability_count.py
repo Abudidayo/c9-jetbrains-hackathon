@@ -16,7 +16,7 @@ from ..round_parts import RoundPart
 from ..teams import nonblank_text
 from ..utility import GameEvidence, count_utility, usual_time
 from .find import exclude
-from .results import CountResult, CountRow, DuelCountPlayer, RoundMention, Sample
+from .results import CountResult, CountRow, DuelCountPlayer, ExcludedRound, RoundMention, Sample
 
 
 class CastMention(RoundMention):
@@ -31,13 +31,20 @@ class CastMention(RoundMention):
 class AbilityRow(CountRow):
     subject: str
     agent: str | None = Field(description="The player's agent was not recorded.")
-    player_id: str | None = Field(description="This row groups players on the same agent.")
+    player_id: str | None = Field(
+        description="This row groups players on the same agent. One with no recorded agent has their own row."
+    )
     ability: str | None = Field(description="The records do not give this ability a readable name.")
     area: str | None = Field(description="The row does not select a place where the player stood.")
     facing: str | None = Field(description="The row does not select a place the player faced.")
     team_id: str
     on_both_teams: bool = Field(description="Whether the other team also played this agent in a counted game.")
-    use_count: int | None = Field(description="Some uses in the counted rounds may or may not belong to this row.")
+    use_count: int | None = Field(
+        description="No round could be counted, or some uses in the counted rounds may or may not belong to this row. "
+        "`uncertain_uses` says why for each of those rounds."
+    )
+    # The rounds that count anyway and also have a use that may be this row's, with the reason the records can't say.
+    uncertain_uses: list[ExcludedRound]
     usual_time: UsualTime | None = Field(description="No use had a recorded time after the barriers dropped.")
     time_text: str | None = Field(description="No use had a recorded time after the barriers dropped.")
     uses: list[CastMention]
@@ -234,7 +241,7 @@ def rows_of(
         in_total = {
             name: spots
             for (team, character, player, name), spots in kept.items()
-            if (team, character, player) == (team_id, agent, individual if player_id else None)
+            if (team, character, player) == (team_id, agent, individual)
         }
         for name in in_total.keys() - {None}:
             names.setdefault(name_key(name), name)
@@ -331,8 +338,7 @@ def rows_of(
                     ],
                     game_ids=[],
                 )
-                counted_refs = set(over.rounds)
-                exact = counted_refs and not counted_refs & possible.keys()
+                unsure = [exclude(ref, possible[ref]) for ref in over.rounds if ref in possible]
                 typical = usual_time(cast.use._exact_after_buy_phase for cast in found)
                 place_label = (f", from {area}" if area else "") + (f", facing {facing}" if facing else "")
                 rows.append(
@@ -351,14 +357,15 @@ def rows_of(
                         ],
                         sample=over,
                         subject=subject,
-                        player_id=individual if player_id else None,
+                        player_id=individual,
                         agent=agent,
                         ability=name,
                         area=area,
                         facing=facing,
                         team_id=team_id,
                         on_both_teams=any(ref.game_id in both_teams for ref in over.rounds),
-                        use_count=len(found) if exact else None,
+                        use_count=len(found) if over.rounds and not unsure else None,
+                        uncertain_uses=unsure,
                         usual_time=typical,
                         time_text=time_text(typical) if typical else None,
                         uses=[cast.mention for cast in found],

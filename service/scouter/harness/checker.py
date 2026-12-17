@@ -3776,6 +3776,12 @@ class _AbilitySentence:
     teams: list[tuple[re.Match[str], set[str]]] = field(default_factory=list)
 
 
+def _ability_alias(row: _CountRow, facts: _Evidence) -> str | None:
+    """The player or agent in brackets that says whose count it is. A name two players share doesn't."""
+    alias = row.ability_alias
+    return alias if alias and len(facts.ids_by_name.get(alias.strip().casefold(), ())) < 2 else None
+
+
 def _ability_sentence(
     original: str,
     row: _CountRow,
@@ -3793,6 +3799,7 @@ def _ability_sentence(
     if end and text[end - 1] == ".":
         end -= 1
     sentence = _AbilitySentence(original, row)
+    alias = _ability_alias(row, facts)
     blanks = []
     seen = set()
     offset = 0
@@ -3849,6 +3856,8 @@ def _ability_sentence(
     if bracket := take(re.compile(r"\s+\(([^()]+)\)")):
         if row.ability_alias is None or bracket[1].casefold() != row.ability_alias.casefold():
             return fail("The name in brackets must match the same player or agent in every game of the count")
+        if alias is None:
+            return fail("Two players of these games share the name in brackets, so name the opponent instead")
         piece("alias", bracket, True)
     if not (join := space()):
         return fail("Say that the caster used the ability")
@@ -3927,9 +3936,7 @@ def _ability_sentence(
         )
 
     if row.ability_both_teams and not seen & {"alias", "opponent"}:
-        player = (
-            f"the player in brackets, as in '{row.names[0]} ({row.ability_alias})', or " if row.ability_alias else ""
-        )
+        player = f"the player in brackets, as in '{row.names[0]} ({alias})', or " if alias else ""
         return fail(f"Both teams played {row.names[0]}, so name {player}the opponent")
     if row.area and "area" not in seen:
         return fail(f"Add 'from {row.area}' to name the area counted")
@@ -3950,11 +3957,14 @@ def _ability_sentence(
 
 
 def _ability_example(row: _CountRow | None, facts: _Evidence) -> str:
-    if row is None or row.count is None or (row.ability_both_teams and not row.ability_alias):
+    if row is None or row.count is None:
+        return ""
+    alias = _ability_alias(row, facts)
+    if row.ability_both_teams and not alias:
         return ""
     subject, ability, *_ = row.names
     if row.ability_both_teams:
-        subject += f" ({row.ability_alias})"
+        subject += f" ({alias})"
     area = f" from {row.area}" if row.area else ""
     facing = f", facing {row.ability_facing}," if row.ability_facing else ""
     part = f" {HEAT_PART_NAMES[facts.part]}" if facts.part else ""

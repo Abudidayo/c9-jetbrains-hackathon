@@ -431,6 +431,30 @@ def test_the_games_of_a_result_have_every_place_of_its_total():
             assert (sum(row.count for row in rows), sum(row.out_of for row in rows)) == (count, out_of)
 
 
+def test_a_player_with_no_recorded_agent_keeps_only_their_own_places_in_each_game():
+    runner = _two_games("reserve", None)
+    source, a_site = runner.source, next(place for place in places_for_map("Ascent") if place.name == "A Site")
+    first, second = source.read_game(GAME_ID), source.read_game(SECOND)
+
+    def blank(sample):
+        return sample.model_copy(update={"agent": None})
+
+    def agentless(rounds, casts=lambda cast: cast):
+        return {number: _edit(record, samples=blank, casts=casts) for number, record in rounds.items()}
+
+    def moved(cast):
+        return cast.model_copy(update={"cast_position": Position(x=a_site.x, y=a_site.y)})
+
+    games = {GAME_ID: (first[0], agentless(first[1])), SECOND: (second[0], agentless(second[1], moved))}
+    reread = CatalogGameSource(Catalog(source.entries, []), lambda entry: games[entry.game.id])
+    runner = ToolRunner(reread, GAME_ID, "blue")
+    result = runner.run("ability_use", round_set=find_rounds(runner).name, ability="Cloudburst", split_by="area")
+    total = {(row.player_id, row.area) for row in result.rows}
+    assert total == {("kite", "Attacker Side Spawn"), ("reserve", "A Site")}
+    for splits in (result.by_game, result.by_opponent):
+        assert {(row.player_id, row.area) for split in splits for row in split.rows} == total
+
+
 def test_a_count_of_the_other_team_leaves_out_a_round_with_both_teams_on_one_side():
     detail, data = sample_source().read_game(GAME_ID)
     same = replace(data[1], sides=dict.fromkeys(data[1].sides, "attacker"))
@@ -441,6 +465,9 @@ def test_a_count_of_the_other_team_leaves_out_a_round_with_both_teams_on_one_sid
         assert {(ref.round_number, ref.reason) for ref in result.excluded_rounds} >= {
             (1, "both teams were recorded on the same side")
         }
+        # A count over rounds of either side says no side, so the round counts.
+        result = runner.run(tool, round_set=find_rounds(runner).name, team="red")
+        assert 1 in {ref.round_number for ref in result.sample.rounds}
 
 
 def test_an_ability_recorded_only_in_other_rounds_of_the_game_is_unused_not_unknown():
@@ -473,6 +500,9 @@ def test_a_use_with_no_player_beside_a_known_one_leaves_the_number_of_uses_unkno
     runner = variant_runner(detail, {**data, 1: EditedRound(data[1], add_nameless)})
     (row,) = runner.run("ability_use", round_set=find_rounds(runner).name, ability="Cloudburst").rows
     assert (row.count, row.out_of, row.use_count, row.left_out) == (1, 2, None, [])
+    assert [(ref.round_number, ref.reason) for ref in row.uncertain_uses] == [
+        (1, "a use of this ability does not say who used it")
+    ]
 
 
 def test_an_agent_row_says_when_the_other_team_played_the_agent_too():

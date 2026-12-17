@@ -3,6 +3,8 @@ from time import process_time
 
 import pytest
 from pydantic import BaseModel, Field
+from test_harness_count import find_rounds
+from test_harness_find import EditedRound, variant_runner
 
 from scouter.agents import AGENT_NAMES
 from scouter.harness.checker import NOT_IN_DATA, check_draft, data_gap
@@ -22,7 +24,7 @@ from scouter.harness.results import (
 )
 from scouter.harness.runner import ToolRunner
 from scouter.harness.source import sample_source
-from scouter.models import RoundRef
+from scouter.models import Cast, RoundRef
 from scouter.places import _maps
 
 OPEN = "practice.1.ascent"
@@ -3014,6 +3016,52 @@ def test_ability_claim_cannot_use_a_name_two_players_share(ability_claim, twin, 
         assert [(problem.rule, problem.reason) for problem in verdict.problems] == [
             (1, "Two players of these games share a name, so a claim can't say whose count it is. Use another count.")
         ]
+
+
+def test_ability_claim_cannot_use_a_name_two_players_with_no_agent_share():
+    detail, data = sample_source().read_game(OPEN)
+
+    def add_wrens(timeline):
+        kite = timeline.players[0]
+        wrens = [kite.model_copy(update={"player_id": pid, "name": "Wren", "agent": None}) for pid in ("p1", "p2")]
+        casts = [event for event in timeline.events if isinstance(event, Cast)]
+        used = [cast.model_copy(update={"player_id": "p1"}) for cast in casts]
+        return timeline.model_copy(update={"players": [*timeline.players, *wrens], "events": [*timeline.events, *used]})
+
+    runner = variant_runner(detail, {number: EditedRound(record, add_wrens) for number, record in data.items()})
+    runner.run("check_coverage", team="blue")
+    result = runner.run("ability_use", round_set=find_rounds(runner).name, ability="Cloudburst")
+    wrens = [row for row in result.rows if row.subject == "Wren"]
+    assert {row.player_id for row in wrens} == {"p1", "p2"}
+    (used,) = [row for row in wrens if row.count is not None]
+    assert (used.player_id, used.count, used.out_of) == ("p1", 1, 1)
+    text = "Wren used Cloudburst in 1 of 1 round. Only a few rounds."
+    verdict = judge(Draft(claims=[Claim(text=text, result=result.name, rounds=used.rounds)]), runner.results)
+    (problem,) = verdict.problems
+    assert "share a name" in problem.reason
+
+
+def test_a_shared_name_in_brackets_does_not_say_whose_agent_it_is(ability_claim):
+    results, result, row = ability_claim
+    player = next(member for member in result.game_players if member.player_name == "Kite")
+    twin = player.model_copy(update={"player_id": "other", "team_id": "red"})
+    result = result.model_copy(
+        update={
+            "rows": [row.model_copy(update={"on_both_teams": True})],
+            "game_players": [*result.game_players, twin],
+        }
+    )
+    where = "used Turret from B Site facing B Main in 5 of 12 rounds"
+    for text, reason in (
+        (f"Killjoy (Kite) {where}.", "share the name in brackets, so name the opponent instead."),
+        (f"Killjoy {where}.", "Both teams played Killjoy, so name the opponent."),
+        (f"Killjoy {where} against Team Liquid.", None),
+    ):
+        verdict = judge(Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds[:1])]), [*results, result])
+        assert verdict.passed == (reason is None), verdict.problems
+        if reason:
+            (problem,) = verdict.problems
+            assert problem.reason.endswith(reason)
 
 
 def test_ability_claim_says_whose_agent_when_both_teams_played_it(ability_claim):
