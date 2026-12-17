@@ -268,6 +268,7 @@
 .review-spike-carrier { margin-left: 2px; vertical-align: -2px; }
 .review-spike-carrier svg { width: 15px; height: 15px; }
 .review-roster-player small { display: block; color: var(--color-muted); font-size: 12px; line-height: 1.15; }
+.review-roster-health { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* What a player has left: bright, or faded when an ability is used, not bought or not ready. The whole row dims once
    they are dead. */
@@ -572,6 +573,20 @@
   transform: translate(-50%, -50%);
 }
 .review-mark[data-kind="end"] { height: 20px; }
+/* The barrier drop: a muted line with its name under the bar, kept inside the bar at either end. */
+.review-mark[data-kind="barriers"] { height: 20px; background: var(--color-muted); }
+.review-mark-name {
+  position: absolute;
+  top: calc(100% + 1px);
+  left: 50%;
+  color: var(--color-muted);
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.review-mark[data-edge="start"] .review-mark-name { left: 0; transform: none; }
+.review-mark[data-edge="end"] .review-mark-name { right: 0; left: auto; transform: none; }
 .review-mark[data-kind="planted"] {
   width: 18px;
   height: 18px;

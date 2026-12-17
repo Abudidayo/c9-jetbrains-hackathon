@@ -1176,6 +1176,33 @@ it("shows a recorded defuse on the end mark in Replay and hides it in Economy", 
   expect(screen.getByTitle("1:30 Round over")).toHaveAttribute("data-kind", "end");
 });
 
+// An invented round's clock: the barriers drop 30 seconds in, or the drop wasn't recorded.
+it.each([
+  [30, "0:30 Barriers drop"],
+  [null, undefined],
+])("names the barrier drop at %s seconds on the bar, and has no mark when it wasn't recorded", async (drop, label) => {
+  const unknown = drop === null ? "The barrier drop was not recorded for this round, so the time left can't be told." : null;
+  const round = { ...detail.rounds[0], clock: { round_seconds: 100, spike_seconds: 45, barriers_drop: drop, stretches: drop === null
+    ? [{ shows: "round" as const, starts: 0, zero_at: null, unknown }]
+    : [{ shows: "buy_phase" as const, starts: 0, zero_at: drop, unknown: null },
+      { shows: "round" as const, starts: drop, zero_at: drop + 100, unknown: null }] } };
+  openReview(Response.json({ ...detail, rounds: [round] }));
+  await screen.findByTitle(/^1:30 Round over/);
+  const events = () => within(screen.getByRole("list", { name: "Events in this round" })).getAllByRole("listitem")
+    .map(item => item.textContent);
+  if (label === undefined) {
+    expect(screen.queryByText("Barriers drop")).not.toBeInTheDocument();
+    expect(events()).toEqual([expect.stringMatching(/^1:30 Round over/)]);
+    return;
+  }
+  const mark = screen.getByTitle(label);
+  expect(mark).toHaveAttribute("data-kind", "barriers");
+  // A third of the way through the round's 1:30.
+  expect(mark).toHaveStyle({ left: `${30 / 90 * 100}%` });
+  expect(within(mark).getByText("Barriers drop")).toBeInTheDocument();
+  expect(events()).toEqual([label, expect.stringMatching(/^1:30 Round over/)]);
+});
+
 it("hides a defuse from the event list in Economy and keeps the plant", async () => {
   // Invented round with a defuse at its end.
   const round = { ...detail.rounds[0], end_reason: "defuse" };

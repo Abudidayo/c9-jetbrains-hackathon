@@ -13,8 +13,8 @@ records can be read and edited by hand. Many tests check behaviour against its h
 ## Full match
 
 Cloud9 beat Sentinels 13-9 on Ascent in a 22-round, five-a-side match (`showmatch.1.ascent`), so every tab of the review
-has something to show: kills, spike plants and defuses, buys and credits, ability uses, and each player's moves on the
-map, with sides swapping at round 13. The team names are real, as on the prototype's boards. The player handles are
+has something to show: kills, spike plants and defuses, buys and credits, ability uses, each player's health after
+a fight, and each player's moves on the map, with sides swapping at round 13. The team names are real, as on the prototype's boards. The player handles are
 invented. The hosted sample site opens on this match.
 
 It is its own collection in `full-match/`, with its own `meta/games.csv` and `val/series.csv`, and the service reads it

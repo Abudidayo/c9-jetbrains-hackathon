@@ -3263,6 +3263,18 @@
             "title": "At",
             "type": "string"
           },
+          "health": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's health was not recorded. Between two reports it stays at the last reported value.",
+            "title": "Health"
+          },
           "missing": {
             "additionalProperties": {
               "type": "string"
@@ -3633,6 +3645,18 @@
       "RoundClock": {
         "description": "The in-game clock through the round, from the recorded barrier drop, plant, defuse, detonation and round end,\nand the game's fixed timers. Every moment of the round falls in the last stretch that starts at or before it.",
         "properties": {
+          "barriers_drop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the barriers dropped, the end of the buy phase, in seconds from the start of the round. Null when the drop was not recorded, or when the round's times were borrowed or moved.",
+            "title": "Barriers Drop"
+          },
           "round_seconds": {
             "description": "The round time after the barriers drop, a rule of the game.",
             "title": "Round Seconds",

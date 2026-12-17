@@ -85,6 +85,11 @@ class RoundClock(BaseModel):
 
     round_seconds: int = Field(description="The round time after the barriers drop, a rule of the game.")
     spike_seconds: int = Field(description="The spike's time from the plant to the detonation, a rule of the game.")
+    barriers_drop: float | None = Field(
+        default=None,
+        description="When the barriers dropped, the end of the buy phase, in seconds from the start of the round. Null "
+        "when the drop was not recorded, or when the round's times were borrowed or moved.",
+    )
     stretches: list[ClockStretch]
 
 
@@ -223,6 +228,10 @@ class PlayerSample(Observation):
     alive: bool | None
     weapon: str | None = Field(description="No gun was recorded for this player.")
     abilities: list[Ability] | None = Field(description="The player's ability inventory was not recorded.")
+    health: int | None = Field(
+        default=None,
+        description="The player's health was not recorded. Between two reports it stays at the last reported value.",
+    )
 
 
 class Cast(Observation):

@@ -70,7 +70,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   `round_over`. `zero_at` is when that stretch's clock reaches 0:00, null after the spike or round ended and when
   `unknown` says in words why the time left can't be told: the barrier drop or the plant time was not recorded, or
   the round's times were borrowed or moved (`times_unusable`). `clock` is null with a reason in `missing` when the
-  round's start was not recorded.
+  round's start was not recorded. `barriers_drop` is when the barriers dropped (the feed's `round-ended-freezetime`,
+  the end of the buy phase), in seconds from the round's start, and the Replay names it on the round's bar. It is null
+  when the drop was not recorded or the round's times were borrowed or moved, and the bar then has no mark for it.
 - `score_after` lists each team's `team_id` and the `rounds_won` from round 1 up to and including this round, in the
   order of the game's teams. It is `null` with a reason in `missing` when it cannot be counted: a round between 1 and
   this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is
@@ -207,7 +209,8 @@ hosted team choice lives in tab memory.
   `missing`, while any of those players has no recorded status, including a player shown early. It is never counted
   as zero then. The Replay roster shows it as "3 alive" in the team's heading.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
-  `team_id`, `name`, `agent`, `position`, `alive`, `weapon` and `abilities`. Positions are world-space x/y in centimetres.
+  `team_id`, `name`, `agent`, `position`, `alive`, `weapon`, `abilities` and `health`. Positions are world-space x/y
+  in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own
   time, `previous_event_at` is the last earlier event time in the round, even if that event changed nothing. It is
   null when there was no earlier event. If Replay moves an event earlier or later, or gives it a borrowed time, its
@@ -239,6 +242,11 @@ hosted team choice lives in tab memory.
   A list with only a sidearm counts only when the gun known before it was a sidearm too, because the player can have
   dropped their main gun when they died. Otherwise `weapon` stays as it was, known or not. Once they are alive again,
   it follows the rules above, also for what was reported in between.
+  `health` is the player's `currentHealth` as the report after an event gives it. A list of changes gives how much it
+  changed, which adds to a known health only. The feed reports health only when it changes, so between two reports it
+  stays at the last reported value and is never estimated. It is null with the reason in `missing` before the first
+  report, when a full report of the player leaves it out, and when it can't be read; it is never 0 then. The Replay
+  roster shows it beside a living player's agent as "72 HP".
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities. After one in the
   delta, only the counts the post-event state gives are left, not the one a cast's target gives. Undoing that cast
   doesn't bring its ability back.
