@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
-  buildAbilityDescriptions, buildSnapshot, installAssets, installTeamLogos, isUsableMap, readTeamLogos, SNAPSHOT_PATH,
+  buildAbilityDescriptions, buildSnapshot, installAssets, installTeamLogos, isOutdated, isUsableMap, readTeamLogos, SNAPSHOT_PATH,
   withoutDate,
 } from "./fetch-map-metadata";
 
@@ -114,6 +114,14 @@ describe("buildAbilityDescriptions", () => {
 });
 
 describe("committed snapshot", () => {
+  it("is out of date once the public list says something else, not when only the date differs", () => {
+    const committed = JSON.parse(readFileSync(SNAPSHOT_PATH, "utf8"));
+    const later = { ...committed, source: { ...committed.source, retrievedOn: "2030-01-01" } };
+    expect(isOutdated(SNAPSHOT_PATH, later)).toBe(false);
+    expect(isOutdated(SNAPSHOT_PATH, { ...later, agents: committed.agents.slice(1) })).toBe(true);
+    expect(isOutdated(SNAPSHOT_PATH + ".missing", later)).toBe(true);
+  });
+
   it("stays well under the repo's 512 KB file limit", () => {
     expect(statSync(SNAPSHOT_PATH).size).toBeLessThan(200 * 1024);
   });

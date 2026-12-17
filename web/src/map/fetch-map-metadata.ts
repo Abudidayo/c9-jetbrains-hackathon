@@ -229,15 +229,17 @@ function readCommitted(path: string): Dated | null {
   }
 }
 
-function saveIfChanged(path: string, fresh: Dated) {
+/** Whether a committed file is missing or says something else than the public list does now. */
+export function isOutdated(path: string, fresh: Dated): boolean {
   const committed = readCommitted(path);
-  if (committed && withoutDate(committed) === withoutDate(fresh)) {
-    console.log(`${basename(path)} is already up to date (retrieved ${committed.source.retrievedOn}); left untouched.`);
-    return;
-  }
-  writeFileSync(path, JSON.stringify(fresh, null, 2) + "\n");
-  console.log(`wrote src/map/data/${basename(path)}`);
+  return !committed || withoutDate(committed) !== withoutDate(fresh);
 }
+
+/** The committed files, as the public list has them now. The data service reads both. */
+const committedFiles = (rawMaps: RawMap[], rawAgents: RawAgent[], date: string): [path: string, fresh: Dated][] => [
+  [SNAPSHOT_PATH, buildSnapshot(rawMaps, rawAgents, date)],
+  [DESCRIPTIONS_PATH, buildAbilityDescriptions(rawAgents, date)],
+];
 
 function writeAtomic(file: string, contents: string | Buffer) {
   mkdirSync(dirname(file), { recursive: true });
@@ -405,7 +407,13 @@ async function fetchAndInstall(assets: boolean) {
     fetchData<RawAgent[]>(AGENTS_URL),
   ]);
   const today = new Date().toISOString().slice(0, 10);
+  const files = committedFiles(rawMaps, rawAgents, today);
   if (assets) {
+    // Setup never changes a committed file. The app takes ability names from the art it installs and the data service
+    // from these files, so after a game update renames one, the two differ until someone refreshes the files.
+    for (const [path] of files.filter(([path, fresh]) => isOutdated(path, fresh))) {
+      console.warn(`${basename(path)} is out of date. To refresh it, run node src/map/fetch-map-metadata.ts in web/.`);
+    }
     // Gun pictures are optional: without them the app names the gun, so a failure never stops the rest of the art.
     const rawWeapons = await fetchData<RawWeapon[]>(WEAPONS_URL).catch((error: unknown) => {
       console.warn(`Skipping gun pictures: ${error instanceof Error ? error.message : String(error)}`);
@@ -414,8 +422,14 @@ async function fetchAndInstall(assets: boolean) {
     await installAssets(ASSETS_DIRECTORY, rawMaps, rawAgents, today, rawWeapons);
     return;
   }
-  saveIfChanged(SNAPSHOT_PATH, buildSnapshot(rawMaps, rawAgents, today));
-  saveIfChanged(DESCRIPTIONS_PATH, buildAbilityDescriptions(rawAgents, today));
+  for (const [path, fresh] of files) {
+    if (isOutdated(path, fresh)) {
+      writeFileSync(path, JSON.stringify(fresh, null, 2) + "\n");
+      console.log(`wrote src/map/data/${basename(path)}`);
+    } else {
+      console.log(`${basename(path)} is already up to date; left untouched.`);
+    }
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

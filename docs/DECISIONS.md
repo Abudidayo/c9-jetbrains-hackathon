@@ -564,5 +564,7 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
 - **What it doesn't check:** that the option's line agrees with Riot's text. Code can't judge that. Nor whose ability
   another one named in the line is, as "blocks the Turret's view" can be about the opponent's.
 - **Today's text:** a game update can change what an ability does. The text is from the date in the file, also when the
-  game on screen is older, as an option is for the next game. Run the script again after such an update.
+  game on screen is older, as an option is for the next game. Run the script again after such an update: the data
+  service takes its ability names from these files too, and the app from the art it installs. `npm run fetch:assets`
+  says when a file is out of date.
 - **Permission:** whether the text may stay in a public repository is on the list in `DATA_LICENSING.md`.

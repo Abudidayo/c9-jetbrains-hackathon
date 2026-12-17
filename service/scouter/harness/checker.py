@@ -3808,11 +3808,11 @@ def _ability_lists(results: Sequence[BaseModel]) -> dict[str, dict[str, str]]:
 
 @cache
 def _ability_names() -> re.Pattern[str]:
-    return _names_pattern(ability_names(), case=True)
+    return _names_pattern(ability_names())
 
 
 def _has_numbers(text: str) -> bool:
-    """Whether text that may hold no number has a number or a count word. "ZERO/point" and "Double Tap" are names."""
+    """Whether text that may hold no number has a number or a count word. "ZERO/point" and "Double tap" are names."""
     text = _blank(_ability_names(), text)
     return next(_tokenize(text), None) is not None or bool(_count_words(text))
 
