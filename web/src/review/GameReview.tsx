@@ -193,10 +193,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const markedRegion = marked && isMapView(marked.view) ? marked.view.region : null;
   const drawingLayer = useCallback<MapLayer>(view => (
     <>
-      <StableCoachDrawings view={view} editor={editor} surface={drawingSurface} />
+      <StableCoachDrawings view={view} editor={editor} mapName={detail.game.map} surface={drawingSurface} />
       {markedRegion && <HighlightBox region={markedRegion} view={view} />}
     </>
-  ), [editor, markedRegion]);
+  ), [editor, markedRegion, detail.game.map]);
   const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
   const [snapshot, setSnapshot] = useState<SnapshotStep>({ step: "idle" });
   // The camera's step as last drawn, so a note that is saving is never closed.
