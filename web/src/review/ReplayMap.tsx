@@ -70,7 +70,8 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   ].filter((line): line is string => Boolean(line));
   const explanations = [
     casts.kept && "Small icons: where a Toxic Screen was sent out from, kept for the round whether or not it is still up.",
-    casts.aimed && "Green arrows estimate the way a Toxic Screen was cast, not how far it reached.",
+    casts.aimed && "Green arrows: the way a Toxic Screen was cast, drawn to the farthest it can reach (60 m). "
+      + "It may have been sent shorter; where the wall ended is not in the data.",
     casts.afar && "Dashed tags: utility placed away from the player, from afar or at a spot they aimed at, such as "
       + "Astra's stars, Brimstone's smokes or a Trapwire. Where it was placed is not in the data.",
   ].filter((note): note is string => Boolean(note));

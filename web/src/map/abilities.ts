@@ -95,6 +95,14 @@ export function abilitiesWithoutRecord(agent: string | null, recordedIds: readon
 export const isToxicScreen = (id: string) => key(id) === "toxicscreen";
 
 /**
+ * How far a Toxic Screen can reach at most, along the ground from where Viper stood, in game units (centimetres): 60
+ * metres, 30 emitters 2 metres apart (VALORANT Fandom wiki, Toxic Screen stats; the 30 emitters are counted in game, and
+ * no patch has changed the length). It burns through walls, so nothing on the map shortens it. A screen can be sent
+ * shorter, so this is the most it could reach, never where the wall ended.
+ */
+export const TOXIC_SCREEN_MAX_REACH = 6000;
+
+/**
  * Utility a player places from afar, from a map view or Astra's Astral Form, instead of throwing it from where they
  * stand. The feed records only where the player stood, which says nothing of where it acted: Astra's stars sit
  * anywhere on the map and are turned into a smoke, a pulse or a pull later, often from across the map.
