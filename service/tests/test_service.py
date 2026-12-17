@@ -2185,7 +2185,7 @@ def test_picking_up_and_dropping_the_spike_are_spike_actions(starter):
         [
             item_moved(13, picked),
             item_moved(14, dropped),
-            item_moved(15, picked, "wren", "Spike"),
+            item_moved(15, picked, "wren"),
             # Any other item is not the spike.
             item_moved(16, picked, "kite", "operator"),
             item_moved(17, dropped, "kite", "operator"),
@@ -2197,6 +2197,21 @@ def test_picking_up_and_dropping_the_spike_are_spike_actions(starter):
         (dropped, "kite", {"x": 14, "y": 45}),
         (picked, "wren", {"x": 15, "y": 45}),
     ]
+
+
+def test_a_spike_action_without_its_own_place_uses_the_one_in_the_teams_report(starter):
+    drop = item_moved(14, "player-dropped-item")
+    drop["events"][0] |= {
+        "actor": {"type": "player", "id": "kite"},
+        "seriesState": {
+            "games": [
+                {"id": "ascent", "teams": [{"id": "blue", "players": [{"id": "kite", "position": {"x": 7, "y": 8}}]}]}
+            ]
+        },
+    }
+    replay = insert_round_updates(starter, "player-completed-plantBomb", [drop])
+    dropped = next(event for event in replay["events"] if event["kind"] == "spike")
+    assert dropped["actor_position"] == {"x": 7, "y": 8}
 
 
 def test_undoing_a_spike_pickup_or_drop_takes_it_back(starter):
