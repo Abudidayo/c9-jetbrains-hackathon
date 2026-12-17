@@ -87,10 +87,12 @@ type DrawingSurfaceProps = {
   editor: DrawingEditor;
   view: MapProjection;
   surface: RefObject<SVGRectElement | null>;
+  /** The erase area a drawing is dragged onto to delete it. */
+  eraseArea: RefObject<HTMLElement | null>;
 };
 
-export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
-  const { drawings, tool, enabled, colour, size, markerLabel } = editor;
+export function CoachDrawings({ editor, view, surface, eraseArea }: DrawingSurfaceProps) {
+  const { drawings, tool, enabled, colour, size, markerLabel, setCarry } = editor;
   const gesture = useRef<Gesture | null>(null);
   const plates = useRef(new WeakMap<Drawing, HTMLElement>());
   const [preview, setPreview] = useState<{ before: Drawing[]; drawings: Drawing[]; tool: Tool }>();
@@ -158,6 +160,12 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
 
   function remainingDrawings({ before, erased }: Gesture & { kind: "erase" }) {
     return erased.size ? before.filter((_, index) => !erased.has(index)) : before;
+  }
+
+  // Whether the pointer is over the erase area, which is only on screen while a drawing is carried.
+  function overEraseArea({ clientX, clientY }: PointerEvent<SVGGElement>) {
+    const area = eraseArea.current?.getBoundingClientRect();
+    return Boolean(area && clientX >= area.left && clientX <= area.right && clientY >= area.top && clientY <= area.bottom);
   }
 
   function pointerDown(event: PointerEvent<SVGGElement>) {
@@ -261,21 +269,35 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId || active.tool !== tool) return;
     const next = gesturePoint(active, event);
-    if (next) setPreview({ before: active.before, tool, drawings: update(active, next) });
+    if (!next) return;
+    const moved = update(active, next);
+    setPreview({ before: active.before, tool, drawings: moved });
+    // The area shows once the drawing has been picked up, not for a click on it.
+    if (active.kind === "edit") {
+      setCarry(distance(next, active.start) === 0 ? null : { id: active.before[active.index].id, over: overEraseArea(event) });
+    }
   }
 
   function cancel(event: PointerEvent<SVGGElement>) {
     if (gesture.current?.pointerId !== event.pointerId) return;
     gesture.current = null;
     setPreview(undefined);
+    setCarry(null);
   }
 
   function pointerUp(event: PointerEvent<SVGGElement>) {
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId) return;
     const next = gesturePoint(active, event);
+    const dropped = active.kind === "edit" && distance(next ?? active.start, active.start) > 0 && overEraseArea(event);
     cancel(event);
     if (!next || active.tool !== tool) return;
+    if (dropped) {
+      // Dropped on the erase area: the drawing goes, as a change Undo can bring back.
+      const erased = active.before[active.index];
+      editor.eraseCarried(active.before.filter(drawing => drawing !== erased), active.before, erased);
+      return;
+    }
     const result = update(active, next);
     // Judge a new shape by what will be drawn, since an arrow started by an edge is moved back from it.
     if (active.kind === "add" && !isLabel(active.drawing) && active.drawing.kind !== "Pen") {
@@ -293,8 +315,10 @@ export function CoachDrawings({ editor, view, surface }: DrawingSurfaceProps) {
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
       onPointerCancel={cancel} onLostPointerCapture={cancel}>
       {visible.map(drawing => (
-        <DrawingMark key={drawing.id} drawing={drawing} project={project} unit={unit}
-          plateRef={(plate) => { if (plate) plates.current.set(drawing, plate); }} />
+        <g key={drawing.id} opacity={editor.carry?.over && drawing.id === editor.carry.id ? .35 : undefined}>
+          <DrawingMark drawing={drawing} project={project} unit={unit}
+            plateRef={(plate) => { if (plate) plates.current.set(drawing, plate); }} />
+        </g>
       ))}
       <rect ref={surface} className="draw-surface" aria-label="Drawing area" role="group" tabIndex={enabled ? 0 : undefined}
         width={MAP_SIZE} height={MAP_SIZE} fill="transparent" data-tool={tool} data-active={enabled && tool !== "Move"} />
