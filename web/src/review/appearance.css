@@ -98,6 +98,8 @@
 .appearance-key { padding-top: 10px; border-top: 1px solid var(--color-border); }
 .appearance-key:has(ul:empty) { display: none; }
 .appearance-key h3 { margin: 0 0 6px; color: var(--color-muted); font: 600 12px var(--font-display); letter-spacing: .12em; text-transform: uppercase; }
+.appearance-key li { display: flex; align-items: center; gap: 8px; }
+.map-key-sample { flex: none; width: 20px; height: 20px; }
 .appearance-key ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; color: var(--color-muted); font-size: 12px; line-height: 1.35; }
 
 /* The lines above the map and a player's details keep clear of the button. */

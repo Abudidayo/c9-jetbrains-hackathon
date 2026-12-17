@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getGameUtility } from "../../api/client";
 import type { components } from "../../api/schema";
 import type { ApiResult } from "../../api/useApi";
+import { sideWord } from "../roundHalves";
 
 export type UtilityStats = components["schemas"]["UtilityStats"];
 export type UtilityAbility = components["schemas"]["UtilityAbility"];
@@ -10,6 +11,23 @@ export type AbilityUse = components["schemas"]["AbilityUse"];
 export type PlaceUsage = components["schemas"]["PlaceUsage"];
 export type Side = NonNullable<UtilityStats["filters"]["side"]>;
 export type Part = NonNullable<UtilityStats["filters"]["part"]>;
+type Round = components["schemas"]["Round"];
+
+/**
+ * The side a team played first in the game: its side in the first round that recorded one. Undefined when no round did.
+ * The Utility tab always shows one side, and opens on this one.
+ */
+export function firstSide(rounds: Round[] | null | undefined, teamId: string | undefined): Side | undefined {
+  for (const round of [...(rounds ?? [])].sort((a, b) => a.number - b.number)) {
+    const word = sideWord(round.teams.find((team) => team.team_id === teamId)?.side);
+    if (word) return word === "attack" ? "attacker" : "defender";
+  }
+  return undefined;
+}
+
+/** The side the Utility tab shows: the coach's pick, else the side the team shown played first, else attack. */
+export const utilitySide = (picked: Side | null | undefined, rounds: Round[] | null | undefined, teamId: string | undefined): Side =>
+  picked ?? firstSide(rounds, teamId) ?? "attacker";
 
 /** A player on one agent: the service counts a player who changed agent as two. */
 export interface PlayerChoice {
@@ -27,8 +45,9 @@ export const placeOfUse = (use: Pick<AbilityUse, "place" | "place_status">) =>
  * player, ability, filters and kept place, and the same numbers without counting them again.
  */
 export interface UtilityState {
-  side: Side | null;
-  setSide: (side: Side | null) => void;
+  /** The one side every Utility view is for: attack or defense, never both. */
+  side: Side;
+  setSide: (side: Side) => void;
   part: Part | null;
   setPart: (part: Part | null) => void;
   teamId: string | undefined;
@@ -66,8 +85,8 @@ const failure = "The ability uses could not be loaded.";
  * Asks the service for each side and part the coach picks, once the tab is opened, and keeps every answer for this
  * game. Leaving before an answer arrives drops the request; coming back asks again, also after an error.
  */
-function useUtilityStats(gameId: string, wanted: boolean, side: Side | null, part: Part | null) {
-  const key = `${gameId}|${side ?? ""}|${part ?? ""}`;
+function useUtilityStats(gameId: string, wanted: boolean, side: Side, part: Part | null) {
+  const key = `${gameId}|${side}|${part ?? ""}`;
   const [kept, setKept] = useState<{
     gameId: string; results: Map<string, ApiResult<UtilityStats>>; last?: UtilityStats;
   }>(() => ({ gameId, results: new Map() }));
@@ -100,14 +119,20 @@ function useUtilityStats(gameId: string, wanted: boolean, side: Side | null, par
   return { stats, shown, stale: !stats.data && shown !== null };
 }
 
-export function useUtilityState(gameId: string, active: boolean): UtilityState {
-  const [side, setSide] = useState<Side | null>(null);
+/**
+ * `rounds` and `firstTeamId` (the team the tab opens on) say which side to open on: the side the team shown played
+ * first. A side the coach picks is kept for every team.
+ */
+export function useUtilityState(gameId: string, active: boolean, rounds: Round[] | null | undefined,
+  firstTeamId: string | undefined): UtilityState {
+  const [pickedSide, setSide] = useState<Side>();
   const [part, setPart] = useState<Part | null>(null);
   const [teamId, setTeam] = useState<string>();
   const [player, setChosenPlayer] = useState<PlayerChoice>();
   const [abilityId, setAbility] = useState<string>();
   const [keptPlace, setKeptPlace] = useState<string>();
   const [pointedPlace, setPointedPlace] = useState<string>();
+  const side = utilitySide(pickedSide, rounds, teamId ?? firstTeamId);
   const { stats, shown, stale } = useUtilityStats(gameId, active, side, part);
 
   // A new choice above starts the choices below it afresh, and a kept place belongs to one ability.
@@ -133,7 +158,8 @@ export function useUtilityState(gameId: string, active: boolean): UtilityState {
   }
 
   function restore(choice: UtilityChoice) {
-    setSide(choice.side);
+    // A snapshot from before the tab dropped its both-sides choice has no side: it opens on the team's first side.
+    setSide(choice.side ?? undefined);
     setPart(choice.part);
     setTeam(choice.team_id ?? undefined);
     setChosenPlayer(choice.player_id ? { playerId: choice.player_id, agent: choice.agent } : undefined);

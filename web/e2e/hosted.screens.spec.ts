@@ -38,6 +38,8 @@ const screens: [string, (page: Page) => Promise<void>][] = [
   ["Utility", async (page) => {
     await openTab(page, "Utility");
     await page.waitForLoadState("networkidle");
+    // One side at a time: Attack or Defense, never both.
+    await expect(page.getByRole("group", { name: "Side" }).getByRole("button")).toHaveText(["Attack", "Defense"]);
   }],
   ["Stats - Duels", async (page) => {
     await openTab(page, "Stats");

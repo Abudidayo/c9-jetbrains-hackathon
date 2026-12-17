@@ -2,6 +2,7 @@ import { useContext, useMemo } from "react";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { components } from "../api/schema";
 import { getMapByName, MapView } from "../map";
+import { keyList, keySamples } from "../map/keySamples";
 import type { BoardBox, MapKeySlot, MapLayer } from "../map";
 import { AppearanceContext } from "../map/appearance";
 import type { Movement } from "../map/movement";
@@ -56,6 +57,8 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     const drawn = (data?.events ?? []).filter((event): event is Cast =>
       event.kind === "cast" && event.time_recorded && Boolean(event.cast_position));
     return {
+      // A death is on the map while the round has a kill or a player recorded dead.
+      died: Boolean(data?.events?.some(event => event.kind === "kill") || data?.players?.some(player => player.alive === false)),
       any: drawn.length > 0,
       kept: data !== null && screenDeploys(data).size > 0,
       aimed: drawn.some(cast => isToxicScreen(cast.ability_id) && cast.cast_direction),
@@ -74,12 +77,31 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     casts.afar && "Dashed tags: utility placed away from the player, from afar or at a spot they aimed at, such as "
       + "Astra's stars, Brimstone's smokes or a Trapwire. Where it was placed is not in the data.",
   ].filter((note): note is string => Boolean(note));
+  // The Map key in the Appearance menu: a drawing of each mark this round shows and a few words, so only the kinds of
+  // mark on the map are listed. What needs more words is in the hover title.
+  const keyEntries = keyList([
+    { id: "coach", sample: keySamples.team("coach"), label: teamName(game.teams.find(team => team.id === blueTeamId)),
+      title: "Your team" },
+    { id: "opponent", sample: keySamples.team("opponent"), label: teamName(game.teams.find(team => team.id !== blueTeamId)),
+      title: "The other team" },
+    casts.died && { id: "death", sample: keySamples.death, label: "Death" },
+    casts.any && { id: "cast", sample: keySamples.tag(false), label: "Cast from here, not landing",
+      title: "A tag marks where the player cast the ability, not where it landed." },
+    casts.afar && { id: "afar", sample: keySamples.tag(true), label: "Placed from afar, spot unknown",
+      title: "Utility placed away from the player, from afar or at a spot they aimed at, such as Astra's stars, "
+        + "Brimstone's smokes or a Trapwire. Where it was placed is not in the data." },
+    casts.kept && { id: "kept", sample: keySamples.sentFrom, label: "Toxic Screen sent from here",
+      title: "Where a Toxic Screen was sent out from, kept for the round whether or not it is still up." },
+    casts.aimed && { id: "aimed", sample: keySamples.aim, label: "Estimated cast direction",
+      title: "Estimates the way a Toxic Screen was cast, not how far it reached." },
+  ]);
   return (
     <div className="review-map-content">
       {map && <MapView mapName={game.map} frame={shown} hasSamples={Boolean(data?.players?.length)}
         coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide} region={region}
         notices={showPlayers && !keySlot && <span className="review-map-key">{key.join(" ")}</span>}
-        explanations={showPlayers ? keySlot ? [...key, ...explanations] : explanations : undefined} keySlot={keySlot}
+        explanations={showPlayers && !keySlot ? explanations : undefined} keySlot={keySlot}
+        keyEntries={showPlayers ? keyEntries : undefined}
         belowPlayers={(view, icons) => showPlayers && data && frameAt && blueTeamId && (
           <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
             view={view} icons={icons} />

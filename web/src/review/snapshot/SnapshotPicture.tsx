@@ -32,7 +32,7 @@ import type { StatsState } from "../stats/useStatsState";
 import type { TeamColours } from "../useCoachTeam";
 import { UtilityMap } from "../utility/UtilityMap";
 import { UtilityChoice as UtilityChoicePanel, UtilityPlaces } from "../utility/UtilityPanel";
-import { placeKey, placeOfUse, type UtilityState, type UtilityStats } from "../utility/useUtilityState";
+import { placeKey, placeOfUse, utilitySide, type Side, type UtilityState, type UtilityStats } from "../utility/useUtilityState";
 import {
   filtersText, placeCountLabel, placeLabel, playerName as utilityPlayerName, plural, usedText, utilityNotes,
 } from "../utility/utilityText";
@@ -173,9 +173,9 @@ function StatsPicture({ view, game }: { view: Extract<SnapshotView, { kind: "sta
 }
 
 /** The Utility tab as a snapshot saved it, read-only: its choices, and the answer for its side and part. */
-function readOnlyUtility(choice: UtilityChoice, data: UtilityStats): UtilityState {
+function readOnlyUtility(choice: UtilityChoice, side: Side, data: UtilityStats): UtilityState {
   return {
-    side: choice.side, setSide: noop, part: choice.part, setPart: noop,
+    side, setSide: noop, part: choice.part, setPart: noop,
     teamId: choice.team_id ?? undefined, setTeamId: noop,
     player: choice.player_id ? { playerId: choice.player_id, agent: choice.agent } : undefined, setPlayer: noop,
     abilityId: choice.ability_id ?? undefined, setAbilityId: noop, keepChoices: noop,
@@ -187,12 +187,14 @@ function readOnlyUtility(choice: UtilityChoice, data: UtilityStats): UtilityStat
 /** The ability uses a Utility snapshot was taken from, and what the Utility tab shows for its choices. */
 function useUtilityPicture(choice: UtilityChoice, game: PictureGame) {
   const { detail } = game;
-  const { side, part } = choice;
+  const { part } = choice;
   const gameId = detail.game.id;
-  const answer = usePictureData(game.cache, `utility|${gameId}|${side ?? ""}|${part ?? ""}`, () => getGameUtility(gameId, { side, part }));
   const coachTeam = detail.game.teams.find((team) => team.id === game.coachTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== game.coachTeamId);
-  const state = answer.data ? readOnlyUtility(choice, answer.data) : null;
+  // A snapshot from before the tab dropped its both-sides choice has no side: it is drawn on the team's first side.
+  const side = utilitySide(choice.side, detail.rounds, choice.team_id ?? opponentTeam?.id ?? coachTeam?.id);
+  const answer = usePictureData(game.cache, `utility|${gameId}|${side}|${part ?? ""}`, () => getGameUtility(gameId, { side, part }));
+  const state = answer.data ? readOnlyUtility(choice, side, answer.data) : null;
   const shown = state && answer.data ? utilityView(answer.data, state, opponentTeam?.id ?? coachTeam?.id) : null;
   // A player or ability no longer in the record is said, never swapped for another one.
   const gone = Boolean(shown && (shown.playerNotFound || shown.abilityNotFound || (choice.ability_id && !shown.ability)));
