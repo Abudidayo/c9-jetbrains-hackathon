@@ -476,10 +476,9 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3d).
   that agent with it, so the games add up to the total. An ability no game shows is not known. A date or a map in the
   sentence is the one of every game counted.
 
-## D-046 Which abilities a team uses together, and in what order - Proposed
+## D-046 Which abilities a team uses together, and in what order - Accepted
 
-Proposed on 2026-12-17 (C9-39, part 3d). Jessica chose the 5 seconds that day, and confirms the rest before the pull
-request merges.
+Decided by Jessica on 2026-12-17 (C9-39, part 3d).
 
 - **Together:** `ability_order` counts pairs of two different abilities that one team used within 5 seconds of each
   other, from one use to the next. The question can ask for another whole number of seconds, from 1 to 30. A pair can be
