@@ -14,11 +14,18 @@ from ..agents import name_key
 from ..duels import names_a_player
 from ..models import AbilityUse, Observation, RoundRef
 from ..round_parts import RoundPart
-from ..teams import nonblank_text
 from ..utility import GameEvidence
-from .ability_count import AgentAbility, has_recorded_ability, known_agent, possible_uses, recorded_abilities
+from .ability_count import (
+    UNKNOWN_PLAYER,
+    AgentAbility,
+    has_recorded_ability,
+    known_agent,
+    possible_uses,
+    recorded_abilities,
+    recorded_names,
+)
 from .find import exclude
-from .results import CountResult, CountRow, DuelCountPlayer, RoundMention, Sample
+from .results import CountResult, CountRow, DuelCountPlayer, ExcludedRound, RoundMention, Sample
 
 
 class PairAbility(Observation):
@@ -37,6 +44,8 @@ class AbilityPairRow(CountRow):
 class AbilityOrderCount(CountResult):
     part: RoundPart | None = Field(description="The whole round is counted.")
     within_seconds: int
+    # The rounds where a pair or an order that has no row may have been used all the same, with what the records lack.
+    unlisted: list[ExcludedRound]
     rule: str
     game_players: list[DuelCountPlayer]
     team_names: list[str]
@@ -83,11 +92,12 @@ def _groups(
 ):
     members: dict[tuple[str, Group], set[str]] = defaultdict(set)
     subjects: dict[Group, str] = {}
+    player_names = recorded_names(roster)
     for player in roster:
         check_time()
         group = player.team_id, player.agent, None if player.agent else player.player_id
         members[player.game_id, group].add(player.player_id)
-        subjects.setdefault(group, player.agent or nonblank_text(player.player_name) or player.player_id)
+        subjects[group] = player.agent or player_names.get(player.player_id, UNKNOWN_PLAYER)
 
     names: dict[AgentAbility, str | None] = {}
     by_game: dict[str, dict[Group, GroupRounds]] = defaultdict(dict)
@@ -118,15 +128,15 @@ def _groups(
             rounds.possible[item, use.round_number].append((use, reason))
             if theirs:
                 names.setdefault((*group, item), ability_name(agent, use.ability_id))
-            elif not item and not names_a_player(use.player_id):
-                # A blank caster and ability ID can only name an anonymous half of the pair.
+            elif not item:
+                # With no known caster or ability, a use can only be an anonymous half of a pair.
                 anonymous = team, None, None
                 unknown = by_game[game_id].setdefault(anonymous, GroupRounds())
                 casts = unknown.possible["", use.round_number]
                 if not any(cast is use for cast, _ in casts):
                     casts.append((use, reason))
                 unknown.played.update(ref.round_number for ref in refs.get(game_id, ()))
-                subjects.setdefault(anonymous, "Unknown player")
+                subjects.setdefault(anonymous, UNKNOWN_PLAYER)
                 names.setdefault((*anonymous, ""), None)
     return by_game, names, subjects
 
@@ -223,6 +233,36 @@ def _count_pair(
     return rows
 
 
+def _rounds_lacking(
+    refs: dict[str, list[RoundRef]],
+    groups: dict[str, dict[Group, GroupRounds]],
+    subjects: dict[Group, str],
+    asked: list[AgentAbility] | None,
+    check_time: Callable[[], None],
+) -> dict[RoundRef, str]:
+    """The rounds where a player's missing records may hide a pair, of an ability asked about when there is one. The
+    records may never show the ability they miss, and then no row can say so."""
+    lacking: dict[RoundRef, str] = {}
+    for game_id, here in groups.items():
+        for ref in refs[game_id]:
+            check_time()
+            number = ref.round_number
+            missing = {
+                group: NO_INVENTORY if number in rounds.played else NOT_RECORDED
+                for group, rounds in here.items()
+                if number not in rounds.played or number in rounds.without_inventory
+            }
+            may_pair = asked is None or any(
+                key[:3] in missing or here[key[:3]].uses(key[-1], number, wildcard=True)
+                for key in asked
+                if key[:3] in here
+            )
+            if missing and may_pair:
+                group, why = next(iter(missing.items()))
+                lacking[ref] = f"{subjects[group]}: {why}"
+    return lacking
+
+
 def pair_rows(
     sample: Sample,
     games: dict[str, GameEvidence],
@@ -234,7 +274,7 @@ def pair_rows(
     part: RoundPart | None,
     unread: bool,
     check_time: Callable[[], None],
-) -> Callable[[list[str], Sample], list[CountRow]]:
+) -> tuple[Callable[[list[str], Sample], list[CountRow]], list[ExcludedRound]]:
     refs: dict[str, list[RoundRef]] = defaultdict(list)
     for ref in sample.rounds:
         refs[ref.game_id].append(ref)
@@ -246,6 +286,7 @@ def pair_rows(
             names.setdefault(key, ability_name(key[1], key[-1]))
 
     wanted = {name_key(selector) for selector in (ability, with_ability) if selector is not None}
+    eligible: list[AgentAbility] = []
     for selector in (ability, with_ability):
         if selector is None:
             continue
@@ -292,6 +333,16 @@ def pair_rows(
     if with_ability is not None and roster and not kept and not unread:
         raise ValueError(f"No game here has both {ability!r} and {with_ability!r} on the team this would count.")
 
+    # Every pair of the two abilities asked for has a row.
+    unlisted: dict[RoundRef, str] = {}
+    if with_ability is None:
+        unlisted = _rounds_lacking(refs, groups, subjects, None if ability is None else eligible, check_time)
+    for key, by_game in results.items():
+        if key not in kept:
+            for row in by_game.values():
+                for ref, reason in row.left_out.items():
+                    unlisted.setdefault(ref, reason)
+
     def rows_for(game_ids: list[str], scope: Sample) -> list[CountRow]:
         rows = []
         for order, a, b in results:
@@ -310,7 +361,10 @@ def pair_rows(
             label = team_labels[a[0]]
             row = AbilityPairRow(
                 label=f"{label}, {phrase}",
-                names=[label, phrase] if names[a] and names[b] else [],
+                # A player with no recorded name has nothing a claim can call them: the ID is never said.
+                names=[label, phrase]
+                if all(names[key] and subjects[key[:3]] != UNKNOWN_PLAYER for key in (a, b))
+                else [],
                 count=len(counted) if over.round_count else None,
                 out_of=over.round_count,
                 rounds=[
@@ -330,4 +384,4 @@ def pair_rows(
             rows.append(((-len(counted), label, pair_names, order, phrase), row))
         return [row for _, row in sorted(rows, key=lambda item: item[0])]
 
-    return rows_for
+    return rows_for, [exclude(ref, unlisted[ref]) for ref in sample.rounds if ref in unlisted]

@@ -21,7 +21,15 @@ from ..round_parts import RoundPart, round_part
 from ..teams import nonblank_text
 from ..utility import PLACE_RULE, collect_utility_evidence, seconds_since, shown
 from ..utility import RULE as UTILITY_RULE
-from .ability_count import AbilityCount, AbilityScope, has_recorded_ability, known_agent, recorded_abilities, rows_of
+from .ability_count import (
+    AbilityCount,
+    AbilityScope,
+    has_recorded_ability,
+    known_agent,
+    recorded_abilities,
+    recorded_names,
+    rows_of,
+)
 from .ability_order import AbilityOrderCount, pair_rows
 from .find import FindTools, exclude, game_label, round_ref, team_name
 from .results import (
@@ -644,6 +652,7 @@ class CountTools:
 
         scope = AbilityScope(area, facing, split_by, part, ability)
         recorded = recorded_abilities(evidence.values())
+        player_names = recorded_names(roster)
         kept = defaultdict(set)
 
         def rows_for(game_ids: list[str], sample: Sample) -> list[CountRow]:
@@ -651,6 +660,7 @@ class CountTools:
                 sample,
                 evidence,
                 [member for member in roster if member.game_id in game_ids],
+                player_names,
                 player_id,
                 ability_agents,
                 recorded,
@@ -727,7 +737,7 @@ class CountTools:
         team_labels = {}
         for entry in selected.values():
             team_labels.setdefault(entry.id, self.find.team_label(entry))
-        rows_for = pair_rows(
+        rows_for, unlisted = pair_rows(
             sample,
             evidence,
             roster,
@@ -765,6 +775,7 @@ class CountTools:
             opens_in="chat",
             part=part,
             within_seconds=within_seconds,
+            unlisted=unlisted,
             rule=(
                 "A round counts when the team used both abilities within the chosen number of seconds. A round "
                 "can count for both orders. The count uses the moment each ability was used, not how long it "

@@ -314,12 +314,51 @@ def test_the_games_of_a_result_add_up_to_its_total_when_one_never_shows_the_abil
         assert total.out_of == sum(row.out_of for row in parts.values())
 
 
-def test_a_blank_player_name_falls_back_to_the_player_id():
+def test_a_player_with_no_recorded_name_is_never_called_by_their_id():
     detail, data = sample_source().read_game(GAME_ID)
     blank = {number: _edit(d, samples=lambda s: s.model_copy(update={"name": " "})) for number, d in data.items()}
     runner = variant_runner(detail, blank)
     (row,) = runner.run("ability_use", round_set=find_rounds(runner).name, player="kite", ability="Cloudburst").rows
-    assert row.names == ["kite", "Cloudburst"]
+    assert (row.label, row.subject, row.names) == ("Unknown player, Cloudburst", "Unknown player", [])
+    assert (row.player_id, row.count, row.out_of) == ("kite", 1, 2)
+
+
+def test_a_player_named_in_one_game_keeps_that_name_in_the_others():
+    runner = _two_games("kite", "Jett")
+    first, data = runner.source.read_game(GAME_ID)
+    second, other_data = runner.source.read_game(SECOND)
+    unnamed = {
+        number: _edit(d, samples=lambda s: s.model_copy(update={"name": None})) for number, d in other_data.items()
+    }
+    runner = ToolRunner(
+        CatalogGameSource(
+            Catalog(runner.source.entries, []),
+            lambda entry: (first, data) if entry.game.id == GAME_ID else (second, unnamed),
+        ),
+        GAME_ID,
+        "blue",
+    )
+    result = runner.run("ability_use", round_set=find_rounds(runner).name, player="kite", ability="Cloudburst")
+    rows = [*result.rows, *(row for split in result.by_game for row in split.rows)]
+    assert [row.names for row in rows] == [["Kite", "Cloudburst"]] * 3
+
+
+@pytest.mark.parametrize("ability", ["cloudburst", " "])
+def test_a_use_by_a_player_on_neither_team_may_be_anyones(ability):
+    detail, data = sample_source().read_game(GAME_ID)
+    used = next(event for event in data[1].timeline(GAME_ID).events if isinstance(event, Cast))
+    at = data[2].started_at + (used.at - data[1].started_at)
+    cast = used.model_copy(update={"player_id": "stranger", "ability_id": ability, "at": at})
+
+    def add_stranger(timeline):
+        return timeline.model_copy(update={"events": [*timeline.events, cast]})
+
+    runner = variant_runner(detail, {**data, 2: EditedRound(data[2], add_stranger)})
+    (row,) = runner.run("ability_use", round_set=find_rounds(runner).name, ability="Cloudburst").rows
+    assert (row.count, row.out_of) == (1, 1)
+    assert [(ref.round_number, ref.reason) for ref in row.left_out] == [
+        (2, "a use of this ability names a player on neither team")
+    ]
 
 
 def test_a_use_with_no_player_counts_against_its_own_team_only():

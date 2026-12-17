@@ -18,6 +18,8 @@ from ..utility import GameEvidence, PlayerKey, count_utility, usual_time
 from .find import exclude
 from .results import CountResult, CountRow, DuelCountPlayer, ExcludedRound, RoundMention, Sample
 
+UNKNOWN_PLAYER = "Unknown player"
+
 
 class CastMention(RoundMention):
     seconds_after_buy_phase: float | None = Field(description="The round did not record when the barriers dropped.")
@@ -93,6 +95,15 @@ def normalized(evidence: GameEvidence) -> GameEvidence:
     )
 
 
+def recorded_names(players: Iterable[DuelCountPlayer]) -> dict[str, str]:
+    """Each player's name by ID, from the first game that has one."""
+    names: dict[str, str] = {}
+    for player in players:
+        if name := nonblank_text(player.player_name):
+            names.setdefault(player.player_id, name)
+    return names
+
+
 def known_agent(recorded: str | None) -> str | None:
     """The agent's name, or None when the records give none or a blank one."""
     return (agent_name(recorded) or None) if recorded else None
@@ -143,6 +154,10 @@ def possible_uses(
             if left_out is None and use.team_id != team_id:
                 continue
             reason = "a use of this ability does not say who used it"
+            theirs = agent in dict(catalog_ability(use.ability_id))
+        elif left_out == "unknown_team":
+            # The player it names is in neither team's records, so the ID itself may be wrong.
+            reason = "a use of this ability names a player on neither team"
             theirs = agent in dict(catalog_ability(use.ability_id))
         elif left_out == "ambiguous_team" and use.player_id in players:
             reason = "the records put a player who used this ability on more than one team"
@@ -229,6 +244,7 @@ def rows_of(
     sample: Sample,
     games: dict[str, GameEvidence],
     players: list[DuelCountPlayer],
+    player_names: dict[str, str],
     player_id: str | None,
     ability_agents: dict[str, str],
     recorded: set[AgentAbility],
@@ -246,12 +262,8 @@ def rows_of(
     rows = []
     for (team_id, agent, individual), members in groups.items():
         check_time()
-        subject = (
-            agent
-            if individual is None
-            else next((name for member in members if (name := nonblank_text(member.player_name))), individual)
-        )
-        assert subject is not None
+        said = agent if individual is None else player_names.get(individual)
+        subject = said or UNKNOWN_PLAYER
         in_games = defaultdict(set)
         for member in members:
             in_games[member.game_id].add(member.player_id)
@@ -290,8 +302,7 @@ def rows_of(
             names.setdefault(name_key(name), name)
 
         # The uses that may be this row's though the records don't say so, by ability, with the reason. A use with no
-        # ability ID, under "", may be of any ability. One by a named player on no known team is not this row's: the
-        # player it names is not one of the row's.
+        # ability ID, under "", may be of any ability.
         uncertain: dict[str, list[tuple[str, SeenCast]]] = defaultdict(list)
         for game_id, (evidence, keys) in records.items():
             for key, use, reason, theirs in possible_uses(
@@ -366,7 +377,8 @@ def rows_of(
                 rows.append(
                     AbilityRow(
                         label=f"{subject}, {name or 'an unnamed ability'}{place_label}",
-                        names=[subject, name, *(place for place in (area, facing) if place)] if name else [],
+                        # A player with no recorded name has nothing a claim can call them: the ID is never said.
+                        names=[said, name, *(place for place in (area, facing) if place)] if said and name else [],
                         count=len(first) if over.round_count else None,
                         out_of=over.round_count,
                         rounds=[

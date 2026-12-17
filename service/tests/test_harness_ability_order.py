@@ -328,11 +328,93 @@ def test_the_player_name_is_used_when_the_agent_is_missing():
     assert row.first.agent is None and row.first.player_id == "kite"
 
 
-def test_missing_inventory_by_itself_never_adds_a_row():
+def without_agent_or_name(players):
+    return [p.model_copy(update={"agent": None, "name": " "}) if p.player_id == "kite" else p for p in players]
+
+
+def test_a_player_with_no_recorded_name_or_agent_is_never_called_by_their_id():
     detail, data = drill()
-    data[1] = edited_casts(replace(data[1], reported_inventory={"fern"}), [("kite", "cloudburst", 4)])
+    data = {
+        number: edited_casts(
+            replace(game, reported_inventory={"fern"}) if number == 2 else game,
+            [("kite", "cloudburst", 4), ("kite", "updraft", 5 if number == 1 else 25)],
+            players=without_agent_or_name,
+        )
+        for number, game in data.items()
+    }
+    result = count(variant_runner(detail, data), **PAIR)
+    assert [row.count for row in result.rows] == [1, 1, 0]
+    for row in result.rows:
+        assert row.names == [] and row.label.startswith("Cloud9, Unknown player's ")
+        assert [ref.reason for ref in row.left_out] == [
+            "Unknown player's Cloudburst: the player's ability inventory was not recorded"
+        ]
+
+
+@pytest.mark.parametrize(("ability", "counted"), [("updraft", "Jett's Updraft"), (" ", "")])
+def test_a_use_by_a_player_on_neither_team_may_make_the_pair(ability, counted):
+    detail, data = drill()
+    data[1] = edited_casts(data[1], [("kite", "cloudburst", 5), ("stranger", ability, 8)])
+    data[2] = edited_casts(data[2], [("kite", "updraft", 10)])
+    either = by_order(count(variant_runner(detail, data), **PAIR))["either", "Cloudburst", "Updraft"]
+    assert (either.count, either.out_of) == (0, 1)
+    assert [(ref.round_number, ref.reason) for ref in either.left_out] == [
+        (1, "Jett's Updraft: a use of this ability names a player on neither team")
+    ]
+    if not counted:
+        # With no ability either, the use is an unnamed half of a pair, as one with no caster is.
+        (row, *_) = count(variant_runner(detail, data)).rows
+        assert row.names == [] and "Unknown player's unnamed ability" in row.label
+
+
+def test_missing_inventory_by_itself_never_adds_a_row_but_lists_the_round():
+    detail, data = drill()
+    missing = replace(data[1], reported_inventory={"fern"})
+    data[1] = edited_casts(missing, [("kite", "cloudburst", 4)])
     data[2] = edited_casts(data[2], [("kite", "updraft", 5)])
-    assert count(variant_runner(detail, data)).rows == []
+    unknown = [(1, "Jett: the player's ability inventory was not recorded")]
+    for filters in ({}, {"ability": "Cloudburst"}, {"ability": "Updraft"}):
+        result = count(variant_runner(detail, data), **filters)
+        assert result.rows == []
+        assert [(ref.round_number, ref.reason) for ref in result.unlisted] == unknown
+    # A row for each order of the two abilities says it, so there is nothing else to list.
+    result = count(variant_runner(detail, data), **PAIR)
+    assert result.unlisted == [] and all([ref.round_number for ref in row.left_out] == [1] for row in result.rows)
+    # With every inventory recorded, no pair means no pair.
+    data[1] = edited_casts(drill()[1][1], [("kite", "cloudburst", 4)])
+    result = count(variant_runner(detail, data))
+    assert (result.rows, result.unlisted) == ([], [])
+
+
+def test_missing_records_of_abilities_no_round_shows_are_listed():
+    detail, data = drill()
+
+    def add_silent_wren(players):
+        return [p.model_copy(update={"abilities": []}) if p.player_id == "wren" else p for p in add_wren(players)]
+
+    for number, inventory in ((1, {"fern", "kite"}), (2, {"fern", "kite", "wren"})):
+        data[number] = edited_casts(
+            replace(data[number], reported_inventory=inventory), [("kite", "cloudburst", 4)], players=add_silent_wren
+        )
+    # Cloudburst was used, so one of Wren's abilities may have made a pair with it.
+    for filters in ({}, {"ability": "Cloudburst"}):
+        result = count(variant_runner(detail, data), **filters)
+        assert result.rows == []
+        assert [(ref.round_number, ref.reason) for ref in result.unlisted] == [
+            (1, "Wren: the player's ability inventory was not recorded")
+        ]
+
+
+def test_a_round_without_the_ability_asked_about_is_not_listed():
+    detail, data = drill()
+    for number, ability in ((1, "cloudburst"), (2, "updraft")):
+        data[number] = edited_casts(
+            replace(data[number], reported_inventory={"fern", "kite"}), [("kite", ability, 4)], players=add_fade
+        )
+    runner = variant_runner(detail, data)
+    # Only Fade's inventory is missing, so a round can hide a pair only of an ability Jett used in it.
+    for ability, listed in (("Cloudburst", [1]), ("Updraft", [2]), (None, [1, 2])):
+        assert [ref.round_number for ref in count(runner, ability=ability).unlisted] == listed
 
 
 def test_two_possible_uses_can_leave_out_a_pair():
