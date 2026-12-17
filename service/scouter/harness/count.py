@@ -676,7 +676,7 @@ class CountTools:
 
         ability_agents = dict(catalog_ability(ability)) if ability is not None else {}
         if ability is not None and not ability_agents and not has_recorded_ability(evidence.values(), ability):
-            raise ValueError(f"No ability matches {ability!r}.")
+            raise ValueError(f"No ability matches {ability!r}. Leave it out, or take a name from agent_abilities.")
 
         scope = AbilityScope(area, facing, split_by, part, ability)
         recorded = recorded_abilities(evidence.values())

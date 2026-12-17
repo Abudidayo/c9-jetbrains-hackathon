@@ -78,6 +78,14 @@ class ToolRunner:
     def results(self) -> tuple[ToolResult, ...]:
         return tuple(self._results)
 
+    @property
+    def remaining_seconds(self) -> float:
+        return max(0.0, self._deadline - self._clock())
+
+    @property
+    def remaining_calls(self) -> int:
+        return MAX_TOOL_CALLS - self._calls
+
     def _check_time(self):
         if self._clock() >= self._deadline:
             raise LimitReached("The question ran out of time.", self.results)
@@ -143,12 +151,19 @@ class ToolRunner:
         left, right = count(first_set, number), count(second_set, number + 1)
         return compare_counts(name, left, right, first_set, second_set, filters)
 
+    def prepare(self, tool_name: str, /, **arguments) -> ToolResult:
+        """Run a step the app takes itself, which the model's call limit doesn't count. The time limit still holds."""
+        return self._run(tool_name, arguments, counted=False)
+
     def run(self, tool_name: str, /, **arguments) -> ToolResult:
+        return self._run(tool_name, arguments, counted=True)
+
+    def _run(self, tool_name: str, arguments: dict, *, counted: bool) -> ToolResult:
         with self._lock:
-            if self._calls >= MAX_TOOL_CALLS:
+            if counted and self._calls >= MAX_TOOL_CALLS:
                 raise LimitReached("The question reached the tool call limit.", self.results)
             self._check_time()
-            self._calls += 1
+            self._calls += counted
             if tool_name not in self._tools:
                 raise ValueError(f"Unknown tool: {tool_name!r}.")
             prefix, tool = self._tools[tool_name]

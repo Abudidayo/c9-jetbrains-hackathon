@@ -710,6 +710,7 @@ class FindTools:
             side=chosen_side,
             buy_level=buy_level,
             pistol=pistol,
+            winner=winner,
             rounds=sample.rounds,
             excluded_rounds=excluded,
             unavailable_games=problems,

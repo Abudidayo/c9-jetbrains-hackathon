@@ -1,0 +1,142 @@
+"""Which rounds a question asks about, and whether a count is about them."""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Self
+
+from ..models import Side
+from .checker import BUY_LEVEL_WORDS, SIDE_WORDS
+from .count import EconomyRow
+from .find import side_label
+from .results import CountRow, RoundSet
+
+# Not "me", as "show me" says nothing about a team.
+WE = re.compile(r"\b(?:we|us|ours?|i|my|mine)\b", re.IGNORECASE)
+THEY = re.compile(r"\b(?:they|them|theirs?)\b", re.IGNORECASE)
+NOT_PISTOL = re.compile(
+    r"\b(?:non[ -]?|(?:not|no|without|except|excluding|besides|outside|apart\s+from)\s+"
+    r"(?:(?:for|on|in)\s+)?(?:the\s+)?)pistols?\b",
+    re.IGNORECASE,
+)
+# "When they're saving", "did they force?". The words have other uses too, as in "force them off the site".
+LOOSE_BUY_WORDS = {
+    "eco": re.compile(r"\bsav(?:e|es|ed|ing)\b", re.IGNORECASE),
+    "half buy": re.compile(r"\bforc(?:e|es|ed|ing)\b", re.IGNORECASE),
+}
+# "The rounds we won", "rounds that Sentinels lost".
+WON_OR_LOST = re.compile(r"\brounds?\s+(\S+(?:\s+\S+){0,3}?)\s+(win|wins|won|lose|loses|lost)\b", re.IGNORECASE)
+NOT = re.compile(r"\b(?:not|never)\b|n['\u2019]t\b", re.IGNORECASE)
+
+
+def sides_in(question: str) -> list[Side]:
+    return [side for side, words in SIDE_WORDS.items() if words.search(question)]
+
+
+def buys_in(question: str, *, loosely: bool = False) -> list[str]:
+    """The buy levels a question names. Loosely is enough to get their rounds ready, not to refuse an answer."""
+    rest = NOT_PISTOL.sub(" ", question)
+    levels = [
+        level
+        for level, words in BUY_LEVEL_WORDS.items()
+        # "The defense pistol" doesn't say "pistol rounds" the way a claim has to, but the coach means them.
+        if words.search(rest)
+        or (level == "pistol" and "pistol" in rest.casefold())
+        or (loosely and level in LOOSE_BUY_WORDS and LOOSE_BUY_WORDS[level].search(rest))
+    ]
+    return [*levels, "non-pistol"] if rest != question else levels
+
+
+def buy_filter(level: str) -> dict[str, object]:
+    """The `find_rounds` argument for a buy level from `buys_in`."""
+    return {"pistol": level == "pistol"} if level in ("pistol", "non-pistol") else {"buy_level": level}
+
+
+def _teams_in(question: str, teams: dict[str, str | None], coach_team_id: str) -> set[str]:
+    """The teams a question is about, by name or as "we" and "they"."""
+    return {
+        team_id
+        for team_id, name in teams.items()
+        if (WE if team_id == coach_team_id else THEY).search(question)
+        or (name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", question, re.IGNORECASE))
+    }
+
+
+def winner_in(question: str, teams: dict[str, str | None], coach_team_id: str) -> str | None:
+    """The team that won the rounds a question names, as in "the rounds we lost"."""
+    if not (named := WON_OR_LOST.search(question)) or len(teams) != 2:
+        return None
+    subject = _teams_in(named[1], teams, coach_team_id)
+    if len(subject) != 1:
+        return None
+    won = named[2].casefold().startswith("w") != bool(NOT.search(named[1]))
+    return next(team_id for team_id in teams if (team_id in subject) == won)
+
+
+@dataclass(frozen=True)
+class AskedRounds:
+    sides: list[Side]
+    buys: list[str]
+    team_ids: set[str]
+    team_names: list[str]
+    winner: str | None
+    winner_name: str | None
+
+    @classmethod
+    def of(cls, question: str, teams: dict[str, str | None], coach_team_id: str) -> Self:
+        team_ids = _teams_in(question, teams, coach_team_id)
+        names = [name for team_id, name in teams.items() if team_id in team_ids and name]
+        winner = winner_in(question, teams, coach_team_id)
+        return cls(sides_in(question), buys_in(question), team_ids, names, winner, teams.get(winner))
+
+    def _fits(self, row: CountRow, rounds: RoundSet, side: Side | None, buy: str | None) -> bool:
+        """Whether one team played this side at this buy level in the counted rounds. Both teams play the same rounds,
+        so "Cloud9 on defense" also fits a count of what Sentinels did in those rounds."""
+        if self.winner and (rounds.winner is None or (rounds.winner == "team") != (rounds.team_id == self.winner)):
+            return False
+        counted = getattr(row, "team_id", None) or rounds.team_id
+        if len(self.team_ids) == 1:
+            teams = self.team_ids
+        else:
+            # "How do we get past them on defense?" can mean either team's side. Without a team, it's the counted one's.
+            teams = {counted, rounds.team_id} if self.team_ids else {counted}
+        return any(
+            side in (None, _side(team, rounds)) and (buy is None or buy in _buys(team, row, rounds)) for team in teams
+        )
+
+    def fits(self, row: CountRow, rounds: RoundSet) -> bool:
+        """Whether a count is about some of the rounds the question names."""
+        return any(self._fits(row, rounds, side, buy) for side in self.sides or [None] for buy in self.buys or [None])
+
+    def not_covered(self, counts: Sequence[tuple[CountRow, RoundSet]]) -> str | None:
+        """Why the counts don't answer for every side and buy level the question names, or for the rounds one team won,
+        so "on ecos" isn't answered with every round."""
+
+        def covered(sides: list, buys: list) -> bool:
+            return any(self._fits(row, rounds, side, buy) for row, rounds in counts for side in sides for buy in buys)
+
+        sides, buys = self.sides or [None], self.buys or [None]
+        if all(covered([side], buys) for side in sides) and all(covered(sides, [buy]) for buy in buys):
+            return None
+        named = " ".join(filter(None, (" and ".join(map(side_label, self.sides)), " and ".join(self.buys))))
+        team = f" for {self.team_names[0]}" if len(self.team_names) == 1 else ""
+        won = f" won by {self.winner_name or 'one team'}" if self.winner else ""
+        return (
+            f"The question is about {named + ' ' if named else ''}rounds{team}{won}, but these rows don't cover them. "
+            "Choose a round set with only those rounds and count again."
+        )
+
+
+def _side(team_id: str | None, rounds: RoundSet) -> Side | None:
+    if rounds.side is None or team_id == rounds.team_id:
+        return rounds.side
+    return "attacker" if rounds.side == "defender" else "defender"
+
+
+def _buys(team_id: str | None, row: CountRow, rounds: RoundSet) -> set[str | None]:
+    buys = {None if rounds.pistol is None else "pistol" if rounds.pistol else "non-pistol"}
+    if team_id == rounds.team_id:
+        buys.add(rounds.buy_level)
+    if isinstance(row, EconomyRow) and row.team_id == team_id:
+        buys.add(row.buy_level)
+    return buys

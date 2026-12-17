@@ -1,0 +1,387 @@
+"""Exercise the entire answer flow without a real model."""
+
+import json
+from pathlib import Path
+
+import pytest
+from scripted_model import ScriptedModel, call
+from test_harness_runner import Clock
+
+from scouter.catalog import sample_catalog
+from scouter.harness import answer as flow
+from scouter.harness.answer import MAX_DRAFTS, MAX_TURNS, answer_question
+from scouter.harness.checker import Problem
+from scouter.harness.model import ModelReply, ModelTimeout, ModelUnavailable, ToolCall
+from scouter.harness.prompt import Asked
+from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, ToolRunner
+from scouter.harness.source import CatalogGameSource
+from scouter.harness.tool_list import ToolList
+
+GAME = "showmatch.1.ascent"
+TEAM_IDS = {"Cloud9": "blue", "Sentinels": "sentinels"}
+# The app's own steps before the model starts: the open game, its coverage, and each team on each side and overall.
+READY = ["find_games", "check_coverage", *["find_rounds"] * 6]
+QUESTIONS = json.loads((Path(__file__).parents[1] / "sample/questions.json").read_text())
+CASES = {case["id"]: case for case in QUESTIONS}
+KILLS = CASES["kills-by-place"]
+COUNT_CALLS = KILLS["expected_calls"]
+GOOD, UNKNOWN = "C1.1", "C9.1"
+GOOD_TEXT = KILLS["expected_answer"]["facts"][0]
+GIVE_UP = call("write_answer", cannot_answer=True)
+
+
+def ask(model, *, question=KILLS["question"], highlighted=(), source=None, game=GAME, **kwargs):
+    return answer_question(
+        Asked(question=question, highlighted=list(highlighted)),
+        model,
+        source if source is not None else CatalogGameSource(sample_catalog()),
+        game,
+        "blue",
+        **kwargs,
+    )
+
+
+def scripted(case):
+    model = ScriptedModel([*case["expected_calls"], *(call("write_answer", **draft) for draft in case["drafts"])])
+    return ask(model, question=case["question"], highlighted=case["highlighted"]), model
+
+
+def with_team_ids(arguments):
+    named = {key: TEAM_IDS[value] if key == "team" else value for key, value in arguments.items()}
+    return {key: with_team_ids(value) if key == "filters" else value for key, value in named.items()}
+
+
+@pytest.mark.parametrize("case", QUESTIONS, ids=[case["id"] for case in QUESTIONS])
+def test_scripted_questions(case):
+    answer, model = scripted(case)
+    expected = case["expected_answer"]
+    assert answer.status == expected["status"]
+    assert [claim.text for claim in answer.claims] == expected["facts"]
+    assert [option.agent for option in answer.options] == expected["option_agents"]
+    assert answer.calls[0].model_dump() == call("find_games", game_id=GAME)
+    calls = [entry.model_dump() for entry in answer.calls]
+    wanted = [call(entry["tool"], **with_team_ids(entry["arguments"])) for entry in case["expected_calls"]]
+    assert calls[len(calls) - len(wanted) :] == wanted
+    assert len(model.turns) == len(case["expected_calls"]) + len(case["drafts"])
+    if answer.status == "not_in_data":
+        assert model.turns == []
+        assert answer.item and answer.ask_instead and answer.ask_instead.endswith("?")
+    else:
+        assert [entry.tool for entry in answer.calls[: len(READY)]] == READY
+
+
+def last_reply(model):
+    message = model.turns[-1].messages[-1]
+    assert message["role"] == "tool"
+    return message["content"]
+
+
+def test_promise_in_an_option_goes_back_with_the_reason():
+    answer, model = scripted(CASES["example-1"])
+    assert "option 3" in last_reply(model) and "wins the fight" in last_reply(model)
+    assert answer.options[2].text == "Fault Line can daze players in its path."
+
+
+def test_answer_about_other_rounds_than_the_question_names_goes_back():
+    case = CASES["defense-eco"]
+    answer, model = scripted(case)
+    assert "The question is about defense eco rounds for Sentinels" in last_reply(model)
+    assert answer.claims[0].counted_over == "Sentinels on defense, buy level eco"
+    # Every draft about the wrong rounds, so the true but unasked count isn't shown either.
+    stubborn = ScriptedModel([case["expected_calls"][0], *[call("write_answer", rows=["C1.1"])] * MAX_DRAFTS])
+    answer = ask(stubborn, question=case["question"])
+    assert (answer.status, answer.claims) == ("no_answer", [])
+
+
+def test_claims_carry_their_rounds_and_what_they_were_counted_over():
+    matchup, _ = scripted(CASES["matchup"])
+    assert [ref.round_number for ref in matchup.claims[0].rounds] == [1, 5, 7, 17, 22]
+    player, _ = scripted(CASES["one-player"])
+    claim = player.claims[0]
+    assert (claim.count, claim.out_of, claim.missing) == (0, 12, {})
+    assert [ref.round_number for ref in claim.rounds] == list(range(1, 13))
+    # The sentence says 5 attack rounds. Only this says that they are the ones the team won.
+    won, _ = scripted(CASES["won-rounds"])
+    assert won.claims[0].counted_over == "Cloud9 on attack, won by the team"
+    assert won.claims[0].not_counted == []
+
+
+def test_rounds_that_could_not_be_counted_are_said_beside_the_fact():
+    count = call("ability_use", round_set="R5", ability="Fault Line", split_by="facing")
+    model = ScriptedModel([count, call("write_answer", rows=["C1.1"])])
+    claim = ask(model, question="Where does our Breach face with Fault Line?").claims[0]
+    assert claim.out_of == 11 and "in 6 of 11 attack rounds" in claim.text
+    assert len(claim.not_counted) == 1 and claim.not_counted[0].startswith("Left out round 10: ")
+
+
+@pytest.mark.parametrize(
+    "question, sets",
+    [
+        ("What do they do?", []),
+        ("What do they do on ecos?", ["Sentinels on defense, buy level eco", "Sentinels on attack, buy level eco"]),
+        ("Where are they on the defense pistol?", ["Sentinels on defense, pistol rounds"]),
+        ("What changes when they're saving on defense?", ["Sentinels on defense, buy level eco"]),
+        ("Did they force on attack?", ["Sentinels on attack, buy level half buy"]),
+        ("Where are they on defense in non-pistol rounds?", ["Sentinels on defense, non-pistol rounds"]),
+        ("Where are they in the rounds we won?", ["Sentinels, won by the opponent", "Cloud9, won by the team"]),
+    ],
+)
+def test_rounds_the_question_names_are_ready(question, sets):
+    model = ScriptedModel([GIVE_UP, GIVE_UP])
+    ask(model, question=question)
+    start = model.turns[0].messages[0]["content"]
+    assert "R1 Sentinels on defense: 12 rounds (rounds 1-12). They defend these." in start
+    assert "R5 Cloud9 on attack: 12 rounds (rounds 1-12). We attack these." in start
+    assert [line.split(" ", 1)[1].split(":")[0] for line in start.splitlines() if line.startswith(("R7", "R8"))][
+        : len(sets)
+    ] == sets
+    assert ("R7" in start) == bool(sets)
+
+
+def test_highlighted_places_are_counted_before_the_model_starts():
+    model = ScriptedModel([GIVE_UP, GIVE_UP])
+    ask(model, highlighted=["B Site"])
+    start = model.turns[0].messages[0]["content"]
+    for fact in CASES["example-1"]["expected_answer"]["facts"]:
+        assert fact in start
+
+
+def test_teams_go_to_the_tools_by_id_as_another_game_can_hold_a_team_with_the_same_name():
+    runner = ToolRunner(CatalogGameSource(sample_catalog()), GAME, "blue")
+    game = runner.run("find_games", game_id=GAME).games[0]
+    tools = ToolList(game, "blue", {"blue": "Cloud9", "sentinels": "Sentinels"})
+    assert tools.parse("find_rounds", '{"team":"Sentinels"}') == {"team": "sentinels"}
+    compare = '{"tool":"economy","first":"R1","second":"R2","filters":{"team":"Cloud9"}}'
+    assert tools.parse("compare", compare)["filters"] == {"team": "blue"}
+    same = ToolList(game, "blue", {"blue": "Cloud9", "red": "Cloud9"})
+    assert same.parse("find_rounds", '{"team":"Cloud9"}') == {"team": "Cloud9"}
+
+
+@pytest.mark.parametrize("keep_good", [True, False])
+def test_three_refusals_drop_only_bad_parts(keep_good):
+    rows = [GOOD, UNKNOWN] if keep_good else [UNKNOWN]
+    model = ScriptedModel([*COUNT_CALLS, *([call("write_answer", rows=rows)] * MAX_DRAFTS)])
+    answer = ask(model)
+    assert answer.status == ("answered" if keep_good else "no_answer")
+    assert answer.left_out is keep_good
+    assert [claim.text for claim in answer.claims] == ([GOOD_TEXT] if keep_good else [])
+    assert len(model.turns) == len(COUNT_CALLS) + MAX_DRAFTS
+
+
+def test_a_later_draft_with_nothing_usable_keeps_what_passed_before():
+    drafts = [call("write_answer", rows=rows) for rows in ([GOOD, UNKNOWN], [UNKNOWN], [UNKNOWN])]
+    answer = ask(ScriptedModel([*COUNT_CALLS, *drafts]))
+    assert (answer.status, answer.left_out, answer.message) == ("answered", True, None)
+    assert [claim.text for claim in answer.claims] == [GOOD_TEXT]
+
+
+def test_running_out_after_a_usable_draft_shows_it_and_says_so():
+    answer = ask(ScriptedModel([*COUNT_CALLS, call("write_answer", rows=[GOOD, UNKNOWN]), ModelTimeout()]))
+    assert (answer.status, answer.left_out, answer.message) == ("ran_out", True, flow.RAN_OUT)
+    assert [claim.text for claim in answer.claims] == [GOOD_TEXT]
+
+
+def test_running_out_shows_no_fact_about_other_rounds_than_the_question_names():
+    answer = ask(
+        ScriptedModel([*COUNT_CALLS, ModelTimeout()]), question="Where did Sentinels get kills on defense ecos?"
+    )
+    assert (answer.status, answer.claims) == ("ran_out", [])
+
+
+def test_whole_draft_refusal_does_not_discard_individually_good_claim(monkeypatch):
+    checker = flow.check_draft
+
+    def reject_mixed_draft(draft, *args, **kwargs):
+        verdict = checker(draft, *args, **kwargs)
+        if len(draft.claims) > 1:
+            # Rule 14 is a whole-draft refusal in wider questions. Simulate its verdict in this open-game flow.
+            verdict.problems.append(Problem(part="draft", rule=14, reason="Use comparable round sets."))
+        return verdict
+
+    monkeypatch.setattr(flow, "check_draft", reject_mixed_draft)
+    draft = call("write_answer", **KILLS["drafts"][0])
+    model = ScriptedModel([*COUNT_CALLS, *([draft] * MAX_DRAFTS)])
+    answer = ask(model)
+    assert "draft: Use comparable round sets." in last_reply(model)
+    assert answer.status == "answered" and answer.left_out
+    assert [claim.text for claim in answer.claims] == [GOOD_TEXT]
+
+
+@pytest.mark.parametrize("row, feedback", [("C2.1", "Counts for this question: C1."), ("C1.39", "C1 has C1.1 to C1.8")])
+def test_unknown_row_gets_a_hint(row, feedback):
+    drafts = [call("write_answer", rows=[row]), call("write_answer", rows=[GOOD, GOOD])]
+    model = ScriptedModel([*COUNT_CALLS, *drafts])
+    answer = ask(model)
+    assert feedback in last_reply(model)
+    # The same row twice is one fact.
+    assert [(claim.text, claim.opens_in) for claim in answer.claims] == [(GOOD_TEXT, "Heatmap")]
+
+
+@pytest.mark.parametrize(
+    "name, args, feedback",
+    [
+        ("find_rounds", "{", "valid JSON object"),
+        ("find_rounds", "[]", "valid JSON object"),
+        ("find_rounds", '{"team":"Sentinels","game_set":"G2"}', "Remove the unknown argument 'game_set'."),
+        ("find_rounds", '{"team":"Sentinels","plant_site":"B"}', "Remove the unknown argument 'plant_site'."),
+        ("find_rounds", "{}", "Add the required argument 'team'."),
+        ("find_rounds", '{"team":10}', "Give 'team' a value allowed by the tool."),
+        ("find_rounds", '{"team":"Team Liquid"}', "Give 'team' a value allowed by the tool."),
+        ("economy", '{"round_set":"R1 Sentinels"}', "Give only the name in 'round_set', such as R1."),
+        ("write_answer", '{"rows":["C1.1 Sentinels"]}', "Give only the name in 'rows.0', such as C1.3."),
+        ("write_answer", '{"rows":["C1.1","C1.2","C1.3","C1.4","C1.5","C1.6"]}', "Give at most 5 rows."),
+        ("check_coverage", '{"team":"Sentinels"}', "Choose a tool from the tool list."),
+    ],
+)
+def test_bad_calls_do_not_spend_the_tool_budget(name, args, feedback):
+    model = ScriptedModel([ModelReply(None, [ToolCall("bad", name, args)]), GIVE_UP, GIVE_UP], validate=False)
+    answer = ask(model)
+    response = model.turns[1].messages[-1]
+    assert (response["role"], response["tool_call_id"]) == ("tool", "bad")
+    assert feedback in response["content"]
+    assert [entry.tool for entry in answer.calls] == READY
+
+
+def test_the_same_count_twice_is_refused_by_name():
+    model = ScriptedModel([*COUNT_CALLS, *COUNT_CALLS, call("write_answer", rows=[GOOD])])
+    answer = ask(model)
+    assert "You already ran this as C1." in last_reply(model)
+    assert [entry.tool for entry in answer.calls] == [*READY, "count_kills"]
+
+
+def test_the_model_can_make_a_round_set_of_the_open_game():
+    count = call("count_kills", round_set="R7", kind="kills")
+    rounds = call("find_rounds", team="Cloud9", side="attack", winner="team")
+    answer = ask(ScriptedModel([rounds, count, call("write_answer", rows=[GOOD])]), question="Where do we get kills?")
+    assert answer.calls[len(READY)].arguments == {**rounds["arguments"], "team": "blue", "game_set": "G1"}
+    assert answer.claims[0].counted_over == "Cloud9 on attack, won by the team"
+
+
+def test_giving_up_is_questioned_once():
+    model = ScriptedModel([GIVE_UP, *COUNT_CALLS, call("write_answer", rows=[GOOD])])
+    assert ask(model).status == "answered"
+    assert "Is there a count that fits?" in model.turns[1].messages[-1]["content"]
+
+
+def test_no_call_is_prompted_and_the_models_own_words_never_reach_the_answer():
+    words, thinking = "This model text must not reach the coach.", "Nor must this thinking."
+    finished = [ToolCall("done", "write_answer", '{"cannot_answer":true}')]
+    model = ScriptedModel([ModelReply(words, [], thinking), *[ModelReply(words, finished, thinking)] * 2])
+    answer = ask(model)
+    said, prompt = model.turns[1].messages[-2:]
+    # The model gets its own thinking back, or it starts each step from nothing.
+    assert said == {"role": "assistant", "content": words, "reasoning_content": thinking}
+    assert prompt == {"role": "user", "content": "Use a tool call or write_answer."}
+    assert answer.status == "no_answer"
+    assert words not in answer.model_dump_json() and thinking not in answer.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    "highlights, instead",
+    [
+        (["wrong map", "B Site"], "In which rounds were Sentinels recorded in B Site before the plant?"),
+        (["wrong map"], "Where were Sentinels recorded before the plant?"),
+    ],
+)
+def test_question_suggestion_uses_only_open_map_names(highlights, instead):
+    answer = ask(ScriptedModel([GIVE_UP, GIVE_UP]), highlighted=highlights)
+    assert answer.ask_instead == instead
+
+
+def test_tool_budget_leaves_out_the_apps_own_steps_and_is_announced_once():
+    counts = [
+        call("count_kills", round_set=f"R{number}", kind=kind) for kind in ("kills", "deaths") for number in range(1, 7)
+    ]
+    assert len(counts) == MAX_TOOL_CALLS
+    model = ScriptedModel([counts, *[call("write_answer", rows=["C99.1"])] * MAX_DRAFTS])
+    answer = ask(model)
+    assert answer.status == "ran_out"
+    assert [entry.tool for entry in answer.calls] == [*READY, *["count_kills"] * MAX_TOOL_CALLS]
+    # The first row of each of the last three counts about the rounds the question names, Sentinels' defense.
+    assert [claim.counted_over for claim in answer.claims] == [
+        "Cloud9 on attack",
+        "Sentinels on defense",
+        "Cloud9 on attack",
+    ]
+    assert [" died in " in claim.text for claim in answer.claims] == [True, True, False]
+    notice = {"role": "user", "content": "Tool calls have run out. Use write_answer."}
+    for turn in model.turns[1:]:
+        assert turn.messages.count(notice) == 1
+        assert [tool["function"]["name"] for tool in turn.tools] == ["write_answer"]
+
+
+def test_no_call_turn_limit():
+    model = ScriptedModel([ModelReply(None, [])] * MAX_TURNS)
+    answer = ask(model)
+    assert answer.status == "ran_out"
+    assert len(model.turns) == MAX_TURNS
+    assert len(answer.calls) == len(READY)
+
+
+def test_time_can_run_out_during_model_reply():
+    clock = Clock()
+
+    class LateModel(ScriptedModel):
+        def reply(self, messages, tools, *, seconds):
+            reply = super().reply(messages, tools, seconds=seconds)
+            if len(self.turns) == 1:
+                clock.now += 5
+            else:
+                clock.now += QUESTION_SECONDS
+            return reply
+
+    model = LateModel([COUNT_CALLS, call("write_answer", rows=[UNKNOWN])])
+    answer = ask(model, clock=clock)
+    assert [turn.seconds for turn in model.turns] == [60, 55]
+    assert answer.status == "ran_out"
+    assert [claim.text for claim in answer.claims] == [GOOD_TEXT]
+
+
+def test_time_can_run_out_during_tool_and_keep_the_finished_count(monkeypatch):
+    from scouter.harness.count import CountTools
+
+    clock = Clock()
+    count_kills = CountTools.count_kills
+
+    def slow(*args, **kwargs):
+        result = count_kills(*args, **kwargs)
+        clock.now += QUESTION_SECONDS
+        return result
+
+    # Keep the signature visible to schema generation.
+    from functools import wraps
+
+    monkeypatch.setattr(CountTools, "count_kills", wraps(count_kills)(slow))
+    model = ScriptedModel([COUNT_CALLS])
+    answer = ask(model, clock=clock)
+    assert answer.status == "ran_out"
+    assert [claim.text for claim in answer.claims] == [GOOD_TEXT]
+    assert len(model.turns) == 1
+
+
+def test_a_stopped_model_is_the_callers_to_report():
+    with pytest.raises(ModelUnavailable):
+        ask(ScriptedModel([ModelUnavailable()]))
+    assert ask(ScriptedModel([ModelTimeout()])).status == "ran_out"
+
+
+def test_unreadable_game_reports_no_answer_without_calling_model():
+    def unreadable(entry):
+        raise OSError("test data cannot be read")
+
+    source = CatalogGameSource(sample_catalog(), reader=unreadable)
+    for result in (ask(ScriptedModel(), source=source), ask(ScriptedModel(), game="missing")):
+        assert result.status == "no_answer"
+        assert result.message == "I couldn't read the open game."
+
+
+def test_compact_schemas_and_compare_rejects_filters_for_a_different_count():
+    runner = ToolRunner(CatalogGameSource(sample_catalog()), GAME, "blue")
+    game = runner.run("find_games", game_id=GAME).games[0]
+    tools = ToolList(game, "blue", {"blue": "Cloud9", "sentinels": "Sentinels"})
+    schemas = json.dumps(tools.schemas(), separators=(",", ":"))
+    for snippet in ('"title":', '"default":null', '"type":"null"', '"map_areas"', '"find_games"', "plant_site"):
+        assert snippet not in schemas
+    assert tools.parse("ability_use", '{"round_set":"R1","team":null}')["team"] is None
+    with pytest.raises(ValueError, match="unknown argument 'filters.player'"):
+        tools.parse("compare", '{"tool":"economy","first":"R1","second":"R2","filters":{"player":"Kite"}}')

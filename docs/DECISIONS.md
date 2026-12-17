@@ -570,3 +570,29 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
   ability's new name while little homie still uses the old one. Setup doesn't refresh them itself, as it would change
   files in git on every machine.
 - **Permission:** whether the text may stay in a public repository is on the list in `DATA_LICENSING.md`.
+
+## D-054 How the open-game answer is put together - Proposed
+
+How little homie gets from a question to a checked answer (C9-46, part 1). It covers the open game only; other games are
+C9-53. The steps below come from trying a real model on invented questions, which failed in the ways they prevent.
+
+- **The model names rows, code writes the sentences.** A draft lists count rows, such as C1.3, and up to three options.
+  Code writes each row's sentence and adds its rounds, so a number never passes through the model. The checker still
+  checks every part. The only words the model writes that reach the coach are the options' lines.
+- **The app takes the opening steps itself.** For every question it checks coverage, gets six round sets ready (each
+  team on defense, on attack and both) and adds the buy levels and the won or lost rounds the question names. With
+  highlighted places, it also counts what the other team does in the first two. These steps don't use up the model's 12
+  calls, but the 60 seconds cover them.
+- **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
+  left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text.
+- **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
+  chosen row fits all of them at once, the draft goes back. This reads common wordings only, as the checker does.
+- **Three drafts at most.** After that, or when time or calls run out, the parts that passed are checked again together
+  and shown. When time or calls ran out, the answer says so. If there is no usable draft by then, it shows up to three
+  checked facts that fit the question's rounds. "I can't answer" goes back once, as the model sometimes gave up with a
+  count that fits.
+- **What the data lacks is answered by code,** before the model is asked, with a question it can answer.
+- **Not offered to the model:** choosing rounds by plant site, as no record names the site and the result was always
+  empty, or by how the round ended, as the records have it in free text the model would have to guess. `check_coverage`,
+  `find_games` and `map_areas` aren't offered either: the app runs the first two, and the place names are in the tool
+  list.

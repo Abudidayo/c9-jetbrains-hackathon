@@ -1,8 +1,9 @@
 # Little homie agent harness - design
 
 Status: **design, revised on 2026-12-10 in C9-79 and again on 2026-12-11 with Jessica's answers to the five
-points asked in C9-79. Abdullah agreed it on 2026-12-14 (`docs/DECISIONS.md` D-038).** First written 2026-12-04. Only
-the ask panel is built so far, with a stand-in answer (C9-52).
+points asked in C9-79. Abdullah agreed it on 2026-12-14 (`docs/DECISIONS.md` D-038).** First written 2026-12-04. The
+ask panel shows a stand-in answer (C9-52). The service has the tools, the checker (C9-39) and the answer flow for the
+open game (C9-46, D-054). The flow isn't connected to a model or to the panel yet.
 The prototype board "How the assistant works" shows the same design, with the boards "Ask little homie" and "Little
 homie sprite". The boards, this document and the sub-issues of the big issue
 "Little homie agent harness" (C9-71) must say the same thing: if one changes, update the others.
@@ -70,7 +71,8 @@ little homie says it could not find the answer in the data and suggests a questi
 
 **The draft.** The model writes the answer as separate parts, not one block of text, so code can check each one:
 
-- A **claim** is one sentence of fact and the name of the result it comes from, for example R1 from `ability_use`.
+- A **claim** is one row of a result, for example C1.3 from `ability_use`. The model only names the row. Code writes
+  its sentence and adds its rounds (D-054).
 - An **option** is an agent, one of its abilities and one sentence on what that ability can do here.
 
 Answers are short and plain: one line per fact.
@@ -130,7 +132,7 @@ every other data shape (D-024).
 
 | Tool | What it does |
 |---|---|
-| `check_coverage` | Runs first: is there enough data for this question? Returns how many games and rounds exist for this team, map, side and agents, and which kinds of data are filled. |
+| `check_coverage` | Runs first, by the app and not the model: is there enough data for this question? Returns how many games and rounds exist for this team, map, side and agents, and which kinds of data are filled. |
 | `find_games` | Games in the library on this machine by team, opponent, map, side, date and agents played. Returns a named game set, open game first, with the agent each player played in each game. Never looks outside the library. |
 | `find_rounds` | Rounds inside those games by side, buy level, pistol or not, plant site, who won and how it was won. Returns a named round set the other tools reuse. Buy levels use the one rule the Economy panel uses, so "eco round" means the same thing in every game. |
 | `find_similar_rounds` | Rounds that look like this one, in any team's games in the library. The match is on things the data has: side, which abilities were used in which area in which time window, and how many players were recorded in the area. Returns a named round set, split per team. |
@@ -227,8 +229,9 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 15. **Every claim names its game.** Each pattern cites opponent, date, map and round numbers. "In this game" and "in
     their other games" are kept apart, and a pattern that differs by opponent is shown per opponent. Counts are
     "n of m rounds across k games", with fight counts on `duels` given in fights over the rounds counted, as in "2 of 3
-    fights over 12 rounds" (D-044). Small samples are called small. A count over several games cites a round from each
-    game it found one in; a game where it found none has no round to cite.
+    fights over 12 rounds" (D-044). When a sentence can't say which rounds were counted, such as only those a team won,
+    the claim says it beside the text (D-054). Small samples are called small. A count over several games cites a round
+    from each game it found one in; a game where it found none has no round to cite.
 16. **Opening another game is a click.** References open only when the coach clicks. The open game keeps its place.
 
 **Checker tests** (C9-39), each on invented sample data:

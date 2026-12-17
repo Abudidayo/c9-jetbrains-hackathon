@@ -1,0 +1,395 @@
+"""Run one question through the tools and release only checked answer parts."""
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from time import monotonic
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from ..models import Observation
+from ..places import places_for_map
+from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
+from .compare import Comparison
+from .draft import Claim, Draft, NotInData, Option
+from .find import DOES_NOT_HAVE, side_label
+from .model import Model, ModelReply, ModelTimeout
+from .prompt import Asked, first_messages
+from .results import CountResult, CountRow, RoundMention, RoundSet
+from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
+from .scope import AskedRounds, buy_filter, buys_in, sides_in
+from .sentences import claim_rounds, sentence
+from .source import GameSource
+from .tables import not_counted, round_set_for, shown_rows, table
+from .tool_list import ToolList
+
+MAX_DRAFTS = 3
+MAX_HIGHLIGHTS = 2
+MAX_TURNS = MAX_TOOL_CALLS + MAX_DRAFTS
+NO_ANSWER = "I couldn't find an answer in this game."
+RAN_OUT = "I ran out of time or steps before I could finish the answer."
+UNREADABLE = "I couldn't read the open game."
+SENT_BACK = "Is there a count that fits? If so, run it and send its rows. If not, send cannot_answer again."
+GAP_QUESTIONS = dict(
+    zip(
+        DOES_NOT_HAVE,
+        (
+            "Where were they recorded before the plant?",
+            "Where did they stand when they used their abilities?",
+            "Which abilities did they use before the plant?",
+            "What did they buy on defense?",
+            "Where did they get their kills?",
+        ),
+        strict=True,
+    )
+)
+
+
+class AnswerClaim(Observation):
+    text: str
+    rounds: list[RoundMention]
+    tool: str
+    opens_in: Literal["Duels", "Economy", "Utility", "Heatmap", "Replay", "chat"]
+    filters: dict[str, object]
+    counted_over: str = Field(
+        description="Which rounds were counted, such as only those a team won. The text can't always say it, so it is "
+        "shown with the text."
+    )
+    not_counted: list[str] = Field(
+        description="The rounds the count had to leave out or can't be sure of, each with the reason. Shown with the "
+        "text, which is only about the rounds that could be counted."
+    )
+    count: int | None = Field(description="No round was available to count.")
+    out_of: int
+
+
+class RanTool(BaseModel):
+    tool: str
+    arguments: dict
+
+
+class Answer(BaseModel):
+    status: Literal["answered", "not_in_data", "no_answer", "ran_out"]
+    message: str | None = None
+    claims: list[AnswerClaim] = Field(default_factory=list)
+    options: list[Option] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    ask_instead: str | None = None
+    item: str | None = None
+    left_out: bool = False
+    calls: list[RanTool] = Field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class CitedClaim:
+    claim: Claim
+    result: CountResult
+    row: CountRow
+
+
+def _assistant_message(reply: ModelReply) -> dict:
+    message = {"role": "assistant", "content": reply.text}
+    if reply.reasoning:
+        message["reasoning_content"] = reply.reasoning
+    if reply.calls:
+        message["tool_calls"] = [
+            {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": call.arguments}}
+            for call in reply.calls
+        ]
+    return message
+
+
+class _Question:
+    def __init__(self, asked: Asked, runner: ToolRunner, teams: dict[str, str | None]):
+        self.runner = runner
+        self.asked_rounds = AskedRounds.of(asked.question, teams, runner.coach_team_id)
+        self.context = dict(
+            question=asked.question, open_game_id=runner.open_game_id, coach_team_id=runner.coach_team_id
+        )
+        self.calls: list[RanTool] = []
+        self.counted: dict[str, str] = {}
+        self.ask_instead = "Where did the attacking team plant the spike?"
+        self.good_claims: list[CitedClaim] = []
+        self.good_options: list[Option] = []
+
+    def run(self, tool: str, args: dict) -> ToolResult:
+        if name := self.counted.get(key := json.dumps([tool, args], sort_keys=True)):
+            raise ValueError(f"You already ran this as {name}. Send its rows, or run a different count.")
+        self.calls.append(RanTool(tool=tool, arguments=args))
+        result = self.runner.run(tool, **args)
+        if isinstance(result, CountResult | Comparison | RoundSet):
+            self.counted[key] = result.name
+        return result
+
+    def prepare(self, tool: str, args: dict) -> ToolResult:
+        self.calls.append(RanTool(tool=tool, arguments=args))
+        return self.runner.prepare(tool, **args)
+
+    def check(self, claims=(), options=(), *, gap: NotInData | None = None) -> Verdict:
+        draft = Draft(claims=[item.claim for item in claims], options=list(options), not_in_data=gap)
+        return check_draft(draft, self.runner.results, **self.context)
+
+    def no_answer(self, *, unreadable: bool = False) -> Answer:
+        return Answer(
+            status="no_answer",
+            message=UNREADABLE if unreadable else NO_ANSWER,
+            ask_instead=self.ask_instead,
+            calls=self.calls,
+        )
+
+    def fact(self, item: CitedClaim) -> AnswerClaim:
+        result, row = item.result, item.row
+        rounds = round_set_for(result, self.runner.results)
+        return AnswerClaim(
+            text=item.claim.text,
+            rounds=item.claim.rounds,
+            tool=result.tool,
+            opens_in=result.opens_in,
+            filters=result.filters,
+            counted_over=rounds.definition,
+            not_counted=not_counted(row, result, rounds),
+            count=row.count,
+            out_of=row.out_of,
+        )
+
+    def answered(self, verdict: Verdict, *, left_out: bool = False, ran_out: bool = False) -> Answer:
+        return Answer(
+            status="ran_out" if ran_out else "answered",
+            message=RAN_OUT if ran_out else None,
+            claims=[self.fact(item) for item in self.good_claims],
+            options=self.good_options,
+            notes=verdict.notes,
+            left_out=left_out,
+            calls=self.calls,
+        )
+
+    def open(self, they: str, we: str, game_set: str, places: list[str]) -> list[str]:
+        """Take the steps every question needs, so the model starts from named rounds and only has to count."""
+        question = self.context["question"]
+        filters = [
+            (f"{who} {verb}", {"team": team, **side})
+            for who, team in (("They", they), ("We", we))
+            for verb, side in (("defend", {"side": "defense"}), ("attack", {"side": "attack"}), ("play", {}))
+        ]
+        sides = [side_label(side) for side in sides_in(question)]
+        for level in buys_in(question, loosely=True):
+            filters += [
+                (f"{who} play", {"team": team, "side": side, **buy_filter(level)})
+                for who, team in (("They", they), ("We", we))
+                for side in sides or ("defense", "attack")
+            ]
+        if winner := self.asked_rounds.winner:
+            filters += [
+                (f"{who} play", {"team": team, **side, "winner": "team" if team == winner else "opponent"})
+                for who, team in (("They", they), ("We", we))
+                for side in ([{"side": side} for side in sides] or [{}])
+            ]
+        coverage = self.prepare("check_coverage", {"team": they, "game_id": self.runner.open_game_id})
+        lines = [
+            f"{self.show(self.prepare('find_rounds', {'game_set': game_set, **item}))} {who} these."
+            for who, item in filters
+        ]
+        return [self.show(coverage), "Round sets ready to use:\n" + "\n".join(lines), *self._highlights(places)]
+
+    def _highlights(self, places: list[str]) -> list[str]:
+        """Count what the other team does in the highlighted places, which is what most questions about a place need.
+        Their defense comes first, then their attack for a place they don't defend from."""
+        counts = []
+        for place in places[:MAX_HIGHLIGHTS]:
+            for tool, split in (("position_heat", {}), ("ability_use", {"split_by": "facing"})):
+                for rounds in ("R1", "R2"):
+                    try:
+                        args = {"round_set": rounds, "area": place, "part": "before_plant", **split}
+                        result = self.prepare(tool, args)
+                    except ValueError:
+                        continue
+                    counts.append(self.show(result))
+                    if any(row.count for row in result.rows):
+                        break
+        ready = "Already counted: what they do in the highlighted places, which is what waits for us there."
+        return ["\n".join([ready, *counts])] if counts else []
+
+    def show(self, result: ToolResult) -> str:
+        return table(result, self.runner.results, **self.context)
+
+    def _cite(self, key: str, counts: dict[str, CountResult]) -> CitedClaim:
+        count_name, _, index = key.partition(".")
+        result = counts.get(count_name)
+        if result is None:
+            names = ", ".join(counts) or "none yet"
+            raise ValueError(f"Unknown row. Counts for this question: {names}.")
+        # Match a canonical row number without parsing arbitrary text as an integer.
+        number = next((i for i in range(1, len(result.rows) + 1) if str(i) == index), None)
+        if number is None:
+            rows = f"{count_name}.1 to {count_name}.{len(result.rows)}" if result.rows else "no rows"
+            raise ValueError(f"Unknown row. {count_name} has {rows}.")
+        row = result.rows[number - 1]
+        text = sentence(row, result, round_set_for(result, self.runner.results))
+        if text is None:
+            raise ValueError("This row has no sentence to show. Pick another row.")
+        return CitedClaim(Claim(text=text, result=result.name, rounds=claim_rounds(row)), result, row)
+
+    def _rounds_not_covered(self, claims: list[CitedClaim]) -> str | None:
+        return self.asked_rounds.not_covered(
+            [(item.row, round_set_for(item.result, self.runner.results)) for item in claims]
+        )
+
+    def draft(self, args: dict) -> tuple[Verdict, str]:
+        counts = {result.name: result for result in self.runner.results if isinstance(result, CountResult)}
+        claims, keys, problems = [], [], []
+        for key in dict.fromkeys(args.get("rows", [])):
+            try:
+                claims.append(self._cite(key, counts))
+                keys.append(key)
+            except ValueError as error:
+                problems.append(Problem(part=key, rule=1, reason=str(error)))
+        if claims and (reason := self._rounds_not_covered(claims)):
+            problems.append(Problem(part="rows", rule=1, reason=reason))
+        options = [Option(**option) for option in args.get("options", [])]
+        verdict = self.check(claims, options)
+        failed = {problem.part for problem in verdict.problems}
+        good = [item for i, item in enumerate(claims, 1) if f"claim {i}" not in failed]
+        if good and not self._rounds_not_covered(good):
+            self.good_claims = good
+            self.good_options = [option for i, option in enumerate(options, 1) if f"option {i}" not in failed]
+        parts = {f"claim {i}": key for i, key in enumerate(keys, 1)}
+        problems += [
+            problem.model_copy(update={"part": parts.get(problem.part, problem.part)}) for problem in verdict.problems
+        ]
+        feedback = "\n".join(f"{problem.part}: {problem.reason}" for problem in problems)
+        return Verdict(problems=problems, notes=verdict.notes), feedback
+
+    def finish(self, *, ran_out: bool = False) -> Answer:
+        """Show what passed in the last draft with usable claims. Without one, a question that ran out of time or calls
+        shows the first fact of its latest counts."""
+        if self.good_claims:
+            verdict = self.check(self.good_claims, self.good_options)
+            if not verdict.passed:
+                # A whole-draft problem can make individually good claims incompatible together.
+                # Keep the first compatible claims in draft order, then add back compatible options.
+                claims, options = [], []
+                for claim in self.good_claims:
+                    if (checked := self.check([*claims, claim])).passed:
+                        claims.append(claim)
+                        verdict = checked
+                for option in self.good_options:
+                    if claims and (checked := self.check(claims, [*options, option])).passed:
+                        options.append(option)
+                        verdict = checked
+                self.good_claims, self.good_options = claims, options
+            if self.good_claims and verdict.passed and not self._rounds_not_covered(self.good_claims):
+                return self.answered(verdict, left_out=True, ran_out=ran_out)
+        if not ran_out:
+            return self.no_answer()
+        found = []
+        for result in reversed(self.runner.results):
+            if not isinstance(result, CountResult):
+                continue
+            rounds = round_set_for(result, self.runner.results)
+            for shown in shown_rows(result, self.runner.results, **self.context):
+                if shown.claim is not None and self.asked_rounds.fits(shown.row, rounds):
+                    found.append(CitedClaim(shown.claim, result, shown.row))
+                    break
+            if len(found) == 3:
+                break
+        verdict = self.check(found) if found else None
+        return Answer(
+            status="ran_out",
+            message=RAN_OUT,
+            ask_instead=self.ask_instead,
+            calls=self.calls,
+            claims=[self.fact(item) for item in found] if verdict and verdict.passed else [],
+            notes=verdict.notes if verdict and verdict.passed else [],
+        )
+
+
+def answer_question(
+    asked: Asked,
+    model: Model,
+    source: GameSource,
+    open_game_id: str,
+    coach_team_id: str,
+    *,
+    clock: Callable[[], float] = monotonic,
+    seconds: float = QUESTION_SECONDS,
+) -> Answer:
+    runner = ToolRunner(source, open_game_id, coach_team_id, clock=clock, seconds=seconds)
+    entry = source.entries.get(open_game_id)
+    teams = {team.id: team.name for team in entry.game.teams} if entry else {}
+    question = _Question(asked, runner, teams)
+    try:
+        games = question.prepare("find_games", {"game_id": open_game_id})
+    except LimitReached:
+        return question.finish(ran_out=True)
+    except ValueError:
+        return question.no_answer(unreadable=True)
+    if not games.games or games.games[0].rounds is None:
+        return question.no_answer(unreadable=True)
+    game = games.games[0]
+    other = next((name for key, name in teams.items() if key != coach_team_id and name), "the other team")
+    places = {place.name for place in places_for_map(game.label.map)}
+    highlighted = [place for place in dict.fromkeys(asked.highlighted) if place in places]
+    question.ask_instead = (
+        f"In which rounds were {other} recorded in {highlighted[0]} before the plant?"
+        if highlighted
+        else f"Where were {other} recorded before the plant?"
+    )
+    for item, instead in GAP_QUESTIONS.items():
+        if question.check(gap=NotInData(item=item, instead=instead)).passed:
+            return Answer(
+                status="not_in_data", item=item, message=NOT_IN_DATA, ask_instead=instead, calls=question.calls
+            )
+    tools = ToolList(game, coach_team_id, teams)
+    read_tools, write_tool = tools.schemas(), tools.schemas(only_write=True)
+    sent_back = False
+    drafts = 0
+    limit_announced = False
+    try:
+        other_id = next((key for key in teams if key != coach_team_id), coach_team_id)
+        messages = first_messages(
+            asked, game, teams, coach_team_id, question.open(other_id, coach_team_id, games.name, highlighted)
+        )
+        for _ in range(MAX_TURNS):
+            remaining = runner.remaining_seconds
+            if not remaining:
+                break
+            only_write = runner.remaining_calls == 0
+            if only_write and not limit_announced:
+                messages.append({"role": "user", "content": "Tool calls have run out. Use write_answer."})
+                limit_announced = True
+            reply = model.reply(messages, write_tool if only_write else read_tools, seconds=remaining)
+            if not runner.remaining_seconds:
+                break
+            messages.append(_assistant_message(reply))
+            if not reply.calls:
+                messages.append({"role": "user", "content": "Use a tool call or write_answer."})
+            for call in reply.calls:
+                if not runner.remaining_seconds:
+                    return question.finish(ran_out=True)
+                try:
+                    if call.name != "write_answer" and not runner.remaining_calls:
+                        raise ValueError("Tool calls have run out. Use write_answer.")
+                    args = tools.parse(call.name, call.arguments)
+                    if call.name == "write_answer":
+                        if args.get("cannot_answer") and not args.get("rows"):
+                            if sent_back:
+                                return question.finish(ran_out=not runner.remaining_calls)
+                            sent_back = True
+                            raise ValueError(SENT_BACK)
+                        drafts += 1
+                        verdict, content = question.draft(args)
+                        if verdict.passed:
+                            return question.answered(verdict)
+                        if drafts == MAX_DRAFTS:
+                            return question.finish(ran_out=not runner.remaining_calls)
+                    else:
+                        if call.name == "find_rounds":
+                            args["game_set"] = games.name
+                        content = question.show(question.run(call.name, args))
+                except ValueError as error:
+                    content = str(error)
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
+    except LimitReached, ModelTimeout:
+        pass
+    return question.finish(ran_out=True)
