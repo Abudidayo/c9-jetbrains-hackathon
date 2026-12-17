@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
-  buildSnapshot, installAssets, installTeamLogos, isUsableMap, readTeamLogos, SNAPSHOT_PATH, withoutDate,
+  buildAbilityDescriptions, buildSnapshot, installAssets, installTeamLogos, isOutdated, isUsableMap, readTeamLogos, SNAPSHOT_PATH,
+  withoutDate,
 } from "./fetch-map-metadata";
 
 const callout = (regionName: string, superRegionName: string, x: number, y: number) => ({
@@ -88,7 +89,39 @@ describe("buildSnapshot", () => {
   });
 });
 
+describe("buildAbilityDescriptions", () => {
+  it("keeps each listed ability's text on one line, without the colour tags", () => {
+    // Invented text, with the tags and line breaks the public list writes.
+    const text = "EQUIP a <whitebold>Practice Ball</>. FIRE to throw, <debuffred>slowing</> all players.\r\n\r\nCan be recalled.";
+    const agent = {
+      ...rawAgent,
+      abilities: rawAgent.abilities.map((ability) =>
+        ability.slot === "Passive" ? { ...ability, description: " " } : { ...ability, description: text }),
+    };
+    const plain = "EQUIP a Practice Ball. FIRE to throw, slowing all players. Can be recalled.";
+    expect(buildAbilityDescriptions([{ ...agent, uuid: "a2", displayName: "Zeta" }, agent], "2030-01-01").agents).toEqual(
+      [["a1", "KAY/O"], ["a2", "Zeta"]].map(([id, name]) => ({
+        id,
+        name,
+        abilities: [
+          { slot: "Grenade", name: "FRAG/ment", description: plain },
+          { slot: "Ultimate", name: "NULL/cmd", description: plain },
+          { slot: "Passive", name: "Passive", description: null },
+        ],
+      })),
+    );
+  });
+});
+
 describe("committed snapshot", () => {
+  it("is out of date once the public list says something else, not when only the date differs", () => {
+    const committed = JSON.parse(readFileSync(SNAPSHOT_PATH, "utf8"));
+    const later = { ...committed, source: { ...committed.source, retrievedOn: "2030-01-01" } };
+    expect(isOutdated(SNAPSHOT_PATH, later)).toBe(false);
+    expect(isOutdated(SNAPSHOT_PATH, { ...later, agents: committed.agents.slice(1) })).toBe(true);
+    expect(isOutdated(SNAPSHOT_PATH + ".missing", later)).toBe(true);
+  });
+
   it("stays well under the repo's 512 KB file limit", () => {
     expect(statSync(SNAPSHOT_PATH).size).toBeLessThan(200 * 1024);
   });
