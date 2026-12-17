@@ -58,6 +58,8 @@ HARNESS: tuple[tuple[str, str, dict], ...] = (
     ("abilities", "ability_use", {"round_set": "R"}),
     ("ability places", "ability_use", {"round_set": "R", "split_by": "area"}),
     ("ability facing", "ability_use", {"round_set": "R", "ability": "Cloudburst", "split_by": "facing"}),
+    ("ability order", "ability_order", {"round_set": "R"}),
+    ("requested pair", "ability_order", {"round_set": "R", "ability": "Cloudburst", "with_ability": "Updraft"}),
 )
 
 
@@ -175,30 +177,43 @@ def read_everything(root: Path, game: str = GAME) -> Iterator[tuple[str, Outcome
 
 def harness_reads(root: Path, game: str) -> Iterator[tuple[str, Outcome]]:
     try:
-        runner = ToolRunner(CatalogGameSource(catalog(root)), game, "blue")
+        source = CatalogGameSource(catalog(root))
     except Exception as error:
         yield "harness", Outcome(500, f"{type(error).__name__}: {error}")
         return
+    pairs = tuple(step for step in HARNESS if step[1] == "ability_order")
+    yield from harness_question(source, game, tuple(step for step in HARNESS if step not in pairs))
+    # A fresh question keeps all the tools under the production tool-call limit.
+    yield from harness_question(source, game, (*HARNESS[1:3], *pairs), dependencies={"G", "R"})
+
+
+def harness_question(source, game, steps, *, dependencies=()):
+    runner = ToolRunner(source, game, "blue")
     names: dict[str, str] = {}
     answers: dict[str, object] = {}
-    for step, tool, arguments in HARNESS:
+    for step, tool, arguments in steps:
         label = f"harness {tool} {step}"
         resolved = {
             key: names.get(value, value) if isinstance(value, str) else value for key, value in arguments.items()
         }
         if any(isinstance(v, str) and v in {"G", "R"} for v in resolved.values()):
-            yield label, Outcome(424, "An earlier step it needs was refused.")
+            if step not in dependencies:
+                yield label, Outcome(424, "An earlier step it needs was refused.")
             continue
         try:
             result = runner.run(tool, **resolved)
         except ValueError as refusal:  # A tool refuses a request it can't answer, in words.
-            yield label, Outcome(422, str(refusal))
+            if step not in dependencies:
+                yield label, Outcome(422, str(refusal))
             continue
         except Exception as error:
-            yield label, Outcome(500, f"{type(error).__name__}: {error}")
+            if step not in dependencies:
+                yield label, Outcome(500, f"{type(error).__name__}: {error}")
             continue
         names[step] = result.name
         answers[step] = result.model_dump(mode="json")
+        if step in dependencies:
+            continue
         # A count is read with the round set and game set it names, so what they mark unknown counts for it too.
         sources = {source: answers[source] for source in ("G", "R") if source != step and source in answers}
         yield label, Outcome(200, {"result": answers[step], **sources})

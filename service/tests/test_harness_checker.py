@@ -1,8 +1,10 @@
+from dataclasses import replace
 from datetime import date
 from time import process_time
 
 import pytest
 from pydantic import BaseModel, Field
+from test_harness_ability_order import PAIR, drill, edited_casts
 from test_harness_count import find_rounds
 from test_harness_find import EditedRound, variant_runner
 
@@ -3090,3 +3092,97 @@ def test_ability_claim_needs_a_nameable_row(ability_claim):
     (problem,) = verdict.problems
     assert problem.rule == 1
     assert "no ability count" in problem.reason
+
+
+@pytest.fixture
+def ability_order_claims():
+    detail, data = drill()
+    data[1] = edited_casts(data[1], [("kite", "updraft", 4), ("kite", "cloudburst", 5), ("kite", "updraft", 6)])
+    data[2] = edited_casts(data[2], [("kite", "cloudburst", 5), ("kite", "updraft", 6)])
+    runner = variant_runner(detail, data)
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner)
+    result = runner.run("ability_order", round_set=selected.name, part="before_plant", **PAIR)
+    return runner.results, result
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "In this game, on Ascent, Cloud9 used Jett's Cloudburst and Jett's Updraft within 5 seconds of each other "
+        "before the plant in 2 of 2 rounds, including round 1.",
+        "On 2026-01-01, Cloud9 used Jett's Cloudburst, then Jett's Updraft within 5 seconds of each other "
+        "in 2 of 2 rounds before the plant against Team Liquid.",
+        "Cloud9 used Jett's Updraft, then Jett's Cloudburst within 5 seconds of each other before the plant "
+        "in 1 of 2 rounds.",
+    ],
+)
+def test_ability_order_fixed_sentence_accepts_each_row_and_its_scope(ability_order_claims, sentence):
+    results, result = ability_order_claims
+    verdict = check_claim(f"{sentence} Only a few rounds.", results, result.name)
+    assert verdict.passed, [(p.rule, p.reason) for p in verdict.problems]
+
+
+@pytest.mark.parametrize(
+    "phrase,who,number,extra",
+    [
+        ("Jett's Updraft, then Jett's Cloudburst within 5 seconds of each other", "Cloud9", 2, ""),
+        ("Jett's Cloudburst, then Jett's Updraft within 5 seconds of each other", "Cloud9", 1, ""),
+        ("Jett's Cloudburst and Jett's Updraft within 5 seconds of each other", "Cloud9", 1, ""),
+        ("Jett's Updraft and Jett's Cloudburst within 5 seconds of each other", "Cloud9", 2, ""),
+        ("Jett's Cloudburst, then Jett's Updraft within 6 seconds of each other", "Cloud9", 2, ""),
+        ("Jett's Cloudburst, then Jett's Updraft", "Cloud9", 2, ""),
+        ("Jett's Cloudburst, then Jett's Updraft within 5 seconds", "Cloud9", 2, ""),
+        ("Jett's Cloudburst, then Jett's Updraft within 5 seconds of each other", "Team Liquid", 2, ""),
+        ("Jett's Cloudburst, then Jett's Updraft within 5 seconds of each other", "Cloud9", 2, " as planned"),
+        ("Jett's Cloudburst, then Jett's Updraft within 5 seconds of each other", "Cloud9", 2, " from B Main"),
+        ("Jett's Cloudburst, then Jett's Updraft within 5 seconds of each other", "Cloud9", 2, " at 0:05"),
+    ],
+)
+def test_ability_order_refuses_changed_row_details(ability_order_claims, phrase, who, number, extra):
+    results, result = ability_order_claims
+    text = f"{who} used {phrase} before the plant in {number} of 2 rounds{extra}. Only a few rounds."
+    verdict = check_claim(text, results, result.name)
+    assert 1 in rules(verdict)
+    assert any("For example, 'Cloud9 used Jett's" in p.reason for p in verdict.problems)
+
+
+def test_ability_order_refuses_a_name_two_players_share():
+    def add_wrens(players):
+        return [
+            *players,
+            *(
+                players[0].model_copy(update={"player_id": pid, "name": "Wren", "agent": None, "abilities": []})
+                for pid in ("p1", "p2")
+            ),
+        ]
+
+    detail, data = drill()
+    inventory = {"kite", "fern", "p1", "p2"}
+    uses = {1: [("p1", "cloudburst", 4), ("p1", "updraft", 5)], 2: [("p2", "cloudburst", 4), ("p2", "updraft", 30)]}
+    data = {
+        number: edited_casts(replace(game, reported_inventory=inventory), uses[number], players=add_wrens)
+        for number, game in data.items()
+    }
+    runner = variant_runner(detail, data)
+    runner.run("check_coverage", team="blue")
+    result = runner.run("ability_order", round_set=find_rounds(runner).name, **PAIR)
+    phrase = "Wren's Cloudburst and Wren's Updraft within 5 seconds of each other"
+    for number in (0, 1):
+        verdict = check_claim(
+            f"Cloud9 used {phrase} in {number} of 2 rounds. Only a few rounds.", runner.results, result.name
+        )
+        assert any("share a name" in problem.reason for problem in verdict.problems), verdict.problems
+
+
+def test_ability_order_uses_the_side_of_the_team_counted():
+    detail, data = drill()
+    data[1] = edited_casts(data[1], [("fern", "slow-orb", 4), ("fern", "healing-orb", 5)])
+    runner = variant_runner(detail, data)
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="attack")
+    result = runner.run("ability_order", round_set=selected.name, team="red")
+    sentence = f"Team Liquid used {result.rows[0].names[1]} in 1 of 1 defense round. Only a few rounds."
+    verdict = check_claim(sentence, runner.results, result.name)
+    assert verdict.passed, [(p.rule, p.reason) for p in verdict.problems]
+    assert 14 in rules(check_claim(sentence.replace("defense", "attack"), runner.results, result.name))

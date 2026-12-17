@@ -61,6 +61,7 @@ UNKNOWN_LISTS = frozenset(
         "rounds_without_inventory",
         "unavailable_games",
         "left_out",
+        "unlisted",  # AbilityOrderCount: rounds where missing records may hide a pair that has no count
         "games_without_opponent",
         "does_not_have",
         "unassigned_by_kind",

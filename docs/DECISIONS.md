@@ -462,16 +462,44 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3d).
 - **When:** the time is the Utility panel's usual time (D-034), said without "usually", as in "between 0:05 and 0:20
   after the barriers dropped in 3 of 4 timed uses".
 - **Missing is not zero:** a use with no recorded place or aim, or one that doesn't say who used it or which ability it
-  was, leaves its round out of the counts it might belong to, with the reason. A recorded place rules out the counts of
-  other places. In a round that counts anyway, such a use leaves the number of uses unknown. A row split by place keeps
-  its whole count when no named place can split it.
+  was, or that names a player on neither team, leaves its round out of the counts it might belong to, with the reason.
+  A recorded place rules out the counts of other places. In a round that counts anyway, such a use leaves the number of
+  uses unknown. A row split by place keeps its whole count when no named place can split it.
 - **One fixed sentence:** a claim on `ability_use` says who used the ability, where they stood and the place they faced
   when the count has them, its part of the round, its time and the count, as in "Killjoy used the Turret from B Site,
   facing B Main, in 5 of 12 defense rounds". The sides, games, map, date, opponent and round numbers the other counts
   can name may be in it too. The checker reads the sentence piece by piece and turns down anything left over, so it
   needs no list of forbidden words. The verb is always "used", also for a count of 0: "used Turret in 0 of 12 rounds".
+- **A player with no recorded name:** a count for that player calls them "Unknown player", never their ID, and no claim
+  can use it. A count for their agent names the agent, as for any player.
 - **The same agent on both teams:** the sentence then says whose agent it is, with the player in brackets, as in
   "Jett (Kite) used Cloudburst", or with the opponent or opponents.
 - **Several games:** a game whose records never show the ability counts as 0 only when another game of the result shows
   that agent with it, so the games add up to the total. An ability no game shows is not known. A date or a map in the
   sentence is the one of every game counted.
+
+## D-046 Which abilities a team uses together, and in what order - Accepted
+
+Decided by Jessica on 2026-12-17 (C9-39, part 3d).
+
+- **Together:** `ability_order` counts pairs of two different abilities that one team used within 5 seconds of each
+  other, from one use to the next. The question can ask for another whole number of seconds, from 1 to 30. A pair can be
+  two players' abilities or two of one player's. Five seconds is a first guess: it has not been checked on real games.
+- **In what order:** each pair has a count of the rounds where the two were used together, whichever came first, and a
+  count for each order seen. A round can count for both orders.
+- **Counted over:** the rounds in which the records show both agents, read with the Utility panel's own code. A use in
+  the buy phase counts, as on the panel. A count of one part of the round needs both uses in that part.
+- **Missing is not zero:** a round is left out, with the reason, when a use it can't place may have made the pair: one
+  that doesn't say who used it or which ability it was, or that names a player on neither team, or one by a player whose
+  abilities were not recorded. It stays in when no such use can have been within the seconds. Two uses recorded at the
+  same moment are together, but their order is not known.
+- **Pairs with no count:** a pair nobody asked for has a count only when the records show it, or may show it, at least
+  once. The result also lists the rounds where missing records may hide any other pair, with what is missing, so no
+  count is not read as no pair.
+- **What it doesn't say:** it gives the moment each ability was used, not how long it lasted or where it landed, and
+  not that the players meant the two to go together.
+- **One fixed sentence:** the team, the two abilities, the seconds and the count, as in "Sentinels used Fade's Haunt,
+  then Raze's Boom Bot within 5 seconds of each other in 4 of 12 attack rounds", or "Fade's Haunt and Raze's Boom Bot"
+  for either order. "Of each other" stays, as "within 5 seconds after the plant" would say when in the round it was. The
+  checker reads it the way it reads a claim on `ability_use` (D-045), so the seconds are always said.
+- **Where it shows:** in the chat, as no panel shows it.
