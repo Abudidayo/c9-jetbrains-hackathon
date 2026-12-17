@@ -275,12 +275,71 @@ def test_missing_and_elsewhere_positions_and_unrecorded_player():
     runner = variant_runner(detail, data)
     (row,) = count(runner, area="B Site").rows
     assert (row.count, row.out_of) == (0, 1)
-    (row,) = count(runner, split_by="area").rows
-    assert (row.count, row.area) == (1, None)
     unnamed = spike(info, player=None)
     data[1] = EditedRound(info, lambda timeline: timeline.model_copy(update={"players": None, "events": [unnamed]}))
     (row,) = count(variant_runner(detail, data), player="Kite").rows
-    assert row.left_out[0].reason == "the player was not recorded in this round"
+    assert row.left_out[0].reason == "the records do not say who planted"
+
+
+def test_a_player_not_seen_in_a_round_still_did_not_plant_in_it():
+    detail, data = drill()
+    one = data[1]
+    data[1] = edit(one, spike(one))
+    # Cloud9 attacks in round 2 too, and nobody plants. Nothing in the round shows Kite.
+    detail.rounds[1] = detail.rounds[1].model_copy(
+        update={"end_reason": "elimination", "teams": detail.rounds[0].teams}
+    )
+
+    def without_kite(timeline):
+        players = [player for player in timeline.players if player.player_id != "kite"]
+        return timeline.model_copy(update={"players": players, "events": []})
+
+    data[2] = EditedRound(replace(data[2], sides=data[1].sides), without_kite)
+    runner = variant_runner(detail, data)
+    for filters in ({"player": "Kite"}, {"split_by": "player"}):
+        (row,) = count(runner, **filters).rows
+        assert (row.subject, row.count, row.out_of, row.left_out) == ("Kite", 1, 2, [])
+
+
+def test_a_player_of_another_game_only_is_left_out_of_this_one():
+    runner = _two_games("robin", "Omen")
+    source, read = runner._find.source, runner._find.source.read_game
+
+    def read_game(game_id):
+        detail, data = read(game_id)
+        if game_id == SECOND:
+            teams = {key: team for key, team in data[1].reported_teams.items() if key != "kite"}
+            unseen = EditedRound(replace(data[1]._data, reported_teams=teams), data[1]._edit)
+            data = {**data, 1: edit(unseen, spike(data[1], player="robin"))}
+        return detail, data
+
+    source.read_game = read_game
+    result = count(runner, player="Kite")
+    (row,) = result.rows
+    assert (row.count, row.out_of) == (1, 1)
+    assert [(ref.game_id, ref.reason) for ref in row.left_out] == [(SECOND, "the player was not recorded in this game")]
+
+
+@pytest.mark.parametrize(
+    "position,reason",
+    [
+        (None, "no position was recorded for the player who planted"),
+        (Position(x=1e6, y=1e6), "the player who planted was not near a named place"),
+    ],
+)
+def test_a_split_by_place_says_which_plants_have_no_place(position, reason):
+    detail, data = drill()
+    info = data[1]
+    data[1] = edit(info, spike(info, position=position))
+    runner = variant_runner(detail, data)
+    result = count(runner, split_by="area")
+    (row,) = result.rows
+    assert (row.count, row.out_of, row.area) == (1, 1, None)
+    assert [(ref.round_number, ref.reason) for ref in result.unplaced_rounds] == [(1, reason)]
+    assert count(runner).unplaced_rounds == []
+    # A plant by someone else is not one of Kite's without a place.
+    data[1] = edit(info, spike(info, player="stranger", position=position))
+    assert count(variant_runner(detail, data), player="Kite", split_by="area").unplaced_rounds == []
 
 
 def test_first_completed_action_splits_location_and_player_and_has_exact_plant_time():

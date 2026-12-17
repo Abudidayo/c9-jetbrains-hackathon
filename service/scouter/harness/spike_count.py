@@ -7,13 +7,13 @@ from typing import Literal
 from pydantic import Field
 
 from ..duels import names_a_player
-from ..models import Spike, UsualTime
+from ..models import RoundRef, Spike, UsualTime
 from ..places import nearest_place
 from ..teams import nonblank_text
 from ..utility import PLANT_ACTION, seconds_since, shown, usual_time
 from .ability_count import UNKNOWN_PLAYER, time_text
 from .find import exclude, given_reasons, round_ending, spike_was_planted, unsure_end
-from .results import CountResult, CountRow, DuelCountPlayer, RoundMention, Sample
+from .results import CountResult, CountRow, DuelCountPlayer, ExcludedRound, RoundMention, Sample
 
 type SpikeAction = Literal["plant", "defuse"]
 type SpikeSplit = Literal["area", "player"]
@@ -43,6 +43,8 @@ class SpikeCount(CountResult):
     rule: str
     game_players: list[DuelCountPlayer]
     team_names: list[str]
+    # In a count split by place, the rounds of the action no place's row can have, with the reason.
+    unplaced_rounds: list[ExcludedRound]
 
 
 @dataclass(frozen=True)
@@ -66,23 +68,15 @@ class SpikeUse:
 @dataclass(frozen=True)
 class SpikeRound:
     team_id: str
-    players: set[str]
     use: SpikeUse | None
 
 
 def spike_rounds(available, replays, evidence, selected, action, places, check_time):
     records = {}
     excluded = []
-    played = defaultdict(set)
-    rounds_by_game = {}
-    for game_id, (detail, _, _) in replays.items():
-        check_time()
-        rounds_by_game[game_id] = {round_.number: round_ for round_ in detail.rounds or []}
-        for (tid, pid, _), appearances in evidence[game_id].played.items():
-            check_time()
-            if tid == selected[game_id].id:
-                for _, ref in appearances:
-                    played[ref].add(pid)
+    rounds_by_game = {
+        game_id: {round_.number: round_ for round_ in detail.rounds or []} for game_id, (detail, *_) in replays.items()
+    }
     target = PLANT_ACTION if action == "plant" else DEFUSE_ACTION
     verb = "planted" if action == "plant" else "defused"
     for ref in available:
@@ -134,8 +128,21 @@ def spike_rounds(available, replays, evidence, selected, action, places, check_t
                 else None
             )
             use = SpikeUse(pid, unknown, place, status == "no_position", seconds, after_barriers)
-        records[ref] = SpikeRound(team_id, played[ref], use)
+        records[ref] = SpikeRound(team_id, use)
     return records, excluded
+
+
+def no_position(who: str) -> str:
+    return f"no position was recorded for the player who {who}"
+
+
+def unplaced_rounds(records: dict[RoundRef, SpikeRound], player_id: str | None, action: SpikeAction):
+    who = "planted" if action == "plant" else "defused"
+    return [
+        exclude(ref, no_position(who) if use.no_position else f"the player who {who} was not near a named place")
+        for ref, record in records.items()
+        if (use := record.use) is not None and use.area is None and not use.misses(player_id, None)
+    ]
 
 
 def spike_rows(sample, records, labels, roster, player, player_id, area, split_by, action, check_time):
@@ -148,7 +155,7 @@ def spike_rows(sample, records, labels, roster, player, player_id, area, split_b
     groups = {}
     for team_id, label in labels.items():
         check_time()
-        team_rounds = [records[ref] for ref in sample.rounds if records[ref].team_id == team_id]
+        team_rounds = [ref for ref in sample.rounds if records[ref].team_id == team_id]
         players = [player_id]
         if split_by == "player":
             players = [pid for tid, pid in members if tid == team_id]
@@ -162,12 +169,10 @@ def spike_rows(sample, records, labels, roster, player, player_id, area, split_b
             )
             places = set()
             possible = False
-            for record in team_rounds:
+            for ref in team_rounds:
                 check_time()
-                use = record.use
-                if use is None or use.misses(pid, area):
-                    continue
-                if pid is not None and pid not in record.players and pid != use.player_id:
+                use = records[ref].use
+                if use is None or use.misses(pid, area) or (pid is not None and ref.game_id not in games):
                     continue
                 possible = True
                 if use.area is not None:
@@ -198,11 +203,11 @@ def spike_rows(sample, records, labels, roster, player, player_id, area, split_b
                 reason = None
                 if pid is not None and use is not None and pid == use.player_id and use.player_unknown:
                     reason = use.player_unknown
-                elif (player is not None and pid is None) or (pid is not None and pid not in record.players):
-                    reason = "the player was not recorded in this round"
+                elif player is not None and pid is None or pid is not None and ref.game_id not in games:
+                    reason = "the player was not recorded in this game"
                 elif use is not None and not use.misses(pid, place):
                     if place is not None and use.no_position:
-                        reason = f"no position was recorded for the player who {who}"
+                        reason = no_position(who)
                     elif pid is not None and use.player_unknown:
                         reason = use.player_unknown
                     else:

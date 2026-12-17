@@ -3246,12 +3246,25 @@ def test_spike_claim_accepts_the_cited_row_and_scope(spike_claims, idx, sentence
         (3, "Team Liquid defused the spike in 1 of 1 attack round with a plant."),
         (3, "Team Liquid defused the spike in 1 of 1 defense round."),
         (3, "Team Liquid defused the spike in 1 of 1 defense round against Cloud9 with a plant."),
+        (2, "Kite planted the spike in 1 of 1 round at B Site."),
     ],
 )
 def test_spike_claim_rejects_changed_details(spike_claims, idx, sentence):
     runner, *_ = spike_claims
     verdict = check_claim(f"{sentence} Only a few rounds.", runner.results, spike_claims[idx].name)
     assert not verdict.passed
+
+
+def test_the_place_of_a_defuse_is_never_read_as_the_place_of_the_plant(spike_claims):
+    runner, _, _, defense = spike_claims
+    place = runner.run("spike", round_set=defense.round_set, action="defuse", team="red", split_by="area").rows[0]
+    result = runner.run("spike", round_set=defense.round_set, action="defuse", team="red", area=place.area)
+    before = f"Team Liquid defused the spike at {place.area} in 1 of 1 defense round with a plant."
+    after = f"Team Liquid defused the spike in 1 of 1 defense round with a plant at {place.area}."
+    assert check_claim(f"{before} Only a few rounds.", runner.results, result.name).passed
+    verdict = check_claim(f"{after} Only a few rounds.", runner.results, result.name)
+    assert not verdict.passed
+    assert any("before the count" in problem.reason for problem in verdict.problems)
 
 
 def test_spike_claim_cannot_use_the_other_teams_buy_level():

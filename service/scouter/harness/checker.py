@@ -3953,6 +3953,9 @@ def _count_sentence(
             offset = marker.end()
             if place is None:
                 return fail(f"Remove the {role} detail that this row does not give")
+            if spike_claim and "count" in seen:
+                # "In 1 of 1 defense round with a plant at B Site" says where the plant was, not the defuse.
+                return fail(f"Say 'at {place}' before the count, right after '{row.names[1]}'")
             if role not in seen and (match := literal(place)):
                 blanks.append((marker.start(), match.end()))
                 piece(role, match)

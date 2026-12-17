@@ -46,7 +46,7 @@ from .results import (
     RoundSet,
     Sample,
 )
-from .spike_count import SPIKE_VERBS, SpikeAction, SpikeCount, SpikeSplit, spike_rounds, spike_rows
+from .spike_count import SPIKE_VERBS, SpikeAction, SpikeCount, SpikeSplit, spike_rounds, spike_rows, unplaced_rounds
 
 BUY_KINDS: tuple[BuyKind, ...] = ("pistol", "eco", "half buy", "full buy")
 DUEL_ROUND_REASONS = {
@@ -881,6 +881,7 @@ class CountTools:
             ),
             game_players=game_players,
             team_names=list(dict.fromkeys(labels.values())),
+            unplaced_rounds=unplaced_rounds(rounds, player_id, action) if split_by == "area" and area is None else [],
         )
 
     def _team_breakdown(self, refs_by_game, selected, sample, rows_for):

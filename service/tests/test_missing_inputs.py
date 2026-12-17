@@ -61,6 +61,7 @@ UNKNOWN_LISTS = frozenset(
         "rounds_without_inventory",
         "unavailable_games",
         "left_out",
+        "unplaced_rounds",  # SpikeCount split by place: rounds whose plant or defuse has no named place
         "unlisted",  # AbilityOrderCount: rounds where missing records may hide a pair that has no count
         "games_without_opponent",
         "does_not_have",
