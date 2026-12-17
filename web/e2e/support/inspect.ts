@@ -292,6 +292,10 @@ export function inspectPage(): PageReading {
       if (layer(a.element) !== layer(b.element)) continue;
       const mapA = onMap(a);
       const mapB = onMap(b);
+      // Faces sit on their exact places, so close players' faces, and the letters shown when there is no portrait,
+      // overlap on purpose (docs/DECISIONS.md, "Faces on exact places").
+      const face = (run: TextRun) => run.element.closest(".map-player");
+      if (face(a) && face(b) && face(a) !== face(b)) continue;
       if ((mapA && !mapB && b.element.closest("svg")) || (mapB && !mapA && a.element.closest("svg"))) continue;
       if (reported.has(a.element) && reported.has(b.element)) continue;
       reported.add(a.element);

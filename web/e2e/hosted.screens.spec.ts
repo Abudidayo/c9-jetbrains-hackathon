@@ -25,7 +25,8 @@ async function openTab(page: Page, tab: "Utility" | "Stats" | "Heatmap") {
 const screens: [string, (page: Page) => Promise<void>][] = [
   ["Library", async (page) => {
     await page.goto("/library");
-    await expect(page.getByRole("list", { name: "Games" }).getByRole("link")).toHaveCount(1);
+    // The practice drill and the full match.
+    await expect(page.getByRole("list", { name: "Games" }).getByRole("link")).toHaveCount(2);
   }],
   ["My team", async (page) => {
     await page.goto("/my-team");
