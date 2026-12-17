@@ -587,3 +587,18 @@ Decided by Jessica on 2026-12-17 (C9-39).
   asked for, the rounds that may hide a gun with no row are listed beside the rows, so it is not read as never had.
 - **One fixed sentence:** "Team Liquid had an Operator at the end of the buy phase in 5 of 12 defense rounds", or
   "Kite got a kill with an Operator in 3 of 12 attack rounds". The claim names no place or time within the round.
+
+## D-052 An ultimate orb written late doesn't leave out its round - Accepted
+
+Decided by Jessica on 2026-12-17 (C9-39), after a look at real records.
+
+- **Why:** the feed can write down that a player took an ultimate orb a moment late, behind events that came after it.
+  Its time is then earlier than the time of the event before it. Until now any such time left the whole round out of
+  Duels, Utility, the Heatmap and little homie's counts, and Replay couldn't give the round's clock.
+- **What changes:** an orb up to 5 seconds behind no longer makes a round's times unusable, however many of them the
+  round has, as each is checked on its own. The app neither shows nor
+  counts the orb itself, and every ability, kill and spike action keeps its own recorded time.
+- **Where the players stood:** the players' places in that record count at the time of the event before it, so they can
+  be a moment off. Replay marks the time of those places as not exact, as for any moved event.
+- **Everything else stays strict:** any other event out of order, an orb further behind, or a time that can't be read
+  still leaves the round out, with the reason.
