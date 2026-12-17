@@ -61,8 +61,6 @@ ASKS_WHAT_WAS_DONE = re.compile(
 COMPARES = re.compile(
     r"\b(?:than|compared?|versus|vs|differen(?:t|tly|ce)(?:\s+\w+){0,2}\s+(?:from|between))\b", re.IGNORECASE
 )
-    r"\b(?:than|compared?|versus|vs|differen(?:t|tly|ce)(?:\s+\w+){0,2}\s+(?:from|between))\b", re.IGNORECASE
-)
 NOT = re.compile(r"\b(?:not|never)\b|n['\u2019]t\b", re.IGNORECASE)
 
 
