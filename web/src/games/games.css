@@ -335,8 +335,9 @@ a.game-card:hover {
 }
 
 /* As on the board (LibA .qline), each name keeps its whole width on one line and the score sits in the middle while
-   both names fit in half the row; a longer name takes room from the shorter one. Only when the two can't fit side
-   by side at all does GameCard mark the row crowded, and each name gets half and is cut short. */
+   both names fit in half the row; a longer name takes room from the shorter one. Nothing comes nearer the score than
+   the board's 10px gap. Only when the two can't fit side by side at all does GameCard mark the row crowded: a name
+   that fits in half the row stays whole, and the longer one takes the rest and is cut short. */
 .game-matchup {
   display: grid;
   flex: 1;
@@ -356,20 +357,13 @@ a.game-card:hover {
 }
 
 .game-matchup[data-crowded] {
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, max-content) auto minmax(0, max-content);
+  justify-content: space-between;
 }
 
 .game-team:last-child {
   flex-direction: row-reverse;
   text-align: right;
-}
-
-.game-team[data-side="coach"] {
-  color: var(--color-team-coach);
-}
-
-.game-team[data-side="opponent"] {
-  color: var(--color-team-opponent);
 }
 
 .game-team-label {
@@ -402,13 +396,9 @@ a.game-card:hover {
   font: 600 23px/1 var(--font-display);
 }
 
-/* "Rounds won" sits centred under the score and takes no width of its own, so the score column stays as narrow as the
-   board's and both names keep their room. Its ends run a little into the gaps beside the score. */
+/* "Rounds won" sits centred under the score. It is wider than most scores, so the score column takes its width and the
+   board's 10px gap is kept from it as well as from the score, and a name never runs into it. */
 .game-score-label {
-  display: flex;
-  justify-content: center;
-  width: 0;
-  min-width: 100%;
   font: 600 10.5px/1 var(--font-display);
   letter-spacing: .02em;
   white-space: nowrap;

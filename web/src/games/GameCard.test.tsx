@@ -1,5 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../api/fixtures";
@@ -33,7 +35,7 @@ function card(first: string, second: string) {
     ],
   };
   const { container } = render(
-    <MemoryRouter><GameCard game={game} status="Not started" coachTeamId={null} /></MemoryRouter>,
+    <MemoryRouter><GameCard game={game} status="Not started" /></MemoryRouter>,
   );
   return container.querySelector(".game-matchup") as HTMLElement;
 }
@@ -53,4 +55,15 @@ it("shares the row between two names too long to fit side by side, each keeping 
   expect([...row.querySelectorAll(".game-team-label")].map((label) => label.getAttribute("title")))
     .toEqual(["Invented Northern Lights", "Invented Southern Cross"]);
   expect(row).toHaveTextContent("Invented Northern Lights");
+});
+
+it("keeps the board's 10px gap between each name and the score, \"Rounds won\" included", () => {
+  const css = readFileSync(resolve(import.meta.dirname, "games.css"), "utf8");
+  const rule = (selector: string) => css.match(new RegExp(`\\n${selector.replace(/[.[\]]/g, "\\$&")} \\{([^}]*)\\}`))?.[1];
+  expect(rule(".game-matchup")).toMatch(/gap: 10px;/);
+  // The label takes its own width in the score column, so the gap is kept from it too, not only from the score.
+  expect(rule(".game-score-label")).toBeDefined();
+  expect(rule(".game-score-label")).not.toMatch(/width/);
+  // Crowded, a name that fits in half the row stays whole and the longer one is cut short.
+  expect(rule(".game-matchup[data-crowded]")).toMatch(/minmax\(0, max-content\) auto minmax\(0, max-content\)/);
 });

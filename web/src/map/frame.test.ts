@@ -14,7 +14,7 @@ const next: Player = { ...first, at: "2030-01-01T11:00:00.123464Z", position: { 
 const middle = "2030-01-01T11:00:00.123460Z";
 
 function fromSamples(...players: Player[]) {
-  return indexRound({ game_id: "invented-test", round_number: 1, players, events: [], missing: {} });
+  return indexRound({ game_id: "invented-test", round_number: 1, players, events: [], missing: {}, alive: [] });
 }
 
 it("interpolates world positions midway between alive samples and leaves the rest discrete", () => {
@@ -65,7 +65,7 @@ it("shows a killer and a spike carrier from their event until their own samples 
   const dead = (s: number, player_id: string, team_id: string): Player => ({ ...first, player_id, team_id, at: at(s),
     name: null, agent: null, alive: false, weapon: null, position: null, abilities: null });
   const frame = indexRound({
-    game_id: "invented-test", round_number: 1, missing: {},
+    game_id: "invented-test", round_number: 1, missing: {}, alive: [],
     players: [dead(1, "wren", "north"), dead(3, "fern", "south")],
     roster: [
       { player_id: "fern", name: "Fern", team_id: "south", missing: {} },
@@ -93,7 +93,7 @@ it("shows a killer until their first sample takes over, including at its exact t
   const recorded = "2030-01-01T12:00:03Z";
   const sample = { ...first, at: recorded };
   const frame = indexRound({
-    game_id: "invented-test", round_number: 1, missing: {}, players: [sample],
+    game_id: "invented-test", round_number: 1, missing: {}, alive: [], players: [sample],
     roster: [{ player_id: sample.player_id, name: "Wren", team_id: "north", missing: {} }],
     events: [killed, recorded].map(at => ({ kind: "kill", at, time_recorded: true, killer_id: sample.player_id, victim_id: "fern" })),
   });
@@ -108,7 +108,7 @@ it("shows a killer until their first sample takes over, including at its exact t
 
 it("gives a sample without a name the last name the game recorded for that player", () => {
   const frame = indexRound({
-    game_id: "invented-test", round_number: 1, events: [], missing: {},
+    game_id: "invented-test", round_number: 1, events: [], missing: {}, alive: [],
     players: [{ ...first, name: null, missing: { name: "Not recorded.", position: "Invented reason." } },
       { ...first, player_id: "moth", name: " " }],
     roster: [{ player_id: "wren", name: "Wren", team_id: "north", missing: {} },
@@ -197,4 +197,24 @@ it("moves a revived player on from where they were revived", () => {
     expect(frame(at(14), movement).players[0]).toBe(revived);
     expect(frame(at(16), movement).motion?.get("wren")?.trail.map(spot => spot.position)).toEqual([first.position]);
   }
+});
+
+it("gives each team the service's count of who is alive at the frame's time, as playback and scrubbing move it", () => {
+  type Count = components["schemas"]["TeamAlive"];
+  const counted = "the team's players the Replay shows at this moment" as const;
+  const count = (at: string, team_id: string, players: number, alive: number | null): Count =>
+    ({ at, team_id, players, alive, counted_over: counted, missing: alive === null ? { alive: "Invented reason." } : {} });
+  const alive = [
+    count("2030-01-01T11:00:01Z", "north", 2, 2), count("2030-01-01T11:00:01Z", "south", 1, 1),
+    count("2030-01-01T11:00:05Z", "north", 2, 1), count("2030-01-01T11:00:09Z", "south", 1, null),
+  ];
+  const frame = indexRound({ game_id: "invented-test", round_number: 1, players: [], events: [], missing: {}, alive });
+  const counts = (at: string) => Object.fromEntries([...frame(at).alive].map(([team, entry]) => [team, entry.alive]));
+  expect(counts("2030-01-01T11:00:00Z")).toEqual({});
+  expect(counts("2030-01-01T11:00:01Z")).toEqual({ north: 2, south: 1 });
+  expect(counts("2030-01-01T11:00:04.999999Z")).toEqual({ north: 2, south: 1 });
+  expect(counts("2030-01-01T11:00:05Z")).toEqual({ north: 1, south: 1 });
+  expect(counts("2030-01-01T11:00:10Z")).toEqual({ north: 1, south: null });
+  // Scrubbing back gives the earlier count again.
+  expect(counts("2030-01-01T11:00:02Z")).toEqual({ north: 2, south: 1 });
 });

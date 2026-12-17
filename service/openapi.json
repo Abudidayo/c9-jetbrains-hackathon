@@ -4213,6 +4213,60 @@
         "title": "Team",
         "type": "object"
       },
+      "TeamAlive": {
+        "description": "How many of a team's players were alive from `at` until the team's next entry (`scouter.alive`).",
+        "properties": {
+          "alive": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record doesn't say whether one of these players was alive.",
+            "title": "Alive"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "counted_over": {
+            "const": "the team's players the Replay shows at this moment",
+            "default": "the team's players the Replay shows at this moment",
+            "title": "Counted Over",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "players": {
+            "description": "The team's players the Replay shows from `at`, which the count is over.",
+            "title": "Players",
+            "type": "integer"
+          },
+          "team_id": {
+            "title": "Team Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "team_id",
+          "players",
+          "alive",
+          "missing"
+        ],
+        "title": "TeamAlive",
+        "type": "object"
+      },
       "TeamBuy": {
         "properties": {
           "credits": {
@@ -4694,6 +4748,15 @@
       },
       "Timeline": {
         "properties": {
+          "alive": {
+            "description": "Each change in how many of a team's players were alive, in time order.",
+            "items": {
+              "$ref": "#/components/schemas/TeamAlive"
+            },
+            "readOnly": true,
+            "title": "Alive",
+            "type": "array"
+          },
           "events": {
             "anyOf": [
               {
@@ -4753,7 +4816,8 @@
           "round_number",
           "players",
           "events",
-          "missing"
+          "missing",
+          "alive"
         ],
         "title": "Timeline",
         "type": "object"

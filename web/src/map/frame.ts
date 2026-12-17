@@ -5,6 +5,7 @@ import type { Movement, Spot } from "./movement";
 
 type Player = components["schemas"]["PlayerSample"];
 type Spike = components["schemas"]["Spike"];
+export type TeamAlive = components["schemas"]["TeamAlive"];
 export type Timeline = components["schemas"]["Timeline"];
 type Point = NonNullable<Player["position"]>;
 type SpikeState =
@@ -44,8 +45,10 @@ export type RoundFrame = {
   /** The movement style the frame was worked out for. Without one, Smooth. */
   movement?: Movement;
   motion?: ReadonlyMap<string, PlayerMotion>;
+  /** How many of each team's players are alive at the frame's time, by team ID, as the service counted them. */
+  alive: ReadonlyMap<string, TeamAlive>;
 };
-export const emptyFrame: RoundFrame = { players: [], spike: { kind: "unknown" } };
+export const emptyFrame: RoundFrame = { players: [], spike: { kind: "unknown" }, alive: new Map() };
 
 function indexAfter<T>(entries: Entry<T>[], time: number) {
   let start = 0;
@@ -133,6 +136,13 @@ export function indexRound(timeline: Timeline) {
     spikes.push({ time: timestampMicros(event.at), value: spike });
   }
   for (const [id, entry] of participants) tracks.set(id, [entry, ...tracks.get(id) ?? []]);
+  // The service counts who is alive (scouter/alive.py). Each team's count holds until that team's next entry.
+  const aliveByTeam = new Map<string, Entry<TeamAlive>[]>();
+  for (const count of timeline.alive ?? []) {
+    const entries = aliveByTeam.get(count.team_id) ?? [];
+    if (!entries.length) aliveByTeam.set(count.team_id, entries);
+    entries.push({ time: timestampMicros(count.at), value: count });
+  }
   const paths = new Map([...tracks].map(([id, track]) => [id, pathOf(track)]));
   return (at: string | number, movement: Movement = "smooth"): RoundFrame => {
     const time = typeof at === "number" ? at : timestampMicros(at);
@@ -171,7 +181,12 @@ export function indexRound(timeline: Timeline) {
           trail: movement === "recorded" ? recent(trail).slice(-TRAIL_SPOTS) : trail });
       }
     }
-    return { players, movement, motion, spike: spikes[indexAfter(spikes, time) - 1]?.value ?? emptyFrame.spike };
+    const alive = new Map<string, TeamAlive>();
+    for (const [team, entries] of aliveByTeam) {
+      const count = entries[indexAfter(entries, time) - 1];
+      if (count) alive.set(team, count.value);
+    }
+    return { players, movement, motion, alive, spike: spikes[indexAfter(spikes, time) - 1]?.value ?? emptyFrame.spike };
   };
 }
 

@@ -10,7 +10,7 @@ function player(name: string, agent: string, team: string, x: number, y: number,
 }
 
 const timeline: Timeline = {
-  game_id: "invented-map-demo", round_number: 1, missing: {},
+  game_id: "invented-map-demo", round_number: 1, missing: {}, alive: [],
   players: [
     player("Ember", "Omen", "sky", 5000, -4000),
     player("Wren", "Jett", "sky", 5000, -4000),

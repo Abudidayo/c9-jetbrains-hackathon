@@ -72,14 +72,14 @@ it("shows the logo beside a team's name in the review: top bar, round bar, Econo
 
 it("shows each team's logo on the game card, and the opponent's in the vs row", () => {
   const game = { ...inventedGame, teams: [cloud9, liquid] };
-  const card = render(<MemoryRouter><GameCard game={game} status={null} coachTeamId="c9" /></MemoryRouter>).container;
+  const card = render(<MemoryRouter><GameCard game={game} status={null} /></MemoryRouter>).container;
   const [first, second] = card.querySelectorAll(".game-team");
   expect(first.querySelector(".team-logo-frame.game-monogram img.team-logo")).toHaveAttribute("src", "/logos/cloud9.png");
   expect(second.querySelector(".game-monogram")).toHaveTextContent("TL");
   cleanup();
 
   const versus = render(
-    <MemoryRouter><GameCard game={game} status={null} coachTeamId="tl" team={liquid} /></MemoryRouter>,
+    <MemoryRouter><GameCard game={game} status={null} team={liquid} /></MemoryRouter>,
   ).container.querySelector(".game-versus")!;
   expect(versus.querySelector(".team-logo-frame.game-monogram img.team-logo")).toHaveAttribute("src", "/logos/cloud9.png");
   expect(document.querySelector(".game-stage")).toBeNull();
