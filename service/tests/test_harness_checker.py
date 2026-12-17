@@ -419,10 +419,26 @@ def test_an_option_needs_its_agents_abilities_looked_up(runner):
 def test_an_option_uses_one_of_its_agents_own_abilities(runner, ability, passes):
     verdict = check_option("It hides the entrance, as this will work.", runner.results, ability=ability)
     assert rules(verdict) == {5}
-    unknown = [problem.reason for problem in verdict.problems if "isn't one of Jett's abilities" in problem.reason]
+    unknown = [
+        problem.reason
+        for problem in verdict.problems
+        if "isn't an ability agent_abilities describes for Jett" in problem.reason
+    ]
     assert bool(unknown) != passes
     if unknown:
         assert "Cloudburst, Updraft, Tailwind, Blade Storm, Drift" in unknown[0]
+
+
+def test_an_ability_with_no_description_gives_no_option(runner):
+    (jett,) = (looked := agent_abilities(["Jett"])).agents
+    abilities = [
+        ability.model_copy(update={"description": None}) if ability.name == "Cloudburst" else ability
+        for ability in jett.abilities
+    ]
+    looked = looked.model_copy(update={"agents": [jett.model_copy(update={"abilities": abilities})]})
+    results = [*(result for result in runner.results if not isinstance(result, AgentAbilities)), looked]
+    assert rules(check_option("Cloudburst hides the entrance.", results)) == {5}
+    assert check_option("Updraft gives height over the wall.", results, ability="Updraft").passed
 
 
 def test_an_agent_with_no_listed_abilities_gives_no_option(runner):

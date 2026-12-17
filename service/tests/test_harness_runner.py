@@ -177,7 +177,7 @@ def test_agent_abilities_lists_what_each_ability_does():
 
 def test_ability_text_covers_the_same_abilities_as_the_catalog():
     """The two files come from one script. Each ability has its text, without the tags the public list writes in it."""
-    catalog, texts = (json.loads(path.read_text())["agents"] for path in (MAP_DATA, ABILITY_TEXT))
+    catalog, texts = (json.loads(path.read_text(encoding="utf-8"))["agents"] for path in (MAP_DATA, ABILITY_TEXT))
 
     def abilities(agents):
         return [

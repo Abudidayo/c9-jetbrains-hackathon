@@ -49,7 +49,7 @@ def _ability_texts() -> dict[str, tuple[AbilityText, ...]]:
             )
             for ability in agent["abilities"]
         )
-        for agent in json.loads(ABILITY_TEXT.read_text())["agents"]
+        for agent in json.loads(ABILITY_TEXT.read_text(encoding="utf-8"))["agents"]
     }
 
 

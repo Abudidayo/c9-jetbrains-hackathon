@@ -3795,9 +3795,11 @@ def _gives_an_order(text: str, match: re.Match[str]) -> bool:
 
 
 def _ability_lists(results: Sequence[BaseModel]) -> dict[str, dict[str, str]]:
-    """The abilities `agent_abilities` gave for each agent in this question. Names are matched by their key."""
+    """The abilities `agent_abilities` described for each agent in this question. Names are matched by their key."""
     return {
-        name_key(kit.agent): {name_key(ability.name): ability.name for ability in kit.abilities}
+        name_key(kit.agent): {
+            name_key(ability.name): ability.name for ability in kit.abilities if ability.description is not None
+        }
         for result in results
         if isinstance(result, AgentAbilities)
         for kit in result.agents
@@ -3855,12 +3857,15 @@ def _check_option(
     own = name_key(agent_name(option.agent))
     if own in eligible:
         agent = agents[own]
-        if (listed := abilities.get(own)) is None:
+        if (described := abilities.get(own)) is None:
             report(5, f"Run agent_abilities for {agent} and take the option from what it says an ability does.")
-        elif not listed:
+        elif not described:
             report(5, f"What {agent}'s abilities do isn't known. Use another agent.")
-        elif name_key(option.ability) not in listed:
-            report(5, f"'{option.ability}' isn't one of {agent}'s abilities: {', '.join(listed.values())}.")
+        elif name_key(option.ability) not in described:
+            known = ", ".join(described.values())
+            report(
+                5, f"'{option.ability}' isn't an ability agent_abilities describes for {agent}. Use one of: {known}."
+            )
 
 
 # Each piece consumes its own words. Only these pieces can follow the caster and ability.
