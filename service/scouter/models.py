@@ -255,12 +255,31 @@ class ReplayPlayer(Observation):
     team_id: str | None
 
 
+class TeamAlive(Observation):
+    """How many of a team's players were alive from `at` until the team's next entry (`scouter.alive`)."""
+
+    at: datetime
+    team_id: str
+    players: int = Field(description="The team's players the Replay shows from `at`, which the count is over.")
+    alive: int | None = Field(description="The record doesn't say whether one of these players was alive.")
+    counted_over: Literal["the team's players the Replay shows at this moment"] = (
+        "the team's players the Replay shows at this moment"
+    )
+
+
 class Timeline(Observation):
     roster: list[ReplayPlayer] = Field(default_factory=list)
     game_id: str
     round_number: int
     players: list[PlayerSample] | None = Field(description="No timed player observations were recorded for this round.")
     events: list[RoundEvent] | None = Field(description="The round event stream was unavailable.")
+
+    @computed_field(description="Each change in how many of a team's players were alive, in time order.")
+    @property
+    def alive(self) -> list[TeamAlive]:
+        from .alive import alive_over_time  # The count reads this model, so it is imported when first asked.
+
+        return alive_over_time(self.roster, self.players or [], self.events or [])
 
 
 class DuelPlayer(Observation):

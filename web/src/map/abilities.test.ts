@@ -17,6 +17,15 @@ vi.mock(import("./installedAssets"), () => ({
         { slot: "Ultimate", name: "Wild/Fire" },
         { slot: "Passive", name: "Warmth" },
       ],
+    }, {
+      id: "keeper",
+      name: "Keeper",
+      abilities: [
+        { slot: "Grenade", name: "NANO/net" },
+        { slot: "Ability1", name: "ALARMBOT" },
+        { slot: "Ability2", name: "TURRET" },
+        { slot: "Ultimate", name: "DIMENSIONAL DRIFT" },
+      ],
     }],
   },
   installedImages: {
@@ -36,6 +45,14 @@ it("shows the name, never a broken image, when the icon is missing or the abilit
   expect(abilityInfo("Spark", "cloud-burst")).toEqual({ name: "Cloud burst", slot: undefined, iconUrl: undefined });
   expect(abilityInfo(null, "slow-orb").name).toBe("Slow orb");
   expect(abilityInfo("Spark", "0f2a8b9c-1d2e-4f50-8a6b-7c8d9e0f1a2b").name).toBe("Unnamed ability");
+});
+
+it("writes a name the catalog spells in capitals only as the game does in a sentence, as on the board", () => {
+  expect(abilityInfo("Keeper", "turret").name).toBe("Turret");
+  expect(abilityInfo("Keeper", "ALARMBOT").name).toBe("Alarmbot");
+  expect(abilityInfo("Keeper", "dimensional-drift").name).toBe("Dimensional Drift");
+  expect(abilityInfo("Keeper", "nano-net").name).toBe("NANO/net");
+  expect(abilitiesWithoutRecord("Keeper", ["turret"])).toEqual(["NANO/net", "Alarmbot", "Dimensional Drift"]);
 });
 
 it("orders abilities by the keys a player presses, unknown abilities last", () => {
@@ -83,7 +100,7 @@ const sample = (at: string, charges: number | null): Player => ({
   abilities: [{ id: "toxic-screen", charges, missing: {} }],
 });
 const deploys = (events: Cast[], players: Player[] = []) =>
-  screenDeploys({ game_id: "invented", round_number: 1, missing: {}, events, players });
+  screenDeploys({ game_id: "invented", round_number: 1, missing: {}, alive: [], events, players });
 
 it("keeps a mark for the round only for the use that sent a Toxic Screen out, at its own recorded position", () => {
   // Invented: Ivy sends the screen out at 0:01 and switches it on again at 0:09 elsewhere. Other utility never stays.

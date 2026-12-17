@@ -23,9 +23,26 @@ export interface AbilityInfo {
   iconUrl: string | undefined;
 }
 
+/**
+ * A name as the game writes it in a sentence. The catalog spells a few in capitals only, Killjoy's "ALARMBOT" and
+ * "TURRET" and all of Yoru's, while the board writes them like every other ability: "Alarmbot", "Turret",
+ * "Dimensional Drift". A name with any small letter, such as "FRAG/ment" or "GravNet", is kept as it is.
+ */
+function sentenceName(name: string) {
+  if (name !== name.toUpperCase() || name === name.toLowerCase()) return name;
+  return name.toLowerCase().replace(/(^|[\s/-])(\p{L})/gu, (_, before: string, letter: string) => before + letter.toUpperCase());
+}
+
+const named = new Map<string, readonly CatalogAbility[]>();
+
 function abilitiesOf(agentId: string): readonly CatalogAbility[] {
+  const cached = named.get(agentId);
+  if (cached) return cached;
   const installed = installedCatalog?.agents.find((agent) => agent.id === agentId)?.abilities;
-  return installed ?? snapshot.agents.find((agent) => agent.id === agentId)?.abilities ?? [];
+  const abilities = (installed ?? snapshot.agents.find((agent) => agent.id === agentId)?.abilities ?? [])
+    .map((ability) => ({ slot: ability.slot, name: sentenceName(ability.name) }));
+  named.set(agentId, abilities);
+  return abilities;
 }
 
 /** The agent's abilities from the installed game data, else from the bundled catalog. Empty for an unknown agent. */

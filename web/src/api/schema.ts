@@ -2031,6 +2031,39 @@ export interface components {
              */
             rounds_won: number | null;
         };
+        /**
+         * TeamAlive
+         * @description How many of a team's players were alive from `at` until the team's next entry (`scouter.alive`).
+         */
+        TeamAlive: {
+            /**
+             * Alive
+             * @description The record doesn't say whether one of these players was alive.
+             */
+            alive: number | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Counted Over
+             * @default the team's players the Replay shows at this moment
+             * @constant
+             */
+            counted_over: "the team's players the Replay shows at this moment";
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Players
+             * @description The team's players the Replay shows from `at`, which the count is over.
+             */
+            players: number;
+            /** Team Id */
+            team_id: string;
+        };
         /** TeamBuy */
         TeamBuy: {
             /**
@@ -2208,6 +2241,11 @@ export interface components {
         };
         /** Timeline */
         Timeline: {
+            /**
+             * Alive
+             * @description Each change in how many of a team's players were alive, in time order.
+             */
+            readonly alive: components["schemas"]["TeamAlive"][];
             /**
              * Events
              * @description The round event stream was unavailable.

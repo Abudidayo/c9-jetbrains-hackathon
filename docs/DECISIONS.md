@@ -65,6 +65,10 @@ chosen tab) stays Cloud9 blue.
 
 Changed by Abudi on 2026-12-11: the coach's team was Cloud9 blue and is now the prototype's teal.
 
+Changed on 2026-12-16 at Abudi's request ("match the board"): the game cards in the Library and on My team no longer
+colour the teams. They name both teams in the same off-white, as the Library board does, so the colours are for the
+game review. D-041 still decides which team takes the coach's colour there.
+
 Which team is the coach's in this build: D-041.
 
 ## D-028 The Library includes original and added games - Accepted

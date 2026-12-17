@@ -37,10 +37,10 @@ const lark: Player = {
 const uses = (counts: Record<string, number | null>) => Object.entries(counts)
   .map(([id, charges]) => ({ id, charges, missing: {} }));
 
-type Props = Partial<ComponentProps<typeof RoundRoster>> & { spike?: RoundFrame["spike"] };
-function showWith({ spike = { kind: "unknown" }, ...props }: Props, ...players: Partial<Player>[]) {
+type Props = Partial<ComponentProps<typeof RoundRoster>> & { spike?: RoundFrame["spike"]; alive?: RoundFrame["alive"] };
+function showWith({ spike = { kind: "unknown" }, alive = new Map(), ...props }: Props, ...players: Partial<Player>[]) {
   render(<RoundRoster round={round} teams={[team]} colours={new Map([["a", "coach"]])} seconds={0} duration={10}
-    frame={{ players: players.map((player, i) => ({ ...lark, player_id: `player-${i}`, ...player })), spike }}
+    frame={{ players: players.map((player, i) => ({ ...lark, player_id: `player-${i}`, ...player })), spike, alive }}
     hasSamples loading={false} {...props} />);
 }
 const show = (...players: Partial<Player>[]) => showWith({}, ...players);
@@ -119,7 +119,7 @@ it.each([null, "Nobody"])("marks the key that the match data leaves out when the
   expect(badges(items)).toEqual([undefined, undefined, undefined, "?"]);
 });
 
-it("keeps individual statuses without team totals", () => {
+it("counts no team total itself, as the service counts who is alive", () => {
   show({ alive: true }, { alive: false }, { alive: null });
   expect(screen.queryByText(/^[0-9]+ (alive|unknown)/)).toBeNull();
   expect(screen.getByText("Dead")).toBeInTheDocument();
@@ -197,4 +197,39 @@ it("heads a team with its logo when it has one, and its initials otherwise", () 
   showWith({ teams: [{ ...team, name: "Cloud9" }] }, {});
   const heading = screen.getByRole("heading", { level: 3, name: /Cloud9/ });
   expect(heading.querySelector("img.team-logo")).toHaveAttribute("src", "/logos/cloud9.png");
+});
+
+type Count = components["schemas"]["TeamAlive"];
+const counted = "the team's players the Replay shows at this moment" as const;
+const aliveCount = (players: number, alive: number | null, reason?: string): Count => ({
+  at: lark.at, team_id: "a", players, alive, counted_over: counted, missing: reason ? { alive: reason } : {},
+});
+
+it("shows the service's count of who is alive at the end of the team's heading, with what it was counted over", () => {
+  showWith({ alive: new Map([["a", aliveCount(3, 2)]]) }, {}, {}, { alive: false });
+  const heading = screen.getByRole("heading", { level: 3, name: /South/ }).parentElement!;
+  const count = heading.querySelector(".review-roster-alive")!;
+  expect(count).toHaveTextContent("2 alive");
+  expect(count).toHaveAttribute("title", "2 of 3 players shown alive at this moment");
+  expect(within(heading).getByText("2 of 3 players shown alive at this moment")).toHaveClass("sr-only");
+});
+
+it("shows a count it doesn't know as unknown with the reason, never as a number", () => {
+  const reason = "The record doesn't say whether one of these players was alive.";
+  showWith({ alive: new Map([["a", aliveCount(1, null, reason)]]) }, { alive: null });
+  const count = document.querySelector(".review-roster-alive")!;
+  expect(count).toHaveTextContent("? alive");
+  expect(count).toHaveAttribute("title", `Not known how many of 1 player shown are alive at this moment. ${reason}`);
+  expect(count.querySelector("[aria-hidden]")).toHaveTextContent(/^\? alive$/);
+});
+
+it("leaves the count out for a team with no count yet, no player shown, or while the round loads", () => {
+  showWith({ alive: new Map([["a", aliveCount(0, 0)]]) });
+  expect(document.querySelector(".review-roster-alive")).toBeNull();
+  cleanup();
+  showWith({ alive: new Map() }, {});
+  expect(document.querySelector(".review-roster-alive")).toBeNull();
+  cleanup();
+  showWith({ alive: new Map([["a", aliveCount(1, 1)]]), loading: true }, {});
+  expect(document.querySelector(".review-roster-alive")).toBeNull();
 });

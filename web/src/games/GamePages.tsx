@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
-import { LIBRARY_PAGE_SIZE, getMyTeam, isNothingSaved, listLibraryGames, type LibraryQuery } from "../api/client";
+import { LIBRARY_PAGE_SIZE, listLibraryGames, type LibraryQuery } from "../api/client";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
 import { GameCardPages } from "./MoreOnScroll";
@@ -35,8 +35,7 @@ function AddGameTile() {
   );
 }
 
-function GameList({ coachTeamId, source, canAddGames }: {
-  coachTeamId: string | null;
+function GameList({ source, canAddGames }: {
   source: LibraryQuery["source"];
   canAddGames?: boolean;
 }) {
@@ -179,7 +178,7 @@ function GameList({ coachTeamId, source, canAddGames }: {
           lead={canAddGames && <AddGameTile />}
           busy={waiting}
           paused={waiting}
-          card={({ game, status }) => <GameCard game={game} status={status} coachTeamId={coachTeamId} />}
+          card={({ game, status }) => <GameCard game={game} status={status} />}
         />
       ) : !empty && (canAddGames || (waiting && !library) || problem) && (
         <ul className="game-grid" aria-label="Games" role="list" aria-busy={waiting && Boolean(library)}>
@@ -216,8 +215,6 @@ function GameList({ coachTeamId, source, canAddGames }: {
 }
 
 export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
-  const team = useApi(getMyTeam);
-  const noSavedTeam = isNothingSaved(team.error);
   const source = sampleDataLoaded ? "invented" : "local";
 
   return (
@@ -227,10 +224,7 @@ export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
       {canAddGames && (
         <p className="mt-2 text-muted">Every game on this computer, in one place. Open one to review it.</p>
       )}
-      {team.error && !noSavedTeam && (
-        <p className="mt-2 text-muted" role="alert">Could not load your team choice.</p>
-      )}
-      <GameList key={source} coachTeamId={team.data?.team_id ?? null} source={source} canAddGames={canAddGames} />
+      <GameList key={source} source={source} canAddGames={canAddGames} />
     </div>
   );
 }

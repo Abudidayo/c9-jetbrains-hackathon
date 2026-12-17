@@ -256,11 +256,10 @@ export function GameFilterPanel({
   );
 }
 
-export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }: {
+export function TeamGames({ overview, labels, source, canAddGames }: {
   overview: TeamOverview;
   labels: Map<string, TeamLabel>;
   source: TeamGameQuery["source"];
-  coachTeamId: string;
   canAddGames: boolean;
 }) {
   const [opponent, setOpponent] = useState<string>();
@@ -385,7 +384,6 @@ export function TeamGames({ overview, labels, source, coachTeamId, canAddGames }
               game={game}
               outcome={outcome}
               status={evaluations.loading ? "Not started" : cardStatus(evaluations, game.id)}
-              coachTeamId={coachTeamId}
               labelOf={(team) => labelFor(labels, team)}
               team={overview.team}
             />

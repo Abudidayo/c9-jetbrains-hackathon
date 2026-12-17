@@ -30,7 +30,7 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 |---|---|---|
 | `GET /games` | `GameList` with `games` and `unreadable` | Game cards and index entries that could not be read across both collections |
 | `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
-| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players` and `events` | One round of that game |
+| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players`, `events` and `alive` | One round of that game |
 | `GET /games/{game_id}/stats/duels` | `DuelStats` | All opposing roster pairs in one game |
 | `GET /stats/duels?game_id=…&game_id=…` | `DuelStats` | Opposing roster pairs across the selected games |
 | `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team took into each round of that game, and the kind of round |
@@ -198,6 +198,14 @@ hosted team choice lives in tab memory.
   to fill gaps in players' names, kill labels and team colours. When a kill names its killer or a spike action its
   player before their first sample, Replay shows them from that event onward if their team is known. Their status,
   position and equipment are unavailable until their own samples begin.
+- `alive` lists each change in how many of a team's players were alive, in time order, as `scouter/alive.py` counts
+  them from this round's `players`, `events` and `roster`. Each entry has `at`, `team_id`, `players` and `alive`, and
+  holds until that team's next entry; before a team's first entry the Replay shows none of its players. `players` is
+  how many of the team's players the Replay shows from `at` (`counted_over`): those with a sample at or before it, in
+  that sample's team, and those shown early from a kill or spike action as above. A player's state is their last
+  sample at or before `at`, so at a time with several samples the last decides. `alive` is null, with the reason in
+  `missing`, while any of those players has no recorded status, including a player shown early. It is never counted
+  as zero then. The Replay roster shows it as "3 alive" in the team's heading.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
   `team_id`, `name`, `agent`, `position`, `alive`, `weapon` and `abilities`. Positions are world-space x/y in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own
