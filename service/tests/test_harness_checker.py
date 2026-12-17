@@ -2771,7 +2771,7 @@ def test_ability_claim_multi_game_scope_and_opponent_split():
     runner.run("check_coverage", team="blue")
     selected = find_rounds(runner, side="attack", pistol=True)
     result = runner.run("ability_use", round_set=selected.name, ability="Cloudburst")
-    (row,) = result.rows
+    (row,) = [row for row in result.rows if row.agent == "Jett"]
     assert (row.count, row.out_of) == (2, 2)
     full = "Jett used Cloudburst in 2 of 2 attack pistol rounds"
     one = "Jett used Cloudburst in 1 of 1 attack pistol round"
@@ -2881,13 +2881,86 @@ def test_a_count_cites_no_round_from_a_game_it_found_nothing_in(tool):
         ([here], [here], set()),
         ([here, there], [here], {15}),
         ([], [here, there], set()),
-        ([], [here], {15}),
+        ([], [here], set()),
     ):
         row = result.rows[0].model_copy(update={"count": len(found), "rounds": found})
         count = result.model_copy(update={"rows": [row], "by_game": [], "by_opponent": []})
         draft = Draft(claims=[Claim(text=text.format(len(found)), result=count.name, rounds=refs)])
         verdict = judge(draft, [item for item in runner.results if item is not result] + [count])
         assert {problem.rule for problem in verdict.problems} == rules, verdict.problems
+
+
+def test_ability_claim_names_the_date_map_and_opponents_of_every_game():
+    from test_harness_abilities import SECOND, _two_games
+    from test_harness_count import find_rounds
+
+    runner = _two_games("reserve", "Jett", "Bind")
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="attack", pistol=True)
+    result = runner.run("ability_use", round_set=selected.name, ability="Cloudburst")
+
+    def dated(item):
+        if not (games := getattr(item, "games", None)):
+            return item
+        labels = [getattr(game, "label", game) for game in games]
+        labels = [g.model_copy(update={"date": date(2026, 11, 15 if g.game_id == SECOND else 14)}) for g in labels]
+        if hasattr(games[0], "label"):
+            labels = [game.model_copy(update={"label": label}) for game, label in zip(games, labels, strict=True)]
+        return item.model_copy(update={"games": labels})
+
+    # Both teams played Jett in each game, with another player on the counted team.
+    (row,) = [row for row in result.rows if row.agent == "Jett"]
+    plain = dated(result)
+    shared = plain.model_copy(update={"rows": [row.model_copy(update={"on_both_teams": True})]})
+    others = [dated(item) for item in runner.results if item is not result]
+    total = "Jett used Cloudburst in 2 of 2 attack pistol rounds across 2 games{}. Only a few rounds."
+    one = "Jett used Cloudburst in 1 of 1 attack pistol round{}. Only a few rounds."
+    for text, count, refs, passes in (
+        (total.format(""), plain, row.rounds, True),
+        (total.format(" on 14 Nov"), plain, row.rounds, False),
+        (total.format(" on Ascent"), plain, row.rounds, False),
+        (one.format(" on Ascent on 14 Nov"), plain, row.rounds[:1], True),
+        (one.format(" on Bind on 15 Nov"), plain, row.rounds[1:], True),
+        (one.format(" on Bind on 14 Nov"), plain, row.rounds[1:], False),
+        (total.format(""), shared, row.rounds, False),
+        (total.format(" against Team Liquid"), shared, row.rounds, False),
+        (total.format(" against Team Liquid and Invented opponent"), shared, row.rounds, True),
+        (total.format(", against Invented opponent, and Team Liquid"), shared, row.rounds, True),
+    ):
+        verdict = judge(Draft(claims=[Claim(text=text, result=count.name, rounds=refs)]), [*others, count])
+        assert verdict.passed == passes, (text, verdict.problems)
+
+
+def test_ability_claim_can_give_an_opponents_numeric_id():
+    from test_harness_abilities import _two_games
+    from test_harness_count import find_rounds
+
+    runner = _two_games("reserve", "Jett")
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="attack", pistol=True)
+    result = runner.run("ability_use", round_set=selected.name)
+    splits = [
+        split.model_copy(update={"opponent": f"{split.opponent} (id {number})"})
+        for number, split in enumerate(result.by_opponent, 27)
+    ]
+    count = result.model_copy(update={"by_opponent": splits})
+    others = [item for item in runner.results if item is not result]
+    for split in splits:
+        text = f"Jett used Cloudburst in 1 of 1 attack pistol round against {split.opponent}. Only a few rounds."
+        draft = Draft(claims=[Claim(text=text, result=count.name, rounds=split.rows[0].rounds)])
+        verdict = judge(draft, [*others, count])
+        assert verdict.passed, (text, verdict.problems)
+
+
+def test_ability_claim_on_the_other_team_says_that_teams_side(ability_claim):
+    # The round set has Cloud9's defense rounds, so Team Liquid was on attack in them.
+    results, result, row = ability_claim
+    result = result.model_copy(update={"team_names": ["Team Liquid"]})
+    for scope, passes in (("On attack", True), ("On defense", False)):
+        text = f"{scope}, Killjoy used Turret from B Site facing B Main in 5 of 12 rounds."
+        draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds[:1])])
+        verdict = judge(draft, [*results, result])
+        assert verdict.passed == passes, verdict.problems
 
 
 def test_ability_claim_says_whose_agent_when_both_teams_played_it(ability_claim):

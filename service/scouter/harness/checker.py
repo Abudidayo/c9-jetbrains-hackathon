@@ -742,7 +742,8 @@ NOT_NUMBERS = (
     rf"first(?=\s+{NUM}(?!\w))"
 )
 OPTION_NUMBER_EXCEPTIONS = _whole(NOT_NUMBERS)
-NUMBER_EXCEPTIONS = _whole(rf"{NOT_NUMBERS}|a\s+second")
+# A team's id after its name, as a result adds it, is no count: see ID_SUFFIX.
+NUMBER_EXCEPTIONS = _whole(rf"{NOT_NUMBERS}|a\s+second|\(id\s+[\w-]+\)")
 # A minus sign right before a number, as in "-34.6 seconds". "Rounds 1-4" is a range.
 MINUS = re.compile(r"(?<![\w.])-$")
 
@@ -3645,8 +3646,10 @@ def _check_claim(
         for problem in _definition_problems(text, round_set, counted, counts):
             report(14, problem)
     if games - {open_game_id}:
-        # A game where the count found nothing has no round to cite. A count of 0 cites the rounds it was counted over.
-        found_elsewhere = [(row.games, {game_id for game_id, _ in row.counted}) for row in chosen.values() if row.count]
+        # A game where the count found nothing has no round to cite. A count of 0 cites any round it was counted over.
+        found_elsewhere = [
+            (row.games, {game_id for game_id, _ in row.counted}) for row in chosen.values() if row.count is not None
+        ]
         missing = {
             game_id
             for game_id in games - cited
@@ -3742,6 +3745,7 @@ _ABILITY_GAME_SCOPE = _whole(
 _ABILITY_DATE = _whole(rf"on\s+(?:the\s+)?{DATE.pattern}")
 _ABILITY_GAMES = _whole(rf"across\s+({NUM})\s+games?")
 _ABILITY_VERB = re.compile(r"used\s+(?:(?:the|his|her|their|its|a|an)\s+)?", re.I)
+_ABILITY_TEAM_JOIN = re.compile(r"\s*,\s*(?:and\s+)?|\s+and\s+", re.I)
 _ABILITY_FEW = re.compile(r"(?:[.,]\s*|\s+)only\s+a\s+few\s+rounds\.?\s*$", re.I)
 _ABILITY_INCLUDE = _whole(rf"including\s+(?:the\s+)?{ROUND.pattern}")
 _ABILITY_ROUND_LINK = re.compile(rf"\s*(?:,\s*(?:and\s+)?|and\s+)(?:the\s+)?{ROUND.pattern}", re.I)
@@ -3756,6 +3760,7 @@ class _AbilitySentence:
     rest: str
     row: _CountRow
     maps: list[re.Match[str]] = field(default_factory=list)
+    date: re.Match[str] | None = None
     teams: list[tuple[re.Match[str], set[str]]] = field(default_factory=list)
 
 
@@ -3810,6 +3815,8 @@ def _ability_sentence(
         ):
             if key not in seen and (match := take(pattern)):
                 piece(key, match)
+                if key == "date":
+                    sentence.date = DATE.search(match[0])
                 return True
         if "map" not in seen and (on_map := take(re.compile(r"(?:on|in)\s+(?:the\s+map\s+)?", re.I))):
             if match := map_names.match(text, on_map.end(), end):
@@ -3886,7 +3893,7 @@ def _ability_sentence(
                 continue
             return fail(f"Say {'facing' if role == 'facing' else 'from'} {place} for this row")
         if "opponent" not in seen and (opening := take(re.compile(r"against\s+", re.I))):
-            if match := team_names.match(text, opening.end(), end):
+            while match := team_names.match(text, opening.end(), end):
                 suffix = ID_AFTER.match(text, match.end(), end)
                 key = _id_key(f"{match[0]} {suffix[0]}") if suffix else _team_key(match[0])
                 if key in facts.counted_teams or (
@@ -3897,6 +3904,11 @@ def _ability_sentence(
                 blanks.append(match.span())
                 offset = suffix.end() if suffix else match.end()
                 seen.add("opponent")
+                # "Against Team Liquid and Sentinels" names the opponents of a count over several games.
+                if (more := take(_ABILITY_TEAM_JOIN)) is None:
+                    break
+                opening = more
+            if "opponent" in seen:
                 continue
         return fail(
             "Keep only the counted ability use, its recorded places, its time and the rounds it was counted over"
@@ -3971,6 +3983,20 @@ def _check_ability_claim(
         report(1, f"{reason}.{_ability_example(example, facts)}")
         return set()
     (candidates,) = matches.values()
+
+    def names_every_game(sentence: _AbilitySentence) -> bool:
+        return all(
+            (sentence.date is None or _shown_date(sentence.date, _dates([game_id], labels)))
+            and all(_has_map(match[0], labels, [game_id]) for match in sentence.maps)
+            for game_id in sentence.row.games
+        )
+
+    # A date or a map says where every game of the count was, not where one of them was.
+    if fitting := [candidate for candidate in candidates if names_every_game(candidate)]:
+        candidates = fitting
+    elif len(candidates[0].row.games) > 1:
+        games = _describe(candidates[0].row.games, labels)
+        report(15, f"Remove the date or map that isn't the one of every game this count covers ({games}).")
     parsed = candidates[0]
     row = parsed.row
     naming = _Naming(

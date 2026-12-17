@@ -204,6 +204,26 @@ def test_requested_unrecorded_ability_has_an_unknown_row_and_bad_names_are_refus
             runner.run("ability_use", round_set=selected.name, **{argument: value})
 
 
+def test_an_ability_no_counted_agent_has_is_refused_but_one_with_no_agent_recorded_is_unknown():
+    detail, data = sample_source().read_game(GAME_ID)
+    runner = variant_runner(detail, data)
+    selected = find_rounds(runner)
+    for arguments in ({}, {"agent": "Jett"}, {"player": "kite"}):
+        with pytest.raises(ValueError, match="on an agent with 'Recon Bolt'"):
+            runner.run("ability_use", round_set=selected.name, ability="Recon Bolt", **arguments)
+
+    def without_agent(sample):
+        return sample.model_copy(update={"agent": None, "abilities": None}) if sample.player_id == "kite" else sample
+
+    other = {
+        n: _edit(d, samples=without_agent, casts=lambda c: c.model_copy(update={"ability_id": "updraft"}))
+        for n, d in data.items()
+    }
+    runner = variant_runner(detail, other)
+    (row,) = runner.run("ability_use", round_set=find_rounds(runner).name, ability="Cloudburst").rows
+    assert (row.names, row.count, row.out_of, len(row.left_out)) == (["Kite", "Cloudburst"], None, 0, 2)
+
+
 def test_unnamed_uses_have_evidence_but_no_names_to_cite():
     detail, data = sample_source().read_game(GAME_ID)
     unnamed = "0f2a8b9c-1d2e-4f50-8a6b-7c8d9e0f1a2b"
@@ -283,12 +303,15 @@ def test_the_games_of_a_result_add_up_to_its_total_when_one_never_shows_the_abil
         GAME_ID,
         "blue",
     )
-    result = runner.run("ability_use", round_set=find_rounds(runner).name, ability="Cloudburst")
-    (total,) = result.rows
-    parts = {split.game.game_id: split.rows[0] for split in result.by_game}
-    assert (parts[SECOND].count, parts[SECOND].out_of) == (0, 2)
-    assert total.count == sum(row.count for row in parts.values())
-    assert total.out_of == sum(row.out_of for row in parts.values())
+    selected = find_rounds(runner)
+    # Also when nobody asked for the ability: it has a row in the total.
+    for arguments in ({"ability": "Cloudburst"}, {}):
+        result = runner.run("ability_use", round_set=selected.name, **arguments)
+        (total,) = result.rows
+        parts = {split.game.game_id: split.rows[0] for split in result.by_game}
+        assert (parts[SECOND].count, parts[SECOND].out_of) == (0, 2)
+        assert total.count == sum(row.count for row in parts.values())
+        assert total.out_of == sum(row.out_of for row in parts.values())
 
 
 def test_a_blank_player_name_falls_back_to_the_player_id():
@@ -339,6 +362,46 @@ def test_a_use_that_may_be_the_players_shows_without_asking_for_the_ability(prob
     assert row.names[:2] == ["Jett", "Cloudburst"]
     assert not row.count
     assert {ref.round_number: ref.reason for ref in row.left_out}[1] == reason
+
+
+def test_a_use_with_no_ability_id_may_be_of_any_ability():
+    detail, data = sample_source().read_game(GAME_ID)
+    blank = {**data, 1: _edit(data[1], casts=lambda cast: cast.model_copy(update={"ability_id": " "}))}
+    runner = variant_runner(detail, blank)
+    selected = find_rounds(runner)
+    for arguments in ({"ability": "Cloudburst"}, {}):
+        rows = runner.run("ability_use", round_set=selected.name, **arguments).rows
+        (row,) = [row for row in rows if row.ability == "Cloudburst"]
+        assert (row.count, row.out_of) == (0, 1)
+        assert [(ref.round_number, ref.reason) for ref in row.left_out] == [
+            (1, "a use by this player does not say which ability it was")
+        ]
+
+
+def test_an_ability_recorded_only_in_other_rounds_of_the_game_is_unused_not_unknown():
+    detail, data = sample_source().read_game(GAME_ID)
+
+    def without_abilities(sample):
+        return sample.model_copy(update={"abilities": []})
+
+    # Round 2 lists what kite held, without Cloudburst. Round 1 shows it.
+    runner = variant_runner(detail, {**data, 2: _edit(data[2], samples=without_abilities)})
+    selected = find_rounds(runner)
+    second = _round_subset(selected, {2})
+    (row,) = CountTools(runner._find).ability_use("C1", second, ability="Cloudburst").rows
+    assert (row.count, row.out_of, row.left_out) == (0, 1, [])
+
+
+def test_a_use_with_no_player_beside_a_known_one_leaves_the_number_of_uses_unknown():
+    detail, data = sample_source().read_game(GAME_ID)
+
+    def add_nameless(timeline):
+        cast = next(event for event in timeline.events if isinstance(event, Cast))
+        return timeline.model_copy(update={"events": [*timeline.events, cast.model_copy(update={"player_id": " "})]})
+
+    runner = variant_runner(detail, {**data, 1: EditedRound(data[1], add_nameless)})
+    (row,) = runner.run("ability_use", round_set=find_rounds(runner).name, ability="Cloudburst").rows
+    assert (row.count, row.out_of, row.use_count, row.left_out) == (1, 2, None, [])
 
 
 def test_an_agent_row_says_when_the_other_team_played_the_agent_too():

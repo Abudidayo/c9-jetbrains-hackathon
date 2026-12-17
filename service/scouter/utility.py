@@ -82,6 +82,8 @@ class GameEvidence:
     excluded_uses: list[UtilityExcludedUse] = field(default_factory=list)
     roster: dict[PlayerKey, str | None] = field(default_factory=dict)
     excluded_use_parts: list[RoundPart] = field(default_factory=list)
+    # The abilities each player ID held or used in any round of the game, also in rounds that were not asked for.
+    recorded: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
 
 
 def seconds_since(started: datetime, at: datetime) -> float:
@@ -158,6 +160,10 @@ def collect_utility_evidence(
             if sample.player_id.strip() and sample.team_id in team_ids:
                 key = (sample.team_id, sample.player_id, sample.agent)
                 evidence.roster[key] = sample.name or evidence.roster.get(key)
+            evidence.recorded[sample.player_id].update(ability.id for ability in sample.abilities or [])
+        for event in timeline.events or []:
+            if isinstance(event, Cast):
+                evidence.recorded[event.player_id].add(event.ability_id)
     ambiguous = {player_id for player_id, found in memberships.items() if len(found) > 1}
     team_of = {
         player_id: next(iter(found))

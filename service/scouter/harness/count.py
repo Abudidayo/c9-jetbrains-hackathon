@@ -594,8 +594,7 @@ class CountTools:
             if ability is not None:
                 key = name_key(ability)
                 recorded_ability |= bool(key) and (
-                    any(name_key(use.ability_id) == key for use in game.uses)
-                    or any(name_key(item) == key for items in game.held.values() for item in items)
+                    any(name_key(item) == key for items in game.recorded.values() for item in items)
                 )
             reasons = {
                 row.round_number: HEAT_ROUND_REASONS[row.reason]
@@ -642,6 +641,7 @@ class CountTools:
 
         scope = AbilityScope(area, facing, split_by, part, ability)
         recorded = recorded_abilities(evidence.values())
+        kept = set()
 
         def rows_for(game_ids: list[str], sample: Sample) -> list[CountRow]:
             return rows_of(
@@ -651,12 +651,17 @@ class CountTools:
                 player_id,
                 ability_agents,
                 recorded,
+                kept,
                 scope,
                 game_places,
                 self.find.check_time,
             )
 
         sample = Sample(rounds=available, game_ids=[])
+        rows = rows_for(list(refs_by_game), sample)
+        if ability is not None and roster and not rows and not unread:
+            raise ValueError(f"No player this would count was on an agent with {ability!r} in the round set's games.")
+        kept.update((row.team_id, row.agent, row.player_id, row.ability) for row in rows)
         games = self._game_labels(refs_by_game)
         team_ids = {entry.id for entry in selected.values()}
         counted_team = next(iter(team_ids)) if len(team_ids) == 1 else None
@@ -679,7 +684,7 @@ class CountTools:
                 "part": part,
             },
             games=games,
-            rows=rows_for(list(refs_by_game), sample),
+            rows=rows,
             by_game=by_game,
             by_opponent=by_opponent,
             games_without_opponent=games_without_opponent,
