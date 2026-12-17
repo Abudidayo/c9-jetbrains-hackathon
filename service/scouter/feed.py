@@ -151,8 +151,7 @@ def placed_time(recorded: datetime | None, floor: datetime | None, ceiling: date
 
 def moves_spike(event) -> bool:
     """Whether a player picked up or dropped the spike. The feed records that as it does any other item."""
-    spike = text_id(event_object(event, "target"))
-    return event["type"].endswith("-item") and spike is not None and spike.lower() == "spike"
+    return event["type"].endswith("-item") and text_id(event_object(event, "target")) == "spike"
 
 
 def is_spike_action(event) -> bool:
@@ -765,6 +764,9 @@ class RoundData:
                 self.reported_teams.setdefault(player_id, set()).add(team_id)
         guns = reported_guns(event, team_players(teams) if full else [])
         action = None if reverse else reported_event(event, moment, supplement, recorded_at is not None)
+        if isinstance(action, Spike) and action.actor_position is None and action.player_id in posts:
+            # The event's own record of the player can lack the place that the team's report gives.
+            action.actor_position = own_position(posts[action.player_id][1].get("position"))
         cast = action if isinstance(action, Cast) else None
         reading, cost, measured, listed = None, None, False, []
         caster, ability_id = text_id(actor), text_id(target)
