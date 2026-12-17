@@ -570,3 +570,33 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
   ability's new name while little homie still uses the old one. Setup doesn't refresh them itself, as it would change
   files in git on every machine.
 - **Permission:** whether the text may stay in a public repository is on the list in `DATA_LICENSING.md`.
+
+## D-052 A round's buys on the round bar - Accepted
+
+Decided by Abudi on 2026-12-17: "when in select or single mode and hovering over that specific round, it shows bought
+util, weapons, who ... as well as ult x/y and then ready for ult ready. should summarise buy as eco, half buy, full buy
+with a slight glow in colors to represent that".
+
+- **The card:** hovering a round on the round bar, focusing it from the keyboard or tapping it on a touch screen shows
+  what both teams took in at barrier drop, the coach's team first, in the team colours of D-027. Each team has its
+  side, its kind of round and its value, then a row per player: face, name, agent, main gun and sidearm, armor, the
+  abilities held with their charges, and the ultimate. It works when choosing one round and when picking rounds for the
+  Heatmap, where it also says why a round can't be picked. It sits above the round bar and the pointer passes through
+  it, so the next round can be hovered. It uses the "<team> bought" rows of D-032 without each player's value, which is
+  in the team's line.
+- **No winner in the card:** the card replaces the chip's old tooltip and never says who won the round, so a buy is
+  never read as the round's result (D-032). The chip's colour and the line under the bar still say who won.
+- **The kind of round:** the service's `kind`, named by `buy_kind` alone. A kind that can't be named says so with the
+  service's reason, and a pistol round says "Pistol round". The web app never names a kind itself.
+- **The glow:** each chip glows softly in the coach's team's kind of round, as the coach reads the bar for their own
+  team. The card ends by saying whose buy the glow is. The colours are the Economy chart's buy levels, so the app has
+  one key: eco amber `#e9c46a`, half buy slate `#8d989f`, full buy green `#5bd69a`, as `--color-buy-*` in
+  `theme.css`. A pistol round and a kind that can't be named have no glow. The app has a dark theme only; the three
+  colours sit at mid lightness, so they would also read on a light one.
+- **The ultimate:** "Ult ready" when the feed's flag on the ultimate says so, otherwise "Ult 5/7". The feed records each
+  player's ultimate points but not the points the ultimate needs, so the service reads those from the same game: the
+  points the player held whenever the ultimate was ready at barrier drop, on the same agent. When that is never seen,
+  or the readings disagree, the card shows "Ult 5" with the reason on hover. Unknown points show a dash, never a 0. The
+  Economy view's rows show the same.
+- **Asking the service:** the buys of every round are read once when the game opens, for the glow, and kept for the
+  card and the Economy view, so hovering many rounds asks for nothing more.

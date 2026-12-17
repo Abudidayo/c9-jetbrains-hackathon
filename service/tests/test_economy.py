@@ -6,8 +6,8 @@ import pytest
 from auth_helpers import signed_in_client
 
 from scouter.catalog import SAMPLE
-from scouter.economy import buy_kind, economy
-from scouter.feed import player_loadouts
+from scouter.economy import buy_kind, economy, ultimate_points_needed
+from scouter.feed import RoundData, player_loadouts
 from scouter.models import GameDetail
 
 ECONOMY = "/games/practice.1.ascent/stats/economy"
@@ -72,7 +72,16 @@ def test_pistol_round_is_named_by_its_number(client):
     player = first.pop("players")[0]
     assert (player["name"], player["agent"], player["guns"]) == ("Kite", "Jett", ["Classic"])
     assert player["abilities"] == [{"id": "cloudburst", "charges": 2, "missing": {}}]
-    assert set(player["missing"]) == {"armor", "loadout_value", "credits"}
+    # The drill records no ultimate points, so they are unknown, never 0.
+    assert set(player["missing"]) == {
+        "armor",
+        "loadout_value",
+        "credits",
+        "ultimate_points",
+        "ultimate_ready",
+        "ultimate_points_needed",
+    }
+    assert player["ultimate_points"] is player["ultimate_ready"] is player["ultimate_points_needed"] is None
     assert first == {
         "round_number": 1,
         "team_id": "blue",
@@ -226,3 +235,71 @@ def test_unknown_game_team_and_kind(client):
     assert client.get("/games/unknown/stats/economy").status_code == 404
     assert client.get(ECONOMY, params={"team_id": "nobody"}).status_code == 404
     assert client.get(ECONOMY, params={"kind": "force"}).status_code == 422
+
+
+def test_loadouts_read_ultimate_points_and_whether_the_ultimate_is_ready():
+    # Invented: Kite's Blade Storm is ready with 8 points; Bang's ultimate entry has no ready flag; Moth's agent is
+    # unknown, so none of its abilities can be told for the ultimate.
+    kite = {
+        "id": "kite",
+        "character": {"name": "Jett"},
+        "ultimatePoints": 8,
+        "abilities": [
+            {"id": "cloudburst", "charges": 2, "ready": True},
+            {"id": "blade-storm", "charges": 1, "ready": True},
+        ],
+    }
+    bang = {"id": "bang", "character": {"name": "Omen"}, "ultimatePoints": 3, "abilities": [{"id": "from-the-shadows"}]}
+    moth = {"id": "moth", "ultimatePoints": -1, "abilities": [{"id": "blade-storm", "ready": False}]}
+    kite_loadout, bang_loadout, moth_loadout = player_loadouts([{"id": "blue", "players": [kite, bang, moth]}])["blue"]
+    assert (kite_loadout.ultimate_points, kite_loadout.ultimate_ready) == (8, True)
+    assert (bang_loadout.ultimate_points, bang_loadout.ultimate_ready) == (3, None)
+    assert moth_loadout.ultimate_points is moth_loadout.ultimate_ready is None
+    assert moth_loadout.missing["ultimate_points"] == "The player's ultimate points were not recorded."
+
+
+def _rounds_with(*readings):
+    """Invented rounds, one per reading of (player, agent, points, ready)."""
+    rounds = {}
+    for number, (player_id, agent, points, ready) in enumerate(readings, start=1):
+        record = RoundData(number)
+        player = {"id": player_id, "character": {"name": agent}}
+        loadout = player_loadouts([{"id": "blue", "players": [player]}])["blue"][0]
+        record.economy = {
+            "blue": {"players": [loadout.model_copy(update={"ultimate_points": points, "ultimate_ready": ready})]}
+        }
+        rounds[number] = record
+    return rounds
+
+
+def test_the_points_an_ultimate_needs_are_read_from_the_same_game_and_never_guessed():
+    # Invented readings at barrier drop.
+    rounds = _rounds_with(
+        ("kite", "Jett", 3, False),
+        ("kite", "Jett", 8, True),
+        ("kite", "Jett", 8, True),
+        # Bang's ultimate was never ready, so the points it needs were not seen.
+        ("bang", "Omen", 6, False),
+        # Wren's readings disagree, so they say nothing.
+        ("wren", "Sage", 7, True),
+        ("wren", "Sage", 8, True),
+        # Moth held as many points while not ready as when ready, which can't be a full ultimate.
+        ("moth", "Sova", 8, True),
+        ("moth", "Sova", 8, False),
+        # Unknown readings are left out, not counted as 0.
+        ("jay", "Raze", None, True),
+    )
+    assert ultimate_points_needed(rounds) == {("kite", "Jett"): 8}
+
+
+def test_the_economy_gives_each_player_the_points_their_ultimate_needs(tmp_path):
+    client = signed_in_client(tmp_path / "no-local-data")
+    buys = client.get("/games/showmatch.1.ascent/stats/economy").json()["buys"]
+    players = [player for buy in buys for player in buy["players"]]
+    ready = [player for player in players if player["ultimate_ready"]]
+    # The invented full match has ultimates that were ready at barrier drop, each with as many points as it needs.
+    assert ready and all(player["ultimate_points"] == player["ultimate_points_needed"] for player in ready)
+    unseen = [player for player in players if player["ultimate_points_needed"] is None]
+    # An ultimate never ready at barrier drop in the game keeps its points needed unknown, with the reason.
+    assert unseen and all(player["ultimate_ready"] is False for player in unseen)
+    assert unseen[0]["missing"]["ultimate_points_needed"].startswith("The points this ultimate needs were not seen")

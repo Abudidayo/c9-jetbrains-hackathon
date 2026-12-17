@@ -58,6 +58,21 @@ def ability_texts(agent: str) -> tuple[AbilityText, ...]:
     return _ability_texts().get(agent_name(agent), ())
 
 
+@cache
+def _ultimates() -> dict[str, str]:
+    return {
+        agent_name(agent["id"]): name_key(ability["name"])
+        for agent in json.loads(MAP_DATA.read_text())["agents"]
+        for ability in agent["abilities"]
+        if ability["slot"] == "Ultimate"
+    }
+
+
+def is_ultimate(agent: str | None, ability_id: str) -> bool:
+    """Whether a recorded ability is its agent's ultimate, by the catalog's slots. An unknown agent has none."""
+    return bool(agent) and _ultimates().get(agent_name(agent)) == name_key(ability_id)
+
+
 def ability_names() -> set[str]:
     return {name for names in _catalog().values() for name in names.values()}
 

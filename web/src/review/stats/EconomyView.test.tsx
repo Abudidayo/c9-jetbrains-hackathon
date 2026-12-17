@@ -414,13 +414,18 @@ it("gives each team one heading line for the chosen round with its side, kind an
 it("keeps a row per player with what each column was counted over, and tells not recorded from none", () => {
   open(economy([
     buy(2, "a", 21000, "full buy", { players: [
+      // Invented ultimates: Kite holds 5 of 7 points, Bang's is ready, and Wren's points are not recorded.
       { player_id: "kite", name: "Kite", agent: "Jett", guns: ["Vandal"], armor: 50, loadout_value: 3800, credits: 900,
-        missing: { abilities: "No ability report for this player." }, abilities: null },
+        missing: { abilities: "No ability report for this player." }, abilities: null,
+        ultimate_points: 5, ultimate_points_needed: 7, ultimate_ready: false },
       { player_id: "bang", name: "Bang", agent: "Omen", guns: null, armor: 50, loadout_value: null, credits: 400,
-        missing: { guns: "No gun list.", loadout_value: "No value." }, abilities: [] },
+        missing: { guns: "No gun list.", loadout_value: "No value." }, abilities: [],
+        ultimate_points: 7, ultimate_points_needed: 7, ultimate_ready: true },
       // Recorded empty: an inventory with no recognised gun, and no abilities.
       { player_id: "wren", name: "Wren", agent: "Sage", guns: [], armor: 0, loadout_value: 0, credits: 800,
-        missing: {}, abilities: [] },
+        missing: { ultimate_points: "Invented: no ultimate points.", ultimate_points_needed: "Invented: never ready.",
+          ultimate_ready: "Invented: no ultimate." }, abilities: [],
+        ultimate_points: null, ultimate_points_needed: null, ultimate_ready: null },
     ] }),
   ]), { selectedRound: 2, roundNumbers: [2] });
   const table = screen.getByRole("table", { name: "North bought at barrier drop, round 2" });
@@ -447,6 +452,26 @@ it("keeps a row per player with what each column was counted over, and tells not
   expect(bang.queryByText("0")).not.toBeInTheDocument();
   expect(within(within(table).getByRole("row", { name: /Kite/ })).getByTitle("No ability report for this player."))
     .toHaveTextContent("not recorded");
+  // The ultimate in words: the points out of those it needs, ready, or a dash with the reason, never a 0.
+  expect(kite.getByText("Ult 5/7")).toHaveAttribute("title", "Ultimate: 5 of 7 points");
+  expect(bang.getByText("Ult ready")).toBeVisible();
+  expect(wren.getByTitle("Invented: no ultimate points.")).toHaveTextContent("Ult -");
+});
+
+it("says the ultimate's points alone when the points it needs were never seen", () => {
+  open(economy([
+    buy(2, "a", 21000, "full buy", { players: [{
+      player_id: "kite", name: "Kite", agent: "Jett", guns: ["Vandal"], armor: 50, loadout_value: 3800, credits: 900,
+      missing: { ultimate_points_needed: "Invented: never ready this game." },
+      abilities: [{ id: "cloudburst", charges: 2, missing: {} }, { id: "blade-storm", charges: 0, missing: {} }],
+      ultimate_points: 3, ultimate_points_needed: null, ultimate_ready: false,
+    }] }),
+  ]), { selectedRound: 2, roundNumbers: [2] });
+  const kite = within(screen.getByRole("row", { name: /Kite/ }));
+  expect(kite.getByText("Ult 3")).toHaveAttribute("title", "3 ultimate points. Invented: never ready this game.");
+  // The ultimate's own charge is not listed again among the abilities.
+  expect(kite.queryByRole("img", { name: /Blade Storm/ })).not.toBeInTheDocument();
+  expect(kite.getByRole("img", { name: "Cloudburst: 2" })).toBeVisible();
 });
 
 it("shows the selected round's equipment by player and distinguishes zero from unknown", () => {
@@ -456,6 +481,7 @@ it("shows the selected round's equipment by player and distinguishes zero from u
       player_id: "kite", name: "Kite", agent: "Jett", guns: ["Vandal", "Classic"],
       armor: null, loadout_value: 3800, credits: 0, missing: { armor: "Armor unknown" },
       abilities: [{ id: "cloudburst", charges: 2, missing: {} }],
+      ultimate_points: 2, ultimate_points_needed: 8, ultimate_ready: false,
     }] }),
   ]), { selectedRound: 2 });
   const row = within(screen.getByRole("row", { name: /Kite/ }));

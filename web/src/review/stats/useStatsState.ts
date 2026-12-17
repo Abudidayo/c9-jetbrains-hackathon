@@ -58,12 +58,17 @@ function useKept<T>(
   wanted: boolean,
   load: (gameId: string, signal: AbortSignal) => Promise<T>,
   failure: string,
+  /** Shown where a failure can be asked again: going there after one asks once more. */
+  retry = wanted,
 ): ApiResult<T> {
   const [settled, setSettled] = useState<{ gameId: string; result: ApiResult<T> }>();
   const loaded = settled?.gameId === gameId && settled.result.data !== null;
+  const failed = settled?.gameId === gameId && settled.result.error !== null;
+  // A failure is asked again only once the place that shows it is opened again, never in a loop.
+  const ask = wanted && !loaded && (!failed || retry);
 
   useEffect(() => {
-    if (!wanted || loaded) return;
+    if (!ask) return;
     const controller = new AbortController();
     const settle = (result: ApiResult<T>) => {
       if (!controller.signal.aborted) setSettled({ gameId, result });
@@ -77,17 +82,22 @@ function useKept<T>(
       }),
     );
     return () => controller.abort();
-  }, [wanted, gameId, loaded, load, failure]);
+  }, [ask, gameId, load, failure]);
 
   return settled?.gameId === gameId ? settled.result : loading;
 }
 
-/** Counts the fights once the Stats tab is first opened, and reads the buys once Economy is first shown. */
+/**
+ * Counts the fights once the Stats tab is first opened. The buys are read once when the game opens, as the round bar's
+ * chips glow in each round's kind and its hover card shows them (D-052). The Economy view uses the same answer, so
+ * neither asks again, however many rounds are hovered.
+ */
 export function useStatsState(gameId: string, active: boolean): StatsState {
   const [view, setView] = useState<StatsViewName>("Duels");
   const [openPair, setOpenPair] = useState<OpenPair>();
   const [pointedPair, setPointedPair] = useState<OpenPair>();
   const duels = useKept(gameId, active, getGameDuels, "The fights could not be loaded.");
-  const economy = useKept(gameId, active && view === "Economy", getEconomy, "The economy could not be loaded.");
+  // Asked again when the Economy view opens after a failure, as before.
+  const economy = useKept(gameId, true, getEconomy, "The economy could not be loaded.", active && view === "Economy");
   return { view, setView, openPair, setOpenPair, pointedPair, setPointedPair, duels, economy };
 }

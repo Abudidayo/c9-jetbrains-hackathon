@@ -134,6 +134,13 @@ class PlayerLoadout(Observation):
     abilities: list[Ability] | None = Field(description="The player's ability inventory was not recorded.")
     credits: int | None = Field(description="The player's remaining credits were not recorded.")
     loadout_value: int | None = Field(description="The player's loadout value was not recorded.")
+    ultimate_points: int | None = Field(description="The player's ultimate points were not recorded.")
+    ultimate_ready: bool | None = Field(description="The player's ultimate was not in the recorded abilities.")
+    # The feed has no field for the points an ultimate needs. They are the points the player held whenever the feed
+    # said the ultimate was ready, at barrier drop in the same game (D-052), so `economy` fills them in for the game.
+    ultimate_points_needed: int | None = Field(
+        description="The points this ultimate needs were not seen: it was never ready at barrier drop in this game.",
+    )
 
 
 class TeamBuy(RoundTeam):

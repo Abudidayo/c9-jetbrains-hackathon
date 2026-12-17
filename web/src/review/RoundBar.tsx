@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import type { components } from "../api/schema";
+import type { ApiResult } from "../api/useApi";
 import { spikeChange } from "../map/frame";
 import { playerName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
@@ -12,6 +13,7 @@ import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
 import type { useRoundPlayback } from "./useRoundPlayback";
 
+type Economy = components["schemas"]["Economy"];
 type GameDetail = components["schemas"]["GameDetail"];
 type RoundPlayback = ReturnType<typeof useRoundPlayback>;
 type Mark = { kind: "kill" | "planted" | "defused" | "end"; percent: number; label: string; team?: string };
@@ -169,9 +171,11 @@ function PlaybackGlyph({ kind }: { kind: "play" | "pause" }) {
   return <svg viewBox={box} aria-hidden="true" fill="currentColor" data-glyph={kind}><path d={path} /></svg>;
 }
 
-export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, showResult = true, pick }: {
+export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, showResult = true, pick, economy }: {
   detail: GameDetail; colours: TeamColours; playback: RoundPlayback; selectRoundNumber: (number: number) => void;
   tab: ReviewTab; showResult?: boolean;
+  /** Each team's buy in every round, for the round chips' glow and hover card (D-052). */
+  economy: ApiResult<Economy>;
   /** The Heatmap's Pick rounds: the round cells pick rounds for the heat, and the clock is set aside. */
   pick?: RoundPicks & { pickable: number[]; setPicks: (rounds: number[]) => void };
 }) {
@@ -199,7 +203,8 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
     <section ref={strip} className="review-round-bar" aria-label={pick ? "Pick rounds for the heat map" : "Round selection"}
       data-picking={pick ? true : undefined} data-idle={active ? undefined : true}>
       <TeamLegend teams={game.teams} colours={colours} />
-      <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber} showScore={showResult && !pick} pick={pick} />
+      <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber} showScore={showResult && !pick} pick={pick}
+        economy={economy} />
       {pick && (
         <div className="heat-picks" role="group" aria-label="Round actions">
           <span aria-live="polite"><b>{pick.picked.length}</b> of {pick.pickable.length} picked</span>
