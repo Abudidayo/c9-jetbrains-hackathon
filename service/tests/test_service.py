@@ -345,6 +345,32 @@ def assert_timing_scope(client, *, excluded):
         assert stats["counted_over"]["games"][0]["round_numbers"] == ([2] if excluded else [1, 2]), module
 
 
+ORB = "player-completed-captureUltimateOrb"
+
+
+@pytest.mark.parametrize(
+    "kind,at,excluded",
+    [
+        (ORB, "2026-01-01T12:00:13.5Z", False),
+        (ORB, "2026-01-01T12:00:09Z", False),
+        (ORB, "2026-01-01T12:00:08.999Z", True),
+        (ORB, "unreadable", True),
+        ("player-updated-player", "2026-01-01T12:00:13.5Z", True),
+    ],
+    ids=["late-orb", "five-seconds", "too-late", "no-time", "another-event"],
+)
+def test_an_orb_written_a_moment_late_keeps_its_round(starter, kind, at, excluded):
+    root, envelopes = starter
+    cast = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-used-ability")
+    assert envelopes[cast]["occurredAt"] == "2026-01-01T12:00:14Z"
+    orb = observation(at, kind, actor={"type": "player", "id": "kite"}, state={"position": {"x": 61, "y": 62}})
+    replay = insert_round_updates(starter, "player-completed-plantBomb", [orb])
+    assert_timing_scope(signed_in_client(root), excluded=excluded)
+    # Replay places it right after the event it was written behind, and says its time is not exact.
+    moved = next(p for p in replay["players"] if p["position"] == {"x": 61, "y": 62})
+    assert moved["at"] == moved["previous_event_at"] == "2026-01-01T12:00:14Z"
+
+
 def test_stats_exclude_cast_moved_to_plant_time(starter):
     root, envelopes = starter
     cast = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-used-ability")
