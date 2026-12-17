@@ -1,0 +1,48 @@
+import type { MapKeyEntry } from "./MapKey";
+
+/** The entries that apply: a list can hold `false` for a mark that is not on the map. */
+export const keyList = (entries: readonly (MapKeyEntry | false)[]) =>
+  entries.filter((entry): entry is MapKeyEntry => entry !== false);
+
+const ink = "var(--color-ink)";
+const wall = "#64f974";
+
+/** The drawings of the marks, which follow the map's own: the same colours and shapes, smaller. */
+export const keySamples = {
+  team: (team: "coach" | "opponent") =>
+    <circle cx="12" cy="12" r="8" stroke={`var(--color-team-${team})`} strokeWidth="3" />,
+  death: <>
+    <path d="M6 6L18 18M18 6L6 18" stroke="var(--color-canvas)" strokeWidth="5" />
+    <path d="M6 6L18 18M18 6L6 18" stroke={ink} strokeWidth="3" />
+  </>,
+  tag: (dashed: boolean) => <>
+    <rect x="2" y="6" width="20" height="12" rx="3" fill="var(--color-canvas)" stroke={ink} strokeWidth="2"
+      strokeDasharray={dashed ? "3 2.5" : undefined} />
+    <circle cx="8" cy="12" r="2.5" fill={ink} stroke="none" />
+    <path d="M13 12h6" stroke={ink} strokeWidth="2" />
+  </>,
+  sentFrom: <circle cx="12" cy="12" r="7.5" fill="var(--color-canvas)" stroke={wall} strokeWidth="2.5" />,
+  aim: <>
+    <path d="M2 12h20" stroke="#123a22" strokeWidth="5" opacity=".75" />
+    <path d="M2 12h20" stroke={wall} strokeWidth="2.5" />
+    <path d="M14 7l5 5-5 5" stroke="#d4ffae" strokeWidth="2" />
+  </>,
+  estimated: <>
+    <path d="M3 18C8 18 9 7 19 7" stroke={ink} strokeWidth="2" strokeDasharray="3 3" />
+    <circle cx="20" cy="7" r="2.2" fill={ink} stroke="none" />
+  </>,
+  lastSpot: <>
+    <path d="M4 17l7-5" stroke={ink} strokeWidth="2" opacity=".5" />
+    <circle cx="4" cy="17" r="2.5" fill={ink} stroke="none" opacity=".5" />
+    <circle cx="12" cy="12" r="3.5" fill={ink} stroke="none" />
+  </>,
+  ring: <>
+    <circle cx="12" cy="12" r="4" fill={ink} stroke="none" />
+    <circle cx="12" cy="12" r="9" stroke={ink} strokeWidth="1.5" opacity=".6" />
+  </>,
+  movingThisWay: <>
+    <circle cx="10" cy="12" r="7" stroke="var(--color-team-coach)" strokeWidth="2.5" />
+    <polygon points="23,12 16,8 16,16" fill="var(--color-team-coach)" stroke="var(--color-canvas)" strokeWidth="1.2" />
+  </>,
+  travel: <polygon points="3,12 21,3 21,21" fill="var(--color-team-coach)" fillOpacity=".5" stroke="none" />,
+};

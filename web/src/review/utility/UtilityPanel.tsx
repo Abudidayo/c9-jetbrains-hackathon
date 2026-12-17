@@ -31,8 +31,8 @@ const agentName = (agent: string | null) => agentDisplayName(agent) ?? "Agent un
 // A face with no portrait shows the agent's first letters, or a question mark when the agent is unknown.
 const agentInitials = (agent: string | null) => agentDisplayName(agent)?.slice(0, 2) ?? "?";
 
-const sides: { value: Side | null; label: string }[] = [
-  { value: null, label: "Both sides" },
+// One side at a time, never both: the choice is attack or defense.
+const sides: { value: Side; label: string }[] = [
   { value: "attacker", label: "Attack" },
   { value: "defender", label: "Defense" },
 ];

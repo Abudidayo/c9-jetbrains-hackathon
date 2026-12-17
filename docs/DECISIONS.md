@@ -161,6 +161,13 @@ ability is usually used, and the screen only puts its answer into words.
   says it covers.
 - **Always counted over:** the screen always says how many timed uses the range is counted over ("3 of 4 timed
   uses"). A use whose round did not record when the barriers dropped has no time and is named, not counted.
+- **One side at a time:** Decided by Abudi on 2026-12-17: "should NEVER see both sides for utility section, only attack
+  or offense" (he means attack or defense). The Utility tab has no "both sides" choice: the side is Attack or Defense.
+  It opens on the side the team shown played first in the game (its side in its first round with a recorded side), or
+  Attack when no round recorded one; a side the coach picks stays when the team changes. Every Utility view (the map,
+  the counts, the lists and a snapshot of them) is for that one side and says so ("attack rounds"). The web never asks
+  the service for all sides of Utility, though the service still can; a snapshot saved before this change with no side
+  is drawn on the team's first side.
 
 ## D-035 When a heat picture is thin (Heatmap) - Accepted
 
@@ -390,11 +397,14 @@ board: "Defender and attacker spawn should always be bottom and up ... never lef
   are picked from the valorant-api.com callouts in `mainAreas` (`web/src/map/callouts.ts`). Everything else that names
   a place (a heat map's busiest places, a snapshot or highlight box, Utility's places) keeps the full callout names.
 - **Map key:** Abudi, 2026-12-16, removed the lines above the replay map to give it room ("I want the map to feel a
-  bit bigger"). The facts moved into the Appearance menu's Map key: which colour is which team, X marks a death,
-  ability tags mark where a player cast and not where it landed, movement between recorded spots is estimated, how
-  cones and other marks are drawn, and the spike's state (such as "Spike carrier unknown"). Only what is missing, such
-  as a player with no position or map art that isn't installed, stays above the map. Snapshot pictures keep the key
-  in their caption.
+  bit bigger"). The facts moved into the Appearance menu's Map key. On 2026-12-17 Abudi found the key wordy ("too much
+  text remove"), so the key is a compact legend: each entry is a small drawing of the mark itself (the team's colour, the
+  X of a death, a cast tag, a dashed tag, the arrow on a face, a travel cone) and two to six words ("Cast from here, not
+  landing", "Placed from afar, spot unknown", "Estimated movement", "Moving this way", "Way of travel"). The honesty facts
+  stay (a cast spot is not a landing spot, an estimate is an estimate, where utility placed from afar acted is not in the
+  data); what needs more words than that is in the entry's hover title. Only the marks the round on screen draws are
+  listed. The spike's state (such as "Spike carrier unknown") stays as a line. Only what is missing, such as a player with
+  no position or map art that isn't installed, stays above the map. Snapshot pictures keep the key in their caption.
 - **Faces on exact places:** Abudi, 2026-12-16: a player's face is always drawn exactly on their recorded or estimated
   place, never spread apart, and with no lines or dots back to a place ("I should not see that ever"). Faces of
   players standing close overlap; the hovered or focused face is drawn on top and the tooltip still names the player.
@@ -404,7 +414,7 @@ board: "Defender and attacker spawn should always be bottom and up ... never lef
   cast, so the arrow shows the way the player is moving: the heading Smooth estimates between recorded places, the
   same one the travel cones use. It shows only in Smooth, while the player moves at a tenth of a run or faster on a
   known way, and fades with the speed. Standing, on an unknown way, dead, or in Recorded spots and Routes, there is
-  no arrow. The Map key says "Arrow on a face: the way the player is moving, not where they look". This brings back
+  no arrow. The Map key says "Moving this way", and its hover title "The way the player is moving, not where they look". This brings back
   an arrow removed on 2026-12-15 to match the prototype.
 
 ## D-044 Fights in an area are counted by count_kills - Accepted
