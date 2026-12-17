@@ -367,6 +367,10 @@ export function inspectPage(): PageReading {
       // A label and the input it names are one control.
       const label = (x: Element, y: Element) => x instanceof HTMLLabelElement && x.control === y;
       if (label(a.element, b.element) || label(b.element, a.element)) continue;
+      // Faces of players standing close overlap on purpose: each sits on its exact place, and the hovered or focused
+      // one comes to the top (docs/DECISIONS.md, "Faces on exact places").
+      const face = (control: Control) => control.element.matches(".map-player");
+      if (face(a) && face(b)) continue;
       const width = Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left);
       const height = Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
       if (width <= 2 || height <= 2) continue;
@@ -380,7 +384,9 @@ export function inspectPage(): PageReading {
         const y = (control.rect.top + control.rect.bottom) / 2;
         if (x < 0 || y < 0 || x > viewportWidth || y > window.innerHeight) return true;
         const hit = document.elementFromPoint(x, y);
-        return !!hit && (control.element === hit || control.element.contains(hit));
+        // A face under another face is still on top of everything else.
+        const facesOver = control.element.matches(".map-player") && !!hit?.closest(".map-player");
+        return !!hit && (control.element === hit || control.element.contains(hit) || facesOver);
       };
       const area = (control: Control) => (control.rect.right - control.rect.left) * (control.rect.bottom - control.rect.top);
       const surface = (small: Control, large: Control) => area(large) >= 8 * area(small) && onTop(small);

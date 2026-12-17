@@ -67,8 +67,9 @@ UNKNOWN_LISTS = frozenset(
     }
 )
 UNKNOWN_COUNTS = frozenset({"unplaced", "uses_untimed", "unassigned", "undated_games", "games_unreadable"})
-# Text that is only there when something could not be read.
-PROBLEM_TEXT = frozenset({"rounds_problem"})
+# Text that is only there when something could not be read. A round clock's `unknown` says why its time left can't be
+# told (scouter/round_clock.py).
+PROBLEM_TEXT = frozenset({"rounds_problem", "unknown"})
 # A flag that is false when the feed did not record the value next to it.
 RECORDED_FLAGS = frozenset({"time_recorded"})
 # Which of two records a value was read from. A value that changes because its better record is gone says so here.
@@ -281,11 +282,30 @@ def state_over_time(timeline: dict, times: list[str]) -> dict:
     return timeline | {"players": known}
 
 
+def alive_over_time(timeline: dict, times: list[str]) -> dict:
+    """A round's counts of living players as each team's count at every moment either answer has.
+
+    The counts follow the samples (scouter/alive.py), so a sample that moves moves a count without changing what was
+    known. Before a team's first count nothing is known of it: unknown, like a null."""
+    counts = timeline.get("alive") or []
+    known = {}
+    for team_id in sorted({count["team_id"] for count in counts}):
+        own = sorted((c for c in counts if c["team_id"] == team_id), key=lambda count: count["at"])
+        known[team_id] = {}
+        for moment in times:
+            seen = [count for count in own if count["at"] <= moment]
+            known[team_id][moment] = {k: v for k, v in seen[-1].items() if k not in {"at", "missing"}} if seen else None
+    return timeline | {"alive": known}
+
+
 def comparable(before, after):
     if isinstance(before, dict) and isinstance(after, dict) and "round_number" in before and "players" in before:
         samples = (before.get("players") or []) + (after.get("players") or [])
-        times = sorted({sample["at"] for sample in samples})
-        return state_over_time(before, times), state_over_time(after, times)
+        counts = (before.get("alive") or []) + (after.get("alive") or [])
+        times = sorted({sample["at"] for sample in samples} | {count["at"] for count in counts})
+        before, after = state_over_time(before, times), state_over_time(after, times)
+        if "alive" in before:
+            before, after = alive_over_time(before, times), alive_over_time(after, times)
     return before, after
 
 

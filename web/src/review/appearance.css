@@ -94,8 +94,38 @@
 .appearance-switch[aria-checked="true"] { background: var(--color-accent); }
 .appearance-switch[aria-checked="true"]::after { transform: translateX(16px); }
 
+/* The Map key: what the marks mean and what the map estimates, small and quiet under the settings. */
+.appearance-key { padding-top: 10px; border-top: 1px solid var(--color-border); }
+.appearance-key:has(ul:empty) { display: none; }
+.appearance-key h3 { margin: 0 0 6px; color: var(--color-muted); font: 600 12px var(--font-display); letter-spacing: .12em; text-transform: uppercase; }
+.appearance-key ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; color: var(--color-muted); font-size: 12px; line-height: 1.35; }
+
 /* The lines above the map and a player's details keep clear of the button. */
 .review-map .map-notices { padding-inline: 58px; }
+/* With its key in the menu, the replay map takes the whole height and stays centred while that leaves the button
+   58px of room beside it. Where it doesn't, the map moves right just enough, and on a narrow map it gets smaller. */
+.review-map .map-view[data-key="elsewhere"] { container-type: size; }
+/* The menu holds the Map key there, so on a short map it scrolls rather than run over the round bar. */
+.review-map:has(.map-view[data-key="elsewhere"]) { container-type: size; }
+.review-map:has(.map-view[data-key="elsewhere"]) .appearance-panel {
+  max-height: calc(100cqh - 62px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.review-map .map-view[data-key="elsewhere"] > .map-board {
+  --clear: clamp(0px, 116px - (100cqw - 100cqh), 58px);
+  width: calc(100% - var(--clear));
+  margin-left: var(--clear);
+}
+/* Stacked, the map takes its height from its width (review.css), so it is measured by its width alone: measured by its
+   height as well, it would have no height and shrink to a sliver. */
+@media (max-width: 52rem) {
+  .review-map .map-view[data-key="elsewhere"], .review-map:has(.map-view[data-key="elsewhere"]) {
+    container-type: inline-size;
+  }
+  /* Measured by its width alone, the map has no width of its own either, so it takes the whole row. */
+  .review-map:has(.map-view[data-key="elsewhere"]) > .review-map-content { justify-self: stretch; }
+}
 .review-map .heat-thin { margin-inline: 58px; }
 .review-map .map-tip { top: 52px; left: 16px; }
 /* Beside the open panel, or over its edge on a map too narrow for both. */
