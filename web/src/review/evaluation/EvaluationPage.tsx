@@ -224,6 +224,60 @@ function SaveNote({ editor }: { editor: EvaluationEditor }) {
   return <span className="evaluation-saved" role="status">{text}</span>;
 }
 
+/**
+ * A snapshot's title, shown as the title and edited where it stands: Enter or leaving it saves, Esc keeps the title
+ * it had, and a title cleared to nothing goes back to the one it had.
+ */
+function InlineTitle({ title, onSave }: { title: string; onSave: (title: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = title.trim() || "Snapshot";
+  const button = useRef<HTMLButtonElement>(null);
+  // The key that ended the edit, so the focus goes back to the title for it and not for leaving it with the mouse.
+  const finishedByKey = useRef(false);
+  const finished = useRef(false);
+
+  useEffect(() => {
+    if (draft !== null || !finishedByKey.current) return;
+    finishedByKey.current = false;
+    button.current?.focus();
+  }, [draft]);
+
+  function finish(save: boolean, byKey: boolean) {
+    if (finished.current || draft === null) return;
+    finished.current = true;
+    finishedByKey.current = byKey;
+    const next = draft.replace(/\s+/g, " ").trim();
+    if (save && next && next !== title.trim()) onSave(next);
+    setDraft(null);
+  }
+
+  if (draft === null) {
+    return (
+      <button ref={button} type="button" className="evaluation-snapshot-title is-editable"
+        aria-label={`Edit title of ${shown}`}
+        onClick={() => { finished.current = false; setDraft(title.trim()); }}>
+        {shown}
+        <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M3.5 16.5l.8-3.6L13.6 3.6a1.6 1.6 0 012.3 0l.5.5a1.6 1.6 0 010 2.3L7.1 15.7z M11.8 5.4l2.8 2.8"
+            fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
+        </svg>
+      </button>
+    );
+  }
+  return (
+    <GrowingText className="evaluation-snapshot-title is-editing" value={draft} autoFocus maxLength={textLimit}
+      placeholder="Snapshot"
+      aria-label={`Title of ${shown}`} onFocus={event => event.currentTarget.select()}
+      onChange={event => setDraft(event.target.value)} onBlur={() => finish(true, false)}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter") { event.preventDefault(); finish(true, true); }
+        // Esc only ends this edit: the page stays open.
+        else if (event.key === "Escape") { event.preventDefault(); finish(false, true); }
+      }} />
+  );
+}
+
 interface BlockProps {
   block: EvaluationBlock;
   index: number;
@@ -238,7 +292,6 @@ interface BlockProps {
 }
 
 function Block({ block, index, count, editor, register, addAt, move, remove, grab, snapshots }: BlockProps) {
-  const [editingTitle, setEditingTitle] = useState(false);
   const [editingNote, setEditingNote] = useState(false);
   const snapshotBody = useRef<HTMLDivElement>(null);
   // Add note puts the note's box on screen at once and the cursor in it.
@@ -310,11 +363,11 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
         {block.kind === "little_homie" && <p className="evaluation-homie-head"><LittleHomieMark /></p>}
         {block.kind === "snapshot" ? (
           <div ref={snapshotBody} className="evaluation-snapshot">
-            {/* The title heads the picture, as on the board. Edit title turns it into a text box. */}
-            {!snapshots || !block.view || editingTitle || characters(block.title) > textLimit ? (
+            {/* The title heads the picture, as on the board. Clicking it edits it where it stands. */}
+            {!snapshots || !block.view || characters(block.title) > textLimit ? (
               <LimitedText className="evaluation-text is-snapshot-title" value={block.title} placeholder="Snapshot"
                 aria-label="Snapshot title" onChange={event => editor.setSnapshotTitle(block.id, event.target.value)} />
-            ) : <b className="evaluation-snapshot-title">{block.title.trim() || "Snapshot"}</b>}
+            ) : <InlineTitle title={block.title} onSave={title => editor.setSnapshotTitle(block.id, title)} />}
             {snapshots && block.view && snapshots.clock?.(block.view)}
             {snapshots && (
               <div className="evaluation-snapshot-picture">
@@ -328,12 +381,6 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
             {(block.note || editingNote || !snapshots || !block.view) && textBox}
             {(block.note_by_little_homie || (snapshots && block.view)) && (
               <div className="evaluation-snapshot-foot">
-                {snapshots && block.view && (
-                  <button type="button" className="evaluation-edit-title" aria-expanded={editingTitle}
-                    onClick={() => setEditingTitle(!editingTitle)}>
-                    {editingTitle ? "Hide title" : "Edit title"}
-                  </button>
-                )}
                 {snapshots && block.view && !block.note && !editingNote && (
                   <button type="button" className="evaluation-edit-title" onClick={addNote}>
                     Add note
