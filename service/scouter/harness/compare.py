@@ -39,7 +39,7 @@ class Comparison(BaseModel):
     rows: list[ComparedRow] = Field(
         description="Every row of either count, except those of an ability the records give no readable name."
     )
-    shared_rounds: list[RoundRef] = Field(description="The rounds that are in both round sets, so in both counts.")
+    shared_rounds: list[RoundRef] = Field(description="The rounds both counts were taken over.")
     opens_in: Literal["chat"] = "chat"
 
 
@@ -148,7 +148,7 @@ def compare_counts(
                 second=_count(right.get(key)),
             )
         )
-    second_rounds = set(second_set.rounds)
+    second_rounds = set(second.sample.rounds)
     return Comparison(
         name=name,
         measure=first.tool,
@@ -156,5 +156,5 @@ def compare_counts(
         first=first,
         second=second,
         rows=rows,
-        shared_rounds=[ref for ref in first_set.rounds if ref in second_rounds],
+        shared_rounds=[ref for ref in first.sample.rounds if ref in second_rounds],
     )

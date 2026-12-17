@@ -1,16 +1,18 @@
 import pytest
+from test_harness_abilities import _two_games
 from test_harness_count import SECOND, by_buy, two_game_runner
 from test_harness_find import GAME_ID, EditedRound, variant_runner
 from test_harness_runner import Clock
-from test_harness_spike import drill, edit, spike
+from test_harness_spike import DEFUSE, drill, edit, spike
 
-from scouter.catalog import Catalog
+from scouter.catalog import Catalog, sample_catalog
 from scouter.harness import runner as runner_module
 from scouter.harness.checker import check_draft
 from scouter.harness.draft import Claim, Draft
 from scouter.harness.runner import LimitReached, ToolRunner
 from scouter.harness.source import CatalogGameSource, sample_source
-from scouter.models import Cast
+from scouter.models import Cast, Position
+from scouter.places import places_for_map
 
 
 def round_sets(runner, *, first=None, second=None):
@@ -209,6 +211,42 @@ def test_an_ability_with_no_readable_name_is_not_matched():
     assert all("unnamed" not in row.label for row in result.rows)
 
 
+def test_shared_rounds_are_the_ones_both_counts_were_taken_over():
+    detail, data = drill()
+    data[1] = edit(data[1], spike(data[1]), spike(data[1], DEFUSE, player="fern", seconds=60))
+    runner = variant_runner(detail, data)
+    # Cloud9 defends in round 2, with no plant: both round sets have it, and neither count of defuses does.
+    first, second = round_sets(runner, first={"side": "defense"}, second={"side": "defense", "buy_level": "eco"})
+    assert [ref.round_number for ref in first.rounds if ref in second.rounds] == [2]
+    result = runner.run("compare", tool="spike", first=first.name, second=second.name, filters={"action": "defuse"})
+    assert result.first.sample.rounds == result.second.sample.rounds == result.shared_rounds == []
+    assert runner.run("compare", tool="economy", first=first.name, second=second.name).shared_rounds == second.rounds
+
+
+def test_places_of_the_same_name_go_together_on_two_maps():
+    runner = _two_games("kite", "Omen", "Bind")
+    source, read = runner._find.source, runner._find.source.read_game
+
+    def read_game(game_id):
+        detail, data = read(game_id)
+        place = next(place for place in places_for_map(detail.game.map) if place.name == "B Site")
+        planted = spike(data[1], position=Position(x=place.x, y=place.y))
+        return detail, {**data, 1: edit(data[1], planted)}
+
+    source.read_game = read_game
+    sets = []
+    for game_id in (GAME_ID, SECOND):
+        games = runner.run("find_games", game_id=game_id)
+        sets.append(runner.run("find_rounds", game_set=games.name, team="blue", side="attack").name)
+    filters = {"action": "plant", "split_by": "area"}
+    result = runner.run("compare", tool="spike", first=sets[0], second=sets[1], filters=filters)
+    (row,) = result.rows
+    assert row.label == "Cloud9 planted the spike at B Site"
+    assert (row.first.count, row.second.count) == (1, 1)
+    assert (result.first.map, result.second.map) == ("Ascent", "Bind")
+    assert result.shared_rounds == []
+
+
 def test_a_player_with_no_recorded_name_is_matched_by_id():
     detail, data = drill()
 
@@ -256,3 +294,91 @@ def test_checker_accepts_and_refuses_the_two_counts_as_it_does_direct_counts():
     (problem,) = verdict.problems
     assert problem.rule == 12
     assert all(name in problem.reason for name in ("X1", "C1", "C2"))
+
+
+ECO = {"side": "defense", "buy_level": "eco"}
+FULL = {"side": "defense", "buy_level": "full buy"}
+
+
+def compared_claims(first, second, *, compared=True, crossed=False, same_games=True, team=None, open_game=False):
+    """The answer to a question about the full invented match while another game is open: one claim on each of two
+    counts of ability uses, and with `open_game` one on the open game's eco. With `crossed`
+    each count is one side of a comparison of its own."""
+    runner = ToolRunner(CatalogGameSource(sample_catalog()), GAME_ID, "blue")
+    runner.run("check_coverage", team="blue")
+    sets = []
+    games = runner.run("find_games", game_id="showmatch.1.ascent")
+    for filters in (first, second):
+        sets.append(runner.run("find_rounds", game_set=games.name, **{"team": "sentinels", **filters}))
+        if not same_games:
+            games = runner.run("find_games", game_id="showmatch.1.ascent")
+    filters = {} if team is None else {"team": team}
+    if crossed:
+        counts = []
+        for rounds, other in zip(sets, ("full buy", "eco"), strict=True):
+            sides = {"team": rounds.team_id, "side": "attack" if rounds.side == "attacker" else "defense"}
+            twin = runner.run("find_rounds", game_set=games.name, **sides, buy_level=other)
+            counts.append(runner.run("compare", tool="ability_use", first=rounds.name, second=twin.name).first)
+    elif compared:
+        result = runner.run("compare", tool="ability_use", first=sets[0].name, second=sets[1].name, filters=filters)
+        counts = [result.first, result.second]
+    else:
+        counts = [runner.run("ability_use", round_set=rounds.name, **filters) for rounds in sets]
+    claims = []
+    if open_game:
+        games = runner.run("find_games", game_id=GAME_ID)
+        rounds = runner.run("find_rounds", game_set=games.name, team="blue", **ECO)
+        count = runner.run("economy", round_set=rounds.name)
+        text = "Cloud9 played an eco in 1 of 1 defense eco rounds, round 2, only a few rounds."
+        claims.append((count.name, text, by_buy(count)["blue", "eco"].rounds, ""))
+    for count, rounds in zip(counts, (first, second), strict=True):
+        row = next(row for row in count.rows if row.count and row.names)
+        who, ability = row.names[:2]
+        text = f"{who} used {ability} in {row.count} of {row.out_of} {{rounds}}. Only a few rounds."
+        claims.append((count.name, text, row.rounds[:1], f"{rounds['side']} {rounds['buy_level']} rounds"))
+
+    def judge(words=None):
+        return check_draft(
+            Draft(
+                claims=[
+                    Claim(result=name, text=text.format(rounds=words or said), rounds=rounds)
+                    for name, text, rounds, said in claims
+                ]
+            ),
+            runner.results,
+            question="What utility do Sentinels use on eco and full buy rounds?",
+            open_game_id=GAME_ID,
+            coach_team_id="blue",
+        )
+
+    return judge
+
+
+def test_two_buy_levels_of_another_game_may_be_put_side_by_side():
+    judge = compared_claims(ECO, FULL)
+    assert judge().passed, judge().problems
+    # Without the buy level the two counts read as if they were over the same rounds.
+    verdict = judge("rounds")
+    assert [(problem.part, problem.rule) for problem in verdict.problems] == [("claim 1", 14), ("claim 2", 14)]
+    assert "eco rounds" in verdict.problems[0].reason
+
+
+@pytest.mark.parametrize(
+    "first,second,options,words",
+    [
+        (ECO, FULL, {"compared": False}, None),
+        (ECO, FULL, {"same_games": False}, None),
+        ({**ECO, "side": "attack"}, FULL, {}, None),
+        ({**ECO, "side": "attack"}, ECO, {}, None),
+        # Each count is in a comparison of its own side or team, not in one with the other count.
+        ({**ECO, "side": "attack"}, FULL, {"crossed": True}, None),
+        ({**ECO, "side": "attack", "team": "cloud9"}, {**FULL, "side": "attack"}, {"crossed": True}, None),
+        # The open game's eco rounds, with no full buys of its own to set beside the other game's.
+        (ECO, FULL, {"open_game": True}, None),
+        # Sentinels bought the levels, so they say nothing about how Cloud9 bought.
+        (ECO, FULL, {"team": "cloud9"}, "rounds"),
+    ],
+)
+def test_other_mixes_of_rounds_beyond_the_open_game_are_still_refused(first, second, options, words):
+    verdict = compared_claims(first, second, **options)(words)
+    assert [(problem.part, problem.rule) for problem in verdict.problems] == [("draft", 14)]

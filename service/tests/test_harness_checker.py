@@ -1187,6 +1187,16 @@ def test_a_claim_names_the_games_of_its_counts(runner):
     assert check_claim(text, (*count_results(runner, both, *rows), games), "C1", chips[:3]).passed
 
 
+@pytest.mark.parametrize("level", ["eco", "half buy", "full buy"])
+def test_a_count_may_say_the_side_and_the_buy_level_of_its_rounds(runner, level):
+    over = sample((OPEN, 12))
+    results = count_results(runner, over, count_row(over, 5), buy_level=level)
+    verdict = check_claim(f"They held B in 5 of 12 defense {level} rounds.", results, "C1")
+    assert verdict.passed, verdict.problems
+    # A count of buys is another count.
+    assert rules(check_claim(f"They held B in 5 of 12 defense {level}s.", results, "C1")) == {1}
+
+
 @pytest.mark.parametrize(("side", "buy_level", "passes"), [("defender", "eco", True), ("attacker", "full buy", False)])
 def test_an_answer_beyond_the_open_game_keeps_one_side_and_buy_level(runner, side, buy_level, passes):
     chips, games = other_games(runner)

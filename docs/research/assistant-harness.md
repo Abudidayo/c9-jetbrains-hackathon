@@ -221,7 +221,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 12. **Stays on topic.** It answers about the games in the app. It is not a general chatbot.
 13. **Only games on this machine.** A wider look reads the local library only. Nothing is fetched from outside.
 14. **Like for like.** A round from another game counts only under the same definition: same side, same buy level.
-    Sides are never mixed. The answer states the definition once.
+    Sides are never mixed. The answer states the definition once. Only `compare` puts two buy levels side by side, for
+    one team in the same games, and then each claim states its own (D-048).
 15. **Every claim names its game.** Each pattern cites opponent, date, map and round numbers. "In this game" and "in
     their other games" are kept apart, and a pattern that differs by opponent is shown per opponent. Counts are
     "n of m rounds across k games", with fight counts on `duels` given in fights over the rounds counted, as in "2 of 3

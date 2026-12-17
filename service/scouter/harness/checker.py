@@ -649,10 +649,11 @@ ROUND = _whole(
 )
 UNNUMBERED_ROUND = _whole(r"(?:last|final|closing|opening)\s+round")
 ROUND_VALUES = _whole(NUM)
-# Up to two words between a count and what it counts, such as "12 defense rounds", but not "12 rounds in 2 games".
+# Up to two words between a count and what it counts, such as "12 defense rounds", but not "12 rounds in 2 games". A buy
+# level of two words counts as one: "12 defense full buy rounds".
 UNIT_MODIFIERS = (
     r"(?:(?!(?:in|on|at|across|over|from|of|for|both|all|the|those|these|their|its|and|or|to|with|by|"
-    r"rounds?|games?|maps?|match(?:es)?)\s)[^\W\d_]+(?:-[^\W\d_]+)*\s+){0,2}"
+    r"rounds?|games?|maps?|match(?:es)?)\s)(?:(?:full|half|forced?)\s+buy|[^\W\d_]+(?:-[^\W\d_]+)*)\s+){0,2}"
 )
 PAIR = _whole(
     rf"({NUM})\s+(?:(?:rounds?\s+)?out\s+of|of|in)\s+(?:(?:the|those|these|their|its|his|her)\s+)?({NUM})"
@@ -1603,7 +1604,7 @@ def _read_names(
     set_level = None
     set_team = _set_team(round_set)
     if round_set is not None:
-        set_level = "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
+        set_level = _set_level(round_set)
     counts = list(PAIR.finditer(naming.rest))
     # Inside a count, as in "1 of 2 eco rounds", a buy word says which rounds the count is out of, not what was bought.
     in_counts = {position for count in counts for position in range(count.start(), count.end())}
@@ -3062,7 +3063,7 @@ def _definition_problems(
     that starts at one of the counted positions says what was counted, as in "Cloud9 played an eco in 1 of 2 rounds",
     unless it is inside a count, as in "1 of 2 eco rounds", where it says which rounds the count is out of. "After the
     pistol round" next to a count says the rounds after it, which a round set of pistol rounds doesn't have."""
-    buy = "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
+    buy = _set_level(round_set)
     in_counts = {position for count in counts for position in range(count.start(), count.end())}
     wrong = []
     for side, pattern in SIDE_WORDS.items():
@@ -3652,19 +3653,12 @@ def _check_claim(
     _scope_problems(text, numbers, chosen, cited, open_game_id, labels, teams, facts, report)
     if (round_set := facts.round_set) is not None:
         counts = [*numbers.pairs, *(match for match, _ in numbers.percentage_frames)]
-        label = round_set.team_label
-        # With another team of the same name, the label and the count's team names give the id too.
-        own = (_id_key(label) if ID_SUFFIX.search(label) else _team_key(label)) if label else None
-        if (
-            facts.tool in (HEAT_TOOLS | FIXED_SENTENCE_TOOLS)
-            and own is not None
-            and facts.counted_teams
-            and own not in facts.counted_teams
-        ):
+        if _counts_the_other_team(facts):
             # A count of the other team. The round set's buy level is what its own team bought, except for a pistol
             # round, which both teams play.
             level = round_set.buy_level
             if level not in (None, "pistol") and (words := BUY_LEVEL_WORDS[level].search(text)):
+                label = round_set.team_label
                 report(14, f"Remove '{words[0]}': it says what {label} bought, not the team this counts.")
             if round_set.side is not None:
                 # A side word says the counted team's side, the other one.
@@ -3698,13 +3692,46 @@ def _check_claim(
     return games
 
 
+def _counts_the_other_team(facts: _Evidence) -> bool:
+    """Whether a count is of the team the round set's own team played against."""
+    label = facts.round_set.team_label if facts.round_set is not None else None
+    if not label or not facts.counted_teams or facts.tool not in HEAT_TOOLS | FIXED_SENTENCE_TOOLS:
+        return False
+    # With another team of the same name, the label and the count's team names give the id too.
+    own = _id_key(label) if ID_SUFFIX.search(label) else _team_key(label)
+    return own is not None and own not in facts.counted_teams
+
+
+def _set_level(round_set: RoundSet) -> str | None:
+    return "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
+
+
 def _definition(facts: _Evidence) -> tuple[tuple | None, str] | None:
     """The side and buy level a claim's rounds were picked by, and how the round set says them. None for a game set
     or a coverage result, which count nothing."""
     if (round_set := facts.round_set) is not None:
-        buy = "pistol" if round_set.pistol or round_set.buy_level == "pistol" else round_set.buy_level
-        return (round_set.side, buy, round_set.pistol is False), round_set.definition
+        return (round_set.side, _set_level(round_set), round_set.pistol is False), round_set.definition
     return None if facts.is_find else (None, "a count with no round set")
+
+
+def _compared_buy_levels(counted: Sequence[_Evidence], comparisons: Iterable[Comparison], evidence: dict) -> bool:
+    """Whether the claims set buy levels against each other only as `compare` did (D-048): one team on one side, in the
+    same games. An answer with more than one team or game set counts each of them at the same levels."""
+    compared = set()
+    for comparison in comparisons:
+        sets = [evidence[count.name].round_set for count in (comparison.first, comparison.second)]
+        if None in sets:
+            continue
+        first, second = sets
+        if (first.game_set, first.team_id, first.side) == (second.game_set, second.team_id, second.side):
+            compared |= {first.name, second.name}
+    levels = defaultdict(set)
+    for facts in counted:
+        if facts.round_set is None or facts.round_set.name not in compared or _counts_the_other_team(facts):
+            return False
+        levels[facts.round_set.game_set, facts.round_set.team_id].add(_definition(facts)[0])
+    sides = {facts.round_set.side for facts in counted}
+    return len(sides) == 1 and len({frozenset(found) for found in levels.values()}) == 1
 
 
 # Agent names that are also everyday verbs. At the start of a sentence and followed by an object or "back", the word
@@ -4146,7 +4173,7 @@ def check_draft(
         problems.append(Problem(part=part, rule=rule, reason=reason))
 
     comparisons = {result.name: result for result in results if isinstance(result, Comparison)}
-    claim_games: list[tuple[set[str], _Evidence]] = []
+    claim_games: list[tuple[str, Claim, set[str], _Evidence]] = []
     for index, claim in enumerate(draft.claims, 1):
         part = f"claim {index}"
         if comparison := comparisons.get(claim.result):
@@ -4175,7 +4202,7 @@ def check_draft(
                 partial(add, part),
                 notes,
             )
-            claim_games.append((games, facts))
+            claim_games.append((part, claim, games, facts))
             continue
         if facts.tool is not None and facts.rows and not facts.named:
             add(
@@ -4209,12 +4236,22 @@ def check_draft(
             areas,
             tuple(match[0] for match in name_pattern.finditer(original)),
         )
-        claim_games.append((games, facts))
+        claim_games.append((part, claim, games, facts))
     # Like for like (rule 14): an answer that looks beyond the open game counts every claim over one side and one buy
-    # level, so "on defense eco rounds in this game" isn't set against attack full buys in other games.
-    if any(games - {open_game_id} for games, _ in claim_games):
-        definitions = dict(definition for _, facts in claim_games if (definition := _definition(facts)) is not None)
-        if len(definitions) > 1:
+    # level, so "on defense eco rounds in this game" isn't set against attack full buys in other games. Two buy levels
+    # of the same games may be put side by side, when `compare` did and each claim says which one it is about.
+    if any(games - {open_game_id} for _, _, games, _ in claim_games):
+        counted = [(part, claim, facts) for part, claim, _, facts in claim_games if _definition(facts) is not None]
+        definitions = dict(_definition(facts) for _, _, facts in counted)
+        if len(definitions) > 1 and _compared_buy_levels(
+            [facts for _, _, facts in counted], comparisons.values(), evidence
+        ):
+            for part, claim, facts in counted:
+                level = _set_level(facts.round_set)
+                said = _blank_names(name_pattern, claim.text.translate(QUOTES))
+                if level is not None and not BUY_LEVEL_WORDS[level].search(said):
+                    add(part, 14, f"Say which buy level this count is over, such as 'in 5 of 12 {level} rounds'.")
+        elif len(definitions) > 1:
             add(
                 "draft",
                 14,

@@ -542,7 +542,9 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3e).
   by ID, not by name. The team is left out of the match, so two teams can be compared. Places go together by name, also
   on two maps, such as B Site on Ascent and on Bind, and each count gives its own map.
 - **A row only one side has** shows as missing on the other, never as 0. Asking for it by name gives its count.
-- **Rounds in both sets** are listed, as both sides count them.
+- **Rounds both counts were taken over** are listed.
 - **No verdict:** it gives no difference and doesn't say which side does something more. A claim is about one of the two
   counts and cites that one, so each number keeps the rounds it was counted over.
+- **Beyond the open game** an answer still keeps to one side. It may give two buy levels when `compare` put them side by
+  side for the same team in the same games, and then each claim says its own.
 - **Where it shows:** in the chat, as no panel shows two counts.
