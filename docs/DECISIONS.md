@@ -571,9 +571,9 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
   files in git on every machine.
 - **Permission:** whether the text may stay in a public repository is on the list in `DATA_LICENSING.md`.
 
-## D-052 An ultimate orb written late doesn't leave out its round - Proposed
+## D-052 An ultimate orb written late doesn't leave out its round - Accepted
 
-From a look at real records on 2026-12-17 (C9-39).
+Decided by Jessica on 2026-12-17 (C9-39), after a look at real records.
 
 - **Why:** the feed can write down that a player took an ultimate orb a moment late, behind events that came after it.
   Its time is then earlier than the time of the event before it. Until now any such time left the whole round out of
