@@ -54,14 +54,16 @@ the round" or "and round 2".
 and must come from the area row the claim names. A Heatmap count is about its team or player alone, so a claim can't
 name another player the result lists or an agent the counted player didn't play in the games of the count it gives.
 It can name another team, including the round set's team, or use words such as "the other team", only
-after "against" or "vs" at the end of its sentence. It can't name a weapon, the spike, an ability, or what the players
+after "against" or "vs" at the end of its sentence. A count of the other team can't say eco, half buy or full buy: the
+round set's buy level is what its own team bought. It can't name a weapon, the spike, an ability, or what the players
 did there, such as "held" or "lurked": the words for these are lists of common wordings. Its counts are over rounds,
 whatever word follows them, and "his", "its" or "their" share is of the team or player named last before it.
 
 An ability-use claim has one sentence with the caster, "used", the ability and its round count. It names the cast
 area and faced place in their own roles when the row gives them, and uses the result's part of the round. Its optional
 time is the row's time text. The checker reads these pieces in place and turns down any extra words. A cast records
-where the player stood and faced when they used it. The checker applies the same count, round and scope checks.
+where the player stood and faced when they used it. The checker applies the same count, round and scope checks. When
+two players of the count share a name, no claim can use it: the name doesn't say whose count it is.
 
 A buy level says what the team right after "by" or "from" bought, as in "an eco by Team Liquid", or else the team
 named last before it in its sentence, or else the team named first after it. A team named only beside the one the
@@ -3631,17 +3633,22 @@ def _check_claim(
         own = (_id_key(label) if ID_SUFFIX.search(label) else _team_key(label)) if label else None
         if (
             facts.tool in (HEAT_TOOLS | {"ability_use"})
-            and round_set.side is not None
             and own is not None
             and facts.counted_teams
             and own not in facts.counted_teams
         ):
-            # A Heatmap count of the other team: a side word says the counted team's side, the other one.
-            side = "defender" if round_set.side == "attacker" else "attacker"
-            played = "attack" if side == "attacker" else "defense"
-            round_set = round_set.model_copy(
-                update={"side": side, "definition": f"{round_set.definition}, so the counted team was on {played}"}
-            )
+            # A count of the other team. The round set's buy level is what its own team bought, except for a pistol
+            # round, which both teams play.
+            level = round_set.buy_level
+            if level not in (None, "pistol") and (words := BUY_LEVEL_WORDS[level].search(text)):
+                report(14, f"Remove '{words[0]}': it says what {label} bought, not the team this counts.")
+            if round_set.side is not None:
+                # A side word says the counted team's side, the other one.
+                side = "defender" if round_set.side == "attacker" else "attacker"
+                played = "attack" if side == "attacker" else "defense"
+                round_set = round_set.model_copy(
+                    update={"side": side, "definition": f"{round_set.definition}, so the counted team was on {played}"}
+                )
         for problem in _definition_problems(text, round_set, counted, counts):
             report(14, problem)
     if games - {open_game_id}:
@@ -3996,6 +4003,20 @@ def _check_ability_claim(
     elif len(candidates[0].row.games) > 1:
         games = _describe(candidates[0].row.games, labels)
         report(15, f"Remove the date or map that isn't the one of every game this count covers ({games}).")
+    # Two players can share a name, and then no name says whose count it is.
+    same_words = {
+        (row.games, row.count, row.over, row.counted)
+        for row in facts.named
+        if (row.names[:2], row.area, row.ability_facing) in matches
+    }
+    if any(
+        games == candidate.row.games
+        and (count, over, counted) != (candidate.row.count, candidate.row.over, candidate.row.counted)
+        for candidate in candidates
+        for games, count, over, counted in same_words
+    ):
+        report(1, "Two players of this count share a name, so a claim can't say whose count it is. Use another count.")
+        return set()
     parsed = candidates[0]
     row = parsed.row
     naming = _Naming(

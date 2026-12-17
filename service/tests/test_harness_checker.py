@@ -2967,6 +2967,50 @@ def test_ability_claim_on_the_other_team_says_that_teams_side(ability_claim):
         assert verdict.passed == passes, verdict.problems
 
 
+@pytest.mark.parametrize(
+    "tool,filters,said",
+    [
+        ("ability_use", {"ability": "Slow Orb"}, "used"),
+        ("position_heat", {}, "was recorded in"),
+        ("count_kills", {"kind": "deaths", "area": "B Main"}, "died in"),
+    ],
+)
+def test_a_count_of_the_other_team_cannot_say_what_the_round_sets_team_bought(runner, tool, filters, said):
+    games = next(result for result in runner.results if isinstance(result, GameSet))
+    selected = runner.run("find_rounds", game_set=games.name, team="blue", buy_level="eco")
+    result = runner.run(tool, round_set=selected.name, team="red", **filters)
+    row = result.rows[0]
+    for words, passes in (("round", True), ("eco round", False)):
+        text = f"{row.names[0]} {said} {row.names[1]} in {row.count} of {row.out_of} {words}. Only a few rounds."
+        cited = row.rounds[:1] or row.sample.rounds[:1]
+        draft = Draft(
+            claims=[
+                Claim(
+                    text=text,
+                    result=result.name,
+                    rounds=[RoundMention(game_id=ref.game_id, round_number=ref.round_number) for ref in cited],
+                )
+            ]
+        )
+        verdict = judge(draft, runner.results)
+        assert verdict.passed == passes, (text, verdict.problems)
+    assert [(p.rule, p.reason) for p in verdict.problems] == [
+        (14, "Remove 'eco': it says what Cloud9 bought, not the team this counts.")
+    ]
+
+
+def test_ability_claim_cannot_use_a_name_two_players_share(ability_claim):
+    results, result, row = ability_claim
+    twin = row.model_copy(update={"player_id": "other", "count": 2, "rounds": row.rounds[:2]})
+    result = result.model_copy(update={"rows": [row, twin]})
+    for count in (5, 2):
+        text = f"Killjoy used Turret from B Site facing B Main in {count} of 12 rounds."
+        draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds[:1])])
+        (problem,) = judge(draft, [*results, result]).problems
+        assert problem.rule == 1
+        assert "Two players of this count share a name" in problem.reason
+
+
 def test_ability_claim_says_whose_agent_when_both_teams_played_it(ability_claim):
     results, result, row = ability_claim
     where = "used Turret from B Site facing B Main in 5 of 12 rounds"
