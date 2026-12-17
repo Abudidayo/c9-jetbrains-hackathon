@@ -14,7 +14,7 @@ from ..models import AbilityUse, Position, RoundRef, UsualTime
 from ..places import MapPlace, faced_place
 from ..round_parts import RoundPart
 from ..teams import nonblank_text
-from ..utility import GameEvidence, count_utility, usual_time
+from ..utility import GameEvidence, PlayerKey, count_utility, usual_time
 from .find import exclude
 from .results import CountResult, CountRow, DuelCountPlayer, ExcludedRound, RoundMention, Sample
 
@@ -110,6 +110,49 @@ def recorded_abilities(games: Iterable[GameEvidence]) -> set[AgentAbility]:
         for team, player, agent in {*game.roster, *game.names}
         for item in game.recorded.get(player, ())
     }
+
+
+def has_recorded_ability(games: Iterable[GameEvidence], ability: str) -> bool:
+    key = name_key(ability)
+    return bool(key) and any(
+        name_key(item) == key for game in games for items in game.recorded.values() for item in items
+    )
+
+
+def possible_uses(
+    evidence: GameEvidence,
+    team_id: str,
+    agent: str | None,
+    players: set[str],
+    keys: set[PlayerKey],
+    part: RoundPart | None,
+    ability: str | None = None,
+):
+    """Casts that may be the group's, with their reason and whether they identify an ability for this group."""
+    excluded = zip(evidence.excluded_casts, evidence.excluded_uses, strict=True)
+    for use, left_out in (
+        *((use, None) for use in evidence.uses),
+        *((use, why.reason) for use, why in excluded),
+    ):
+        key = name_key(use.ability_id)
+        if part not in (None, use.part):
+            continue
+        if key and ability is not None and key != name_key(ability):
+            continue
+        if not names_a_player(use.player_id):
+            if left_out is None and use.team_id != team_id:
+                continue
+            reason = "a use of this ability does not say who used it"
+            theirs = agent in dict(catalog_ability(use.ability_id))
+        elif left_out == "ambiguous_team" and use.player_id in players:
+            reason = "the records put a player who used this ability on more than one team"
+            theirs = True
+        elif not key and (use.team_id, use.player_id, use.agent) in keys:
+            reason = "a use by this player does not say which ability it was"
+            theirs = True
+        else:
+            continue
+        yield key, use, reason, theirs
 
 
 @dataclass
@@ -251,30 +294,9 @@ def rows_of(
         # player it names is not one of the row's.
         uncertain: dict[str, list[tuple[str, SeenCast]]] = defaultdict(list)
         for game_id, (evidence, keys) in records.items():
-            excluded = zip(evidence.excluded_casts, evidence.excluded_uses, strict=True)
-            for use, left_out in (
-                *((use, None) for use in evidence.uses),
-                *((use, why.reason) for use, why in excluded),
+            for key, use, reason, theirs in possible_uses(
+                evidence, team_id, agent, in_games[game_id], keys, scope.part, scope.ability
             ):
-                key = name_key(use.ability_id)
-                if scope.part not in (None, use.part):
-                    continue
-                if key and scope.ability is not None and key != name_key(scope.ability):
-                    continue
-                if not names_a_player(use.player_id):
-                    # Utility can place a blank ID on a team, but a blank ID cannot identify the caster.
-                    if left_out is None and use.team_id != team_id:
-                        continue
-                    reason = "a use of this ability does not say who used it"
-                    theirs = agent in dict(catalog_ability(use.ability_id))
-                elif left_out == "ambiguous_team" and use.player_id in in_games[game_id]:
-                    reason = "the records put a player who used this ability on more than one team"
-                    theirs = True
-                elif not key and (use.team_id, use.player_id, use.agent) in keys:
-                    reason = "a use by this player does not say which ability it was"
-                    theirs = True
-                else:
-                    continue
                 uncertain[key].append((reason, located(use, places[game_id])))
                 if theirs and (key or scope.ability is None):
                     names.setdefault(key, ability_name(agent, use.ability_id))

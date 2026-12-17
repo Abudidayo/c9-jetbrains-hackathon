@@ -65,6 +65,9 @@ time is the row's time text. The checker reads these pieces in place and turns d
 where the player stood and faced when they used it. The checker applies the same count, round and scope checks. When
 two players in the count's games share a name, no claim can use either's count: the name doesn't say whose it is.
 
+An ability-order claim has the team, "used", and the two abilities with their order and seconds as the cited row
+writes them. The same count, round and scope checks apply. The sentence adds no place, direction or cast time.
+
 A buy level says what the team right after "by" or "from" bought, as in "an eco by Team Liquid", or else the team
 named last before it in its sentence, or else the team named first after it. A team named only beside the one the
 claim is about, after words such as "against" or "unlike", is passed over. A buy level right after it, as in "against
@@ -2100,6 +2103,7 @@ TEAM_NOUNS = _whole(
     r"(?:the|their|this|that|his|her|whole|entire)\s+(?:team|squad|roster|five|side(?!\s+of(?!\w)))|everyone|"
     r"everybody|all\s+five"
 )
+ABILITY_TOOLS = frozenset({"ability_use", "ability_order"})
 HEAT_TOOLS = frozenset({"position_heat", "count_kills"})
 NOT_COUNTED = {
     "economy": (
@@ -3638,7 +3642,7 @@ def _check_claim(
         # With another team of the same name, the label and the count's team names give the id too.
         own = (_id_key(label) if ID_SUFFIX.search(label) else _team_key(label)) if label else None
         if (
-            facts.tool in (HEAT_TOOLS | {"ability_use"})
+            facts.tool in (HEAT_TOOLS | ABILITY_TOOLS)
             and own is not None
             and facts.counted_teams
             and own not in facts.counted_teams
@@ -3844,26 +3848,38 @@ def _ability_sentence(
                 return True
         return False
 
+    pair_claim = facts.tool == "ability_order"
+    name_problem = (
+        "Name the team and the two abilities as the cited result writes them"
+        if pair_claim
+        else "Name the caster and one ability from the cited result"
+    )
     if leading := space():
         offset = leading.end()
     start = offset
     while not literal(row.names[0]):
         if not scope() or not (join := take(re.compile(r"(?:\s*,\s*|\s+)"))):
-            return None, start, "Name the caster and one ability from the cited result"
+            return None, start, name_problem
         offset = join.end()
     subject = literal(row.names[0])
     piece("subject", subject, True)
     if bracket := take(re.compile(r"\s+\(([^()]+)\)")):
+        if pair_claim:
+            return fail("Name the team without a player or agent in brackets")
         if row.ability_alias is None or bracket[1].casefold() != row.ability_alias.casefold():
             return fail("The name in brackets must match the same player or agent in every game of the count")
         if alias is None:
             return fail("Two players of these games share the name in brackets, so name the opponent instead")
         piece("alias", bracket, True)
     if not (join := space()):
-        return fail("Say that the caster used the ability")
+        return fail(name_problem if pair_claim else "Say that the caster used the ability")
     offset = join.end()
-    if not (verb := take(_ABILITY_VERB)):
-        return fail("Say that the caster 'used' the ability, even for a count of 0")
+    if not (verb := take(re.compile(r"used\s+", re.I) if pair_claim else _ABILITY_VERB)):
+        return fail(
+            "Say that the team 'used' both abilities"
+            if pair_claim
+            else "Say that the caster 'used' the ability, even for a count of 0"
+        )
     offset = verb.end()
     # An ability can itself start with an article. Try the verb without that article too.
     ability = literal(row.names[1])
@@ -3871,7 +3887,7 @@ def _ability_sentence(
         offset = verb.start() + article.start()
         ability = literal(row.names[1])
     if ability is None:
-        return fail("Give the ability's name as the cited result writes it")
+        return fail(name_problem if pair_claim else "Give the ability's name as the cited result writes it")
     piece("ability", ability, True)
     pair = None
 
@@ -3932,7 +3948,9 @@ def _ability_sentence(
             if "opponent" in seen:
                 continue
         return fail(
-            "Keep only the counted ability use, its recorded places, its time and the rounds it was counted over"
+            "Keep only the team, the two abilities with their order and seconds, and the rounds counted"
+            if pair_claim
+            else "Keep only the counted ability use, its recorded places, its time and the rounds it was counted over"
         )
 
     if row.ability_both_teams and not seen & {"alias", "opponent"}:
@@ -4001,7 +4019,15 @@ def _check_ability_claim(
         else next((row for row in facts.named if row.count is not None), None)
     )
     if len(matches) != 1:
-        reason = "Name one ability count in the sentence" if matches else best[1]
+        reason = (
+            (
+                "Name one pair of abilities in the sentence"
+                if facts.tool == "ability_order"
+                else "Name one ability count in the sentence"
+            )
+            if matches
+            else best[1]
+        )
         report(1, f"{reason}.{_ability_example(example, facts)}")
         return set()
     (candidates,) = matches.values()
@@ -4084,7 +4110,7 @@ def check_draft(
             add(part, 12, f"'{claim.result}' isn't a result for this question. Cite a result from this question.")
             continue
         original = claim.text.translate(QUOTES)
-        if facts.tool == "ability_use":
+        if facts.tool in ABILITY_TOOLS:
             games = _check_ability_claim(
                 claim,
                 facts,

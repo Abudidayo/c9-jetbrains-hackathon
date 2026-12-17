@@ -475,3 +475,27 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3d).
 - **Several games:** a game whose records never show the ability counts as 0 only when another game of the result shows
   that agent with it, so the games add up to the total. An ability no game shows is not known. A date or a map in the
   sentence is the one of every game counted.
+
+## D-046 Which abilities a team uses together, and in what order - Proposed
+
+Proposed on 2026-12-17 (C9-39, part 3d). Jessica chose the 5 seconds that day, and confirms the rest before the pull
+request merges.
+
+- **Together:** `ability_order` counts pairs of two different abilities that one team used within 5 seconds of each
+  other, from one use to the next. The question can ask for another whole number of seconds, from 1 to 30. A pair can be
+  two players' abilities or two of one player's. Five seconds is a first guess: it has not been checked on real games.
+- **In what order:** each pair has a count of the rounds where the two were used together, whichever came first, and a
+  count for each order seen. A round can count for both orders.
+- **Counted over:** the rounds in which the records show both agents, read with the Utility panel's own code. A use in
+  the buy phase counts, as on the panel. A count of one part of the round needs both uses in that part.
+- **Missing is not zero:** a round is left out, with the reason, when a use it can't place may have made the pair: one
+  that doesn't say who used it or which ability it was, or a player whose abilities were not recorded. It stays in when
+  no such use can have been within the seconds. Two uses recorded at the same moment are together, but their order is
+  not known.
+- **What it doesn't say:** it gives the moment each ability was used, not how long it lasted or where it landed, and
+  not that the players meant the two to go together.
+- **One fixed sentence:** the team, the two abilities, the seconds and the count, as in "Sentinels used Fade's Haunt,
+  then Raze's Boom Bot within 5 seconds of each other in 4 of 12 attack rounds", or "Fade's Haunt and Raze's Boom Bot"
+  for either order. "Of each other" stays, as "within 5 seconds after the plant" would say when in the round it was. The
+  checker reads it the way it reads a claim on `ability_use` (D-045), so the seconds are always said.
+- **Where it shows:** in the chat, as no panel shows it.

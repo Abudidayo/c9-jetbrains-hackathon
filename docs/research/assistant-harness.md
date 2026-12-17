@@ -151,7 +151,7 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 | `economy` | Buy level each round for one team, the round set's team unless another is asked for, by the same rule as the Economy panel. A second call counts the other team. | loadouts, rounds | Economy |
 | `position_heat` | The rounds in which a team or one player was recorded in an area, and their share of recorded moments there, by part of the round (D-033). The round set gives the side. | positions, loadouts | Heatmap |
 | `spike` | Plant spots, plant timing, who carries, defuses. | bomb | Replay |
-| `ability_order` | Which abilities a team uses together, and in what order, inside a time window. | abilities, casts | Chat |
+| `ability_order` | Which two abilities a team uses within a few seconds of each other, 5 unless the question says otherwise, and in what order (D-046). | abilities, casts | Chat |
 | `responses_to` | For a set of rounds showing one play, what the other side did: abilities used in the area and from where, how many players, and how each round ended. Split per team. | abilities, casts, kills, rounds | Chat |
 | `compare` | The same measure on two round sets, side by side, each with its sample size. | any of the above | Chat |
 
@@ -241,6 +241,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
   with the count still over rounds, and "lost a fight" is turned down, as a death can be a self-kill (D-044).
 - A claim on `ability_use` has one fixed sentence: who used the ability, where they stood and the place they faced when
   its count has them, and the count. Anything else in it is turned down (D-045).
+- A claim on `ability_order` has one fixed sentence too: the team, the two abilities with "and" or "then", the seconds
+  and the count (D-046).
 - A claim or option with a word of cause or promise is turned down.
 - An option with a number, or with an agent the coach's team did not play and no named game, is turned down.
 - A claim about other games that does not name them, or that mixes sides or buy levels, is turned down.

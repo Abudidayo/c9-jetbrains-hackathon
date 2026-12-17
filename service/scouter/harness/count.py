@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from math import hypot
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, validate_call
 
@@ -21,7 +21,8 @@ from ..round_parts import RoundPart, round_part
 from ..teams import nonblank_text
 from ..utility import PLACE_RULE, collect_utility_evidence, seconds_since, shown
 from ..utility import RULE as UTILITY_RULE
-from .ability_count import AbilityCount, AbilityScope, known_agent, recorded_abilities, rows_of
+from .ability_count import AbilityCount, AbilityScope, has_recorded_ability, known_agent, recorded_abilities, rows_of
+from .ability_order import AbilityOrderCount, pair_rows
 from .find import FindTools, exclude, game_label, round_ref, team_name
 from .results import (
     CountByGame,
@@ -544,6 +545,48 @@ class CountTools:
             team_names=list(dict.fromkeys(self.find.team_label(team) for team in selected_teams.values())),
         )
 
+    def _ability_sources(self, selected, replays, excluded, part):
+        game_players = []
+        evidence = {}
+        available = []
+        for game_id, (detail, data, refs) in replays.items():
+            game = collect_utility_evidence(
+                detail, data, round_numbers={ref.round_number for ref in refs}, check_time=self.find.check_time
+            )
+            evidence[game_id] = game
+            # A missing agent observation does not make a second roster member when the game names their agent.
+            named = {(t, p) for t, p, a in game.roster if known_agent(a)}
+            for (tid, pid, character), player_name in (game.roster | game.names).items():
+                if not names_a_player(pid):
+                    continue
+                if known_agent(character) is None and (tid, pid) in named and (tid, pid, character) not in game.names:
+                    continue
+                member = DuelCountPlayer(
+                    game_id=game_id,
+                    player_id=pid,
+                    player_name=player_name,
+                    team_id=tid,
+                    agent=known_agent(character),
+                )
+                if member not in game_players:
+                    game_players.append(member)
+            reasons = {
+                row.round_number: HEAT_ROUND_REASONS[row.reason]
+                for row in game.excluded_rounds
+                if row.reason != "no_side"
+            }
+            for ref in refs:
+                reason = reasons.get(ref.round_number)
+                if reason is None and part == "after_plant" and ref not in game.planted:
+                    reason = HEAT_ROUND_REASONS["no_plant"]
+                if reason is None:
+                    available.append(ref)
+                else:
+                    excluded.append(exclude(ref, reason))
+
+        roster = [member for member in game_players if member.team_id == selected[member.game_id].id]
+        return evidence, game_players, roster, available
+
     @validate_call
     def ability_use(
         self,
@@ -566,55 +609,11 @@ class CountTools:
         )
         area = self._named_place(area, area_names, map_name)
         facing = self._named_place(facing, area_names, map_name, "faced place")
-        game_players = []
-        evidence = {}
-        available = []
-        game_places = {}
-        recorded_ability = False
-        for game_id, (detail, data, refs) in replays.items():
-            game = collect_utility_evidence(
-                detail, data, round_numbers={ref.round_number for ref in refs}, check_time=self.find.check_time
-            )
-            evidence[game_id] = game
-            game_places[game_id] = (
-                places if spatial else [place for place in places_for_map(detail.game.map) if place.name.strip()]
-            )
-            # A missing agent observation does not make a second roster member when the game names their agent.
-            named = {(t, p) for t, p, a in game.roster if known_agent(a)}
-            for (tid, pid, character), player_name in (game.roster | game.names).items():
-                if not names_a_player(pid):
-                    continue
-                if known_agent(character) is None and (tid, pid) in named and (tid, pid, character) not in game.names:
-                    continue
-                member = DuelCountPlayer(
-                    game_id=game_id,
-                    player_id=pid,
-                    player_name=player_name,
-                    team_id=tid,
-                    agent=known_agent(character),
-                )
-                if member not in game_players:
-                    game_players.append(member)
-            if ability is not None:
-                key = name_key(ability)
-                recorded_ability |= bool(key) and (
-                    any(name_key(item) == key for items in game.recorded.values() for item in items)
-                )
-            reasons = {
-                row.round_number: HEAT_ROUND_REASONS[row.reason]
-                for row in game.excluded_rounds
-                if row.reason != "no_side"
-            }
-            for ref in refs:
-                reason = reasons.get(ref.round_number)
-                if reason is None and part == "after_plant" and ref not in game.planted:
-                    reason = HEAT_ROUND_REASONS["no_plant"]
-                if reason is None:
-                    available.append(ref)
-                else:
-                    excluded.append(exclude(ref, reason))
-
-        roster = [member for member in game_players if member.team_id == selected[member.game_id].id]
+        evidence, game_players, roster, available = self._ability_sources(selected, replays, excluded, part)
+        game_places = {
+            game_id: places if spatial else [place for place in places_for_map(detail.game.map) if place.name.strip()]
+            for game_id, (detail, _, _) in replays.items()
+        }
         player_id = None
         missing_subject = None
         if player is not None and roster:
@@ -640,7 +639,7 @@ class CountTools:
             available = []
 
         ability_agents = dict(catalog_ability(ability)) if ability is not None else {}
-        if ability is not None and not ability_agents and not recorded_ability:
+        if ability is not None and not ability_agents and not has_recorded_ability(evidence.values(), ability):
             raise ValueError(f"No ability matches {ability!r}.")
 
         scope = AbilityScope(area, facing, split_by, part, ability)
@@ -667,11 +666,8 @@ class CountTools:
             raise ValueError(f"No player this would count was recorded on an agent with {ability!r} in these games.")
         for row in rows:
             kept[row.team_id, row.agent, row.player_id, row.ability].add((row.area, row.facing))
-        games = self._game_labels(refs_by_game)
-        team_ids = {entry.id for entry in selected.values()}
-        counted_team = next(iter(team_ids)) if len(team_ids) == 1 else None
-        by_game, by_opponent, games_without_opponent = self._breakdown(
-            sample, games, counted_team, rows_for, "the result has no single team to name an opponent for"
+        games, by_game, by_opponent, games_without_opponent = self._ability_breakdown(
+            refs_by_game, selected, sample, rows_for
         )
         return AbilityCount(
             name=name,
@@ -704,6 +700,88 @@ class CountTools:
             game_players=game_players,
             team_names=list(dict.fromkeys(self.find.team_label(entry) for entry in selected.values())),
         )
+
+    @validate_call
+    def ability_order(
+        self,
+        name: str,
+        round_set: RoundSet,
+        /,
+        *,
+        team: str | None = None,
+        ability: str | None = None,
+        with_ability: str | None = None,
+        within_seconds: Annotated[int, Field(strict=True, ge=1, le=30)] = 5,
+        part: RoundPart | None = None,
+    ) -> AbilityOrderCount:
+        if with_ability is not None:
+            if ability is None:
+                raise ValueError("Name an ability to pair with 'with_ability'.")
+            if name_key(ability) == name_key(with_ability):
+                raise ValueError("Choose two different abilities.")
+        team, refs_by_game, selected, replays, excluded, unread, *_ = self._count_sources(
+            round_set, team, spatial=False
+        )
+        evidence, game_players, roster, available = self._ability_sources(selected, replays, excluded, part)
+        sample = Sample(rounds=available, game_ids=[])
+        team_labels = {}
+        for entry in selected.values():
+            team_labels.setdefault(entry.id, self.find.team_label(entry))
+        rows_for = pair_rows(
+            sample,
+            evidence,
+            roster,
+            team_labels,
+            ability,
+            with_ability,
+            within_seconds,
+            part,
+            unread,
+            self.find.check_time,
+        )
+        rows = rows_for(list(refs_by_game), sample)
+        games, by_game, by_opponent, games_without_opponent = self._ability_breakdown(
+            refs_by_game, selected, sample, rows_for
+        )
+        return AbilityOrderCount(
+            name=name,
+            tool="ability_order",
+            round_set=round_set.name,
+            definition=f"Rounds with two abilities used together in {round_set.name} ({round_set.definition}).",
+            filters={
+                "team": team,
+                "ability": ability,
+                "with_ability": with_ability,
+                "within_seconds": within_seconds,
+                "part": part,
+            },
+            games=games,
+            rows=rows,
+            by_game=by_game,
+            by_opponent=by_opponent,
+            games_without_opponent=games_without_opponent,
+            sample=sample,
+            excluded_rounds=excluded,
+            opens_in="chat",
+            part=part,
+            within_seconds=within_seconds,
+            rule=(
+                "A round counts when the team used both abilities within the chosen number of seconds. A round "
+                "can count for both orders. The count uses the moment each ability was used, not how long it "
+                "lasted or where it landed."
+            ),
+            game_players=game_players,
+            team_names=list(dict.fromkeys(self.find.team_label(entry) for entry in selected.values())),
+        )
+
+    def _ability_breakdown(self, refs_by_game, selected, sample, rows_for):
+        games = self._game_labels(refs_by_game)
+        team_ids = {entry.id for entry in selected.values()}
+        counted_team = next(iter(team_ids)) if len(team_ids) == 1 else None
+        by_game, by_opponent, games_without_opponent = self._breakdown(
+            sample, games, counted_team, rows_for, "the result has no single team to name an opponent for"
+        )
+        return games, by_game, by_opponent, games_without_opponent
 
     def _breakdown(
         self,
