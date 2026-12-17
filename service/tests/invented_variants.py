@@ -104,14 +104,26 @@ def copy_sample(root: Path) -> Path:
     return shutil.copytree(SAMPLE, root)
 
 
+# The ultimate of each agent the invented practice game's players play.
+ULTIMATES = {"Jett": "blade-storm", "Omen": "from-the-shadows", "Sage": "resurrection", "Sova": "hunters-fury"}
+
+
 def invented_records() -> dict[str, object]:
     """The invented practice game's JSON files, with the feed fields the hand-written sample leaves out added in
-    invented values: the feed's own kill and death totals after the game ends, armor, item quantities, an action's own
-    record of its change and team, a list of changes, and the ability file's aim sample. Every value is invented."""
+    invented values: the feed's own kill and death totals after the game ends, armor, item quantities, ultimate points,
+    the ultimate with whether it is ready, an action's own record of its change and team, a list of changes, and the
+    ability file's aim sample. Every value is invented."""
     feed = read_json(SAMPLE, FEED)
     for envelope in feed:
         (event,) = envelope["events"]
         kind = event["type"]
+        # Every full report lists the agent's ultimate with whether it is ready, as a recording does.
+        for game in (event.get("seriesState") or {}).get("games", []):
+            for team in game.get("teams", []):
+                for player in team.get("players", []):
+                    if "abilities" in player and "character" in player:
+                        ultimate = ULTIMATES[player["character"]["name"]]
+                        player["abilities"].append({"id": ultimate, "charges": 0, "ready": False})
         if kind == "round-ended-freezetime":
             for team in event["seriesState"]["games"][0]["teams"]:
                 # No count is 0 in the full game, so a missing one that turns into 0 shows as a change.
@@ -120,6 +132,8 @@ def invented_records() -> dict[str, object]:
                     player["currentArmor"] = 25
                     for item in player["inventory"]["items"]:
                         item["quantity"] = 1
+                    # Invented ultimate points at barrier drop.
+                    player["ultimatePoints"] = 4
         elif kind == "player-used-ability":
             event["actor"]["state"]["teamId"] = "blue"
             event["target"]["stateDelta"] = {"charges": -1}

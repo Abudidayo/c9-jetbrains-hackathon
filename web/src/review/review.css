@@ -449,21 +449,67 @@
   border-top-color: var(--color-ink);
 }
 .review-round input:focus-visible + span { outline: var(--focus-ring); outline-offset: 2px; }
-/* A round chip's tooltip, 8px above the chip (Work .y-tl .tt). It sits on the page so the scrolling bar never clips it. */
-.review-round-tip {
+/*
+ * A round's buys glow softly around its chip, in the coach's team's kind of round (D-052), with the Economy chart's
+ * level colours: eco amber, half buy slate, full buy green. A pistol round and a kind the data couldn't name have none.
+ */
+.review-round[data-buy="eco"] { --buy: var(--color-buy-eco); }
+.review-round[data-buy="half"] { --buy: var(--color-buy-half); }
+.review-round[data-buy="full"] { --buy: var(--color-buy-full); }
+.review-round[data-buy] {
+  --chip-glow: 0 0 0 1px color-mix(in srgb, var(--buy) 45%, transparent), 0 0 9px color-mix(in srgb, var(--buy) 55%, transparent);
+}
+.review-round[data-buy] span { box-shadow: var(--chip-glow); }
+.review-round[data-buy]:hover {
+  --chip-glow: 0 0 0 1px color-mix(in srgb, var(--buy) 75%, transparent), 0 0 11px color-mix(in srgb, var(--buy) 70%, transparent);
+}
+
+/* A round's buy card, 8px above its chip, on the page so the scrolling bar never clips it. The pointer passes through,
+   so the next chip can be hovered. Both teams sit side by side where there is room, the coach's first. */
+.round-buy-card {
   position: fixed;
   z-index: 40;
-  padding: 4px 9px;
+  box-sizing: border-box;
+  width: min(940px, calc(100vw - 32px));
+  overflow: hidden;
+  padding: 10px 14px 10px;
   border: 1px solid var(--color-border-strong);
-  background: var(--color-selected);
-  color: var(--color-ink);
-  font: 500 12.5px/1.3 var(--font-sans);
-  white-space: nowrap;
+  background: var(--color-card);
+  box-shadow: 0 16px 40px rgb(0 0 0 / .6);
+  color: var(--color-muted);
+  font-size: 12.5px;
   pointer-events: none;
-  transform: translate(-50%, calc(-100% - 8px));
 }
-.review-round-tip[data-align="start"] { transform: translate(0, calc(-100% - 8px)); }
-.review-round-tip[data-align="end"] { transform: translate(-100%, calc(-100% - 8px)); }
+.round-buy-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; }
+.round-buy-title b { color: var(--color-ink); font: 600 15px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
+.round-buy-blocked { margin: 4px 0 0; color: var(--color-ink); }
+.round-buy-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 24px; }
+.round-buy-team-block { min-width: 0; margin-top: 8px; container-type: inline-size; }
+.round-buy-team-block[data-team="coach"] { --team-colour: var(--color-team-coach); }
+.round-buy-team-block[data-team="opponent"] { --team-colour: var(--color-team-opponent); }
+.round-buy-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+  min-height: 28px;
+  border-bottom: 1px solid var(--color-border-strong);
+}
+.round-buy-team { min-width: 0; color: var(--color-ink); font: 600 15px/18px var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
+.round-buy-team .review-team { gap: 8px; }
+.round-buy-team .review-monogram { width: 18px; height: 18px; font-size: 8px; }
+.round-buy-facts { display: flex; flex: 1 0 auto; justify-content: flex-end; gap: 0 10px; white-space: nowrap; }
+.round-buy-facts b { color: var(--color-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+/* The kind of round, with the same soft glow its chip has, so the card says what the colour means. */
+.round-buy-kind { display: inline-flex; align-items: center; gap: 6px; color: var(--color-ink); font-weight: 600; }
+.round-buy-kind::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-border-hover); }
+.round-buy-kind[data-buy="eco"] { --buy: var(--color-buy-eco); }
+.round-buy-kind[data-buy="half"] { --buy: var(--color-buy-half); }
+.round-buy-kind[data-buy="full"] { --buy: var(--color-buy-full); }
+.round-buy-kind[data-buy]::before { background: var(--buy); box-shadow: 0 0 6px color-mix(in srgb, var(--buy) 70%, transparent); }
+.round-buy-note { margin: 6px 0 0; }
+.round-buy-key { margin: 8px 0 0; color: var(--color-faint); font-size: 11.5px; }
+.round-buy-card .economy-loadouts tbody :is(th, td) { height: 30px; }
 
 .review-round-score {
   display: flex;
