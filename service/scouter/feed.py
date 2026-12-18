@@ -28,6 +28,7 @@ from .models import (
     Spike,
     Timeline,
 )
+from .places import places_for_map, plant_site
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
 from .round_clock import round_clock
 from .score import running_score
@@ -631,6 +632,7 @@ class RoundEnd:
 @dataclass
 class RoundData:
     number: int
+    map_name: str | None = field(default=None, kw_only=True)
     started_at: datetime | None = None
     ended_at: datetime | None = None
     # Whether the feed reported the round's end, even when that end's time can't be read.
@@ -889,6 +891,8 @@ class RoundData:
             # draws the player there, so the spike action was there too.
             if action.player_id in placed:
                 action.actor_position = own_position(self.states.get(action.player_id, {}).get("position"))
+        if isinstance(action, Spike) and action.action.lower() == "player-completed-plantbomb":
+            action.site, action.site_status = plant_site(places_for_map(self.map_name), action.actor_position)
         frame = None
         if players or action:
             frame = ReplayFrame(moment, self.previous_event_at, players, action, own_changes, measured)
@@ -1265,7 +1269,9 @@ def read_game(
                 current.pending_end = None
         if kind == "game-started-round":
             number = round_number(target)
-            current = RoundData(number, started_at=boundary_time) if number is not None else None
+            current = (
+                RoundData(number, started_at=boundary_time, map_name=entry.game.map) if number is not None else None
+            )
             if current:
                 # The start replaces an earlier attempt when one was started, even if an undo cancelled it, or when a
                 # report already named the round's winner, as that is for an earlier attempt.
@@ -1318,7 +1324,7 @@ def read_game(
         if number not in rounds:
             if number in undone_results:
                 continue
-            rounds[number] = RoundData(number)
+            rounds[number] = RoundData(number, map_name=entry.game.map)
         result = rounds[number]
         named_winner = False
         for team in segment.get("teams") or []:
