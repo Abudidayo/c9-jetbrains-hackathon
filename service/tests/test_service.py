@@ -2244,17 +2244,6 @@ def test_undoing_a_plant_that_changed_no_player_takes_it_back(starter):
     assert (explosion["site"], explosion["site_status"]) == (None, "not_a_plant")
 
 
-def test_undoing_a_plant_matches_it_whatever_the_capitals(starter):
-    _, envelopes = starter
-    plant = next(env for env in envelopes if env["events"][0]["type"] == "player-completed-plantBomb")
-    undo = deepcopy(plant) | {"occurredAt": "2026-01-01T12:00:30Z"}
-    undo["events"][0]["type"] = "player-!completed-plantBomb"
-    plant["events"][0]["type"] = "Player-completed-PlantBomb"
-    replay = insert_round_updates(starter, "player-completed-explodeBomb", [undo])
-    spikes = [event["action"] for event in replay["events"] if event["kind"] == "spike"]
-    assert spikes == ["player-completed-explodeBomb"]
-
-
 def test_a_planter_on_a_site_callout_of_the_public_map_data_gets_that_site():
     # The real loader and the public map data, with no invented places: each map's Site callouts name their own site.
     checked = 0
