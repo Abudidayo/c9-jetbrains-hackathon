@@ -920,7 +920,8 @@ def round_filter_problem(
     """Why the round is left out, or None when it matches. A filter that rules the round out gives its reason before
     one that can't be checked, as the round is left out whatever that one would find."""
     different, unknown = [], []
-    # The corrected Spike records have no site or plant coordinates. A player's position cannot supply them.
+    # Replay names a plant's site from where the planter stood (D-055), but this filter doesn't read it yet, so a
+    # round can't be matched by its plant site. The argument is hidden from the model (tool_list.HIDDEN_ARGUMENTS).
     if plant_site is not None:
         unknown.append("plant site not recorded")
     reading = round_team(round_, team)

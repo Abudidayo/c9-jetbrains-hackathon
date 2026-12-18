@@ -276,6 +276,11 @@ hosted team choice lives in tab memory.
   feed records the spike being picked up or dropped as it does any other item (`player-pickedUp-item`,
   `player-dropped-item`), and only those of the item with the id `spike` are spike actions.
   `actor_position` is the player's position at the action, never an inferred landing spot for a dropped Spike.
+  On a completed plant, `site` names the nearest Site callout if it is within 30 m of the planter and every other
+  site's Site callout is at least 1.5 times as far. `site_status` is `named` when there is a site. Otherwise
+  `site` is null and `missing.site` gives the reason. The other statuses are `no_position` (no planter position),
+  `no_named_places` (unknown map or no Site callouts), `far_from_a_site` (nearest Site callout is over 30 m away),
+  `between_sites` (another site's Site callout is less than 1.5 times as far), and `not_a_plant` (any other spike action).
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
   skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. An action
   that isn't a kill, respawn, cast or spike action can change the status and charges of its actor and target. What it

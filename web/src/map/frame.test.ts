@@ -75,9 +75,9 @@ it("shows a killer and a spike carrier from their event until their own samples 
     ],
     events: [
       kill(1, "fern", "wren"),
-      { kind: "spike", at: at(2), time_recorded: true, action: "player-completed-pickupBomb", player_id: "kite", missing: {} },
+      { kind: "spike", at: at(2), time_recorded: true, action: "player-completed-pickupBomb", player_id: "kite", site_status: "not_a_plant", missing: {} },
       kill(3, "moth", "fern"),
-      { kind: "spike", at: at(4), time_recorded: true, action: "player-completed-plantBomb", player_id: "kite", missing: {} },
+      { kind: "spike", at: at(4), time_recorded: true, action: "player-completed-plantBomb", player_id: "kite", site_status: "no_position", missing: { site: "The planter's position was not recorded." } },
     ],
   });
   const status = (s: number) => frame(at(s)).players.map(p => [p.name, p.team_id, p.alive]).sort();
@@ -91,7 +91,7 @@ it("shows a killer and a spike carrier from their event until their own samples 
 it("follows the spike from player to player as the feed records it being picked up and dropped", () => {
   const at = (s: number) => `2030-01-01T12:00:0${s}Z`;
   const moved = (s: number, action: string, player_id: string, actor_position?: { x: number; y: number }) => ({
-    kind: "spike" as const, at: at(s), time_recorded: true, action, player_id, actor_position, missing: {},
+    kind: "spike" as const, at: at(s), time_recorded: true, action, player_id, actor_position, site_status: "not_a_plant" as const, missing: {},
   });
   const kill = (s: number, victim_id: string) => ({
     kind: "kill" as const, at: at(s), time_recorded: true, killer_id: "moth", victim_id,

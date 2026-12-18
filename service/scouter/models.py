@@ -262,6 +262,17 @@ class Spike(Observation):
     )
     player_id: str | None = Field(description="No player was identified for this spike event.")
 
+    site: str | None = Field(default=None, description="The plant site could not be named.")
+    site_status: PlantSiteStatus = "not_a_plant"
+
+    @computed_field
+    @property
+    def missing(self) -> dict[str, str]:
+        missing = super().missing
+        if self.site is None and self.site_status in PLANT_SITE_REASONS:
+            missing["site"] = PLANT_SITE_REASONS[self.site_status]
+        return missing
+
 
 type RoundEvent = Annotated[Cast | Kill | Spike, Field(discriminator="kind")]
 
@@ -365,6 +376,16 @@ class DuelStats(BaseModel):
 
 type Side = Literal["attacker", "defender"]
 type PlaceStatus = Literal["named", "elsewhere", "no_position", "no_named_places"]
+type PlantSiteStatus = Literal[
+    "named", "no_position", "no_named_places", "far_from_a_site", "between_sites", "not_a_plant"
+]
+PLANT_SITE_REASONS = {
+    "no_position": "The planter's position was not recorded.",
+    "no_named_places": "No spike sites are known for this map.",
+    "far_from_a_site": "The planter was more than 30 m from the nearest site's named point.",
+    "between_sites": "The planter was at a similar distance from more than one site.",
+    "not_a_plant": "This action did not plant the spike.",
+}
 type HeatLayerKind = Literal["positions", "kills", "deaths"]
 
 

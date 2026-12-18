@@ -12,11 +12,12 @@ import pytest
 from auth_helpers import signed_in_client
 from fastapi.testclient import TestClient
 
+from scouter import places
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, catalog
 from scouter.feed import CastSample, RoundData, read_game, supplement_casts
 from scouter.library import PickError, validate_replay
-from scouter.models import ReplayPlayer
+from scouter.models import Position, ReplayPlayer
 
 GAME = "/games/practice.1.ascent"
 ROUND = GAME + "/rounds/"
@@ -2195,6 +2196,42 @@ def test_reversal_of_untimed_kill_keeps_another_players_spend(starter):
     assert all(event["kind"] != "kill" for event in replay["events"])
 
 
+@pytest.mark.parametrize(
+    "x,map_callouts,site,status",
+    [
+        pytest.param(0, "all", "A Site", "named", id="at-site"),
+        pytest.param(-3000, "all", "A Site", "named", id="near-other-sites-link-at-radius"),
+        pytest.param(1800, "all", "A Site", "named", id="at-margin"),
+        pytest.param(None, "all", None, "no_position", id="no-position"),
+        pytest.param(-3001, "all", None, "far_from_a_site", id="beyond-radius"),
+        pytest.param(2250, "all", None, "between_sites", id="between-sites"),
+        pytest.param(0, "link", None, "no_named_places", id="map-with-no-sites"),
+        pytest.param(0, "unknown", None, "no_named_places", id="unknown-map"),
+    ],
+)
+def test_replay_names_the_plant_site_from_the_planters_position(starter, monkeypatch, x, map_callouts, site, status):
+    # Invented callouts and planter positions. The nearby Link belongs to B, whose Site is much farther away.
+    link = places.MapPlace(name="B Link", region="Link", super_region="B", x=-2900, y=0)
+    sites = (
+        places.MapPlace(name="A Site", region="Site", super_region="A", x=0, y=0),
+        places.MapPlace(name="B Site", region="Site", super_region="B", x=4500, y=0),
+    )
+    maps = {"all": {"ascent": (link, *sites)}, "link": {"ascent": (link,)}, "unknown": {}}
+    monkeypatch.setattr(places, "_maps", lambda: maps[map_callouts])
+    point = None if x is None else {"x": x, "y": 0}
+    plant = observation(
+        "2026-01-01T12:00:19Z",
+        "Player-completed-PlantBomb",
+        actor={"type": "player", "id": "kite"},
+        state={"position": point},
+    )
+    replay = insert_round_updates(starter, "player-completed-plantBomb", [plant])
+    recorded = next(event for event in replay["events"] if event.get("action") == "Player-completed-PlantBomb")
+    assert recorded["actor_position"] == point
+    assert (recorded["site"], recorded["site_status"]) == (site, status)
+    assert bool(recorded["missing"].get("site")) == (site is None)
+
+
 def test_undoing_a_plant_that_changed_no_player_takes_it_back(starter):
     _, envelopes = starter
     plant = next(env for env in envelopes if env["events"][0]["type"] == "player-completed-plantBomb")
@@ -2203,6 +2240,23 @@ def test_undoing_a_plant_that_changed_no_player_takes_it_back(starter):
     replay = insert_round_updates(starter, "player-completed-explodeBomb", [undo])
     spikes = [event["action"] for event in replay["events"] if event["kind"] == "spike"]
     assert spikes == ["player-completed-explodeBomb"]
+    (explosion,) = [event for event in replay["events"] if event["kind"] == "spike"]
+    assert (explosion["site"], explosion["site_status"]) == (None, "not_a_plant")
+
+
+def test_a_planter_on_a_site_callout_of_the_public_map_data_gets_that_site():
+    # The real loader and the public map data, with no invented places: each map's Site callouts name their own site.
+    checked = 0
+    for map_name in places.known_maps():
+        map_places = places.places_for_map(map_name)
+        for place in map_places:
+            if place.region == "Site":
+                assert places.plant_site(map_places, Position(x=place.x, y=place.y)) == (place.name, "named")
+                checked += 1
+    assert checked > 0
+    ascent = places.places_for_map("Ascent")
+    a_site = next(place for place in ascent if place.name == "A Site")
+    assert places.plant_site(ascent, Position(x=a_site.x, y=a_site.y)) == ("A Site", "named")
 
 
 def item_moved(second, kind, player="kite", item="spike"):

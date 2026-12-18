@@ -632,3 +632,15 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   empty, or by how the round ended, as the records have it in free text the model would have to guess. `check_coverage`,
   `find_games` and `map_areas` aren't offered either: the app runs the first two, and the place names are in the tool
   list.
+
+## D-055 Where Replay puts the planted spike - Accepted
+
+Decided by Jessica on 2026-12-18 (C9-47).
+
+- **Where to draw it.** The feed records only where the planter stood when the plant completed. The spike is planted at
+  the planter's feet, so Replay draws it at that spot and says it is where the planter stood. Thrown or cast abilities
+  still have no recorded landing point.
+- **How to name the site.** A spike can only be planted on a site, so use the nearest site's named point. It must
+  be within 30 m of where the planter stood, and every other site's named point must be at least 1.5 times as far.
+  The round panel says "Planted, A Site" for A, or the equivalent for that site. Otherwise it says
+  "Planted, site unknown" and gives the reason.
