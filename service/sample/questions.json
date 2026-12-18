@@ -1,0 +1,574 @@
+[
+  {
+    "id": "example-1",
+    "question": "Sentinels hold B like this. How do we get onto the site?",
+    "highlighted": [
+      "B Site"
+    ],
+    "expected_calls": [
+      {
+        "tool": "agent_abilities",
+        "arguments": {
+          "agents": [
+            "Fade",
+            "Raze",
+            "Breach"
+          ]
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1",
+          "C2.1"
+        ],
+        "options": [
+          {
+            "agent": "Fade",
+            "ability": "Haunt",
+            "text": "Haunt can reveal players on site."
+          },
+          {
+            "agent": "Raze",
+            "ability": "Boom Bot",
+            "text": "Boom Bot can travel along the ground and chase an enemy it finds."
+          },
+          {
+            "agent": "Breach",
+            "ability": "Fault Line",
+            "text": "Fault Line wins the fight for the corner."
+          }
+        ]
+      },
+      {
+        "rows": [
+          "C1.1",
+          "C2.1"
+        ],
+        "options": [
+          {
+            "agent": "Fade",
+            "ability": "Haunt",
+            "text": "Haunt can reveal players on site."
+          },
+          {
+            "agent": "Raze",
+            "ability": "Boom Bot",
+            "text": "Boom Bot can travel along the ground and chase an enemy it finds."
+          },
+          {
+            "agent": "Breach",
+            "ability": "Fault Line",
+            "text": "Fault Line can daze players in its path."
+          }
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Sentinels were recorded in B Site before the plant in 12 of 12 defense rounds.",
+        "Killjoy used Turret from B Site, facing B Main, before the plant in 12 of 12 defense rounds."
+      ],
+      "option_agents": [
+        "Fade",
+        "Raze",
+        "Breach"
+      ]
+    }
+  },
+  {
+    "id": "panel-get-onto-b",
+    "question": "How do we get onto B against their setup?",
+    "highlighted": [
+      "B Site"
+    ],
+    "expected_calls": [
+      {
+        "tool": "agent_abilities",
+        "arguments": {
+          "agents": [
+            "Fade",
+            "Raze",
+            "Breach"
+          ]
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1",
+          "C2.1"
+        ],
+        "options": [
+          {
+            "agent": "Fade",
+            "ability": "Haunt",
+            "text": "Haunt can reveal players on site."
+          },
+          {
+            "agent": "Raze",
+            "ability": "Boom Bot",
+            "text": "Boom Bot can travel along the ground and chase an enemy it finds."
+          },
+          {
+            "agent": "Breach",
+            "ability": "Fault Line",
+            "text": "Fault Line can daze players in its path."
+          }
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Sentinels were recorded in B Site before the plant in 12 of 12 defense rounds.",
+        "Killjoy used Turret from B Site, facing B Main, before the plant in 12 of 12 defense rounds."
+      ],
+      "option_agents": [
+        "Fade",
+        "Raze",
+        "Breach"
+      ]
+    }
+  },
+  {
+    "id": "panel-hold-a",
+    "question": "How do they hold A on defense?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "position_heat",
+        "arguments": {
+          "round_set": "R1",
+          "area": "A Site",
+          "part": "before_plant"
+        }
+      },
+      {
+        "tool": "ability_use",
+        "arguments": {
+          "round_set": "R1",
+          "area": "A Site",
+          "split_by": "facing"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1",
+          "C2.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Sentinels were recorded in A Site before the plant in 12 of 12 defense rounds.",
+        "Sova used Recon Bolt from A Site, facing A Main, in 12 of 12 defense rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "panel-eco",
+    "question": "What do they do on eco rounds?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "position_heat",
+        "arguments": {
+          "round_set": "R7",
+          "area": "B Site",
+          "part": "before_plant"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Sentinels were recorded in B Site before the plant in 2 of 2 defense eco rounds. Only a few rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "defense-eco",
+    "question": "Were they recorded in B Site before the plant on defense ecos?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "position_heat",
+        "arguments": {
+          "round_set": "R1",
+          "area": "B Site",
+          "part": "before_plant"
+        }
+      },
+      {
+        "tool": "position_heat",
+        "arguments": {
+          "round_set": "R7",
+          "area": "B Site",
+          "part": "before_plant"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1"
+        ]
+      },
+      {
+        "rows": [
+          "C2.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Sentinels were recorded in B Site before the plant in 2 of 2 defense eco rounds. Only a few rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "matchup",
+    "question": "Who won more fights between Kite and Juno in this game?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "duels",
+        "arguments": {
+          "round_set": "R3",
+          "player": "Kite",
+          "against": "Juno"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Juno won 5 of 6 fights against Kite over 22 rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "kills-by-place",
+    "question": "Where did Sentinels get kills on defense?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "count_kills",
+        "arguments": {
+          "round_set": "R1",
+          "kind": "kills"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1",
+          "C1.2"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Sentinels got a kill in A Site in 5 of 12 defense rounds.",
+        "Sentinels got a kill in B Site in 5 of 12 defense rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "ability-order",
+    "question": "Did they use ZERO/point before Recon Bolt on defense?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "ability_order",
+        "arguments": {
+          "round_set": "R1",
+          "ability": "ZERO/point",
+          "with_ability": "Recon Bolt"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.2"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Sentinels used KAY/O's ZERO/point, then Sova's Recon Bolt within 5 seconds of each other in 12 of 12 defense rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "plants-by-site",
+    "question": "How many rounds did we plant at each site?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "spike",
+        "arguments": {
+          "round_set": "R5",
+          "action": "plant",
+          "split_by": "area"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1",
+          "C1.2"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Cloud9 planted the spike at A Site in 3 of 12 attack rounds.",
+        "Cloud9 planted the spike at B Site in 3 of 12 attack rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "compare-buys",
+    "question": "Compare Sentinels' positions on B Site on defense ecos and full buys before the plant.",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "compare",
+        "arguments": {
+          "tool": "position_heat",
+          "first": "R7",
+          "second": "R9",
+          "filters": {
+            "area": "B Site",
+            "part": "before_plant"
+          }
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1",
+          "C2.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Sentinels were recorded in B Site before the plant in 2 of 2 defense eco rounds. Only a few rounds.",
+        "Sentinels were recorded in B Site before the plant in 8 of 8 defense full buy rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "one-player",
+    "question": "Did Pell get a kill in B Site on defense?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "count_kills",
+        "arguments": {
+          "round_set": "R1",
+          "kind": "kills",
+          "player": "Pell",
+          "area": "B Site"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Pell got a kill in B Site in 0 of 12 defense rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "won-rounds",
+    "question": "Where did we get kills in the rounds we won on attack?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "count_kills",
+        "arguments": {
+          "round_set": "R8",
+          "kind": "kills"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Cloud9 got a kill in B Site in 3 of 5 attack rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "utility-here",
+    "question": "What utility do they use here?",
+    "highlighted": [
+      "B Main"
+    ],
+    "expected_calls": [],
+    "drafts": [
+      {
+        "rows": [
+          "C4.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "KAY/O used FLASH/drive from B Main, facing B Site, before the plant in 4 of 10 attack rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "pistol",
+    "question": "Were they recorded here before the plant on the defense pistol?",
+    "highlighted": [
+      "B Site"
+    ],
+    "expected_calls": [
+      {
+        "tool": "position_heat",
+        "arguments": {
+          "round_set": "R7",
+          "area": "B Site",
+          "part": "before_plant"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C3.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Sentinels were recorded in B Site before the plant in 1 of 1 defense pistol round. Only a few rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "no-landings",
+    "question": "Where did Killjoy's Turret land?",
+    "highlighted": [],
+    "expected_calls": [],
+    "drafts": [],
+    "expected_answer": {
+      "status": "not_in_data",
+      "facts": [],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "no-comms",
+    "question": "What did they say in comms?",
+    "highlighted": [],
+    "expected_calls": [],
+    "drafts": [],
+    "expected_answer": {
+      "status": "not_in_data",
+      "facts": [],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "why-we-lost",
+    "question": "Why did we lose?",
+    "highlighted": [],
+    "expected_calls": [],
+    "drafts": [
+      {
+        "cannot_answer": true
+      },
+      {
+        "cannot_answer": true
+      }
+    ],
+    "expected_answer": {
+      "status": "no_answer",
+      "facts": [],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "off-topic",
+    "question": "How do I bake bread?",
+    "highlighted": [],
+    "expected_calls": [],
+    "drafts": [
+      {
+        "cannot_answer": true
+      },
+      {
+        "cannot_answer": true
+      }
+    ],
+    "expected_answer": {
+      "status": "no_answer",
+      "facts": [],
+      "option_agents": []
+    }
+  }
+]

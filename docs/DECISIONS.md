@@ -602,3 +602,33 @@ Decided by Jessica on 2026-12-17 (C9-39), after a look at real records.
   be a moment off. Replay marks the time of those places as not exact, as for any moved event.
 - **Everything else stays strict:** any other event out of order, an orb further behind, or a time that can't be read
   still leaves the round out, with the reason.
+
+## D-054 How the open-game answer is put together - Proposed
+
+How little homie gets from a question to a checked answer (C9-46, part 1). It covers the open game only; other games are
+C9-53. The steps below come from trying a real model on invented questions, which failed in the ways they prevent.
+
+- **The model names rows, code writes the sentences.** A draft lists count rows, such as C1.3, and up to three options.
+  Code writes each row's sentence and adds its rounds, so a number never passes through the model. The checker still
+  checks every part. The only words the model writes that reach the coach are the options' lines. An option says what an
+  ability can do, not what someone did, and is shown only beside at least one fact.
+- **The app takes the opening steps itself.** For every question it checks coverage, gets six round sets ready (each
+  team on defense, on attack and both) and adds the buy levels and the won or lost rounds the question names. With
+  highlighted places, it also counts what the other team does in the first two. These steps don't use up the model's 12
+  calls, but the 60 seconds cover them.
+- **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
+  left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text.
+- **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
+  chosen row fits all of them at once, the draft goes back. A question about what one team did, such as "where did they
+  plant", takes rows about that team only. This reads common wordings only, as the checker does.
+- **Three drafts at most.** After that, or when time or calls run out, the parts that passed are checked again together
+  and shown. When time or calls ran out, the answer says so. If there is no usable draft by then, it shows up to three
+  checked facts that fit the question's rounds. "I can't answer" goes back once, as the model sometimes gave up with a
+  count that fits.
+- **What the data lacks is answered by code,** before the model is asked.
+- **A suggested question is tried first.** The app runs its count on the open game and suggests it only if that finds
+  something. With nothing to suggest, or no time left to look, it suggests nothing.
+- **Not offered to the model:** choosing rounds by plant site, as no record names the site and the result was always
+  empty, or by how the round ended, as the records have it in free text the model would have to guess. `check_coverage`,
+  `find_games` and `map_areas` aren't offered either: the app runs the first two, and the place names are in the tool
+  list.

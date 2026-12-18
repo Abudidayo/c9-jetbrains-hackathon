@@ -345,6 +345,8 @@ def test_claims_reject_cause_and_promises(runner, text):
         "Haunt beats this setup.",
         "Cloudburst blocks 2 angles.",
         "Cloudburst blocks two angles.",
+        "Cloudburst blocks \u00bd of the site.",
+        "Cloudburst blocks \u2461 angles.",
         "Cloudburst blocks most angles.",
         "Cloudburst hides the approach at 0:34.",
         "Cloudburst hides the approach on 1 Jan.",
@@ -2356,6 +2358,32 @@ def test_options_cannot_promise_results_for_either_team(runner, phrase):
     verdict = check_option(f"Smoke B Main early, {phrase}.", runner.results)
     assert rules(verdict) == {5}
     assert "words of cause or promise" in verdict.problems[0].reason
+
+
+@pytest.mark.parametrize(
+    "text, passes",
+    [
+        ("Jett used Cloudburst from B Site before the plant.", False),
+        ("Cloudburst the corner they usually hold.", False),
+        ("Cloud9 held B Site, so smoke it.", False),
+        ("Smoke B Main, where defenders were standing.", False),
+        ("Jett cast Cloudburst from B Site before the plant.", False),
+        ("Jett dropped Cloudburst on B Site.", False),
+        ("Jett also hit B Main with it.", False),
+        ("Smoke where they dropped the spike.", False),
+        ("Have Jett cast Cloudburst over the wall.", True),
+        ("Let our Jett hit the corner with Cloudburst.", True),
+        ("Hide from enemies revealed on site.", True),
+        ("Jett can cast Cloudburst over the wall.", True),
+        ("Use Cloudburst if they need to be slowed.", True),
+        ("Cloudburst used over the wall hides the entrance.", True),
+        ("Have Jett smoke the corner defenders can hold.", True),
+    ],
+)
+def test_options_say_nothing_about_what_happened(runner, text, passes):
+    verdict = check_option(text, runner.results)
+    assert verdict.passed is passes
+    assert passes or any("not what a team or player did" in problem.reason for problem in verdict.problems)
 
 
 @pytest.mark.parametrize("phrase", ["blocks vision of B Main", "slows anyone in the area"])
