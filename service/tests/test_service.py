@@ -17,7 +17,7 @@ from scouter.app import create_app
 from scouter.catalog import SAMPLE, catalog
 from scouter.feed import CastSample, RoundData, read_game, supplement_casts
 from scouter.library import PickError, validate_replay
-from scouter.models import ReplayPlayer
+from scouter.models import Position, ReplayPlayer
 
 GAME = "/games/practice.1.ascent"
 ROUND = GAME + "/rounds/"
@@ -2242,6 +2242,32 @@ def test_undoing_a_plant_that_changed_no_player_takes_it_back(starter):
     assert spikes == ["player-completed-explodeBomb"]
     (explosion,) = [event for event in replay["events"] if event["kind"] == "spike"]
     assert (explosion["site"], explosion["site_status"]) == (None, "not_a_plant")
+
+
+def test_undoing_a_plant_matches_it_whatever_the_capitals(starter):
+    _, envelopes = starter
+    plant = next(env for env in envelopes if env["events"][0]["type"] == "player-completed-plantBomb")
+    undo = deepcopy(plant) | {"occurredAt": "2026-01-01T12:00:30Z"}
+    undo["events"][0]["type"] = "player-!completed-plantBomb"
+    plant["events"][0]["type"] = "Player-completed-PlantBomb"
+    replay = insert_round_updates(starter, "player-completed-explodeBomb", [undo])
+    spikes = [event["action"] for event in replay["events"] if event["kind"] == "spike"]
+    assert spikes == ["player-completed-explodeBomb"]
+
+
+def test_a_planter_on_a_site_callout_of_the_public_map_data_gets_that_site():
+    # The real loader and the public map data, with no invented places: each map's Site callouts name their own site.
+    checked = 0
+    for map_name in places.known_maps():
+        map_places = places.places_for_map(map_name)
+        for place in map_places:
+            if place.region == "Site":
+                assert places.plant_site(map_places, Position(x=place.x, y=place.y)) == (place.name, "named")
+                checked += 1
+    assert checked > 0
+    ascent = places.places_for_map("Ascent")
+    a_site = next(place for place in ascent if place.name == "A Site")
+    assert places.plant_site(ascent, Position(x=a_site.x, y=a_site.y)) == ("A Site", "named")
 
 
 def item_moved(second, kind, player="kite", item="spike"):

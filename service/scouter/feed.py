@@ -756,8 +756,9 @@ class RoundData:
             if team.get("side"):
                 self.sides[team["id"]] = self.own_sides[team["id"]] = team["side"]
         actor, target = event_object(event, "actor"), event_object(event, "target")
-        # An undo pairs with the latest action of its kind by the same actor on the same target.
-        key = (kind.replace("-!", "-"), text_id(actor), text_id(target))
+        # An undo pairs with the latest action of its kind by the same actor on the same target. Kinds are compared
+        # without capitals, as the spike's actions are read elsewhere, so an undo can't miss its plant over a capital.
+        key = (kind.replace("-!", "-").lower(), text_id(actor), text_id(target))
         reverse = "-!" in kind
         # The event's reports say which agent each player with an id played, even before the feed clock starts, as the
         # roster lists the players they report either way.
