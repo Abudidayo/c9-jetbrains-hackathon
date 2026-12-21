@@ -169,9 +169,17 @@ it("shows Astra's star counts it doesn't know as unknown, never as 0", () => {
   showWith({}, astra(0));
   const none = within(screen.getByRole("list", { name: "Abilities of Lark" })).getAllByRole("listitem")[4];
   expect(none.dataset.left).toBe("false");
-  expect(none.querySelector("b")).toBeNull();
+  expect(none.querySelector("b")).toHaveTextContent("0");
   expect(within(none).getByText("? placed")).toBeVisible();
   expect(none.title).toContain("What Astra did with her stars this round isn't recorded yet.");
+});
+
+it("keeps the recorded placements when the latest inventory leaves out the Stars entry", () => {
+  const abilities = astra(1).abilities.filter(({ id }) => id !== "stars");
+  showWith({ stars: new Map([["player-0", starUses({ placed: 1 })]]) }, { agent: "Astra", abilities });
+  const item = screen.getByText("1 placed").closest("li")!;
+  expect(item.querySelector("b")).toHaveTextContent("?");
+  expect(item.title).toContain("Stars: how many are left to place isn't recorded.");
 });
 
 it("counts no team total itself, as the service counts who is alive", () => {

@@ -91,7 +91,7 @@ def test_stars_spent_without_a_recorded_placing_leave_that_count_unknown_not_low
     assert entry.missing == {"placed": STAR_USES_UNKNOWN}
 
 
-def test_uses_between_two_reports_explain_the_drop_and_a_report_without_a_count_is_not_compared_across():
+def test_an_unreadable_count_does_not_erase_the_last_known_balance_or_intervening_uses():
     players = [
         sample(1, **FULL),
         sample(9, **{**FULL, "stars": 2}),
@@ -99,7 +99,23 @@ def test_uses_between_two_reports_explain_the_drop_and_a_report_without_a_count_
         sample(30, **{**FULL, "stars": 0}),
     ]
     events = [use(4, "stars"), use(6, "stars")]
-    assert [entry[1] for entry in counts(players, events)] == [0, 1, 2]
+    assert [entry[1] for entry in counts(players, events)] == [0, 1, 2, None]
+    # Both uses count even though the middle report gives no balance.
+    assert counts(players, [*events, use(10, "stars"), use(14, "stars")])[-1] == (14, 4, 0, 0, 0)
+
+
+def test_a_report_that_omits_stars_does_not_hide_a_missing_placement():
+    players = [sample(1, stars=4), sample(2, gravity_well=1), sample(3, stars=3)]
+    assert counts(players) == [(1, 0, 0, 0, 0), (3, None, 0, 0, 0)]
+
+
+def test_uses_explain_all_drops_at_the_same_timestamp_even_after_an_unchanged_report():
+    players = [sample(1, stars=4), sample(3, stars=4), sample(3, stars=3)]
+    assert counts(players, [use(3, "stars")])[-1] == (3, 1, 0, 0, 0)
+    players.append(sample(3, stars=2))
+    assert counts(players, [use(3, "stars"), use(3, "stars")])[-1] == (3, 2, 0, 0, 0)
+    # One event cannot explain both drops.
+    assert counts(players, [use(3, "stars")])[-1] == (3, None, 0, 0, 0)
 
 
 def test_a_round_whose_events_were_not_recorded_has_every_count_unknown():

@@ -1519,6 +1519,24 @@ it("takes a team of the round roster straight from the camera on its heading, as
   expect((await saveNote(user, service, 1)).view).toEqual({ kind: "round_team", team_id: "a", round_number: 13, seconds: 0 });
 });
 
+it("draws Astra's placement count at the saved team snapshot's moment", async () => {
+  const { user, service } = openReview(savedWith(
+    snapshotBlock("stars", "Replay - North, round 13", { kind: "round_team", team_id: "a", round_number: 13, seconds: 5 }),
+  ));
+  service.rounds[13] = {
+    game_id: gameId, round_number: 13, events: [], missing: {}, alive: [],
+    players: [{ ...placedSample("ana", "a", "Ana", "Astra", 100), at: at(13, 0),
+      abilities: [{ id: "stars", charges: 1, missing: {} }] }],
+    star_uses: [3, 4].map(placed => ({
+      player_id: "ana", at: at(13, placed + 2), placed, gravity_well: 1, nova_pulse: 0, nebula_or_dissipate: 0,
+      counted_over: "the uses the match data recorded for this player from the round's start to this moment", missing: {},
+    })),
+  };
+  const page = await evaluationPage(user);
+  expect(await within(page).findByText("3 placed")).toBeVisible();
+  expect(within(page).queryByText("4 placed")).not.toBeInTheDocument();
+});
+
 it("shows what the in-game clock showed under a saved snapshot's title, from the round's record", async () => {
   const replayMap = (seconds: number) => ({ kind: "replay_map" as const, round_number: 13, seconds, region: null, drawings: [] });
   const { user } = openReview(savedWith(

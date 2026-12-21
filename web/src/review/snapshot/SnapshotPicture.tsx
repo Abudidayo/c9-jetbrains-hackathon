@@ -594,7 +594,7 @@ function RoundTeamPicture({ view, game }: { view: Extract<SnapshotView, { kind: 
   return (
     <div className="review-side snapshot-panel">
       <RosterTeam team={team} round={round} roster={roster} colours={colours} carrier={carrier}
-        alive={frame.alive.get(team.id)} loading={false} />
+        alive={frame.alive.get(team.id)} stars={frame.stars} loading={false} />
       {!roster.length && <Missing>Player details unavailable at this moment.</Missing>}
     </div>
   );

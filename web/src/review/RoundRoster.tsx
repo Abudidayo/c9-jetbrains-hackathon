@@ -94,7 +94,11 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, ab
   const displayAgent = agentDisplayName(agent);
   const portrait = agentPortraitUrl(agent);
   const [failedPortrait, setFailedPortrait] = useState<string>();
-  const shown = abilities?.length ? rosterAbilities(agent, abilities) : [];
+  const shown = abilities?.length || stars ? rosterAbilities(agent, abilities ?? []) : [];
+  // Placements are counted separately from the inventory, which can omit Stars entirely.
+  if (stars && !shown.some(({ id }) => isStars(id))) {
+    shown.push({ id: "stars", info: abilityInfo("Astra", "stars"), left: null });
+  }
   return (
     <li className="review-roster-player" data-dead={alive === false} data-carrier={carrier || undefined}>
       <span className="review-roster-portrait" aria-hidden="true">
@@ -118,7 +122,7 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, ab
             const { id, info, left } = ability;
             // Astra's stars show every count left, and beside them how many she placed this round.
             const starItem = isStars(id) && info.slot !== undefined;
-            const badge = left === null ? "?" : left > 1 || (starItem && left) ? left : undefined;
+            const badge = left === null ? "?" : starItem || left > 1 ? left : undefined;
             const text = starItem ? starsText(agent, left, stars) : `${info.name}, ${leftText(ability)}`;
             return (
               <li key={id} title={text} data-left={left === null ? "unknown" : left > 0}
