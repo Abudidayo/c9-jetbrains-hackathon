@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, expectTypeOf, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import {
   addLibraryGame,
   ApiError,
@@ -13,6 +13,7 @@ import {
   listLibraryGames,
   listLibraryTeams,
   listTeamGames,
+  sampleWaiting,
   saveGameWork,
   saveMyTeam,
 } from "./client";
@@ -205,11 +206,122 @@ it("gives a readable fallback for a non-JSON HTTP error", async () => {
 });
 
 it("tells the caller to start the service after a Vite proxy failure", async () => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "0");
   fetchMock.mockResolvedValue(new Response(null, { status: 502 }));
 
   await expect(listGames()).rejects.toMatchObject({
     message: "Could not reach the local match service. Check that it is running.",
     status: 502,
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+describe("hosted sample requests", () => {
+  beforeEach(() => {
+    vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it.each([502, 503, 504])("retries a plain HTTP %i after one second", async (status) => {
+    fetchMock.mockResolvedValueOnce(new Response("Proxy unavailable", { status }))
+      .mockResolvedValueOnce(Response.json(inventedGameList));
+
+    const result = listGames();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toEqual(inventedGameList);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a network rejection", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(Response.json(inventedGameList));
+
+    const result = listGames();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(result).resolves.toEqual(inventedGameList);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([502, 503, 504])("preserves a service HTTP %i with detail without retrying", async (status) => {
+    fetchMock.mockResolvedValue(Response.json({ detail: "Could not read the game." }, { status }));
+    await expect(listGames()).rejects.toMatchObject({ message: "Could not read the game.", status, fromService: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts during a retry wait and clears the waiting count", async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementation(async () => new Response(null, { status: 502 }));
+
+    const rejected = expect(listGames(controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    await vi.advanceTimersByTimeAsync(3_001);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(sampleWaiting.getSnapshot()).toBe(1);
+    controller.abort();
+    await rejected;
+    expect(sampleWaiting.getSnapshot()).toBe(0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("caps the waits at five seconds and gives up at two minutes", async () => {
+    const started = Date.now();
+    const attempts: number[] = [];
+    fetchMock.mockImplementation(async () => {
+      attempts.push(Date.now() - started);
+      return new Response(null, { status: 502 });
+    });
+
+    const rejected = expect(listGames()).rejects.toMatchObject({
+      name: "ApiError",
+      message: "The sample game could not be loaded. Reload the page in a minute to try again.",
+      status: 502,
+    });
+    await vi.advanceTimersByTimeAsync(120_000);
+    await rejected;
+    expect(attempts.slice(0, 6)).toEqual([0, 1_000, 3_000, 7_000, 12_000, 17_000]);
+    expect(attempts.at(-1)).toBe(117_000);
+    expect(sampleWaiting.getSnapshot()).toBe(0);
+  });
+
+  it("lets an in-flight fetch succeed after the retry budget", async () => {
+    let respond!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { respond = resolve; }));
+    const result = listGames();
+    await vi.advanceTimersByTimeAsync(121_000);
+    expect(sampleWaiting.getSnapshot()).toBe(1);
+    respond(Response.json(inventedGameList));
+    await expect(result).resolves.toEqual(inventedGameList);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sampleWaiting.getSnapshot()).toBe(0);
+  });
+
+  it("counts pending requests separately after three seconds and stops notifying unsubscribed listeners", async () => {
+    let respondFirst!: (response: Response) => void;
+    let respondSecond!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { respondFirst = resolve; }))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => { respondSecond = resolve; }));
+    const seen: number[] = [];
+    const unsubscribe = sampleWaiting.subscribe(() => seen.push(sampleWaiting.getSnapshot()));
+
+    const firstResult = listGames();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const secondResult = listGames();
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(sampleWaiting.getSnapshot()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1_001);
+    expect(sampleWaiting.getSnapshot()).toBe(2);
+    respondFirst(Response.json(inventedGameList));
+    await firstResult;
+    expect(sampleWaiting.getSnapshot()).toBe(1);
+    unsubscribe();
+    respondSecond(Response.json(inventedGameList));
+    await secondResult;
+    expect(sampleWaiting.getSnapshot()).toBe(0);
+    expect(seen).toEqual([1, 2, 1]);
   });
 });
 

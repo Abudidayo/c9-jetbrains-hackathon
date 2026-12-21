@@ -112,6 +112,9 @@ destination uses the API service's assigned `onrender.com` hostname. If Render a
 the rewrite destination in the Blueprint to match. Turn off the Blueprint's Auto Sync and apply
 future Blueprint changes after CI passes, since Blueprint sync can trigger a separate deploy.
 
+The free service sleeps after about 15 minutes without visitors. The first visit wakes it, which usually takes
+about 30 seconds to a minute. The site retries for up to two minutes and shows a notice while you wait.
+
 `VITE_SCOUTER_DEMO=1` shows and labels the invented game in the production build.
 `VITE_SCOUTER_HOSTED=1` shows the hosted notices and opens the invented full match (`src/hostedStart.ts`). The Python service uses
 `SCOUTER_HOSTED=1` to read only `service/sample` and omit the Library import routes. It binds to
