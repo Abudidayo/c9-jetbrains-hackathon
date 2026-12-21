@@ -587,7 +587,7 @@ def event_effects(event, player_id, delta) -> tuple[set[str], dict[str, int | No
     kind = event["type"]
     actor, target = event_object(event, "actor"), event_object(event, "target")
     if kind in KILL_EVENTS or kind in RESPAWN_EVENTS:
-        return ({"alive", "health"} if player_id == target.get("id") else set()), {}
+        return ({"alive"} if player_id == target.get("id") else set()), {}
     if kind == "player-used-ability" or is_spike_action(event):
         return set(), {}
 
@@ -862,6 +862,16 @@ class RoundData:
         own_changes = {cast.player_id: {cast.ability_id: cost}} if cast else {}
         if affected is not None:
             edits_by_player[affected] = [Edit("alive", None, target_alive, owner="action")]
+            # A death or respawn breaks continuity even without a player report. A later delta cannot use
+            # pre-event health. Undo restores it unless a full report independently cleared the reading.
+            target_post = posts.get(affected, (None, {}))[1]
+            target_delta = deltas.get(affected, (None, {}))[1]
+            if (
+                not (full and affected in posts)
+                and "currentHealth" not in target_post
+                and "currentHealth" not in target_delta
+            ):
+                edits_by_player[affected].append(Edit("health", None, None, "remove", owner="action"))
         placed = set()  # The players whose place this event's report or changes give.
         for team_id, player_id, post, delta, full_player in patches:
             if post.get("position") or delta.get("position"):
@@ -887,6 +897,9 @@ class RoundData:
             if player_id in guns:
                 state["weapon"] = guns.pop(player_id)
             fields, charges = event_effects(event, player_id, delta)
+            # Only a measured change belongs to the action. An omitted or unreadable value stays missing.
+            if player_id == affected and state.get("health") is not None:
+                fields.add("health")
             changes = listed_changes(delta)
             # Where the change an action made isn't given or can't be read, the counts before and after it can say it.
             before, after = old.get("abilities") or {}, state.get("abilities") or {}
