@@ -65,7 +65,8 @@ export const turretsAt = <T extends TurretPlacement>(placements: readonly T[], n
 
 // Each ray contributes at most 25 m to the pull, so a long corridor cannot outweigh nearby walls.
 // Keep the actual wall distances separately to check whether that pull points between passages.
-const RAYS = 72;
+// A one-degree step samples roughly every 44 cm at 25 m, including angled openings.
+const RAYS = 360;
 const REACH_GAME_UNITS = 2500;
 // Below this share of the rays' total length, the open floor pulls no clear way: the spot is open all round, or walled
 // in evenly, and the facing is unknown.
