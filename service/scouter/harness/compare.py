@@ -12,6 +12,7 @@ from .ability_order import AbilityOrderCount, AbilityPairRow, PairAbility
 from .count import DuelRow, EconomyRow, HeatRow
 from .results import CountResult, CountRow, RoundSet
 from .spike_count import SpikeRow
+from .weapon_count import WeaponRow
 
 
 class ComparedCount(Observation):
@@ -68,6 +69,10 @@ def _spike_key(row: SpikeRow):
     return row.player_id, row.area
 
 
+def _weapon_key(row: WeaponRow):
+    return row.player_id, row.gun
+
+
 def _duel_key(row: DuelRow):
     return frozenset(row.player_ids)
 
@@ -78,6 +83,7 @@ ROW_KEYS = {
     AbilityRow: _ability_key,
     AbilityPairRow: _pair_key,
     SpikeRow: _spike_key,
+    WeaponRow: _weapon_key,
     DuelRow: _duel_key,
 }
 
@@ -110,7 +116,7 @@ def _label(row: CountRow, result: CountResult, different_teams: bool) -> str:
             return row.buy_level
         if isinstance(row, HeatRow) and result.filters.get("player") is None:
             return row.area
-        if isinstance(row, SpikeRow) and row.player_id is None and result.filters.get("player") is None:
+        if isinstance(row, (SpikeRow, WeaponRow)) and row.player_id is None and result.filters.get("player") is None:
             return row.label.removeprefix(f"{row.subject} ")
         if isinstance(row, AbilityPairRow) and isinstance(result, AbilityOrderCount):
             for team in sorted(result.team_names, key=len, reverse=True):
