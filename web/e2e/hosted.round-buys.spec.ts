@@ -70,7 +70,10 @@ test("keyboard users can inspect the player tables and return to the round", asy
   await expect(chip).toHaveAttribute("aria-details", (await card.getAttribute("id"))!);
   await expect(card.getByRole("table")).toHaveCount(2);
   await expect(card.getByRole("rowheader")).toHaveCount(10);
-  await card.press("Escape");
+  // The pointer crossing another round must leave the keyboard reader's card and return target intact.
+  await page.locator(".review-round").filter({ hasText: /^6$/ }).first().hover();
+  await expect(card).toBeFocused();
+  await page.keyboard.press("Escape");
   await expect(chip).toBeFocused();
   await expect(card).toBeHidden();
 });

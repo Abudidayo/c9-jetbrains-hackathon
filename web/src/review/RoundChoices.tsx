@@ -166,7 +166,10 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                   // On hover, on focus from the keyboard, and on a tap. The card names no winner (D-032).
                   const cardEvents = (note?: string) => ({
                     onPointerEnter: (event: PointerEvent<HTMLLabelElement>) => {
-                      if (event.pointerType !== "touch") show(cardAt(event.currentTarget, item.number, note));
+                      // A focused card owns Escape and must keep its original chip until focus leaves it.
+                      if (event.pointerType !== "touch" && document.activeElement?.id !== cardId) {
+                        show(cardAt(event.currentTarget, item.number, note));
+                      }
                     },
                     onPointerDown: touch.press,
                     onPointerCancel: touch.cancel,

@@ -58,20 +58,22 @@ function useKept<T>(
   wanted: boolean,
   load: (gameId: string, signal: AbortSignal) => Promise<T>,
   failure: string,
-  /** Shown where a failure can be asked again: going there after one asks once more. */
-  retry = wanted,
+  /** A preloaded answer can be requested again once its own view is open. */
+  retryOpen?: boolean,
 ): ApiResult<T> {
-  const [settled, setSettled] = useState<{ gameId: string; result: ApiResult<T> }>();
+  const [settled, setSettled] = useState<{ gameId: string; result: ApiResult<T>; retry: boolean }>();
   const loaded = settled?.gameId === gameId && settled.result.data !== null;
   const failed = settled?.gameId === gameId && settled.result.error !== null;
-  // A failure is asked again only once the place that shows it is opened again, never in a loop.
-  const ask = wanted && !loaded && (!failed || retry);
+  // Opening Economy during preload keeps the same request. Its first failure starts a distinct
+  // attempt if the view is open. A second failure leaves that attempt unchanged until reopening.
+  const retry = failed && retryOpen !== undefined;
+  const ask = wanted && !loaded && (!retry || retryOpen);
 
   useEffect(() => {
     if (!ask) return;
     const controller = new AbortController();
     const settle = (result: ApiResult<T>) => {
-      if (!controller.signal.aborted) setSettled({ gameId, result });
+      if (!controller.signal.aborted) setSettled({ gameId, result, retry });
     };
     load(gameId, controller.signal).then(
       (data) => settle({ loading: false, error: null, data }),
@@ -82,9 +84,10 @@ function useKept<T>(
       }),
     );
     return () => controller.abort();
-  }, [ask, gameId, load, failure]);
+  }, [ask, gameId, load, failure, retry]);
 
-  return settled?.gameId === gameId ? settled.result : loading;
+  if (settled?.gameId !== gameId || (ask && retry && !settled.retry)) return loading;
+  return settled.result;
 }
 
 /**

@@ -721,6 +721,22 @@ it("shows both teams' buys over a hovered round, coach's team first, and never t
   expect(economyRequests()).toBe(1);
 });
 
+it("keeps the focused buy card and its return chip when the pointer crosses another round", async () => {
+  const { user } = await openStatsTab();
+  const chip = screen.getByRole("radio", { name: "Round 12, North" });
+  const other = screen.getByRole("radio", { name: "Round 13, North" });
+  act(() => chip.focus());
+  await user.keyboard("{Enter}");
+  const card = screen.getByRole("region", { name: "Round 12 player loadouts" });
+  await waitFor(() => expect(card).toHaveFocus());
+  await user.hover(other.parentElement!);
+  expect(card).toHaveFocus();
+  expect(chip).toHaveAttribute("aria-details", card.id);
+  await user.keyboard("{Escape}");
+  expect(chip).toHaveFocus();
+  expect(document.querySelector(".round-buy-card")).toBeNull();
+});
+
 it("does not open a buy card when swiping the round bar", async () => {
   await openStatsTab();
   const chip = screen.getByRole("radio", { name: "Round 12, North" }).parentElement!;
@@ -755,6 +771,23 @@ it("says in the card when the buys could not be loaded, and never guesses a glow
   await user.hover(chip.parentElement!);
   await waitFor(() => expect(document.querySelector(".round-buy-card")).toHaveTextContent("The buys could not be loaded. The buys could not be read."));
   expect(chip.parentElement).not.toHaveAttribute("data-buy");
+});
+
+it("retries once if Economy opened while the round bar's request was pending", async () => {
+  let fail!: () => void;
+  const pending = new Promise<Response>(resolve => {
+    fail = () => resolve(Response.json({ detail: "The buys could not be read." }, { status: 503 }));
+  });
+  const respond = vi.fn().mockReturnValueOnce(pending).mockImplementation(() => Response.json(economy));
+  const { user, economyRequests } = await openStatsTab({ economyResponse: respond });
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  expect(economyRequests()).toBe(1);
+  await act(async () => fail());
+  expect(await screen.findByRole("region", { name: "North bought, round 12" })).toBeVisible();
+  expect(economyRequests()).toBe(2);
+  await user.click(screen.getByRole("tab", { name: "Duels" }));
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  expect(economyRequests()).toBe(2);
 });
 
 it("explains a failed Economy request", async () => {
