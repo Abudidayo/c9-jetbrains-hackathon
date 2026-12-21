@@ -95,6 +95,16 @@ export function visionHandleAt(from: GamePoint, angle: number, unit: number) {
   return inset(handle, edge);
 }
 
+/** Start at the cone's saved bearing even when the handle was shifted to fit. Over one handle length
+ * of travel, ease out the difference so a longer drag still points straight at the pointer. */
+export function visionDragAngle(centre: GamePoint, angle: number, start: GamePoint, next: GamePoint, unit: number) {
+  const direction = (point: GamePoint) => Math.atan2(point.y - centre.y, point.x - centre.x);
+  const difference = angle - direction(start);
+  const offset = Math.atan2(Math.sin(difference), Math.cos(difference));
+  const travel = Math.min(1, distance(start, next) / (visionHandleDistance * unit));
+  return direction(next) + offset * (1 - travel * travel * (3 - 2 * travel));
+}
+
 /** The same wall-clipped sight lines for the live board and a snapshot's crop. */
 export function visionPolygon(origin: GamePoint, angle: number, size: Drawing["size"], floor: Floor | null, rotation: Rotation) {
   const width = visionWidths[size];

@@ -8,6 +8,10 @@ import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
 import { getMapByName } from "../map";
 import { MAP_SIZE, mapProjection } from "../map/projection";
+import * as mapFloor from "../map/useMapFloor";
+import { StillDrawings } from "./draw/CoachDrawings";
+import type { Drawing } from "./draw/drawings";
+import { drawingsIn } from "./snapshot/snapshotView";
 import { GameReview } from "./GameReview";
 
 // Invented, partial practice game with one recorded round on each side of half-time.
@@ -2375,6 +2379,44 @@ it("keeps a Vision handle on the board and draggable even when the marker faces 
   expect(Math.hypot(handle[0] - 220, handle[1] - 30)).toBeGreaterThan(12 + 7);
   drag(surface, handle, [220, 130]);
   expect(visionOn(layer).looks).toBeCloseTo(180, 0);
+});
+
+it("turns a relocated Vision handle gradually from the saved aim", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Vision");
+  drag(surface, [120, 30]);
+  await choose("Move");
+  const handle = onScreen(visionOn(layer).handle!);
+  expect(handle[0]).toBeCloseTo(120 + 48);
+  drag(surface, handle, [handle[0], handle[1] - 1]);
+  const angle = Number(screen.getByRole("slider", { name: "Aim Vision" }).getAttribute("aria-valuenow"));
+  expect(Math.min(angle, 360 - angle)).toBeLessThan(2);
+});
+
+it("keeps a cropped Vision cone on its narrow strip of floor as the snapshot shrinks", () => {
+  const resize = observeResize();
+  const view = { project: (point: { x: number; y: number }) => point, unproject: (point: { x: number; y: number }) => point,
+    rotation: 0 as const };
+  const floor = { size: 512, alpha: new Uint8ClampedArray(512 * 512) };
+  for (let i = 0; i < floor.size; i++) floor.alpha.fill(255, i * floor.size, i * floor.size + 18);
+  vi.spyOn(mapFloor, "useMapFloor").mockReturnValue(floor);
+  const marker: Drawing = { id: "watch", label: "Watch", kind: "Vision", size: "Medium", colour: "Teal",
+    points: [{ x: 24, y: 32 }, { x: 24, y: 128 }] };
+  const crop = { x: 0, y: 120, width: 900, height: 900 };
+  const drawings = drawingsIn([marker], crop, view, 2, floor);
+  expect(drawings).toEqual([marker]);
+  const { container } = render(<svg viewBox="0 120 900 900">
+    <StillDrawings drawings={drawings} view={view} mapName="Invented" />
+  </svg>);
+  resize(512, 512);
+  const polygon = () => container.querySelector("[data-vision-cone]")?.getAttribute("points");
+  const before = polygon();
+  expect(before).toMatch(/^24.00,32.00 /);
+  resize(256, 256);
+  expect(polygon()).toEqual(before);
+  expect(drawingsIn([marker], crop, view, 4, floor)).toEqual([marker]);
 });
 
 it("keeps a saved Vision bearing when resizing pushes its icon away from the edge", async () => {

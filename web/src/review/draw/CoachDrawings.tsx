@@ -11,7 +11,7 @@ import { useScreenUnit } from "../../map/useScreenUnit";
 import { DrawGlyph } from "./DrawIcon";
 import {
   distance, inset, keepOnMap, labelBox, markerCentre, markerRadius, outline, pickDistance, visionAimAt, visionAngle,
-  visionHandleAt, visionHandleRadius, visionPolygon,
+  visionDragAngle, visionHandleAt, visionHandleRadius, visionPolygon,
 } from "./drawingGeometry";
 import type { Box } from "./drawingGeometry";
 import { colours, isLabel, isMarker, mergeDrawings, sizes } from "./drawings";
@@ -21,11 +21,12 @@ import type { DrawingEditor } from "./useDrawingEditor";
 const onMap = ({ x, y }: GamePoint) => x >= 0 && y >= 0 && x <= MAP_SIZE && y <= MAP_SIZE;
 
 /** A Vision marker's cone of sight, from its icon to the first wall, fading with distance. It takes no pointer. */
-function VisionCone({ points, size, unit, floor, rotation }: {
-  points: GamePoint[]; size: Drawing["size"]; unit: number; floor: Floor | null; rotation: Rotation;
+function VisionCone({ points, size, floor, rotation }: {
+  points: GamePoint[]; size: Drawing["size"]; floor: Floor | null; rotation: Rotation;
 }) {
   const fade = `vision-fade-${useId().replace(/[^\w-]/g, "")}`;
-  const { x, y } = markerCentre(points[0], unit);
+  // An icon can move inward on a smaller board, but sight lines start at the saved map spot.
+  const { x, y } = points[0];
   const angle = visionAngle(points);
   const cone = useMemo(() => polygonPoints(visionPolygon({ x, y }, angle, size, floor, rotation)),
     [x, y, angle, size, floor, rotation]);
@@ -60,7 +61,7 @@ function DrawingMark({ drawing, project, unit, floor, rotation, plateRef }: {
     const centre = markerCentre(from, unit);
     return (
       <g data-drawing={drawing.kind} color={colour}>
-        {drawing.kind === "Vision" && <VisionCone points={points} size={drawing.size} unit={unit} floor={floor} rotation={rotation} />}
+        {drawing.kind === "Vision" && <VisionCone points={points} size={drawing.size} floor={floor} rotation={rotation} />}
         {drawing.kind !== "Text" && <g data-marker-icon transform={`translate(${centre.x} ${centre.y}) scale(${unit})`}>
           <circle r={markerRadius} fill="var(--color-canvas)" stroke="currentColor" />
           <g transform={drawing.kind === "Vision" ? `rotate(${visionAngle(points) * 180 / Math.PI + 90})` : undefined}>
@@ -280,11 +281,11 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
       return remainingDrawings(active);
     }
     if (active.kind === "aim") {
-      // The marker turns to look at the pointer, from its icon's centre.
       const drawing = active.before[active.index];
-      const centre = markerCentre(project(drawing.points[0]), unit);
+      const points = drawing.points.map(project);
+      const centre = markerCentre(points[0], unit);
       if (distance(next, active.start) === 0 || distance(next, centre) === 0) return active.before;
-      const angle = Math.atan2(next.y - centre.y, next.x - centre.x);
+      const angle = visionDragAngle(centre, visionAngle(points), active.start, next, unit);
       return active.before.map((item, index) => index === active.index ? aimed(item, angle) : item);
     }
     if (active.kind === "edit") {

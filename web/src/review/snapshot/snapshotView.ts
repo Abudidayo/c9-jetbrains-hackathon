@@ -168,7 +168,7 @@ function shows(drawing: Drawing, box: BoardBox, projection: MapProjection, unit:
     const centre = markerCentre(from, unit);
     if (holds(grow(box, markerRadius * unit), centre)) return true;
     return drawing.kind === "Vision" && polygonMeets(box,
-      visionPolygon(centre, visionAngle(points), drawing.size, floor, projection.rotation));
+      visionPolygon(from, visionAngle(points), drawing.size, floor, projection.rotation));
   }
   const width = sizes[drawing.size];
   if (drawing.kind === "Circle" && to) return ringMeets(box, from, distance(from, to), width);
