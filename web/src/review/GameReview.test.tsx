@@ -1043,6 +1043,25 @@ it("draws a kill over the area names and under the players, and says in the Map 
   expect(screen.queryByRole("region", { name: "Map key" })).not.toBeInTheDocument();
 });
 
+it("omits Death when only the killer has a recorded position", async () => {
+  const at = "2030-01-01T12:00:04Z";
+  const killer = {
+    player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: -2000 },
+    at, previous_event_at: null, alive: true, weapon: null, abilities: null, missing: {},
+  };
+  const victim = { ...killer, player_id: "fern", name: "Fern", team_id: "a", position: null, alive: false };
+  openReview(Response.json(detail), Response.json({ team_id: "b" }), number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [killer, victim],
+    events: [{ kind: "kill", time_recorded: true, at, killer_id: "lark", victim_id: "fern" }],
+  } satisfies components["schemas"]["Timeline"]));
+  const map = await screen.findByRole("region", { name: "Replay map" });
+  fireEvent.change(scrubber(), { target: { value: 4 } });
+  await within(map).findByRole("button", { name: /^Lark/ });
+  expect(map.querySelector(".map-death")).toBeNull();
+  expect(within(map).queryByRole("img", { name: "Lark killed Fern" })).toBeNull();
+  expect(openMapKey().queryByText("Death")).not.toBeInTheDocument();
+});
+
 it("keeps the Map key to a drawn mark and a few words each, and only for the marks this round shows", async () => {
   // Invented: Lark casts a Toxic Screen aimed forward and a Trapwire, with no kill in the round.
   const at = (second: number) => `2030-01-01T12:00:0${second}Z`;
