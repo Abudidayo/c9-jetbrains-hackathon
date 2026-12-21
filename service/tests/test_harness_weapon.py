@@ -406,7 +406,17 @@ def test_an_unknown_players_kill_hides_only_a_gun_that_has_no_row(pid, gun):
     assert len(count(runner, "kill", split_by="player").unlisted) == (pid == "nobody" or gun == "Ghost")
 
 
-@pytest.mark.parametrize("other", [None, {"quantity": 1}, {"name": "Invented Blaster"}, {"id": "weapon_1234"}])
+@pytest.mark.parametrize(
+    "other",
+    [
+        None,
+        {"quantity": False},
+        {"id": "vandal", "quantity": False},
+        {"quantity": 1},
+        {"name": "Invented Blaster"},
+        {"id": "weapon_1234"},
+    ],
+)
 def test_a_gun_read_from_an_incomplete_inventory_counts_and_the_rest_stays_unknown(other):
     detail, data = drill()
     info = data[1]
