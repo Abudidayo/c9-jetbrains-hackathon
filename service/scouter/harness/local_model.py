@@ -123,12 +123,13 @@ class LocalModel:
         try:
             guard.wait(timeout=10)
         except subprocess.TimeoutExpired:
-            # The guard and its server share a process group.
-            try:
-                os.killpg(guard.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            guard.wait()
+            pass
+        # The guard and its server share a process group. This also stops a server whose guard was killed on its own.
+        try:
+            os.killpg(guard.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        guard.wait()
 
     def _start(self):
         settings = self.settings
@@ -183,7 +184,7 @@ class LocalModel:
                     stdin=subprocess.PIPE,
                     stdout=log,
                     stderr=subprocess.STDOUT,
-                    env={**os.environ, "LLAMA_API_KEY": self._key},
+                    env=self._server_env(self._key),
                     start_new_session=True,
                 )
         except OSError:
@@ -207,6 +208,13 @@ class LocalModel:
         self._check_starting()
         raise ModelUnavailable("Little homie's model did not start in time.")
 
+    @staticmethod
+    def _server_env(key: str) -> dict[str, str]:
+        """The service's environment without the coach's own llama.cpp settings, such as LLAMA_ARG_LOG_VERBOSITY, which
+        could log prompts or open other endpoints."""
+        env = {name: value for name, value in os.environ.items() if not name.startswith("LLAMA_")}
+        return {**env, "LLAMA_API_KEY": key}
+
     def _check_starting(self):
         assert self._guard is not None
         if self._guard.poll() is None:
@@ -224,14 +232,22 @@ class LocalModel:
         raise ModelUnavailable("\n".join(filter(None, ["Little homie's model stopped while starting.", lines])))
 
     def reply(self, messages: list[dict], tools: list[dict], *, seconds: float) -> ModelReply:
-        with self._lock:
+        if seconds <= 0:
+            raise ModelTimeout()
+        deadline = monotonic() + seconds
+        # Another question may hold the lock while the server starts. This one waits no longer than its own time.
+        if not self._lock.acquire(timeout=seconds):
+            raise ModelTimeout()
+        try:
             guard, port, key = self._guard, self._port, self._key
             if guard is None or guard.poll() is not None:
                 raise ModelUnavailable(_MODEL_STOPPED)
-        if seconds <= 0:
+        finally:
+            self._lock.release()
+        if (remaining := deadline - monotonic()) <= 0:
             raise ModelTimeout()
         # On a timeout the connection closes, and llama-server cancels the request.
-        connection = http.client.HTTPConnection(_HOST, port, timeout=seconds)
+        connection = http.client.HTTPConnection(_HOST, port, timeout=remaining)
         body = json.dumps(
             {
                 "messages": messages,

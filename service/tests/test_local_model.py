@@ -9,7 +9,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event
 from time import monotonic, sleep
 
 import pytest
@@ -99,7 +99,9 @@ def assert_gone(pid):
     pytest.fail(f"Fake model process {pid} is still running")
 
 
-def test_loads_and_passes_request_and_reply(fake):
+def test_loads_and_passes_request_and_reply(fake, monkeypatch):
+    # The coach's own llama.cpp settings could log prompts, so they don't reach the server.
+    monkeypatch.setenv("LLAMA_ARG_LOG_VERBOSITY", "5")
     reply = chat(
         function("count_kills", '{"kind":"kills"}', "real-id"),
         function("write_answer", {"rows": ["C1.1"]}),
@@ -139,6 +141,7 @@ def test_loads_and_passes_request_and_reply(fake):
     ]
     auth = request["headers"]["Authorization"]
     assert start["has_key"] and auth.startswith("Bearer ")
+    assert start["llama_env"] == ["LLAMA_API_KEY"]
     assert auth.removeprefix("Bearer ") not in " ".join(argv)
     assert auth.removeprefix("Bearer ") not in server.settings.log_file.read_text()
     health = server.requests("/health")
@@ -236,6 +239,40 @@ def test_idle_and_explicit_stop(fake):
         model.stop()
         model.stop()
         assert_gone(restarted["pid"])
+
+
+def test_a_server_left_by_a_killed_guard_is_stopped(fake):
+    # Force-quitting the guard alone leaves its server running until the next question or stop.
+    model, server = fake()
+    with model.in_use():
+        (start,) = server.starts()
+        guard = model._guard
+        guard.kill()
+        guard.wait(timeout=3)
+    with model.in_use():
+        assert_gone(start["pid"])
+        assert len(server.starts()) == 2
+
+
+def test_a_reply_waits_no_longer_than_its_time_while_the_server_starts(fake):
+    model, server = fake({"loading": 2})
+    loaded = Event()
+
+    def other_question():
+        with model.in_use():
+            loaded.set()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        starting = pool.submit(other_question)
+        deadline = monotonic() + 3
+        while not (server.record.exists() and server.starts()) and monotonic() < deadline:
+            sleep(0.02)
+        assert server.starts(), "The other question did not start the server"
+        began = monotonic()
+        with pytest.raises(ModelTimeout):
+            model.reply([], [], seconds=0.3)
+        assert monotonic() - began < 1 and not loaded.is_set()
+        starting.result(timeout=5)
 
 
 def test_starts_from_any_working_folder(fake, tmp_path, monkeypatch):

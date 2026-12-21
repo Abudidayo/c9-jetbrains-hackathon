@@ -77,8 +77,9 @@ it prints `27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901` bes
 
 Set `SCOUTER_LLAMA_SERVER` to use a different server executable or `SCOUTER_MODEL_FILE` to point to the file
 in another folder. The model uses about 14 GB of memory while it runs. It starts at the first question, which waits for
-it to load (3 to 12 seconds on a 24 GB MacBook Pro), and stops after 5 minutes without a question. It runs only on
-`127.0.0.1` and works offline.
+it to load (3 to 12 seconds on a 24 GB MacBook Pro), and stops after 5 minutes without a question or when the service
+stops. It runs only on `127.0.0.1` and works offline. If the service and its guard process are both force-quit, the
+server keeps running: `pkill -x llama-server` stops it.
 
 From the repository root, time it on the invented sample with:
 

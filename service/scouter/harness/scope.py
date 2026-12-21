@@ -84,7 +84,7 @@ LEADING_NOW = re.compile(r"^\W*now\b", re.IGNORECASE)
 # a round or the game was won or lost, so these get no answer before the model is asked.
 WHY_WON_OR_LOST = re.compile(
     r"\b(?:why|how\s+come|what\s+made|reasons?)\b(?:\W+\w+){0,6}?\W+"
-    r"(?:win|wins|winning|won|lose|loses|losing|lost|beat|beats|beaten|beating)\b",
+    r"(?:win|wins|winning|won(?!['\u2019]t)|lose|loses|losing|lost|beat|beats|beaten|beating)\b",
     re.IGNORECASE,
 )
 

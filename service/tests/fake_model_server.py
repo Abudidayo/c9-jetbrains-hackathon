@@ -17,7 +17,12 @@ def record(**event):
         log.write(json.dumps(event) + "\n")
 
 
-record(argv=args, has_key=bool(key), pid=os.getpid())
+record(
+    argv=args,
+    has_key=bool(key),
+    pid=os.getpid(),
+    llama_env=sorted(name for name in os.environ if name.startswith("LLAMA_")),
+)
 if scenario.get("exit"):
     print("Could not load pretend model.", flush=True)
     sys.exit(1)

@@ -788,12 +788,12 @@ the laptop needs. It builds on Abdullah's decision of 2026-12-04 that the model 
 - **Memory:** about 14 GB while it runs: 12.5 GB of weights held for the graphics chip and 1 to 2 GB for the server.
   The target is Abdullah's 36 GB Mac. On Jessica's 24 GB Mac it runs, but macOS compresses and swaps other apps'
   memory while it does.
-- **Time,** on Jessica's 24 GB MacBook Pro (M5 Pro), invented sample only (`service/time_little_homie.py`):
-  - Example 1 answered and checked in 6.95 seconds, and in 3.54 seconds when asked again.
-  - The first question also waits for the model to load: 3 to 6 seconds with the file in the disk cache, 12 seconds
-    from cold.
-  - All 21 invented questions: median 4.69 seconds, longest 13.44. 16 matched their expected answers; the other 5
-    were true, checked answers built from other rows.
+- **Time,** on Jessica's 24 GB MacBook Pro (M5 Pro), invented sample only (`service/time_little_homie.py`), in two
+  runs:
+  - Example 1 answered and checked in 7 to 8 seconds, and in about 4 seconds when asked again.
+  - The first question also waits 3 to 12 seconds for the model to load.
+  - All 21 invented questions: median 4.4 to 4.7 seconds, longest 13.4 to 14.4. 16 matched their expected answers in
+    both runs; the other 5 were true, checked answers built from other rows.
   - The time on Abdullah's Mac is still to be written down.
 - **What the real model needed:** with a highlighted place, the app looks up what our agents' abilities can do before
   the model starts, and plain code turns away a question that asks why a round or the game was won or lost (both in

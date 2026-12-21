@@ -208,6 +208,8 @@ def test_words_that_point_at_the_open_round(question, about_it):
         ("Who won more fights between Kite and Juno in this game?", False),
         ("Why does Killjoy put the Turret on B?", False),
         ("How do we win B?", False),
+        ("Why won't they push B?", False),
+        ("How come they won\u2019t retake B?", False),
     ],
 )
 def test_questions_that_ask_why_a_round_was_won_or_lost(question, asks_why):

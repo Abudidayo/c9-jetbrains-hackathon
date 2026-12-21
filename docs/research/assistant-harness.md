@@ -376,8 +376,9 @@ server. The service starts it at the first question and stops it after 5 minutes
 stops. It listens only on 127.0.0.1, works offline and needs a new key at each start. It speaks the same kind of API as
 hosted providers, so the harness code does not change between local and hosted. Setup is in `service/README.md`.
 
-On Jessica's 24 GB MacBook Pro, Example 1 on the invented sample was answered and checked in 7 seconds, and the 21
-invented questions took 4.7 seconds at the median and 13.4 at most. The model uses about 14 GB of memory while it runs.
+On Jessica's 24 GB MacBook Pro, Example 1 on the invented sample was answered and checked in 7 to 8 seconds, and the
+21 invented questions took about 4.5 seconds at the median and 14.4 at most. The model uses about 14 GB of memory while
+it runs.
 The time on Abdullah's 36 GB Mac, the target, is still to be written down: `service/time_little_homie.py` measures it.
 
 **Online version (Abudi, 2026-12-04):** behind a login, and each user adds their own Claude, ChatGPT or Gemini
