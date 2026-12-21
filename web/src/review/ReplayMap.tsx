@@ -6,7 +6,7 @@ import type { BoardBox, MapKeySlot, MapLayer } from "../map";
 import { AppearanceContext } from "../map/appearance";
 import type { Movement } from "../map/movement";
 import type { RoundFrame, Timeline } from "../map/frame";
-import { isPlacedAway, isToxicScreen, screenDeploys } from "../map/abilities";
+import { isPlacedAway, screenDeploys } from "../map/abilities";
 import { RecentCasts } from "./RecentCasts";
 import { KillLines } from "./KillLines";
 
@@ -55,10 +55,11 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   const casts = useMemo(() => {
     const drawn = (data?.events ?? []).filter((event): event is Cast =>
       event.kind === "cast" && event.time_recorded && Boolean(event.cast_position));
+    const deployments = data ? [...screenDeploys(data)] : [];
     return {
       any: drawn.length > 0,
-      kept: data !== null && screenDeploys(data).size > 0,
-      aimed: drawn.some(cast => isToxicScreen(cast.ability_id) && cast.cast_direction),
+      kept: deployments.length > 0,
+      aimed: deployments.some(cast => cast.cast_direction),
       afar: drawn.some(cast => isPlacedAway(cast.ability_id)),
     };
   }, [data]);
@@ -70,7 +71,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   ].filter((line): line is string => Boolean(line));
   const explanations = [
     casts.kept && "Small icons: where a Toxic Screen was sent out from, kept for the round whether or not it is still up.",
-    casts.aimed && "Green arrows: the way a Toxic Screen was cast, drawn to the farthest it can reach (60 m). "
+    casts.aimed && "Green arrows show possible Toxic Screen reach (up to 60 m), cut off at the map edge. "
       + "It may have been sent shorter; where the wall ended is not in the data.",
     casts.afar && "Dashed tags: utility placed away from the player, from afar or at a spot they aimed at, such as "
       + "Astra's stars, Brimstone's smokes or a Trapwire. Where it was placed is not in the data.",

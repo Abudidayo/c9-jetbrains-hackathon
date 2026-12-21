@@ -39,3 +39,27 @@ it("ends the line 60 metres from where Viper stood, along her aim", () => {
     .toHaveAttribute("transform", `translate(${from.x} ${from.y}) rotate(${angle})`);
   expect(drawnReach(container)).toBeCloseTo(Math.hypot(to.x - from.x, to.y - from.y), 6);
 });
+
+it("uses Bind's own scale for a centred deployment", () => {
+  const bind = getMapByName("Bind")!;
+  expect(Math.abs(bind.xMultiplier)).toBe(0.000059);
+  const view = mapProjection(bind, "attacker");
+  const centre = view.unproject({ x: MAP_SIZE / 2, y: MAP_SIZE / 2 });
+  const { container } = render(<svg><CastDirection cast={{ ...cast, cast_position: centre }} view={view} /></svg>);
+  expect(drawnReach(container)).toBeCloseTo(6000 * 0.000059 * MAP_SIZE, 6);
+});
+
+it("keeps the arrowhead inside the board when the possible reach from A Tree runs past its edge", () => {
+  const tree = ascent.callouts.find(place => place.region === "Tree" && place.superRegion === "A")!;
+  for (const side of ["attacker", "defender"] as const) {
+    const view = mapProjection(ascent, side);
+    const from = view.project(tree);
+    const toEdge = side === "attacker" ? MAP_SIZE - from.x : from.x;
+    const { container, unmount } = render(<svg><CastDirection view={view}
+      cast={{ ...cast, cast_position: tree, cast_direction: { x: 1, y: 0 } }} /></svg>);
+    expect(drawnReach(container)).toBeLessThanOrEqual(toEdge);
+    expect(drawnReach(container)).toBeGreaterThan(toEdge - 16);
+    expect(screen.getByRole("img", { name: /map edge/ })).toBeVisible();
+    unmount();
+  }
+});

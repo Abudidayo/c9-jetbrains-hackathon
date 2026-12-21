@@ -83,6 +83,10 @@ it("keeps the first origin of a Toxic Screen switched on again elsewhere, throug
   const origin = mapProjection(map, "attacker").project(cast.cast_position!);
   expect(screen.getByRole("img", { name: "Ivory used Toxic Screen here" }).querySelector("circle"))
     .toHaveAttribute("cx", String(origin.x));
+  rerender(markers(11, events));
+  expect(container.querySelectorAll(".cast-direction")).toHaveLength(1);
+  expect(screen.getByRole("img", { name: /Toxic Screen cast direction and longest possible reach, estimated/ })
+    .parentElement).not.toHaveAttribute("role", "img");
   rerender(markers(1, events));
   expect(screen.getByText("Toxic Screen")).toBeVisible();
   rerender(markers(-1, events));
@@ -96,6 +100,7 @@ it("never takes a Toxic Screen switched on elsewhere for where the wall starts",
   const deploy = { ...cast, cast_position: null };
   const again = { ...cast, at: "2030-01-01T12:00:10Z", cast_position: { x: 500, y: 800 } };
   const { container, rerender } = render(markers(11, [deploy, again]));
+  expect(container.querySelector(".cast-direction")).toBeNull();
   // The switch-on shows briefly where she stood then, as any use does.
   expect(screen.getByText("Toxic Screen")).toBeVisible();
   rerender(markers(80, [deploy, again]));

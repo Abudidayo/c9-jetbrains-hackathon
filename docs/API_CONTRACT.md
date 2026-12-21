@@ -490,6 +490,9 @@ timeline, with the same round clock and the same positions.
   same `cast_direction` and `position_source` as in the round timeline. The feed records no landing point, so the
   response has none and no field may be read as one. A cast with no recorded position has `cast_position: null` and
   `position_source: null` with a reason in the use's `missing`. It is never `0, 0`.
+- `screen_deploy` marks the inferred origin of Viper's Toxic Screen. Only the player's first Toxic Screen use of
+  the round qualifies, and only with a recorded time and position. If the last player report before the use shows
+  the screen already spent, no use qualifies. Filtering by round part or place cannot change that choice.
 - `side` is `attacker` or `defender` for the caster's team in that round. A round that did not record it gives
   `side: null` with a reason in `missing`. Such a use is listed under `uses` but belongs to no row of `sides`, and
   the round is named in `excluded_rounds` with the reason `no_side` (below).

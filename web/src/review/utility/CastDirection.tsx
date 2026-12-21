@@ -1,8 +1,15 @@
 import { isToxicScreen, TOXIC_SCREEN_MAX_REACH } from "../../map/abilities";
 import type { components } from "../../api/schema";
-import type { MapProjection } from "../../map/projection";
+import { MAP_SIZE, type MapProjection } from "../../map/projection";
 
 type Cast = Pick<components["schemas"]["Cast"], "ability_id" | "cast_position" | "cast_direction">;
+
+// Stop at the edge of the board, leaving room for the chevron and stroke. Walls never shorten this line.
+function edgeFraction(from: number, delta: number) {
+  if (!delta) return Infinity;
+  const edge = delta > 0 ? MAP_SIZE - 10 : 10;
+  return (edge - from) / delta;
+}
 
 /**
  * The way a Toxic Screen was sent and the most it could reach that way: from where Viper stood, along her recorded
@@ -16,11 +23,18 @@ export function CastDirection({ cast, view }: { cast: Cast; view: MapProjection 
   const origin = view.project(point);
   // Project both ends so that swapping game axes and turning the board also turn the line.
   const end = view.project({ x: point.x + aim.x * scale, y: point.y + aim.y * scale });
-  const reach = Math.hypot(end.x - origin.x, end.y - origin.y);
-  const angle = Math.atan2(end.y - origin.y, end.x - origin.x) * 180 / Math.PI;
-  const chevrons = [1 / 3, 2 / 3, 1].map(part => `M${reach * part - 9} -7l8 7-8 7`).join("");
+  const dx = end.x - origin.x;
+  const dy = end.y - origin.y;
+  const portion = Math.min(1, edgeFraction(origin.x, dx), edgeFraction(origin.y, dy));
+  const reach = Math.hypot(dx, dy) * portion;
+  if (reach <= 0) return null;
+  const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+  const chevrons = [1 / 3, 2 / 3, 1].filter(part => reach * part >= 9)
+    .map(part => `M${reach * part - 9} -7l8 7-8 7`).join("");
+  const label = "Toxic Screen cast direction and longest possible reach, estimated"
+    + (portion < 1 ? ", shown up to the map edge" : "");
   return (
-    <g className="cast-direction" role="img" aria-label="Toxic Screen cast direction and longest possible reach, estimated"
+    <g className="cast-direction" role="img" aria-label={label}
       pointerEvents="none" transform={`translate(${origin.x} ${origin.y}) rotate(${angle})`}>
       <path d={`M0 0H${reach}`} stroke="#123a22" strokeWidth="12" opacity=".75" />
       <path d={`M0 0H${reach}`} stroke="#64f974" strokeWidth="5" />

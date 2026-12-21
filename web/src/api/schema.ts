@@ -593,6 +593,12 @@ export interface components {
             /** Round Number */
             round_number: number;
             /**
+             * Screen Deploy
+             * @description Whether this use is the inferred deployment of a Toxic Screen, before filtering the round.
+             * @default false
+             */
+            screen_deploy: boolean;
+            /**
              * Seconds
              * @description Seconds since the round started, the same clock as the Replay. It includes the buy phase.
              */

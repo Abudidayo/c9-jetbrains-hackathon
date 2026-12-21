@@ -152,6 +152,7 @@ def test_the_sample_use_says_when_where_and_over_which_rounds():
         "cast_position": {"x": 25.0, "y": 46.0},
         "position_source": "supplement",
         "cast_direction": None,
+        "screen_deploy": False,
         "place": "Attacker Side Spawn",
         "place_status": "named",
         "missing": {"cast_direction": "No reliable horizontal cast direction."},
@@ -991,3 +992,43 @@ def test_utility_and_replay_share_only_reliable_cast_aim(starter, quality, view,
     use = ability_of(get_stats(client), "kite", "cloudburst")["uses"][0]
     assert replay["cast_direction"] == use["cast_direction"] == expected
     assert ("cast_direction" in use["missing"]) is (expected is None)
+
+
+@pytest.mark.parametrize("position", [{"x": 31, "y": 42}, None])
+def test_plant_filter_never_turns_a_screen_activation_into_a_deployment(starter, position):
+    root, envelopes = starter
+    insert_before(
+        envelopes,
+        "player-completed-plantBomb",
+        [cast("2026-01-01T12:00:16Z", "deploy", ability="toxic-screen", at_point=position)],
+    )
+    insert_before(
+        envelopes,
+        "player-completed-explodeBomb",
+        [cast("2026-01-01T12:00:30Z", "activate", ability="toxic-screen", at_point={"x": 50, "y": 80})],
+    )
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    uses = ability_of(get_stats(client), "kite", "toxic-screen")["uses"]
+    assert [use["screen_deploy"] for use in uses] == [position is not None, False]
+    after = get_stats(client, params={"part": "after_plant"})
+    assert ability_of(after, "kite", "toxic-screen")["uses"] == [uses[1]]
+
+
+def test_a_screen_already_spent_before_the_first_recorded_use_has_no_deployment(starter):
+    root, envelopes = starter
+    insert_before(
+        envelopes,
+        "player-completed-plantBomb",
+        [
+            observation(
+                "2026-01-01T12:00:15Z",
+                "player-updated-player",
+                state={"abilities": [{"id": "toxic-screen", "charges": 0}]},
+            ),
+            cast("2026-01-01T12:00:16Z", "activate", ability="toxic-screen", at_point={"x": 31, "y": 42}),
+        ],
+    )
+    write_feed(root, envelopes)
+    (use,) = ability_of(get_stats(signed_in_client(root)), "kite", "toxic-screen")["uses"]
+    assert not use["screen_deploy"]
