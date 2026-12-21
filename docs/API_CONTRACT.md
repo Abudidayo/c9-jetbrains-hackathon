@@ -232,7 +232,9 @@ hosted team choice lives in tab memory.
   hold that list, and so can an event's own record of its actor or target. When an event gives more than one list for
   the same player, the full report's decides, then the target's, then the actor's. If that report lists the player
   twice, their last list in it counts. Items that aren't a list count as no list, and an item with a `quantity` of 0
-  isn't carried. A partial report names only the items that changed, so the gun stays as it was. `weapon` is null,
+  isn't carried. When an item or its quantity is unreadable, a known main gun still counts. A sidearm alone
+  cannot rule out a main gun in that incomplete list, so the weapon is unknown. A partial report names only
+  the items that changed, so the gun stays as it was. `weapon` is null,
   with the reason in `missing`, before the first such list, when the list names no gun, when a full report covers the
   player but neither it nor the event's own record holds such a list, and after the player buys, picks up or drops
   something without a new one. Undoing one of those follows the same rule, so without a new list the gun is unknown.
