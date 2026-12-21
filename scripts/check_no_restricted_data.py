@@ -57,20 +57,22 @@ def path_problems(files: list[str]) -> list[str]:
 
 
 def main_checkout(repo: Path) -> Path:
-    """The main checkout when `repo` is a git worktree, else `repo` itself (as `main_checkout` in the service's
-    catalog.py; this script stays standard library only, so it can't import it)."""
-    marker = repo / ".git"
-    if not marker.is_file():
+    """Ask Git for its first worktree, even when the shared metadata isn't named .git."""
+    if not (repo / ".git").is_file():
         return repo
-    text = marker.read_text(encoding="utf-8").strip()
-    if not text.startswith("gitdir:"):
-        return repo
-    gitdir = Path(text.removeprefix("gitdir:").strip())
-    if not gitdir.is_absolute():
-        gitdir = (repo / gitdir).resolve()
-    if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
-        return gitdir.parent.parent.parent
-    return repo
+    listing = subprocess.run(
+        ["git", "worktree", "list", "--porcelain", "-z"], cwd=repo, capture_output=True, check=True,
+    ).stdout
+    first = Path(os.fsdecode(listing.split(b"\0", 1)[0].removeprefix(b"worktree ")))
+    # For --separate-git-dir Git can list the metadata itself. A configured worktree
+    # takes precedence, otherwise look beside that directory (or set STL_DATA_DIR).
+    configured = subprocess.run(
+        ["git", "config", "--local", "--path", "--get", "core.worktree"], cwd=repo, capture_output=True,
+    )
+    if configured.returncode == 0:
+        path = Path(os.fsdecode(configured.stdout.rstrip(b"\n")))
+        return path if path.is_absolute() else (first / path).resolve()
+    return first
 
 
 def default_data_dir(repo: Path) -> Path:
@@ -112,10 +114,10 @@ def main() -> int:
     all_tracked = "--all" in sys.argv[1:]
     try:
         files = git_files(all_tracked)
+        ids = real_series_ids()
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         print(f"check_no_restricted_data: git failed: {e}", file=sys.stderr)
         return 2
-    ids = real_series_ids()
     problems = path_problems(files) + content_problems(files, ids)
     scope = "tracked" if all_tracked else "staged"
     if problems:
