@@ -56,3 +56,24 @@ def test_a_full_report_without_health_makes_it_unknown():
     observe(round_data, "2030-01-01T12:00:00Z", post={"currentHealth": 100}, full=True)
     observe(round_data, "2030-01-01T12:00:10Z", post={"position": {"x": 0, "y": 0}}, full=True)
     assert health_over_time(round_data) == [("00", 100, None), ("10", None, UNKNOWN)]
+
+
+def test_undo_kill_restores_health_and_applies_any_new_reading_once():
+    for post, delta, expected in [({}, {}, 72), ({"currentHealth": 63}, {}, 63), ({}, {"currentHealth": 72}, 72)]:
+        data = RoundData(1, started_at=START)
+        observe(data, START, post={"currentHealth": 72, "alive": True}, full=True)
+        action = {"actor": {"id": "kite", "type": "player"}, "target": {"id": "wren", "type": "player"}}
+
+        def team(update):
+            return [{"id": "north", "players": [{"id": "wren"} | update]}] if update else []
+
+        for second, kind, report, change in [
+            (10, "player-killed-player", {"currentHealth": 0}, {}),
+            (20, "player-!killed-player", post, delta),
+        ]:
+            at = datetime.fromisoformat(START).replace(second=second)
+            data.observe_event({"type": kind, **action}, at, team(report), team(change), {}, recorded_at=at)
+        players = data.timeline("invented-test").players
+        assert players[-1].alive is True
+        assert players[-1].health == expected
+        assert all(sample.health != 0 for sample in players)

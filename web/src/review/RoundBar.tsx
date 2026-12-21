@@ -194,6 +194,7 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
   const marks = useMemo(() => playbackMarks(timeline, frameAt, start, duration, result, colours, showResult, round?.clock),
     [timeline, frameAt, start, duration, result, colours, showResult, round?.clock]);
   const playLabel = playing ? "Pause" : "Play";
+  const drop = round?.clock?.barriers_drop;
   // A round that failed to load, or came without its events, must not look like one where nothing happened.
   const eventsUnavailable = request.error !== null || timeline?.events === null;
   const strip = useRef<HTMLElement>(null);
@@ -240,7 +241,12 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
           {duration !== null
             ? <RoundScrubber playback={playback} duration={duration} marks={marks} tab={tab} picking={Boolean(pick)}
                 describedBy={eventsUnavailable ? "review-events-unavailable" : undefined} />
-            : <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>}
+            : <>
+                <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>
+                {typeof drop === "number" && drop >= 0 && (
+                  <ul aria-label="Events in this round"><li>{clockLabel(drop)} Barriers drop</li></ul>
+                )}
+              </>}
           {eventsUnavailable && <p id="review-events-unavailable" className="review-events-unavailable"
             title={request.error?.message ?? timeline?.missing.events}>
             Kills and spike events unavailable

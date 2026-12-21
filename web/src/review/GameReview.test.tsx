@@ -1180,6 +1180,35 @@ it("shows a recorded defuse on the end mark in Replay and hides it in Economy", 
   expect(screen.getByTitle("1:30 Round over")).toHaveAttribute("data-kind", "end");
 });
 
+it("keeps a recorded barrier drop on the bar and in the events list without a round end", async () => {
+  const round = { ...detail.rounds[0], ended_at: null, clock: {
+    round_seconds: 100, spike_seconds: 45, barriers_drop: 30,
+    stretches: [{ shows: "buy_phase", starts: 0, zero_at: 30, unknown: null },
+      { shows: "round", starts: 30, zero_at: 130, unknown: null }],
+  } };
+  openReview(Response.json({ ...detail, rounds: [round] }));
+  expect(await screen.findByText("Round time unavailable")).toBeVisible();
+  const events = within(screen.getByRole("list", { name: "Events in this round" }));
+  expect(events.getByText("0:30 Barriers drop")).toBeVisible();
+  expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+});
+
+it("seeks forward and back across a health report without anticipating it", async () => {
+  const player = {
+    player_id: "lark", name: "Lark", team_id: "b", agent: "Sage", at: detail.rounds[0].started_at,
+    previous_event_at: null, alive: true, position: { x: 10, y: 15 }, weapon: null, abilities: [], missing: {}, health: 100,
+  };
+  openReview(Response.json(detail), undefined, number => Response.json({
+    game_id: inventedGame.id, round_number: number, events: [], missing: {}, alive: [],
+    players: [player, { ...player, at: "2030-01-01T12:00:05Z", previous_event_at: player.at, health: 72 }],
+  } satisfies components["schemas"]["Timeline"]));
+  expect(await screen.findByText("100 HP")).toBeVisible();
+  fireEvent.change(scrubber(), { target: { value: 5 } });
+  expect(screen.getByText("72 HP")).toBeVisible();
+  fireEvent.change(scrubber(), { target: { value: 4.9 } });
+  expect(screen.getByText("100 HP")).toBeVisible();
+});
+
 // An invented round's clock: the barriers drop 30 seconds in, or the drop wasn't recorded.
 it.each([
   [30, "0:30 Barriers drop"],
