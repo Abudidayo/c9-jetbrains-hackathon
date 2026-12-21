@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent, RefObject } from "react";
-import { sightCone } from "../../map/floor";
+import { polygonPoints } from "../../map/floor";
 import type { Floor } from "../../map/floor";
 import type { Rotation } from "../../map/orientation";
 import { MAP_SIZE } from "../../map/projection";
@@ -11,7 +11,7 @@ import { useScreenUnit } from "../../map/useScreenUnit";
 import { DrawGlyph } from "./DrawIcon";
 import {
   distance, inset, keepOnMap, labelBox, markerCentre, markerRadius, outline, pickDistance, visionAimAt, visionAngle,
-  visionHandleRadius, visionReachWithoutWalls, visionWidths,
+  visionHandleAt, visionHandleRadius, visionPolygon,
 } from "./drawingGeometry";
 import type { Box } from "./drawingGeometry";
 import { colours, isLabel, isMarker, mergeDrawings, sizes } from "./drawings";
@@ -26,12 +26,10 @@ function VisionCone({ points, size, unit, floor, rotation }: {
 }) {
   const fade = `vision-fade-${useId().replace(/[^\w-]/g, "")}`;
   const { x, y } = markerCentre(points[0], unit);
-  const angle = visionAngle(points, unit);
-  const width = visionWidths[size];
-  const cone = useMemo(() => sightCone({
-    origin: { x, y }, angle, width, floor, rotation, rays: Math.ceil(width / 1.5),
-    reach: floor ? Infinity : visionReachWithoutWalls,
-  }), [x, y, angle, width, floor, rotation]);
+  const angle = visionAngle(points);
+  const cone = useMemo(() => polygonPoints(visionPolygon({ x, y }, angle, size, floor, rotation)),
+    [x, y, angle, size, floor, rotation]);
+  if (!cone) return null;
   return (
     <>
       <defs>
@@ -65,7 +63,7 @@ function DrawingMark({ drawing, project, unit, floor, rotation, plateRef }: {
         {drawing.kind === "Vision" && <VisionCone points={points} size={drawing.size} unit={unit} floor={floor} rotation={rotation} />}
         {drawing.kind !== "Text" && <g data-marker-icon transform={`translate(${centre.x} ${centre.y}) scale(${unit})`}>
           <circle r={markerRadius} fill="var(--color-canvas)" stroke="currentColor" />
-          <g transform={drawing.kind === "Vision" ? `rotate(${visionAngle(points, unit) * 180 / Math.PI + 90})` : undefined}>
+          <g transform={drawing.kind === "Vision" ? `rotate(${visionAngle(points) * 180 / Math.PI + 90})` : undefined}>
             <g transform="translate(-9 -9) scale(.75)"><DrawGlyph name={drawing.kind} /></g>
           </g>
         </g>}
@@ -123,7 +121,7 @@ type Gesture = {
 type DrawingSurfaceProps = {
   editor: DrawingEditor;
   view: MapProjection;
-  mapName: string | null;
+  floor: Floor | null;
   surface: RefObject<SVGRectElement | null>;
   /** The erase area a drawing is dragged onto to delete it. */
   eraseArea: RefObject<HTMLElement | null>;
@@ -136,13 +134,12 @@ function bearing(angle: number) {
   return Math.round((angle * 180 / Math.PI + 450) % 360) % 360;
 }
 
-export function CoachDrawings({ editor, view, mapName, surface, eraseArea }: DrawingSurfaceProps) {
+export function CoachDrawings({ editor, view, floor, surface, eraseArea }: DrawingSurfaceProps) {
   const { drawings, tool, enabled, colour, size, markerLabel, setCarry } = editor;
   const gesture = useRef<Gesture | null>(null);
   const plates = useRef(new WeakMap<Drawing, HTMLElement>());
   const [preview, setPreview] = useState<{ before: Drawing[]; drawings: Drawing[]; tool: Tool }>();
   const unit = useScreenUnit(surface);
-  const floor = useMapFloor(mapName);
   const { project, unproject } = view;
 
   function pointerPoint(event: PointerEvent<SVGGElement>) {
@@ -213,7 +210,7 @@ export function CoachDrawings({ editor, view, mapName, surface, eraseArea }: Dra
     for (let index = list.length - 1; index >= 0; index--) {
       const { kind, points } = list[index];
       if (kind !== "Vision") continue;
-      const handle = visionAimAt(project(points[0]), visionAngle(points.map(project), unit), unit);
+      const handle = visionHandleAt(project(points[0]), visionAngle(points.map(project)), unit);
       if (distance(handle, point) <= (visionHandleRadius + 4) * unit) return index;
     }
     return -1;
@@ -389,7 +386,7 @@ export function CoachDrawings({ editor, view, mapName, surface, eraseArea }: Dra
       editor.commit(drawings.filter((_, other) => other !== index));
       surface.current?.focus();
     } else if (turn) {
-      const angle = visionAngle(drawings[index].points.map(project), unit) + turn * (event.shiftKey ? 45 : 15) * Math.PI / 180;
+      const angle = visionAngle(drawings[index].points.map(project)) + turn * (event.shiftKey ? 45 : 15) * Math.PI / 180;
       editor.commit(drawings.map((drawing, other) => other === index ? aimed(drawing, angle) : drawing));
     } else {
       return;
@@ -414,8 +411,8 @@ export function CoachDrawings({ editor, view, mapName, surface, eraseArea }: Dra
       {aiming && visible.map(drawing => {
         if (drawing.kind !== "Vision") return null;
         const points = drawing.points.map(project);
-        const angle = visionAngle(points, unit);
-        const handle = visionAimAt(points[0], angle, unit);
+        const angle = visionAngle(points);
+        const handle = visionHandleAt(points[0], angle, unit);
         return (
           <g key={drawing.id} className="draw-aim" data-vision-handle color={colours[drawing.colour]}
             transform={`translate(${handle.x} ${handle.y}) scale(${unit})`} tabIndex={0} role="slider"

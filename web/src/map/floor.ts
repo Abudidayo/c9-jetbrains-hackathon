@@ -55,17 +55,18 @@ export function onFloor(point: { x: number; y: number }, floor: Floor | null, ro
 }
 
 /**
- * A cone of sight from `origin` on the board, as SVG polygon points: `rays` rays spread evenly over `width` degrees
+ * A cone of sight from `origin` on the board, as polygon vertices: `rays` rays spread evenly over `width` degrees
  * around `angle` (radians, on the board). Each ray stops at the first step off the floor, so walls and the map's edge
  * end it, and the cone shows through a doorway but not through the wall beside it. With `reach`, no ray goes further.
  * Without a floor to read, only the map's square and `reach` end the rays. The minimap's silhouette cannot resolve
  * height, smoke or doors.
  */
-export function sightCone({ origin, angle, width, floor, rotation, rays = 40, reach = Infinity }: {
+export function sightPolygon({ origin, angle, width, floor, rotation, rays = 40, reach = Infinity }: {
   origin: { x: number; y: number }; angle: number; width: number; floor: Floor | null; rotation: Rotation;
   rays?: number; reach?: number;
 }) {
-  const points = [`${origin.x},${origin.y}`];
+  if (!onFloor(origin, floor, rotation)) return [];
+  const points = [origin];
   const step = MAP_SIZE / (floor?.size ?? 512);
   const most = Math.floor(Math.min(reach, 2 * MAP_SIZE) / step);
   for (let i = 0; i <= rays; i++) {
@@ -77,9 +78,17 @@ export function sightCone({ origin, angle, width, floor, rotation, rays = 40, re
       x += dx;
       y += dy;
     }
-    points.push(`${x.toFixed(2)},${y.toFixed(2)}`);
+    points.push({ x, y });
   }
-  return points.join(" ");
+  return points;
+}
+
+export function polygonPoints(points: ReturnType<typeof sightPolygon>) {
+  return points.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+}
+
+export function sightCone(options: Parameters<typeof sightPolygon>[0]) {
+  return polygonPoints(sightPolygon(options));
 }
 
 // VALORANT's unzoomed 16:9 horizontal angle. The feed has travel, not camera yaw.

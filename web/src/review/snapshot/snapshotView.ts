@@ -1,9 +1,10 @@
 import type { components } from "../../api/schema";
 import type { BoardBox } from "../../map";
+import type { Floor } from "../../map/floor";
 import { calloutDisplayName } from "../../map/callouts";
 import { MAP_SIZE, type MapProjection } from "../../map/projection";
 import type { MapInfo } from "../../map/types";
-import { distance, labelPlate, markerCentre, markerRadius, outline } from "../draw/drawingGeometry";
+import { distance, labelPlate, markerCentre, markerRadius, outline, visionAngle, visionPolygon } from "../draw/drawingGeometry";
 import { isDrawing, isLabel, sizes, type Drawing } from "../draw/drawings";
 
 export type SnapshotView = components["schemas"]["SnapshotView"];
@@ -140,15 +141,34 @@ function ringMeets(box: BoardBox, centre: Point, radius: number, width: number) 
   return distance(centre, nearest) <= radius + width / 2 && farthest >= radius - width / 2;
 }
 
-/** Whether any of the drawing, as it is drawn on the board, shows in the box: its line, arrowhead, ring or plate. */
-function shows(drawing: Drawing, box: BoardBox, projection: MapProjection, unit: number) {
+/** An edge crossing the crop, or the crop wholly inside the filled polygon. In the latter case a ray
+ * from the crop's top left to the right crosses the polygon an odd number of times. */
+function polygonMeets(box: BoardBox, points: Point[]) {
+  let inside = false;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    if (crosses(box, a, b)) return true;
+    if ((a.y > box.y) !== (b.y > box.y) && a.x + (box.y - a.y) * (b.x - a.x) / (b.y - a.y) > box.x) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** Whether any of the drawing, including its visible sight lines, shows in the box. */
+function shows(drawing: Drawing, box: BoardBox, projection: MapProjection, unit: number, floor: Floor | null) {
   const points = drawing.points.map(projection.project);
   const [from, to] = points;
   if (isLabel(drawing)) {
     const plate = labelPlate(drawing, from, unit);
     if (meets(plate, box)) return true;
     // A marker's icon too. A text is only its plate.
-    return drawing.kind !== "Text" && holds(grow(box, markerRadius * unit), markerCentre(from, unit));
+    if (drawing.kind === "Text") return false;
+    const centre = markerCentre(from, unit);
+    if (holds(grow(box, markerRadius * unit), centre)) return true;
+    return drawing.kind === "Vision" && polygonMeets(box,
+      visionPolygon(centre, visionAngle(points), drawing.size, floor, projection.rotation));
   }
   const width = sizes[drawing.size];
   if (drawing.kind === "Circle" && to) return ringMeets(box, from, distance(from, to), width);
@@ -162,9 +182,10 @@ function shows(drawing: Drawing, box: BoardBox, projection: MapProjection, unit:
  * The drawings that show in the box, or all of them for the whole map. `unit` is the board units to one pixel of the
  * map on screen, which sets the size of a label's plate and a marker's icon.
  */
-export function drawingsIn(drawings: Drawing[], box: BoardBox | undefined, projection: MapProjection, unit: number): Drawing[] {
+export function drawingsIn(drawings: Drawing[], box: BoardBox | undefined, projection: MapProjection, unit: number,
+  floor: Floor | null = null): Drawing[] {
   if (!box) return drawings;
-  return drawings.filter((drawing) => shows(drawing, box, projection, unit));
+  return drawings.filter((drawing) => shows(drawing, box, projection, unit, floor));
 }
 
 /** The named place nearest the middle of the box, among those inside it, or null when none is. */

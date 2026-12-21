@@ -82,6 +82,12 @@ describe("sightCone", () => {
     for (const ray of [arc[0], arc.at(-1)!]) expect(ray[1]).toBeGreaterThanOrEqual(400);
   });
 
+  it("shows no sight when the origin is just outside the floor and the first step is inside", () => {
+    const floor = open();
+    floor.alpha.fill(0, 0, 256 * floor.size);
+    expect(sightCone({ origin: { x: 512, y: 511 }, angle: Math.PI / 2, width: 30, floor, rotation: 0 })).toBe("");
+  });
+
   it("goes no further than its reach, and keeps to the map without a floor to read", () => {
     const arc = ends(sightCone({ origin: { x: 512, y: 512 }, angle: 0, width: 10, floor: null, rotation: 0, reach: 100 }));
     for (const end of arc) expect(Math.hypot(end[0] - 512, end[1] - 512)).toBeLessThanOrEqual(100.01);

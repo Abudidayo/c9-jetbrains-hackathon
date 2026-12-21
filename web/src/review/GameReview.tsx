@@ -13,6 +13,7 @@ import type { MapLayer } from "../map";
 import { AppearanceContext, useStoredAppearance } from "../map/appearance";
 import type { Appearance } from "../map/appearance";
 import { MAP_SIZE } from "../map/projection";
+import { useMapFloor } from "../map/useMapFloor";
 import { AppearanceMenu } from "./AppearanceMenu";
 import { AskPanel } from "./ask/AskPanel";
 import { AskPencil } from "./ask/AskPencil";
@@ -193,12 +194,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const marked = highlightStep.step === "asking" ? highlightStep.picked : highlight;
   const markedRegion = marked && isMapView(marked.view) ? marked.view.region : null;
+  const floor = useMapFloor(detail.game.map);
   const drawingLayer = useCallback<MapLayer>(view => (
     <>
-      <StableCoachDrawings view={view} editor={editor} mapName={detail.game.map} surface={drawingSurface} eraseArea={eraseArea} />
+      <StableCoachDrawings view={view} editor={editor} floor={floor} surface={drawingSurface} eraseArea={eraseArea} />
       {markedRegion && <HighlightBox region={markedRegion} view={view} />}
     </>
-  ), [editor, markedRegion, detail.game.map]);
+  ), [editor, markedRegion, floor]);
   const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
   const [snapshot, setSnapshot] = useState<SnapshotStep>({ step: "idle" });
   // The camera's step as last drawn, so a note that is saving is never closed.
@@ -398,7 +400,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     } else return null;
     const square = mapSquare(mapArea.current);
     const unit = square ? MAP_SIZE / square.size : 1;
-    return { mapName: detail.game.map, viewFrom, unit, drawings: editor.drawings, shows };
+    return { mapName: detail.game.map, viewFrom, unit, floor, drawings: editor.drawings, shows };
   }
 
   function reviewNow() {

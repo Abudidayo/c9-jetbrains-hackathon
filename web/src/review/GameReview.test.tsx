@@ -2341,6 +2341,48 @@ it("aims a Vision cone the way a placing drag goes", async () => {
   expect(visionOn(layer).looks).toBeCloseTo(180, 0);
 });
 
+it("rotates a Vision marker and its aim with the board when the viewing side changes", async () => {
+  const { choose, layer, surface, user } = await openEditor();
+  await choose("Vision");
+  drag(surface, [180, 190]);
+  const before = visionOn(layer);
+  await user.click(screen.getByRole("button", { name: "Appearance" }));
+  await user.click(within(appearancePanel()!).getByRole("button", { name: "Defender side" }));
+  const after = visionOn(layer);
+  expect(after.x).toBeCloseTo(MAP_SIZE - before.x);
+  expect(after.y).toBeCloseTo(MAP_SIZE - before.y);
+  expect(after.looks).toBeCloseTo(180, 0);
+});
+
+it("keeps a Vision handle on the board and draggable even when the marker faces the near edge", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Vision");
+  drag(surface, [220, 30]);
+  await choose("Move");
+  const placed = visionOn(layer);
+  const handle = onScreen(placed.handle!);
+  expect(handle[1]).toBeGreaterThanOrEqual(10 + 7);
+  expect(Math.hypot(handle[0] - 220, handle[1] - 30)).toBeGreaterThan(12 + 7);
+  drag(surface, handle, [220, 130]);
+  expect(visionOn(layer).looks).toBeCloseTo(180, 0);
+});
+
+it("keeps a saved Vision bearing when resizing pushes its icon away from the edge", async () => {
+  const resize = observeResize();
+  const { choose, surface, bounds } = await openEditor();
+  resize(400, 400);
+  await choose("Vision");
+  drag(surface, [32, 210]);
+  await choose("Move");
+  const handle = screen.getByRole("slider", { name: "Aim Vision" });
+  expect(handle).toHaveAttribute("aria-valuenow", "0");
+  bounds.mockReturnValue(new DOMRect(20, 10, 200, 200));
+  resize(200, 200);
+  expect(handle).toHaveAttribute("aria-valuenow", "0");
+});
+
 it("turns a Vision cone by dragging its handle with Move, and keeps the turn when the map is moved", async () => {
   const { choose, layer, surface, work } = await openEditor();
   await choose("Vision");
