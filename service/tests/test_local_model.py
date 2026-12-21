@@ -193,7 +193,10 @@ def test_missing_installation_does_not_start(fake, tmp_path, missing):
         else {"model_file": tmp_path / "missing.gguf"}
     )
     model, server = fake(**overrides)
-    with pytest.raises(ModelUnavailable, match="llama.cpp|model file is missing") as error, model.in_use():
+    with (
+        pytest.raises(ModelUnavailable, match="isn't installed on this computer|model file is missing") as error,
+        model.in_use(),
+    ):
         pytest.fail("Started without the installation")
     assert "service/README.md" in str(error.value)
     if missing == "model":
@@ -204,11 +207,11 @@ def test_missing_installation_does_not_start(fake, tmp_path, missing):
 
 def test_server_exits_while_starting(fake):
     model, _ = fake({"exit": True})
-    with (
-        pytest.raises(ModelUnavailable, match="(?s)stopped while starting.*Could not load pretend model"),
-        model.in_use(),
-    ):
+    with pytest.raises(ModelUnavailable, match="stopped while starting") as error, model.in_use():
         pytest.fail("Started a server that exited")
+    # The server's own words go to the service's log with the error, not into its message.
+    assert "Could not load pretend model" not in str(error.value)
+    assert "Could not load pretend model" in "\n".join(error.value.__notes__)
 
 
 def test_start_timeout_cleans_up(fake):

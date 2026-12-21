@@ -103,7 +103,8 @@ def main():
             matched = sum(match for _, match in runs)
             print(f"{matched}/{len(runs)} matched. Median {median(times):.2f} s, longest {max(times):.2f} s.")
     except ModelUnavailable as error:
-        sys.exit(str(error))
+        # With the server's own last lines, which help whoever sets it up.
+        sys.exit("\n".join([str(error), *getattr(error, "__notes__", [])]))
     finally:
         model.stop()
 

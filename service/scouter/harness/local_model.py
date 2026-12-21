@@ -23,6 +23,7 @@ from .model import ModelOutOfRoom, ModelReply, ModelTimeout, ModelUnavailable, T
 _HOST = "127.0.0.1"
 _GUARD = Path(__file__).with_name("model_guard.py")
 _MODEL_STOPPED = "Little homie's model is not running."
+_SETUP = "See the setup steps in service/README.md."
 
 
 def _app_folder() -> Path:
@@ -136,12 +137,9 @@ class LocalModel:
         command = settings.command
         binary = shutil.which(command[0]) if command else None
         if binary is None:
-            raise ModelUnavailable("Little homie needs llama.cpp installed. See service/README.md for setup.")
+            raise ModelUnavailable(f"Little homie's model isn't installed on this computer. {_SETUP}")
         if not settings.model_file.is_file():
-            raise ModelUnavailable(
-                f"Little homie's model file is missing. Put it at {settings.model_file}. "
-                "See service/README.md for setup."
-            )
+            raise ModelUnavailable(f"Little homie's model file is missing. Put it at {settings.model_file}. {_SETUP}")
 
         with socket.socket() as reservation:
             reservation.bind((_HOST, 0))
@@ -188,7 +186,7 @@ class LocalModel:
                     start_new_session=True,
                 )
         except OSError:
-            raise ModelUnavailable("Little homie's model could not start. See service/README.md for setup.") from None
+            raise ModelUnavailable(f"Little homie's model could not start. {_SETUP}") from None
 
         deadline = monotonic() + settings.start_seconds
         while (remaining := deadline - monotonic()) > 0:
@@ -228,8 +226,11 @@ class LocalModel:
             pass
         if self._key:
             tail = tail.replace(self._key, "[hidden]")
-        lines = "\n".join(tail.strip().splitlines()[-5:])
-        raise ModelUnavailable("\n".join(filter(None, ["Little homie's model stopped while starting.", lines])))
+        error = ModelUnavailable("Little homie's model stopped while starting.")
+        # The server's own last lines are for the service's log, not for the coach.
+        if lines := "\n".join(tail.strip().splitlines()[-5:]):
+            error.add_note(lines)
+        raise error
 
     def reply(self, messages: list[dict], tools: list[dict], *, seconds: float) -> ModelReply:
         if seconds <= 0:
