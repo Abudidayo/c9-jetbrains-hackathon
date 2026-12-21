@@ -213,6 +213,7 @@ function openReview(saved?: EvaluationDocument, game = detail) {
     northPlayers: undefined as components["schemas"]["HeatPlayer"][] | undefined,
     /** The coach's saved drawings, or none. */
     drawings: undefined as object | undefined,
+    utilityExcluded: [] as components["schemas"]["UtilityExcludedRound"][],
     /** Rounds the heat map left out. */
     heatLeftOut: [] as components["schemas"]["HeatExcludedRound"][],
     /** The timelines of rounds, in place of a round with no players and no events. */
@@ -237,7 +238,7 @@ function openReview(saved?: EvaluationDocument, game = detail) {
       const side = new URL(url, "http://localhost").searchParams.get("side") as "attacker" | "defender" | null;
       const part = new URL(url, "http://localhost").searchParams.get("part") as "before_plant" | "after_plant" | null;
       const answer = utility(side, side ? smokes[side] : [...smokes.defender, ...smokes.attacker]);
-      return Response.json({ ...answer, filters: { ...answer.filters, part } });
+      return Response.json({ ...answer, excluded_rounds: service.utilityExcluded, filters: { ...answer.filters, part } });
     }
     if (url === `/api${path}/stats/economy`) return Response.json(service.economy);
     if (url.includes("/stats/heatmap")) {
@@ -540,7 +541,6 @@ it("shows a saved snapshot as a block with its picture, and opens the review whe
   await user.click(screen.getByRole("button", { name: "Evaluations" }));
   const mapBlock = await within(screen.getByRole("dialog", { name: "Evaluations" }))
     .findByRole("group", { name: "Snapshot, block 2 of 2" });
-  // The picture keeps its key under it, though the live replay keeps it in the Appearance menu.
   // The picture keeps its key under it, though the live replay keeps it in the Appearance menu.
   expect(await within(mapBlock).findByText("Teal: North. Red: South. X marks a death.")).toBeVisible();
   await user.click(within(mapBlock).getByRole("button", { name: /^Open in review/ }));
@@ -925,19 +925,21 @@ it("keeps a status another tab chose when a snapshot is saved over a new evaluat
 it("saves the Utility filters of the map on screen while the next answer is counted", async () => {
   const { service, user } = openReview();
   await user.click(await screen.findByRole("tab", { name: "Utility" }));
-  await user.click(within(await screen.findByRole("group", { name: "Side" })).getByRole("button", { name: "Attack" }));
+  // South, the team shown, started on defense, so the tab opens there.
   await screen.findByText(/^Each mark is where Cy stood/);
-  // The answer for defense is held back, so the map still shows the uses on attack.
+  expect(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Defense" }))
+    .toHaveAttribute("aria-pressed", "true");
+  // The answer for attack is held back, so the map still shows the uses on defense.
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  service.wait = (url) => url.includes("stats/utility") && url.includes("side=defender") ? held : undefined;
-  await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Defense" }));
+  service.wait = (url) => url.includes("stats/utility") && url.includes("side=attacker") ? held : undefined;
+  await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Attack" }));
   await user.click(camera());
   await user.keyboard("{Enter}");
   await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
   await user.click(saveButton());
   await waitFor(() => expect(savedSnapshots(service)).toHaveLength(1));
-  expect(savedSnapshots(service)[0].view).toMatchObject({ kind: "utility_map", utility: { side: "attacker" } });
+  expect(savedSnapshots(service)[0].view).toMatchObject({ kind: "utility_map", utility: { side: "defender" } });
   release();
 });
 
@@ -1071,6 +1073,44 @@ it("says which side and part a Utility snapshot's uses were counted over", async
   })));
   const page = await evaluationPage(user);
   expect(await within(page).findByText("Cy used it before the plant in 1 of 2 attack rounds.")).toBeVisible();
+});
+
+it("draws a Utility snapshot saved with both sides on the team's first side, and never asks for both", async () => {
+  const { service, user } = openReview(savedWith(snapshotBlock("s-utility", "Map - Ascent, Cy's Dark Cover", {
+    kind: "utility_map", region: null, drawings: [], moment: null,
+    utility: { side: null, part: null, team_id: "b", player_id: "cy", agent: "Omen", ability_id: "dark-cover", place: null },
+  })));
+  const page = await evaluationPage(user);
+  // South started on defense, and the invented service has one smoke on defense.
+  expect(await within(page).findByText("Cy used it in 1 of 2 defense rounds.")).toBeVisible();
+  const asked = service.asked.filter((url) => url.includes("/stats/utility"));
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.every((url) => url.includes("side=defender"))).toBe(true);
+});
+
+it.each([
+  [false, "The saved place isn't in the defense records."],
+  [true, "Some rounds have no recorded side. We can't confirm the saved place on defense."],
+] as const)("keeps an older snapshot on the first side even when the place is missing (unknown sides: %s)", async (unknown, message) => {
+  // South played defense first. The extra smoke without a position is on attack only.
+  const title = "Map - Ascent, Cy's Dark Cover";
+  const { user, service } = openReview(savedWith(snapshotBlock("s-utility", title, {
+    kind: "utility_map", region: null, drawings: [], moment: null,
+    utility: { side: null, part: null, team_id: "b", player_id: "cy", agent: "Omen", ability_id: "dark-cover", place: "no_position:" },
+  })));
+  if (unknown) service.utilityExcluded = [{ game_id: gameId, round_number: 12, team_id: "b", reason: "no_side" }];
+  const page = await evaluationPage(user);
+  expect(await within(page).findByText(message)).toBeVisible();
+  expect(page.querySelector(".utility-mark")).toBeNull();
+  await user.click(within(page).getByRole("button", { name: `Open in review: ${title}` }));
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Defense" })).toHaveAttribute("aria-pressed", "true");
+  expect(service.asked.some(url => url.includes("/stats/utility") && url.includes("side=attacker"))).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Attack" }));
+  const place = await screen.findByRole("button", { name: /^Place unknown/ });
+  expect(place).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Attack" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("region", { name: "Utility map" }).querySelector(".utility-mark")).toBeNull();
 });
 
 it("hides Ask while picking, so the side panel under it can be picked, and brings it back as it was", async () => {
@@ -1337,23 +1377,23 @@ it("takes the Utility panel's choice and its places whole, and opens the Utility
 
   clickPart(players);
   let dialog = await waitFor(note);
-  expect(within(dialog).getByText("Utility - Cy's abilities")).toBeVisible();
+  expect(within(dialog).getByText("Utility - Cy's abilities on defense")).toBeVisible();
   // The picture is the panel's own choice, drawn again from the ability uses.
   expect(await within(dialog).findByRole("button", { name: "Cy, Omen" })).toHaveAttribute("aria-pressed", "true");
   const utility = {
-    side: null, part: null, team_id: "b", player_id: "cy", agent: "Omen", ability_id: "dark-cover", place: null,
+    side: "defender", part: null, team_id: "b", player_id: "cy", agent: "Omen", ability_id: "dark-cover", place: null,
   };
   expect((await saveNote(user, service, 1)).view).toEqual({ kind: "utility_choice", utility, moment: moment12 });
 
   await user.click(camera());
   clickPart(places);
   dialog = await waitFor(note);
-  expect(within(dialog).getByText("Utility - Cy's Dark Cover, by place")).toBeVisible();
+  expect(within(dialog).getByText("Utility - Cy's Dark Cover on defense, by place")).toBeVisible();
   expect(await within(dialog).findByRole("button", { name: /^A Site: / })).toBeInTheDocument();
   expect((await saveNote(user, service, 2)).view).toEqual({ kind: "utility_places", utility, moment: moment12 });
 
   await user.click(screen.getByRole("tab", { name: "Replay" }));
-  await openFromEvaluation(user, "Utility - Cy's Dark Cover, by place");
+  await openFromEvaluation(user, "Utility - Cy's Dark Cover on defense, by place");
   expect(screen.getByRole("tab", { name: "Utility" })).toHaveAttribute("aria-selected", "true");
   expect(await screen.findByRole("button", { name: "Cy, Omen" })).toHaveAttribute("aria-pressed", "true");
 });

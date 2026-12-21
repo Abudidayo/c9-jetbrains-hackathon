@@ -10,6 +10,8 @@ export interface AbilityChoice {
 export interface UtilityView {
   teamId: string | undefined;
   players: UtilityPlayer[];
+  /** The side filter excluded rounds of this team, so an empty count cannot prove no rounds were played. */
+  sideUnknown: boolean;
   player: UtilityPlayer | undefined;
   abilities: AbilityChoice[];
   ability: AbilityChoice | undefined;
@@ -35,6 +37,9 @@ export function utilityView(stats: UtilityStats,
   state: Pick<UtilityState, "teamId" | "player" | "abilityId" | "keptPlace" | "pointedPlace">,
   firstTeamId: string | undefined): UtilityView {
   const teamId = state.teamId ?? firstTeamId;
+  const sideUnknown = Boolean(stats.filters.side && stats.excluded_rounds.some(
+    (round) => round.reason === "no_side" && round.team_id === teamId,
+  ));
   const players = stats.players.filter((player) => player.team_id === teamId);
   const rowsOf = (player: UtilityPlayer) => stats.abilities.filter((row) => rowOf(row, player));
   // First choice: the first player who used anything, so the map opens on something to see. A choice is kept across
@@ -62,6 +67,6 @@ export function utilityView(stats: UtilityStats,
   const keptPlace = present(state.keptPlace);
   const activePlace = present(state.pointedPlace) ?? keptPlace;
   return {
-    teamId, players, player, playerNotFound, abilityNotFound, abilities, ability, withoutRecord, keptPlace, activePlace,
+    teamId, players, sideUnknown, player, playerNotFound, abilityNotFound, abilities, ability, withoutRecord, keptPlace, activePlace,
   };
 }

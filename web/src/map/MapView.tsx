@@ -6,6 +6,8 @@ import { areaLabels, nameplate, playerMarkers, PORTRAIT_SIZE } from "./layout";
 import { mainAreas } from "./callouts";
 import { readFloor, travelCone } from "./floor";
 import type { Floor } from "./floor";
+import { keyList, keySamples } from "./keySamples";
+import { MapKeyItems, type MapKeyEntry } from "./MapKey";
 import { slideMarkers } from "./glide";
 import type { SlideState } from "./glide";
 import { agentPortraitUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
@@ -86,6 +88,8 @@ export type MapViewProps = {
    *  keeps only what is missing. The live replay puts them in the Appearance menu's Map key (no element while it is
    *  closed), so the map gets the room. */
   keySlot?: MapKeySlot;
+  /** With a `keySlot`, the caller's own entries in its key, before the map's own. */
+  keyEntries?: readonly MapKeyEntry[];
   /** What else the caller could not draw for want of a position, listed with the players who have none. */
   missing?: string[];
 } & (
@@ -149,6 +153,13 @@ function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broke
   );
 }
 
+/** Both the moving mark and the map key use the same visibility threshold. */
+function coneOpacity(player: Player, motion: PlayerMotion | undefined) {
+  if (!motion || motion.uncertain || motion.heading === null || player.alive !== true || !player.position) return 0;
+  const opacity = CONE_OPACITY * Math.min(1, motion.speed / CONE_FULL_SPEED);
+  return opacity > .005 ? opacity : 0;
+}
+
 /** Smooth: a travel cone while they move. Recorded spots: a fading trail of their last
  *  few places. Routes: their way this round, and a ring that grows while their last recorded place gets older. */
 function PlayerMovement({ movement, motion, player, team, x, y, size, view, floor }: {
@@ -157,9 +168,8 @@ function PlayerMovement({ movement, motion, player, team, x, y, size, view, floo
 }) {
   const colour = `var(--color-team-${team})`;
   if (movement === "smooth") {
-    if (!floor || motion.uncertain || motion.heading === null || player.alive !== true || !player.position) return null;
-    const cone = CONE_OPACITY * Math.min(1, motion.speed / CONE_FULL_SPEED);
-    if (cone <= .005) return null;
+    const cone = coneOpacity(player, motion);
+    if (!floor || !cone || motion.heading === null || !player.position) return null;
     const angle = boardAngle(view.project, player.position, motion.heading);
     return <polygon className="map-motion" fill={colour} aria-hidden="true"
       points={travelCone({ x, y }, angle, floor, view.rotation)} opacity={cone} />;
@@ -246,7 +256,8 @@ function MotionTip({ movement, player, motion }: { movement: Movement; player: P
 }
 
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, showPlayers = true,
-  glide = false, underlay, belowPlayers, children, notices, explanations: drawn = [], region, keySlot, missing: notDrawn = [] }: MapViewProps) {
+  glide = false, underlay, belowPlayers, children, notices, explanations: drawn = [], region, keySlot,
+  keyEntries = [], missing: notDrawn = [] }: MapViewProps) {
   const { icons, iconBackground, nameplates, areaNames, viewFrom, travelCones, movement: chosen } =
     useContext(AppearanceContext);
   const size = PORTRAIT_SIZE * iconScale[icons];
@@ -371,8 +382,27 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   ]);
   const ownNotes = present([estimated, ...missingNotes, spikeNote]);
   // With a slot for the key, the line above the map keeps only what is missing, so a player who is not drawn is still
-  // explained there. The key, what is estimated, how the map draws things and the spike's state go to the slot.
-  const keyNotes = keySlot ? present([notices, ...drawn, estimated, ...howDrawn, spikeNote]) : [];
+  // explained there. The key is a short list of drawn marks, with the way the map moves its players and the spike's
+  // state; each says in a few words what a mark means, and its hover title says the rest.
+  const playersShown = showPlayers && players.length > 0;
+  const spikeKey = carrier?.position ? `${playerName(carrier.name)} has the spike` : spikeLabel;
+  const ownKey = !keySlot ? [] : keyList([
+    playersShown && movement === "smooth" && { id: "estimated", sample: keySamples.estimated, label: "Estimated movement",
+      title: movementNotices.smooth },
+    playersShown && movement === "recorded" && { id: "recorded", sample: keySamples.lastSpot, label: "Last recorded spot",
+      title: movementNotices.recorded },
+    playersShown && movement === "routes" && { id: "routes", sample: keySamples.ring, label: "Older spot, bigger ring",
+      title: movementNotices.routes },
+    shown.some(({ player }) => facingOf(player)) && { id: "facing", sample: keySamples.movingThisWay, label: "Moving this way",
+      title: "The way the player is moving, not where they look" },
+    Boolean(floor) && shown.some(({ player }) => coneOpacity(player, motion?.get(player.player_id)))
+      && { id: "travel", sample: keySamples.travel, label: "Way of travel",
+      title: "Cones show the way of travel, not aim" },
+    showPlayers && spikeKey !== undefined && { id: "spike", label: spikeKey,
+      sample: <g color={spike.kind === "planted" ? "var(--color-sample)" : "var(--color-ink)"}>
+        <SpikeGlyph planted={spike.kind === "planted"} />
+      </g> },
+  ]);
 
   return (
     <figure className="map-view" aria-label={`${map.name} round map`} data-icon-background={iconBackground}
@@ -439,7 +469,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
             {explanations.length > 0 && <MapNotes>{explanations}</MapNotes>}
           </> : [...ownNotes, ...explanations].map((note, index) => <span key={index}>{note}</span>)}
       </figcaption>
-      {keySlot?.element && createPortal(keyNotes.map((note, index) => <li key={index}>{note}</li>), keySlot.element)}
+      {keySlot?.element && createPortal(<MapKeyItems entries={[...keyEntries, ...ownKey]} />, keySlot.element)}
     </figure>
   );
 }
