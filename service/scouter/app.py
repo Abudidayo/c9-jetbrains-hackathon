@@ -4,13 +4,13 @@ from contextlib import asynccontextmanager, contextmanager, nullcontext
 from dataclasses import replace
 from functools import cache, lru_cache
 from pathlib import Path
-from threading import Lock
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import AfterValidator, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .ask_turns import AskTurns, JudgeTurns
 from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, Entry, sample_catalog
@@ -20,6 +20,7 @@ from .feed import read_game
 from .harness.answer import Answer, answer_question
 from .harness.local_model import LocalModel
 from .harness.model import HeldModel, ModelUnavailable, QuestionModel
+from .harness.openai_model import OpenAIModel
 from .harness.prompt import Asked
 from .harness.source import CatalogGameSource
 from .heatmap import LAYERS, HeatQuery, MapMismatch, collect_heat_evidence, count_heat, shared_map, unknown_filter
@@ -122,8 +123,11 @@ def create_app(
     auth0: Auth0 | None = None,
     model: QuestionModel | None = None,
 ) -> FastAPI:
+    # The coach's own service only ever uses the model on this machine, whatever the settings hold. OpenAI's model is
+    # for the hosted sample site, which reads nothing but the invented sample (DECISIONS D-059).
+    ask_turns = JudgeTurns.from_environment() if hosted else AskTurns()
     local_model = LocalModel() if model is None and not hosted else None
-    question_model = local_model if local_model is not None else model
+    question_model = model or (OpenAIModel() if hosted else local_model)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -144,14 +148,18 @@ def create_app(
             503: {"model": ErrorResponse, "description": "Service unavailable"},
         },
     )
-    # The hosted sample site reads only the invented sample and keeps no coach work, so it has no sign-in
-    # (DECISIONS D-030). Sign-in is installed before TrustedHost so the host check stays outermost.
+    # The hosted sample site reads only the invented sample and keeps no coach work, so it opens without sign-in
+    # (DECISIONS D-030). Only asking little homie there needs one. Sign-in is installed before TrustedHost so the host
+    # check stays outermost.
+    render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME") if hosted else None
     store = None
-    if not hosted:
+    if hosted and ask_turns is not None:
+        install_auth(app, auth0 or Auth0.from_environment(), None, secure=bool(render_host))
+    elif not hosted:
         store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
         install_auth(app, auth0 or Auth0.from_environment(), store)
     allowed_hosts = ["127.0.0.1", "localhost"]
-    if hosted and (render_host := os.environ.get("RENDER_EXTERNAL_HOSTNAME")):
+    if render_host:
         allowed_hosts.append(render_host)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
 
@@ -171,18 +179,25 @@ def create_app(
             return hosted_catalog()
         return library.catalog(refresh=refresh)
 
-    if not hosted and question_model is not None:
-        question_slot = Lock()
+    if ask_turns is not None:
+        judge_errors = {
+            401: {"model": ErrorResponse, "description": SIGN_IN_REQUIRED},
+            403: {"model": ErrorResponse},
+            429: {"model": ErrorResponse},
+        }
 
         @app.post(
             "/games/{game_id}/ask",
             operation_id="askLittleHomie",
-            responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+            responses={
+                **(judge_errors if hosted else {}),
+                404: {"model": ErrorResponse},
+                409: {"model": ErrorResponse},
+            },
         )
-        def ask_little_homie(game_id: str, request: AskRequest) -> Answer:
-            if not question_slot.acquire(blocking=False):
-                raise HTTPException(409, "Little homie is still answering the last question.")
-            try:
+        def ask_little_homie(game_id: str, request: AskRequest, http_request: Request) -> Answer:
+            email = http_request.state.coach.email
+            with ask_turns.turn(email):
                 with read_lock:
                     listing = get_catalog(refresh=True)
                     entry = listing.entries.get(game_id)
@@ -193,13 +208,13 @@ def create_app(
                 # The harness reads the game itself and tells the coach when it can't, even mid-question.
                 source = CatalogGameSource(listing)
                 asked = Asked(question=request.question, highlighted=request.highlighted, view=request.view)
-                with HeldModel(question_model) as model:
-                    return answer_question(asked, model, source, game_id, request.team_id, clock=model.clock)
-            except ModelUnavailable as error:
-                logger.exception("Little homie's model could not answer.")
-                raise HTTPException(503, str(error)) from None
-            finally:
-                question_slot.release()
+                ask_turns.count(email)
+                try:
+                    with HeldModel(question_model) as model:
+                        return answer_question(asked, model, source, game_id, request.team_id, clock=model.clock)
+                except ModelUnavailable as error:
+                    logger.exception("Little homie's model could not answer.")
+                    raise HTTPException(503, str(error)) from None
 
     def read_entry(entry: Entry):
         # The replay cache is keyed by each copy's file versions, so a replaced added game is read again.

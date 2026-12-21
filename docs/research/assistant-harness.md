@@ -381,13 +381,14 @@ On Jessica's 24 GB MacBook Pro, Example 1 on the invented sample was answered an
 it runs.
 The time on Abdullah's 36 GB Mac, the target, is still to be written down: `service/time_little_homie.py` measures it.
 
-**Online version (Abudi, 2026-12-04):** behind a login, and each user adds their own Claude, ChatGPT or Gemini
-API key. We host no model and pay for none. The harness talks to whichever provider the key belongs to.
+**Online version (D-059, 2026-12-21):** the hosted sample site lets judges ask little homie with the team's own OpenAI
+key, behind logins we give them. It replaces the idea of 2026-12-04 that each user adds their own Claude, ChatGPT or
+Gemini key. The service reads only the invented sample there, and the laptop version never uses a hosted model.
 
 What this does and does not solve:
 
-- It solves cost and hosting.
-- It is fine for games a user uploads themselves and for invented sample games.
+- Judges need no key and no setup. We pay for the questions, within the limits in D-059.
+- It is fine for the invented sample games.
 - GRID data is a grey area. The organisers' licence, section 4(c), allows AI tools and services on the data "while
   building your Project", only for the project, with training and retention switched off. Whether that covers the
   running app sending lookup results to a hosted model is unclear. Our own rule 4 is stricter and forbids it.
@@ -396,8 +397,7 @@ What this does and does not solve:
 So, until the organisers answer: no GRID games in the online version. GRID games stay in the laptop
 version with the local model.
 
-Keys: stored only in the user's browser or encrypted per account, never logged, never sent anywhere but the chosen
-provider.
+The key is a secret on the server only. It is never logged, never shown and sent only to OpenAI.
 
 ## 10. On screen: the character, the ask panel and the answer
 
@@ -523,8 +523,8 @@ Not looked at: Sentinels on other maps                          [Include - weake
 - The old PRD, archived on 7 Dec (#19), ruled out automated counter-strategy advice and a generic chatbot. PRODUCT.md
   now has little homie, with options instead of predictions (D-023). Agree that this settles "the assistant vs the
   PRD".
-- Ask the organisers whether the online version may send small lookup results from GRID games to a hosted model with
-  a user's own key, with training and retention off.
+- Ask the organisers whether the online version may send small lookup results from GRID games to a hosted model, with
+  training and retention off.
 - How much memory the laptop has, which decides the model size.
 - The number of rounds under which an answer says it is only a few rounds, and where a small sample starts. The
   examples use 4 and 10.

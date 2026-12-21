@@ -1,5 +1,6 @@
 """Local sessions and the default-deny gate for HTTP routes."""
 
+import re
 import secrets
 import time
 from hashlib import sha256
@@ -22,6 +23,8 @@ LIFETIME = 30 * 24 * 60 * 60
 SIGN_IN_REQUIRED = "Sign in to use Team Scouter."
 RESET_NOTICE = "If there is an account for this email, we sent a link to reset the password."
 PUBLIC_POSTS = {"/auth/sign-in", "/auth/create-account", "/auth/forgot-password"}
+# All that needs a session on the hosted sample site.
+HOSTED_PROTECTED = re.compile(r"/auth/session|/auth/sign-out|/games/[^/]+/ask")
 
 
 class EmailInput(BaseModel):
@@ -55,12 +58,25 @@ class Sessions:
     # One local service process. Share its read-modify-write lock across app instances.
     lock = Lock()
 
-    def __init__(self, store: CoachStore):
+    def __init__(self, store: CoachStore | None, *, secure: bool = False):
+        """Without a store, sessions are kept in memory and end when the service stops."""
         self.store = store
-        self.path = store.root / "sessions.json"
+        self.secure = secure
+        self._in_memory = SessionFile({})
+
+    def _read(self) -> SessionFile | None:
+        return (
+            self._in_memory if self.store is None else self.store.read(self.store.root / "sessions.json", SessionFile)
+        )
+
+    def _save(self, sessions: SessionFile):
+        if self.store is None:
+            self._in_memory = sessions
+        else:
+            self.store.save(self.store.root / "sessions.json", sessions)
 
     def _active(self):
-        saved = self.store.read(self.path, SessionFile)
+        saved = self._read()
         entries = saved.root if saved else {}
         now = time.time()
         active = {key: value for key, value in entries.items() if value.expires_at > now}
@@ -73,8 +89,10 @@ class Sessions:
             sessions.root[sha256(token.encode()).hexdigest()] = Session(
                 **coach.model_dump(), expires_at=time.time() + LIFETIME
             )
-            self.store.save(self.path, sessions)
-        response.set_cookie(COOKIE, token, max_age=LIFETIME, httponly=True, samesite="strict", path="/")
+            self._save(sessions)
+        response.set_cookie(
+            COOKIE, token, max_age=LIFETIME, httponly=True, samesite="strict", path="/", secure=self.secure
+        )
 
     def lookup(self, token: str | None, *, remove=False) -> Session | None:
         if not token:
@@ -84,17 +102,22 @@ class Sessions:
             sessions, expired = self._active()
             found = sessions.root.pop(key, None) if remove else sessions.root.get(key)
             if expired or (remove and found):
-                self.store.save(self.path, sessions)
+                self._save(sessions)
             return found
 
 
-def install_auth(app: FastAPI, provider: Auth0, store: CoachStore):
-    sessions = Sessions(store)
+def install_auth(app: FastAPI, provider: Auth0, store: CoachStore | None, *, secure: bool = False):
+    """Sign-in for the coach's own service, where every route needs it. Without a store it is the hosted sample
+    site's (DECISIONS D-059): only asking little homie needs a session, sessions are kept in memory, and no account can
+    be created."""
+    hosted = store is None
+    sessions = Sessions(store, secure=secure)
     router = APIRouter(prefix="/auth", tags=["Sign in"])
 
     @app.middleware("http")
     async def require_session(request: Request, call_next):
-        if request.method == "POST" and request.scope["path"] in PUBLIC_POSTS:
+        path = request.scope["path"]
+        if request.method == "POST" and path in PUBLIC_POSTS or hosted and not HOSTED_PROTECTED.fullmatch(path):
             return await call_next(request)
         # The public session check needs the same local lookup and 401 as a protected route.
         try:
@@ -126,31 +149,37 @@ def install_auth(app: FastAPI, provider: Auth0, store: CoachStore):
         return JSONResponse({"detail": detail}, status_code=422)
 
     errors = {422: {"model": ErrorResponse}, 429: {"model": ErrorResponse}}
+    # The hosted app has no 401 of its own on every route, as the coach's has.
+    signed_out = {401: {"model": ErrorResponse, "description": SIGN_IN_REQUIRED}} if hosted else {}
 
-    @router.post("/sign-in", operation_id="signIn", responses=errors)
+    @router.post("/sign-in", operation_id="signIn", responses={**signed_out, **errors})
     def sign_in(details: SignIn, response: Response) -> Coach:
         coach = provider.sign_in(details.email, details.password)
         sessions.start(coach, response)
         response.headers["Cache-Control"] = "no-store"
         return coach
 
-    @router.post("/create-account", operation_id="createAccount", responses={**errors, 400: {"model": ErrorResponse}})
-    def create_account(details: CreateAccount, response: Response) -> Coach:
-        provider.create_account(details.email, details.password, details.team)
-        return sign_in(details, response)
+    if not hosted:
 
-    @router.post("/forgot-password", operation_id="forgotPassword", responses=errors)
-    def forgot_password(details: EmailInput) -> Notice:
-        provider.forgot_password(details.email)
-        return Notice(message=RESET_NOTICE)
+        @router.post(
+            "/create-account", operation_id="createAccount", responses={**errors, 400: {"model": ErrorResponse}}
+        )
+        def create_account(details: CreateAccount, response: Response) -> Coach:
+            provider.create_account(details.email, details.password, details.team)
+            return sign_in(details, response)
 
-    @router.get("/session", operation_id="getSession")
+        @router.post("/forgot-password", operation_id="forgotPassword", responses=errors)
+        def forgot_password(details: EmailInput) -> Notice:
+            provider.forgot_password(details.email)
+            return Notice(message=RESET_NOTICE)
+
+    @router.get("/session", operation_id="getSession", responses=signed_out)
     def current_session(request: Request) -> Coach:
         return request.state.coach
 
-    @router.post("/sign-out", operation_id="signOut", status_code=204)
+    @router.post("/sign-out", operation_id="signOut", status_code=204, responses=signed_out)
     def sign_out(request: Request, response: Response) -> None:
         sessions.lookup(request.cookies.get(COOKIE), remove=True)
-        response.delete_cookie(COOKIE, path="/", httponly=True, samesite="strict")
+        response.delete_cookie(COOKIE, path="/", httponly=True, samesite="strict", secure=secure)
 
     app.include_router(router)
