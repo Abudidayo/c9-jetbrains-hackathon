@@ -761,10 +761,13 @@ claim includes the checked text, what it was counted over and the rounds to open
 options, notes or a question to ask instead.
 
 The model runs on this machine only. The route is unavailable on the hosted sample site. The service answers
-one question at a time. The first question after the model stops while idle waits for it to load.
+one question at a time. The model starts only when a question needs it: an answer that plain code gives on its own,
+such as for a question the match data can't answer, never waits for it. The first question that needs the model after
+it stopped for being idle waits for it to load, and the load does not count toward the question's time.
 
-Errors carry a plain `detail` sentence. An unknown game or team returns 404. A question that arrives while
-another is in progress returns 409 immediately. If the model cannot start or stops during a question, the
+A body that doesn't fit, such as an empty question or one over 500 characters, returns 422 with a list of field
+errors. The other errors carry a plain `detail` sentence. An unknown game or team returns 404. A question that arrives
+while another is in progress returns 409 immediately. If the model cannot start or stops during a question, the
 service returns 503 with the reason. A match file that can't be read is not an error: the counts leave out what
 couldn't be read and say so, and an open game that can't be read at all gets `no_answer` with "I couldn't read the
 open game."

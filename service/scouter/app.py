@@ -19,7 +19,7 @@ from .economy import economy
 from .feed import read_game
 from .harness.answer import Answer, answer_question
 from .harness.local_model import LocalModel
-from .harness.model import ModelUnavailable, QuestionModel
+from .harness.model import HeldModel, ModelUnavailable, QuestionModel
 from .harness.prompt import Asked
 from .harness.source import CatalogGameSource
 from .heatmap import LAYERS, HeatQuery, MapMismatch, collect_heat_evidence, count_heat, shared_map, unknown_filter
@@ -193,8 +193,8 @@ def create_app(
                 # The harness reads the game itself and tells the coach when it can't, even mid-question.
                 source = CatalogGameSource(listing)
                 asked = Asked(question=request.question, highlighted=request.highlighted, view=request.view)
-                with question_model.in_use():
-                    return answer_question(asked, question_model, source, game_id, request.team_id)
+                with HeldModel(question_model) as model:
+                    return answer_question(asked, model, source, game_id, request.team_id, clock=model.clock)
             except ModelUnavailable as error:
                 logger.exception("Little homie's model could not answer.")
                 raise HTTPException(503, str(error)) from None

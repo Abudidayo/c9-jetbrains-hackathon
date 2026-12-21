@@ -15,12 +15,13 @@ from test_library import ADDED, copy_local_game, start
 from scouter.app import create_app
 from scouter.catalog import SAMPLE
 from scouter.harness.answer import UNREADABLE
-from scouter.harness.model import ModelUnavailable
+from scouter.harness.model import HeldModel, ModelReply, ModelUnavailable
 from scouter.library import FILE_MISSING
 
 GAME = "showmatch.1.ascent"
 ROUTE = f"/games/{GAME}/ask"
-CASE = next(case for case in json.loads((SAMPLE / "questions.json").read_text()) if case["id"] == "example-1")
+CASES = {case["id"]: case for case in json.loads((SAMPLE / "questions.json").read_text())}
+CASE = CASES["example-1"]
 BODY = {key: CASE[key] for key in ("question", "highlighted", "view")} | {"team_id": "blue"}
 GIVE_UP = call("write_answer", cannot_answer=True)
 
@@ -161,7 +162,7 @@ def test_owned_model_is_stopped_on_app_shutdown(monkeypatch, tmp_path):
 
 
 def test_open_game_that_cannot_be_read_gets_an_answer_saying_so(client_for, tmp_path):
-    model = RouteModel()
+    model = RouteModel(start_error=ModelUnavailable("Little homie's model isn't installed on this computer."))
     client = client_for(model)
     assert start(client, copy_local_game(tmp_path / "chosen"))["status"] == "done"
     next((tmp_path / "added-games").glob("*/val/feed.json")).unlink()
@@ -171,4 +172,41 @@ def test_open_game_that_cannot_be_read_gets_an_answer_saying_so(client_for, tmp_
     assert response.status_code == 200
     assert response.json()["status"] == "no_answer"
     assert response.json()["message"] == UNREADABLE
-    assert model.turns == []
+    assert model.entries == 0
+
+
+@pytest.mark.parametrize("case_id", ["no-landings", "no-comms", "why-we-lost"])
+def test_answers_from_plain_code_never_start_the_model(client_for, case_id):
+    case = CASES[case_id]
+    model = RouteModel(start_error=ModelUnavailable("Little homie's model isn't installed on this computer."))
+    body = {key: case[key] for key in ("question", "highlighted", "view") if key in case} | {"team_id": "blue"}
+    response = client_for(model).post(ROUTE, json=body)
+
+    assert response.status_code == 200
+    assert response.json()["status"] == case["expected_answer"]["status"]
+    assert model.entries == 0
+
+
+def test_question_clock_stops_while_the_model_loads():
+    now = [100.0]
+    held = []
+
+    class SlowStart:
+        @contextmanager
+        def in_use(self):
+            now[0] += 30  # Loading the model.
+            held.append(True)
+            yield
+            held.append(False)
+
+        def reply(self, messages, tools, *, seconds):
+            now[0] += 2
+            return ModelReply(None, [])
+
+    with HeldModel(SlowStart(), clock=lambda: now[0]) as model:
+        assert model.clock() == 100.0
+        model.reply([], [], seconds=60)
+        assert model.clock() == 102.0
+        model.reply([], [], seconds=58)
+        assert (model.clock(), held) == (104.0, [True])
+    assert held == [True, False]
