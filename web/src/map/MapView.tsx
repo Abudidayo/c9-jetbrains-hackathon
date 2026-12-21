@@ -86,6 +86,8 @@ export type MapViewProps = {
    *  keeps only what is missing. The live replay puts them in the Appearance menu's Map key (no element while it is
    *  closed), so the map gets the room. */
   keySlot?: MapKeySlot;
+  /** What else the caller could not draw for want of a position, listed with the players who have none. */
+  missing?: string[];
 } & (
   | { timeline: Timeline; at: string; frame?: never; hasSamples?: never }
   | { frame: RoundFrame; hasSamples: boolean; timeline?: never; at?: never }
@@ -244,7 +246,7 @@ function MotionTip({ movement, player, motion }: { movement: Movement; player: P
 }
 
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, showPlayers = true,
-  glide = false, underlay, belowPlayers, children, notices, explanations: drawn = [], region, keySlot }: MapViewProps) {
+  glide = false, underlay, belowPlayers, children, notices, explanations: drawn = [], region, keySlot, missing: notDrawn = [] }: MapViewProps) {
   const { icons, iconBackground, nameplates, areaNames, viewFrom, travelCones, movement: chosen } =
     useContext(AppearanceContext);
   const size = PORTRAIT_SIZE * iconScale[icons];
@@ -365,6 +367,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
     showPlayers && players.length === 0 && ((hasSamples ?? Boolean(timeline?.players?.length))
       ? "No player positions yet." : "No player positions for this round."),
     showPlayers && missing.length > 0 && `No position for ${missing.join(", ")}`,
+    ...notDrawn,
   ]);
   const ownNotes = present([estimated, ...missingNotes, spikeNote]);
   // With a slot for the key, the line above the map keeps only what is missing, so a player who is not drawn is still

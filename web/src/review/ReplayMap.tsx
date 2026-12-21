@@ -9,6 +9,8 @@ import type { RoundFrame, Timeline } from "../map/frame";
 import { isPlacedAway, isToxicScreen, screenDeploys } from "../map/abilities";
 import { RecentCasts } from "./RecentCasts";
 import { KillLines } from "./KillLines";
+import { TurretMarks } from "./turret/TurretMarks";
+import { TURRET_NOTE, turretPlacements, turretsAt } from "./turret/turrets";
 
 type Team = components["schemas"]["Team"];
 type Cast = components["schemas"]["Cast"];
@@ -62,6 +64,12 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
       afar: drawn.some(cast => isPlacedAway(cast.ability_id)),
     };
   }, [data]);
+  // Killjoy's Turrets stay where she stood until her next one or the round's end (D-050).
+  const turrets = useMemo(() => data && blueTeamId && hasStart ? turretPlacements(data, blueTeamId, round?.ended_at) : [],
+    [data, blueTeamId, hasStart, round?.ended_at]);
+  const now = start + Math.round(seconds * 1_000_000);
+  const turretsMissing = turretsAt(turrets, now).filter(turret => !turret.cast.cast_position)
+    .map(turret => `No position for ${turret.name}'s Turret`);
   const key = [
     `Teal: ${teamName(game.teams.find(team => team.id === blueTeamId))}. `
       + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}.`,
@@ -73,17 +81,21 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     casts.aimed && "Green arrows estimate the way a Toxic Screen was cast, not how far it reached.",
     casts.afar && "Dashed tags: utility placed away from the player, from afar or at a spot they aimed at, such as "
       + "Astra's stars, Brimstone's smokes or a Trapwire. Where it was placed is not in the data.",
+    turrets.some(turret => turret.cast.cast_position) && TURRET_NOTE,
   ].filter((note): note is string => Boolean(note));
   return (
     <div className="review-map-content">
       {map && <MapView mapName={game.map} frame={shown} hasSamples={Boolean(data?.players?.length)}
         coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide} region={region}
         notices={showPlayers && !keySlot && <span className="review-map-key">{key.join(" ")}</span>}
-        explanations={showPlayers ? keySlot ? [...key, ...explanations] : explanations : undefined} keySlot={keySlot}
-        belowPlayers={(view, icons) => showPlayers && data && frameAt && blueTeamId && (
-          <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
-            view={view} icons={icons} />
-        )}>
+        explanations={showPlayers && keySlot ? [...key, ...explanations] : explanations} keySlot={keySlot}
+        missing={turretsMissing}
+        belowPlayers={(view, icons) => <>
+          {turrets.length > 0 && <TurretMarks placements={turrets} mapName={game.map} now={now} view={view} />}
+          {showPlayers && data && frameAt && blueTeamId &&
+            <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
+              view={view} icons={icons} />}
+        </>}>
           {view => <>
             {hasStart && blueTeamId && data &&
               <RecentCasts timeline={data} view={view} start={start} seconds={seconds} coachTeamId={blueTeamId} />}
