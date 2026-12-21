@@ -1,5 +1,6 @@
 import type { components } from "../../api/schema";
 import { getMapByName, type BoardBox } from "../../map";
+import type { Floor } from "../../map/floor";
 import type { Side } from "../../map/orientation";
 import { mapProjection } from "../../map/projection";
 import type { Drawing } from "../draw/drawings";
@@ -20,6 +21,7 @@ export interface MapNow {
   viewFrom: Side;
   /** Board units to one pixel of the map on screen, the size the drawings' labels are drawn at. */
   unit: number;
+  floor: Floor | null;
   drawings: Drawing[];
   shows:
     | { kind: "replay_map"; round_number: number; seconds: number }
@@ -224,7 +226,7 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
       const projection = mapProjection(info, map.viewFrom);
       const box = target.box;
       const region = box ? regionOf(box, projection) : null;
-      const drawings = drawingsIn(map.drawings, box, projection, map.unit);
+      const drawings = drawingsIn(map.drawings, box, projection, map.unit, map.floor);
       const place = mapPlace(map, box);
       const shows = map.shows;
       const base = { region, drawings };

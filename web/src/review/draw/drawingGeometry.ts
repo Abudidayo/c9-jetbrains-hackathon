@@ -1,3 +1,5 @@
+import { sightPolygon, type Floor } from "../../map/floor";
+import type { Rotation } from "../../map/orientation";
 import { MAP_SIZE } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
 import { isLabel, sizes } from "./drawings";
@@ -58,6 +60,58 @@ const markerGap = 7;
 
 export function markerCentre(point: GamePoint, unit: number) {
   return inset(point, markerRadius * unit);
+}
+
+// A Vision marker is a cone of sight from its icon (DECISIONS D-053). Size picks how wide it is, as narrow, medium and
+// wide cones are separate tools on other planners; Thick is VALORANT's unzoomed view. It reaches to the first wall.
+export const visionWidths: Record<Drawing["size"], number> = { Thin: 30, Medium: 60, Thick: 103 };
+// How far a cone reaches when the map picture can't be read to find its walls, in map units.
+export const visionReachWithoutWalls = 320;
+// The aim handle sits this many screen pixels from the icon's centre, along the cone.
+export const visionHandleDistance = 48;
+export const visionHandleRadius = 7;
+
+/** The way a Vision marker looks, in radians on the board. A marker saved without an aim looks straight up the screen. */
+export function visionAngle([from, to]: GamePoint[]) {
+  // The displayed icon can shift inward after a resize. Its saved direction never changes with that inset.
+  return to && distance(from, to) > 0 ? Math.atan2(to.y - from.y, to.x - from.x) : -Math.PI / 2;
+}
+
+/** Keep the saved aim relative to the saved origin, independent of where the handle fits on screen. */
+export function visionAimAt(from: GamePoint, angle: number, unit: number) {
+  const reach = visionHandleDistance * unit;
+  return { x: from.x + Math.cos(angle) * reach, y: from.y + Math.sin(angle) * reach };
+}
+
+/** Keep the whole handle reachable. If its usual position would cover the icon, shift it along the edge. */
+export function visionHandleAt(from: GamePoint, angle: number, unit: number) {
+  const centre = markerCentre(from, unit);
+  const edge = (visionHandleRadius + 4) * unit;
+  const handle = inset(visionAimAt(centre, angle, unit), edge);
+  if (distance(centre, handle) < markerRadius * unit + edge) {
+    const axis = Math.abs(Math.sin(angle)) > Math.abs(Math.cos(angle)) ? "x" : "y";
+    handle[axis] = centre[axis] + (centre[axis] < MAP_SIZE / 2 ? 1 : -1) * visionHandleDistance * unit;
+  }
+  return inset(handle, edge);
+}
+
+/** Drag the original aim point by the pointer delta, even when the visible handle was moved
+ * sideways to fit. Release that offset only as the pointer moves farther out from the icon.
+ * Moving across the icon must not undo the turn by pulling the aim back to the displaced handle. */
+export function visionDragAngle(centre: GamePoint, angle: number, start: GamePoint, next: GamePoint, unit: number) {
+  const aim = visionAimAt(centre, angle, unit);
+  const outward = Math.max(0, distance(centre, next) - distance(centre, start));
+  const remaining = Math.max(0, 1 - outward / (visionHandleDistance * unit));
+  const dx = next.x - centre.x + (aim.x - start.x) * remaining;
+  const dy = next.y - centre.y + (aim.y - start.y) * remaining;
+  return Math.hypot(dx, dy) < 1e-6 ? angle : Math.atan2(dy, dx);
+}
+
+/** The same wall-clipped sight lines for the live board and a snapshot's crop. */
+export function visionPolygon(origin: GamePoint, angle: number, size: Drawing["size"], floor: Floor | null, rotation: Rotation) {
+  const width = visionWidths[size];
+  return sightPolygon({ origin, angle, width, floor, rotation, rays: Math.ceil(width / 1.5),
+    reach: floor ? Infinity : visionReachWithoutWalls });
 }
 
 function drawingFontSize(drawing: Drawing) {

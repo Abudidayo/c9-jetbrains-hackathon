@@ -119,7 +119,7 @@ function ReplayPicture({ view, game }: { view: Extract<SnapshotView, { kind: "re
       {(box) => (
         <ReplayMap game={game.detail.game} round={round} blueTeamId={game.coachTeamId} region={box}
           frame={frame} frameAt={frameAt} start={start} seconds={seconds} glide={false} request={request}>
-          {(projection) => <StillDrawings drawings={drawings} view={projection} />}
+          {(projection) => <StillDrawings drawings={drawings} view={projection} mapName={game.detail.game.map} />}
         </ReplayMap>
       )}
     </MapFrame>
@@ -165,7 +165,7 @@ function StatsPicture({ view, game }: { view: Extract<SnapshotView, { kind: "sta
       {(box) => (
         <StatsMap game={detail.game} rounds={detail.rounds} coachTeamId={coachTeamId} opponentTeamId={opponentTeamId}
           state={state} round={round} request={request} region={box} readRound={readRound}>
-          {(projection) => <StillDrawings drawings={drawings} view={projection} />}
+          {(projection) => <StillDrawings drawings={drawings} view={projection} mapName={detail.game.map} />}
         </StatsMap>
       )}
     </MapFrame>
@@ -228,7 +228,7 @@ function UtilityPicture({ view, game }: { view: Extract<SnapshotView, { kind: "u
           <>
             <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={state} region={box} still
               watch={() => {}}>
-              {(projection) => <StillDrawings drawings={drawings} view={projection} />}
+              {(projection) => <StillDrawings drawings={drawings} view={projection} mapName={detail.game.map} />}
             </UtilityMap>
             {unplacedNote && noPosition === uses.length && <p className="snapshot-map-note">{unplacedNote}</p>}
           </>
@@ -293,7 +293,7 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
               underlay={(at) => !message && art.image
                 ? <HeatSpots layerKey="snapshot" spots={spots} mask={{ href: art.image.src, rotation: at.rotation }} />
                 : null}>
-              {(at) => <StillDrawings drawings={drawings} view={at} />}
+              {(at) => <StillDrawings drawings={drawings} view={at} mapName={detail.game.map} />}
             </MapView>
             {message && <p className="snapshot-map-note">{message}</p>}
           </>

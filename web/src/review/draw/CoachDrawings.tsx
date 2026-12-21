@@ -1,11 +1,18 @@
-import { useRef, useState } from "react";
-import type { PointerEvent, RefObject } from "react";
+import { useId, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent, RefObject } from "react";
+import { polygonPoints } from "../../map/floor";
+import type { Floor } from "../../map/floor";
+import type { Rotation } from "../../map/orientation";
 import { MAP_SIZE } from "../../map/projection";
 import type { MapProjection } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
+import { useMapFloor } from "../../map/useMapFloor";
 import { useScreenUnit } from "../../map/useScreenUnit";
 import { DrawGlyph } from "./DrawIcon";
-import { distance, inset, keepOnMap, labelBox, markerCentre, markerRadius, outline, pickDistance } from "./drawingGeometry";
+import {
+  distance, inset, keepOnMap, labelBox, markerCentre, markerRadius, outline, pickDistance, visionAimAt, visionAngle,
+  visionDragAngle, visionHandleAt, visionHandleRadius, visionPolygon,
+} from "./drawingGeometry";
 import type { Box } from "./drawingGeometry";
 import { colours, isLabel, isMarker, mergeDrawings, sizes } from "./drawings";
 import type { Drawing, Tool } from "./drawings";
@@ -13,14 +20,40 @@ import type { DrawingEditor } from "./useDrawingEditor";
 
 const onMap = ({ x, y }: GamePoint) => x >= 0 && y >= 0 && x <= MAP_SIZE && y <= MAP_SIZE;
 
-function DrawingMark({ drawing, project, unit, plateRef }: {
+/** A Vision marker's cone of sight, from its icon to the first wall, fading with distance. It takes no pointer. */
+function VisionCone({ points, size, floor, rotation }: {
+  points: GamePoint[]; size: Drawing["size"]; floor: Floor | null; rotation: Rotation;
+}) {
+  const fade = `vision-fade-${useId().replace(/[^\w-]/g, "")}`;
+  // An icon can move inward on a smaller board, but sight lines start at the saved map spot.
+  const { x, y } = points[0];
+  const angle = visionAngle(points);
+  const cone = useMemo(() => polygonPoints(visionPolygon({ x, y }, angle, size, floor, rotation)),
+    [x, y, angle, size, floor, rotation]);
+  if (!cone) return null;
+  return (
+    <>
+      <defs>
+        <radialGradient id={fade} gradientUnits="userSpaceOnUse" cx={x} cy={y} r={MAP_SIZE / 2}>
+          <stop offset="0" stopColor="currentColor" stopOpacity=".45" />
+          <stop offset="1" stopColor="currentColor" stopOpacity=".12" />
+        </radialGradient>
+      </defs>
+      <polygon data-vision-cone points={cone} fill={`url(#${fade})`} pointerEvents="none" />
+    </>
+  );
+}
+
+function DrawingMark({ drawing, project, unit, floor, rotation, plateRef }: {
   drawing: Drawing;
   project: MapProjection["project"];
   unit: number;
+  floor: Floor | null;
+  rotation: Rotation;
   plateRef: (plate: HTMLElement | null) => void;
 }) {
   const points = drawing.points.map(project);
-  const [from, to] = points;
+  const [from] = points;
   const colour = colours[drawing.colour];
   const stroke = { stroke: colour, strokeWidth: sizes[drawing.size], fill: "none" };
   if (isLabel(drawing)) {
@@ -28,10 +61,10 @@ function DrawingMark({ drawing, project, unit, plateRef }: {
     const centre = markerCentre(from, unit);
     return (
       <g data-drawing={drawing.kind} color={colour}>
+        {drawing.kind === "Vision" && <VisionCone points={points} size={drawing.size} floor={floor} rotation={rotation} />}
         {drawing.kind !== "Text" && <g data-marker-icon transform={`translate(${centre.x} ${centre.y}) scale(${unit})`}>
           <circle r={markerRadius} fill="var(--color-canvas)" stroke="currentColor" />
-          <g transform={drawing.kind === "Vision" && to
-            ? `rotate(${Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI + 90})` : undefined}>
+          <g transform={drawing.kind === "Vision" ? `rotate(${visionAngle(points) * 180 / Math.PI + 90})` : undefined}>
             <g transform="translate(-9 -9) scale(.75)"><DrawGlyph name={drawing.kind} /></g>
           </g>
         </g>}
@@ -46,7 +79,7 @@ function DrawingMark({ drawing, project, unit, plateRef }: {
     );
   }
   if (drawing.kind === "Circle") {
-    return <circle data-drawing={drawing.kind} cx={from.x} cy={from.y} r={distance(from, to)} {...stroke} />;
+    return <circle data-drawing={drawing.kind} cx={from.x} cy={from.y} r={distance(from, points[1])} {...stroke} />;
   }
   const path = outline(drawing, points);
   if (path.length === 1) {
@@ -59,13 +92,15 @@ function DrawingMark({ drawing, project, unit, plateRef }: {
 const noPlate = () => {};
 
 /** The coach's drawings as they were, for a snapshot: drawn the same way, with nothing to pick or move. */
-export function StillDrawings({ drawings, view }: { drawings: Drawing[]; view: MapProjection }) {
+export function StillDrawings({ drawings, view, mapName }: { drawings: Drawing[]; view: MapProjection; mapName: string | null }) {
   const anchor = useRef<SVGGElement>(null);
   const unit = useScreenUnit(anchor);
+  const floor = useMapFloor(mapName);
   return (
     <g ref={anchor} className="draw-still" pointerEvents="none">
       {drawings.map(drawing => (
-        <DrawingMark key={drawing.id} drawing={drawing} project={view.project} unit={unit} plateRef={noPlate} />
+        <DrawingMark key={drawing.id} drawing={drawing} project={view.project} unit={unit} floor={floor}
+          rotation={view.rotation} plateRef={noPlate} />
       ))}
     </g>
   );
@@ -79,6 +114,7 @@ type Gesture = {
   tool: Tool;
 } & (
   | { kind: "edit"; index: number; moved: boolean }
+  | { kind: "aim"; index: number }
   | { kind: "erase"; erased: Set<number>; plates: Map<Drawing, Box | undefined> }
   | { kind: "add"; drawing: Drawing }
 );
@@ -86,12 +122,20 @@ type Gesture = {
 type DrawingSurfaceProps = {
   editor: DrawingEditor;
   view: MapProjection;
+  floor: Floor | null;
   surface: RefObject<SVGRectElement | null>;
   /** The erase area a drawing is dragged onto to delete it. */
   eraseArea: RefObject<HTMLElement | null>;
 };
 
-export function CoachDrawings({ editor, view, surface, eraseArea }: DrawingSurfaceProps) {
+const turnKeys: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
+
+/** Degrees clockwise from straight up the screen, as the aim handle says it. */
+function bearing(angle: number) {
+  return Math.round((angle * 180 / Math.PI + 450) % 360) % 360;
+}
+
+export function CoachDrawings({ editor, view, floor, surface, eraseArea }: DrawingSurfaceProps) {
   const { drawings, tool, enabled, colour, size, markerLabel, setCarry } = editor;
   const gesture = useRef<Gesture | null>(null);
   const plates = useRef(new WeakMap<Drawing, HTMLElement>());
@@ -162,6 +206,23 @@ export function CoachDrawings({ editor, view, surface, eraseArea }: DrawingSurfa
     return erased.size ? before.filter((_, index) => !erased.has(index)) : before;
   }
 
+  // The Vision marker whose aim handle is under the point; on a tie, the newest, which is drawn on top.
+  function handleAt(list: Drawing[], point: GamePoint) {
+    for (let index = list.length - 1; index >= 0; index--) {
+      const { kind, points } = list[index];
+      if (kind !== "Vision") continue;
+      const handle = visionHandleAt(project(points[0]), visionAngle(points.map(project)), unit);
+      if (distance(handle, point) <= (visionHandleRadius + 4) * unit) return index;
+    }
+    return -1;
+  }
+
+  // A Vision marker turned to look at `angle` on the board. Only its way matters, so the aim keeps a handle's distance.
+  function aimed(drawing: Drawing, angle: number): Drawing {
+    const [from] = drawing.points;
+    return { ...drawing, points: [from, unproject(visionAimAt(project(from), angle, unit))] };
+  }
+
   // Whether the pointer is over the erase area, which is only on screen while a drawing is carried.
   function overEraseArea({ clientX, clientY }: PointerEvent<SVGGElement>) {
     const area = eraseArea.current?.getBoundingClientRect();
@@ -176,9 +237,10 @@ export function CoachDrawings({ editor, view, surface, eraseArea }: DrawingSurfa
     const base = { pointerId: event.pointerId, before: drawings, start, last: start, tool };
     let next: Gesture;
     if (tool === "Move") {
-      const index = hit(drawings, start);
+      const aim = handleAt(drawings, start);
+      const index = aim >= 0 ? aim : hit(drawings, start);
       if (index < 0) return;
-      next = { ...base, kind: "edit", index, moved: false };
+      next = aim >= 0 ? { ...base, kind: "aim", index } : { ...base, kind: "edit", index, moved: false };
     } else if (tool === "Text") {
       event.preventDefault();
       editor.setTextPoint(point);
@@ -191,10 +253,12 @@ export function CoachDrawings({ editor, view, surface, eraseArea }: DrawingSurfa
       next = erasing;
     } else {
       const style = { id: crypto.randomUUID(), colour, size };
-      const drawing: Drawing = isMarker(tool)
+      let drawing: Drawing = isMarker(tool)
         ? { ...style, kind: tool, points: [unproject(markerCentre(start, unit))], label: markerLabel.trim() || tool }
         // A pen line's width stays on the map too.
         : { ...style, kind: tool, points: tool === "Pen" ? [unproject(inset(start, sizes[size] / 2))] : [point, point] };
+      // A new Vision marker looks straight up the screen until it is aimed.
+      if (drawing.kind === "Vision") drawing = aimed(drawing, -Math.PI / 2);
       next = { ...base, kind: "add", drawing };
       setPreview({ before: drawings, tool, drawings: [...drawings, drawing] });
     }
@@ -216,14 +280,23 @@ export function CoachDrawings({ editor, view, surface, eraseArea }: DrawingSurfa
       active.last = next;
       return remainingDrawings(active);
     }
+    if (active.kind === "aim") {
+      const drawing = active.before[active.index];
+      const points = drawing.points.map(project);
+      const centre = markerCentre(points[0], unit);
+      if (distance(next, active.start) === 0) return active.before;
+      const angle = visionDragAngle(centre, visionAngle(points), active.start, next, unit);
+      return active.before.map((item, index) => index === active.index ? aimed(item, angle) : item);
+    }
     if (active.kind === "edit") {
       if (distance(next, active.start) === 0) return active.before;
-      // Use the visible circle or icon, even when the pointer grabbed its edge or label.
+      // Vision moves from its saved floor position. Its icon can sit farther in after a resize.
+      // Other markers have only an icon and label, so move those from the displayed centre.
       const drawing = active.before[active.index];
       const points = drawing.points.map(project);
       const [from, to] = points;
       const marker = isMarker(drawing.kind);
-      const anchor = marker ? markerCentre(from, unit) : from;
+      const anchor = marker && drawing.kind !== "Vision" ? markerCentre(from, unit) : from;
       const placed = isLabel(drawing) || drawing.kind === "Circle" ? [anchor] : outline(drawing, points);
       // A line's width and round ends reach half its width past its points, so that stays on the map too.
       const edge = marker ? markerRadius * unit : drawing.kind === "Text" ? 0
@@ -251,11 +324,10 @@ export function CoachDrawings({ editor, view, surface, eraseArea }: DrawingSurfa
         active.last = next;
       }
     } else if (drawing.kind === "Vision") {
-      const [from] = drawing.points;
-      const centre = project(from);
+      // Dragging while placing aims the marker the way the drag goes. A short one leaves it looking up.
       const dx = next.x - active.start.x;
       const dy = next.y - active.start.y;
-      active.drawing = { ...drawing, points: dx || dy ? [from, unproject({ x: centre.x + dx, y: centre.y + dy })] : [from] };
+      active.drawing = aimed(drawing, Math.hypot(dx, dy) >= 3 * unit ? Math.atan2(dy, dx) : -Math.PI / 2);
     } else if (!isLabel(drawing) && distance(active.start, next) > 0) {
       const [from, to] = keepOnMap(drawing, [active.start, next]);
       active.drawing = { ...drawing, points: [unproject(from), unproject(to)] };
@@ -308,19 +380,53 @@ export function CoachDrawings({ editor, view, surface, eraseArea }: DrawingSurfa
     editor.commit(result, active.before);
   }
 
+  // From the keyboard, a focused aim handle turns its marker in steps, and Delete takes the marker away.
+  function aimKey(event: KeyboardEvent<SVGGElement>, id: string) {
+    const index = drawings.findIndex(drawing => drawing.id === id);
+    if (index < 0 || gesture.current || event.altKey || event.ctrlKey || event.metaKey) return;
+    const turn = turnKeys[event.key];
+    if (event.key === "Delete" || event.key === "Backspace") {
+      editor.commit(drawings.filter((_, other) => other !== index));
+      surface.current?.focus();
+    } else if (turn) {
+      const angle = visionAngle(drawings[index].points.map(project)) + turn * (event.shiftKey ? 45 : 15) * Math.PI / 180;
+      editor.commit(drawings.map((drawing, other) => other === index ? aimed(drawing, angle) : drawing));
+    } else {
+      return;
+    }
+    event.preventDefault();
+  }
+
   // Another tab's change can arrive mid-gesture; it shows under the gesture, as it will be saved.
   const visible = preview?.tool !== tool ? drawings
     : preview.before === drawings ? preview.drawings : mergeDrawings(preview.before, preview.drawings, drawings);
+  const aiming = enabled && tool === "Move";
   return (
-    <g className="coach-drawings" data-move={enabled && tool === "Move"}
+    <g className="coach-drawings" data-move={aiming}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
       onPointerCancel={cancel} onLostPointerCapture={cancel}>
       {visible.map(drawing => (
         <g key={drawing.id} opacity={editor.carry?.over && drawing.id === editor.carry.id ? .35 : undefined}>
-          <DrawingMark drawing={drawing} project={project} unit={unit}
+          <DrawingMark drawing={drawing} project={project} unit={unit} floor={floor} rotation={view.rotation}
             plateRef={(plate) => { if (plate) plates.current.set(drawing, plate); }} />
         </g>
       ))}
+      {aiming && visible.map(drawing => {
+        if (drawing.kind !== "Vision") return null;
+        const points = drawing.points.map(project);
+        const angle = visionAngle(points);
+        const handle = visionHandleAt(points[0], angle, unit);
+        return (
+          <g key={drawing.id} className="draw-aim" data-vision-handle color={colours[drawing.colour]}
+            transform={`translate(${handle.x} ${handle.y}) scale(${unit})`} tabIndex={0} role="slider"
+            aria-label={`Aim ${drawing.label}`} aria-valuemin={0} aria-valuemax={359} aria-valuenow={bearing(angle)}
+            aria-valuetext={`${bearing(angle)} degrees from straight up`} onKeyDown={event => aimKey(event, drawing.id)}>
+            <circle r={visionHandleRadius + 4} fill="transparent" />
+            <circle r={visionHandleRadius} fill="var(--color-canvas)" stroke="currentColor" strokeWidth={2} />
+            <circle r={2.5} fill="currentColor" />
+          </g>
+        );
+      })}
       <rect ref={surface} className="draw-surface" aria-label="Drawing area" role="group" tabIndex={enabled ? 0 : undefined}
         width={MAP_SIZE} height={MAP_SIZE} fill="transparent" data-tool={tool} data-active={enabled && tool !== "Move"} />
     </g>

@@ -88,6 +88,9 @@
 .draw-surface[data-active="true"] { pointer-events: all; touch-action: none; cursor: crosshair; }
 .draw-surface[data-active="true"][data-tool="Erase"] { cursor: cell; }
 .coach-drawings[data-move="true"] [data-drawing] { cursor: grab; touch-action: none; }
+.draw-aim { cursor: grab; touch-action: none; }
+.draw-aim:focus { outline: none; }
+.draw-aim:focus-visible circle:nth-child(2) { stroke: var(--color-ink); stroke-width: 3; }
 .draw-map-label {
   display: flex;
   flex-direction: column;
