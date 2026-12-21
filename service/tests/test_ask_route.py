@@ -100,6 +100,14 @@ def test_busy_question_rejects_another_without_blocking_game_panels(client_for):
     assert model.entries == 2
 
 
+def test_question_of_only_spaces_is_refused_before_the_model(client_for):
+    model = RouteModel()
+    response = client_for(model).post(ROUTE, json=BODY | {"question": "   "})
+
+    assert response.status_code == 422
+    assert model.entries == 0
+
+
 @pytest.mark.parametrize("during_start", [True, False])
 def test_ask_reports_model_unavailable_without_log_notes(client_for, caplog, during_start):
     error = ModelUnavailable("Little homie's model stopped.")

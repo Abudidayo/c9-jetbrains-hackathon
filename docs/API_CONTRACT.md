@@ -751,26 +751,32 @@ An invented example from the practice game (`side=attacker&player_id=kite`, shor
 
 `POST /games/{game_id}/ask` asks about the open game. Send a JSON body with:
 
-- `question` - the coach's question, 1 to 500 characters.
+- `question` - the coach's question, 1 to 500 characters once spaces at either end are removed.
 - `team_id` - the coach's team ID in this game.
-- `highlighted` - the names of places highlighted on the map. Defaults to an empty list.
+- `highlighted` - the names of places highlighted on the map. Defaults to an empty list. Names that aren't places on
+  the open game's map are ignored.
 - `view` - the coach's current view in the snapshot shape described below. Optional.
 
 The response is `Answer`. Its `status` is `answered`, `not_in_data`, `no_answer` or `ran_out`. Each
 claim includes the checked text, what it was counted over and the rounds to open. The answer can also give
-options, notes or a question to ask instead.
+options, notes or a question to ask instead. A `ran_out` answer can still carry the checked claims found before the
+time or steps ran out, and its `message` says it ran out. `left_out` is true when parts of the last draft failed the
+checks and only the parts that passed are shown.
 
 The model runs on this machine only. The route is unavailable on the hosted sample site. The service answers
 one question at a time. The model starts only when a question needs it: an answer that plain code gives on its own,
 such as for a question the match data can't answer, never waits for it. The first question that needs the model after
 it stopped for being idle waits for it to load, and the load does not count toward the question's time.
 
-A body that doesn't fit, such as an empty question or one over 500 characters, returns 422 with a list of field
-errors. The other errors carry a plain `detail` sentence. An unknown game or team returns 404. A question that arrives
-while another is in progress returns 409 immediately. If the model cannot start or stops during a question, the
-service returns 503 with the reason. A match file that can't be read is not an error: the counts leave out what
-couldn't be read and say so, and an open game that can't be read at all gets `no_answer` with "I couldn't read the
-open game."
+A body that doesn't fit, such as an empty question, one of only spaces or one over 500 characters, returns 422 with a
+list of field errors. The other errors carry a plain `detail` sentence. An unknown game or team returns 404, and so
+does a game the Library lists under `unreadable`, as `GET /games/{game_id}` does. A question that arrives while
+another is in progress returns 409 immediately. The service doesn't notice when the browser leaves, so a question sent
+after a reload gets 409 until the earlier one finishes: up to the question's 60 seconds, plus the model's load if it
+was loading. If the model cannot start or stops during a question, the service returns 503 with the reason, and if
+the Library folders can't be read it returns 503 as the other routes do. A match file that can't be read is not an
+error: the counts leave out what couldn't be read and say so, and an open game that can't be read at all gets
+`no_answer` with "I couldn't read the open game."
 
 ## Coach work
 
