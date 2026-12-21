@@ -63,8 +63,8 @@ export function turretPlacements(timeline: Timeline, coachTeamId: string, endedA
 export const turretsAt = <T extends TurretPlacement>(placements: readonly T[], now: number) =>
   placements.filter(({ from, until }) => from <= now && now < until);
 
-// Rays from the spot, every 5 degrees, each stopped by the first wall or by this reach. Further floor would make a long
-// corridor outweigh the walls right beside the Turret.
+// Each ray contributes at most 25 m to the pull, so a long corridor cannot outweigh nearby walls.
+// Keep the actual wall distances separately to check whether that pull points between passages.
 const RAYS = 72;
 const REACH_GAME_UNITS = 2500;
 // Below this share of the rays' total length, the open floor pulls no clear way: the spot is open all round, or walled
@@ -87,12 +87,13 @@ export function estimateFacing(point: GamePoint, map: MapInfo, floor: Floor): Ga
   const step = MAP_SIZE / floor.size;
   const unitsPerGameUnit = MAP_SIZE * (Math.abs(map.xMultiplier) + Math.abs(map.yMultiplier)) / 2;
   const reach = REACH_GAME_UNITS * unitsPerGameUnit;
-  function clearDistance(dx: number, dy: number, length = 0, limit = reach) {
-    while (length + step <= limit
-      && onFloor({ x: origin.x + dx * (length + step), y: origin.y + dy * (length + step) }, floor, 0)) length += step;
+  function wallDistance(dx: number, dy: number) {
+    let length = 0;
+    // The edge of the map also counts as a wall.
+    while (onFloor({ x: origin.x + dx * (length + step), y: origin.y + dy * (length + step) }, floor, 0)) length += step;
     return length;
   }
-  const rays: { dx: number; dy: number; length: number }[] = [];
+  const ends: GamePoint[] = [];
   let squaredLengths = 0;
   let pullX = 0;
   let pullY = 0;
@@ -101,8 +102,9 @@ export function estimateFacing(point: GamePoint, map: MapInfo, floor: Floor): Ga
     const angle = ray / RAYS * 2 * Math.PI;
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
-    const length = clearDistance(dx, dy);
-    rays.push({ dx, dy, length });
+    const wall = wallDistance(dx, dy);
+    ends.push({ x: dx * wall, y: dy * wall });
+    const length = Math.min(wall, reach);
     squaredLengths += length * length;
     pullX += dx * length;
     pullY += dy * length;
@@ -113,23 +115,17 @@ export function estimateFacing(point: GamePoint, map: MapInfo, floor: Floor): Ga
   // Opposite corridor ends can cancel and leave a pull into the side wall. Compare the space straight
   // ahead with the average visible floor per angular slice (area grows with squared distance), so one
   // long ray cannot veto a much wider opening.
-  const aheadDistance = clearDistance(pullX / pull, pullY / pull);
+  const aheadDistance = wallDistance(pullX / pull, pullY / pull);
   if (aheadDistance === 0 || (aheadDistance + step) ** 2 < squaredLengths / RAYS) return null;
   // When passages on both sides continue past the wall straight ahead, their average points
   // between them. Compare forward progress, so long sideways rays in a T-junction don't count.
   const threshold = aheadDistance + Math.max(step, aheadDistance * PASSAGE_DEPTH_RATIO);
   let left = false;
   let right = false;
-  for (const { dx, dy, length } of rays) {
-    const forward = (dx * pullX + dy * pullY) / pull;
-    if (length * forward <= aheadDistance) continue;
-    // The 25 m limit bounds the pull. If a ray reached that limit beyond the central wall,
-    // check just enough more floor to distinguish a passage from a shallow recess.
-    const depth = length + step > reach && length * forward <= threshold
-      ? clearDistance(dx, dy, length, threshold / forward + step)
-      : length;
-    if (depth * forward <= threshold) continue;
-    if (dx * pullY < dy * pullX) left = true;
+  for (const end of ends) {
+    const forward = (end.x * pullX + end.y * pullY) / pull;
+    if (forward <= threshold) continue;
+    if (end.x * pullY < end.y * pullX) left = true;
     else right = true;
     if (left && right) return null;
   }
