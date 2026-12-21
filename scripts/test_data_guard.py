@@ -11,15 +11,21 @@ from pathlib import Path
 
 class WorktreeGuardTest(unittest.TestCase):
     def test_rejects_a_matching_id_beside_the_main_checkout(self):
-        layouts = ("standard", "relative", "separate", "separate_sibling", "separate_dotgit",
-                   "separate_tree", "deep_metadata", "configured")
+        layouts = ("home_workspace", "home_other", "standard", "relative", "separate", "separate_sibling",
+                   "separate_dotgit", "separate_tree", "deep_metadata", "configured")
         for layout in layouts:
             with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp).resolve()
                 main = root / "src" / "project"
+                if layout == "home_other":
+                    main = root / "other sources" / "my-project"
                 main.parent.mkdir()
                 linked = root / "elsewhere" / "review"
                 metadata = main.parent / "repo-meta"
+                if layout in ("home_workspace", "home_other"):
+                    linked = root / "worktrees" / "review"
+                    metadata = root / "state" / "project.git"
+                    metadata.parent.mkdir()
                 if layout in ("separate_sibling", "separate_dotgit", "configured"):
                     metadata = root / "metadata" / (".git" if layout == "separate_dotgit" else "repo-meta")
                     metadata.parent.mkdir()
@@ -30,6 +36,15 @@ class WorktreeGuardTest(unittest.TestCase):
                     metadata.parent.mkdir(parents=True)
                 args = [] if layout in ("standard", "relative") else ["--separate-git-dir", str(metadata)]
                 env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "STL_DATA_DIR"}
+
+                if layout in ("home_workspace", "home_other"):
+                    env["HOME"] = str(root)
+                    # A starter belonging to another repo must not block path-only checks.
+                    other = root / "unrelated"
+                    (other / "stl-hackathon-2026-grid-starter" / "val").mkdir(parents=True)
+                    (other / "stl-hackathon-2026-grid-starter" / "val" / "series.csv").write_text("series_id\n")
+                    (other / "repo").mkdir()
+                    (other / "repo" / ".git").write_text("gitdir: ../../state/other.git\n")
 
                 def git(*args):
                     subprocess.run(["git", *args], cwd=root, env=env, capture_output=True, check=True)

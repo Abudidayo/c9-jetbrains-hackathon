@@ -9,8 +9,9 @@ Checks every staged file (default, used by the pre-commit hook) or every tracked
    real VALORANT or LoL series ID. ``2748743`` is allowed because it is the example in the data repo's public README.
 
 For separate Git metadata without core.worktree, discovery checks adjacent folders within
-the shared workspace, stopping before home or a filesystem root. Set STL_DATA_DIR to the
-absolute starter path for other layouts.
+the shared workspace. If home is the shared workspace, only probe the exact starter name
+in home and its immediate directories. Set STL_DATA_DIR to the absolute starter path for
+other layouts.
 
 Exit code 0 = clean, 1 = a problem was found (the files are listed), 2 = git failed.
 Standard library only, so it runs before anything is installed.
@@ -73,10 +74,15 @@ def starter_candidates(common: Path, repo: Path) -> Iterator[Path]:
         return
     home = Path.home().resolve()
     for parent in list(common.parents)[1:]:
-        if parent == home or parent in home.parents or not parent.name:
+        if parent in home.parents or not parent.name or (parent == home and workspace != home):
             break
         yield parent / STARTER
-        yield from parent.glob(f"*/{STARTER}")
+        # At most one directory listing per level. Probe exact paths under each real
+        # directory, without entering symlinks or listing the contents of sibling projects.
+        with os.scandir(parent) as children:
+            for child in children:
+                if child.is_dir(follow_symlinks=False):
+                    yield Path(child.path) / STARTER
         if parent == workspace:
             break
 
@@ -84,11 +90,15 @@ def starter_candidates(common: Path, repo: Path) -> Iterator[Path]:
 def separate_checkout(common: Path, repo: Path) -> Path | None:
     """Git stores no path back to the main checkout for an unconfigured --separate-git-dir."""
     # A nearby index alone isn't enough: its neighbour must point back to this exact Git directory.
+    home = Path.home().resolve()
     found_starter = False
     for starter in starter_candidates(common, repo):
         if starter.parent.is_symlink() or not starter.is_dir():
             continue
-        found_starter = True
+        # A separate project under home may have its own unrelated starter. Only a verified
+        # marker ties that candidate to this repo. Keep reporting broken workspace pointers.
+        if starter.parent != home and starter.parent.parent != home:
+            found_starter = True
         for marker in starter.parent.glob("*/.git"):
             if marker.parent.is_symlink() or marker.is_symlink() or not marker.is_file():
                 continue
