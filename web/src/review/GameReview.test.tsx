@@ -1062,6 +1062,24 @@ it("omits Death when only the killer has a recorded position", async () => {
   expect(openMapKey().queryByText("Death")).not.toBeInTheDocument();
 });
 
+it("lists only the dashed cast tag when every cast is placed away from the player", async () => {
+  const at = detail.rounds[0].started_at;
+  const position = { x: 100, y: -2000 };
+  openReview(Response.json(detail), Response.json({ team_id: "b" }), number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [],
+    players: [{ player_id: "lark", name: "Lark", agent: "Cypher", team_id: "b", position,
+      at, previous_event_at: null, alive: true, weapon: null, abilities: null, missing: {} }],
+    events: [{ kind: "cast", time_recorded: true, at, player_id: "lark", ability_id: "trapwire", charges_left: 0,
+      cast_position: position, position_source: "feed", missing: {} }],
+  } satisfies components["schemas"]["Timeline"]));
+  const map = await screen.findByRole("region", { name: "Replay map" });
+  await within(map).findByRole("button", { name: /^Lark/ });
+  expect(map.querySelector(".cast-pin[data-afar]")).toBeInTheDocument();
+  const key = openMapKey();
+  expect(key.getByText("Placed from afar, spot unknown")).toBeInTheDocument();
+  expect(key.queryByText("Cast from here, not landing")).not.toBeInTheDocument();
+});
+
 it("keeps the Map key to a drawn mark and a few words each, and only for the marks this round shows", async () => {
   // Invented: Lark casts a Toxic Screen aimed forward and a Trapwire, with no kill in the round.
   const at = (second: number) => `2030-01-01T12:00:0${second}Z`;

@@ -69,6 +69,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
       event.kind === "cast" && event.time_recorded && !isTurret(event.ability_id) && Boolean(event.cast_position));
     return {
       any: drawn.length > 0,
+      solid: drawn.some(cast => !isPlacedAway(cast.ability_id)),
       kept: data !== null && screenDeploys(data).size > 0,
       aimed: drawn.some(cast => isToxicScreen(cast.ability_id) && cast.cast_direction),
       afar: drawn.some(cast => isPlacedAway(cast.ability_id)),
@@ -84,7 +85,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   const key = [
     `Teal: ${teamName(game.teams.find(team => team.id === blueTeamId))}. `
       + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}.`,
-    shown.players.some(player => player.alive === false && player.position) && "X marks a death.",
+    "X marks a death.",
     casts.any && "Ability tags mark where a player cast, not where it landed.",
   ].filter((line): line is string => Boolean(line));
   const explanations = [
@@ -102,7 +103,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     { id: "opponent", sample: keySamples.team("opponent"), label: teamName(game.teams.find(team => team.id !== blueTeamId)),
       title: "The other team" },
     showPlayers && hasDeath && { id: "death", sample: keySamples.death, label: "Death" },
-    casts.any && { id: "cast", sample: keySamples.tag(false), label: "Cast from here, not landing",
+    casts.solid && { id: "cast", sample: keySamples.tag(false), label: "Cast from here, not landing",
       title: "A tag marks where the player cast the ability, not where it landed." },
     casts.afar && { id: "afar", sample: keySamples.tag(true), label: "Placed from afar, spot unknown",
       title: "Utility placed away from the player, from afar or at a spot they aimed at, such as Astra's stars, "

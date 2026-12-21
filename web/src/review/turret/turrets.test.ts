@@ -116,6 +116,15 @@ describe("estimateFacing", () => {
     expect(estimateFacing(spot, map, room(1))?.x).toBeGreaterThan(.99);
   });
 
+  it("leaves facing unknown when a divider splits the room just inside the ray limit", () => {
+    const floor = picture((column, row) => {
+      const across = Math.abs((column + .5) / 5 - 50);
+      const ahead = (row + .5) / 5 - 50;
+      return ahead >= 0 && across < 15 && (ahead < 23.5 || across >= 1);
+    }, 500);
+    expect(estimateFacing({ x: 5000, y: 5000 }, map, floor)).toBeNull();
+  });
+
   it("does not point between two equally open passages at the far corners of a room", () => {
     const floor = picture((column, row) => {
       const across = Math.abs((column + .5) / 5 - 50);
