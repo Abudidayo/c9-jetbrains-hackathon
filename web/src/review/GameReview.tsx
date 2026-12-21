@@ -22,6 +22,7 @@ import { HighlightComposer } from "./ask/HighlightComposer";
 import { suggestionsFor } from "./ask/suggestions";
 import { useQuestions } from "./ask/useQuestions";
 import { CoachDrawings } from "./draw/CoachDrawings";
+import { EraseArea } from "./draw/EraseArea";
 import { DrawingTools } from "./draw/DrawingTools";
 import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
 import { EvaluationPage } from "./evaluation/EvaluationPage";
@@ -184,6 +185,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const playback = useRoundPlayback(detail.game.id, detail.rounds);
   const { round, index, seconds, duration, request, start, pause } = playback;
   const drawingSurface = useRef<SVGRectElement>(null);
+  const eraseArea = useRef<HTMLDivElement>(null);
   const returnToMap = useCallback(() => drawingSurface.current?.focus(), []);
   // What the coach highlighted with little homie's pencil: the one in the question box, or else the one the next
   // question is about. An area of the map stays marked on the map, as on the board.
@@ -193,7 +195,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const markedRegion = marked && isMapView(marked.view) ? marked.view.region : null;
   const drawingLayer = useCallback<MapLayer>(view => (
     <>
-      <StableCoachDrawings view={view} editor={editor} mapName={detail.game.map} surface={drawingSurface} />
+      <StableCoachDrawings view={view} editor={editor} mapName={detail.game.map} surface={drawingSurface} eraseArea={eraseArea} />
       {markedRegion && <HighlightBox region={markedRegion} view={view} />}
     </>
   ), [editor, markedRegion, detail.game.map]);
@@ -627,6 +629,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             </ReplayMap>
           )}
           {appearanceMenu}
+          <EraseArea editor={editor} area={eraseArea} />
           <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}>
             {cameraButton}
             {pencilButton}
