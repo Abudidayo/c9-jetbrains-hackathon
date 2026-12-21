@@ -242,12 +242,20 @@ function InlineTitle({ title, onSave }: { title: string; onSave: (title: string)
     button.current?.focus();
   }, [draft]);
 
+  const changed = draft !== null && draft !== title.trim();
+  useEffect(() => {
+    if (!changed) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [changed]);
+
   function finish(save: boolean, byKey: boolean) {
     if (finished.current || draft === null) return;
     finished.current = true;
     finishedByKey.current = byKey;
     const next = draft.replace(/\s+/g, " ").trim();
-    if (save && next && next !== title.trim()) onSave(next);
+    if (save && changed && next && next !== title.trim()) onSave(next);
     setDraft(null);
   }
 
@@ -364,7 +372,7 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
         {block.kind === "snapshot" ? (
           <div ref={snapshotBody} className="evaluation-snapshot">
             {/* The title heads the picture, as on the board. Clicking it edits it where it stands. */}
-            {!snapshots || !block.view || characters(block.title) > textLimit ? (
+            {characters(block.title) > textLimit ? (
               <LimitedText className="evaluation-text is-snapshot-title" value={block.title} placeholder="Snapshot"
                 aria-label="Snapshot title" onChange={event => editor.setSnapshotTitle(block.id, event.target.value)} />
             ) : <InlineTitle title={block.title} onSave={title => editor.setSnapshotTitle(block.id, title)} />}
@@ -380,7 +388,14 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
             {/* A picture without a note keeps the page quiet: Add note brings the box back. */}
             {(block.note || editingNote || !snapshots || !block.view) && textBox}
             {(block.note_by_little_homie || (snapshots && block.view)) && (
-              <div className="evaluation-snapshot-foot">
+              <div className="evaluation-snapshot-foot"
+                // Restoring a long title on blur can move the button between press and release.
+                // Transfer focus once the click has a target, so the first click still opens the snapshot.
+                onMouseDown={event => {
+                  if (event.button === 0 && (event.target as Element).closest("button")
+                    && snapshotBody.current?.querySelector(".evaluation-snapshot-title:focus")) event.preventDefault();
+                }}
+                onClickCapture={event => (event.target as Element).closest("button")?.focus()}>
                 {snapshots && block.view && !block.note && !editingNote && (
                   <button type="button" className="evaluation-edit-title" onClick={addNote}>
                     Add note

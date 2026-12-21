@@ -775,6 +775,44 @@ describe("a snapshot's title", () => {
     expect(within(snapshot).getByRole("button", { name: "Open in review: Invented snapshot at B" })).toBeVisible();
   });
 
+  it("warns before a reload with a draft, then clears the warning on Escape", async () => {
+    const { user, snapshot } = await openSnapshot();
+    const leave = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    await user.click(within(snapshot).getByRole("button", { name: /^Edit title/ }));
+    expect(leave()).toBe(true);
+    await user.keyboard("{End} revised");
+    expect(leave()).toBe(false);
+    await user.keyboard("{Escape}");
+    expect(leave()).toBe(true);
+  });
+
+  it("keeps the title in edit mode until the footer click lands", async () => {
+    const { user, snapshot } = await openSnapshot();
+    await user.click(within(snapshot).getByRole("button", { name: /^Edit title/ }));
+    const input = within(snapshot).getByRole("textbox", { name: /^Title of/ });
+    await user.clear(input);
+    const open = within(snapshot).getByRole("button", { name: /^Open in review/ });
+    await user.pointer({ target: open, keys: "[MouseLeft>]" });
+    expect(input).toHaveFocus();
+    await user.pointer({ target: open, keys: "[/MouseLeft]" });
+    expect(input).not.toBeInTheDocument();
+  });
+
+  it("edits a legacy title inline, preserves spacing on Tab and cancels on Escape", async () => {
+    const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{
+      id: "older", kind: "snapshot", title: "Two  spaces", note: "", note_by_little_homie: false, view: null,
+    }]) });
+    const edit = () => within(page).getByRole("button", { name: "Edit title of Two spaces" });
+    await user.click(await within(page).findByRole("button", { name: /^Edit title/ }));
+    await user.tab();
+    await user.click(edit());
+    expect(within(page).getByRole("textbox", { name: /^Title of/ })).toHaveValue("Two  spaces");
+    await user.keyboard("different{Escape}");
+    expect(edit()).toHaveFocus();
+    expect(page).toBeVisible();
+    expect(service.saves).toHaveLength(0);
+  });
+
   it("opens from the keyboard", async () => {
     const { user, snapshot } = await openSnapshot();
     within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" }).focus();
