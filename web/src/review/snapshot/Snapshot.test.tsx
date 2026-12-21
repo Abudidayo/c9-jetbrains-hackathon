@@ -1362,7 +1362,7 @@ it("takes the whole Duels table, outlining only the smallest part under the poin
   const { service, user } = openReview();
   await user.click(await screen.findByRole("tab", { name: "Stats" }));
   const cell = (await screen.findByRole("button", { name: /Ana against Cy/ })).closest("td")!;
-  const sub = screen.getByText(/^North down, South across\./);
+  const sub = screen.getByText(/^Fights won - lost, over /);
   await user.click(camera());
   fireEvent.pointerMove(cell, pointer(1120, 330));
   expect(outlineLabel()).toBe("Duels: Ana vs Cy");

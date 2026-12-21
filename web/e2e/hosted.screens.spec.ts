@@ -9,6 +9,11 @@ import { expectPlainWords, sweep } from "./support/sweep";
  */
 const game = "/library/games/practice.1.ascent";
 
+// Let pending sample responses finish before Playwright closes their page.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 async function openReview(page: Page) {
   await page.goto(game);
   await expect(page.getByRole("tab", { name: "Replay" })).toBeVisible();
