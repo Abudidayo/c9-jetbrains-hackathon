@@ -96,7 +96,7 @@ it("follows the spike from player to player as the feed records it being picked 
   const kill = (s: number, victim_id: string) => ({
     kind: "kill" as const, at: at(s), time_recorded: true, killer_id: "moth", victim_id,
   });
-  const frame = indexRound({ game_id: "invented-test", round_number: 1, missing: {}, alive: [], players: [], roster: [],
+  const frame = indexRound({ game_id: "invented-test", round_number: 1, missing: {}, alive: [], star_uses: [], players: [], roster: [],
     events: [
       moved(1, "player-pickedUp-item", "wren"),
       moved(2, "player-dropped-item", "wren", { x: 30, y: 10 }),

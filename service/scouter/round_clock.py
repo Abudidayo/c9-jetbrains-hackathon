@@ -51,6 +51,7 @@ def round_clock(
         stretches.append(ClockStretch(shows="round", starts=0, zero_at=None, unknown=NO_BARRIER_DROP))
     else:
         drop = max(0.0, seconds_from(started, barriers_dropped))
+        clock.barriers_drop = drop
         if drop > 0:
             stretches.append(ClockStretch(shows="buy_phase", starts=0, zero_at=drop, unknown=None))
         stretches.append(ClockStretch(shows="round", starts=drop, zero_at=drop + ROUND_SECONDS, unknown=None))

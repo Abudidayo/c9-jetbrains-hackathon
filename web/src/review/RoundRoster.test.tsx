@@ -288,3 +288,25 @@ it("leaves the count out for a team with no count yet, no player shown, or while
   showWith({ alive: new Map([["a", aliveCount(1, 1)]]), loading: true }, {});
   expect(document.querySelector(".review-roster-alive")).toBeNull();
 });
+
+it("shows a living player's health as last reported, unknown health as unknown, and none for a dead player", () => {
+  show(
+    { name: "Lark", health: 72 },
+    { name: "Fern", health: null, missing: { health: "The player's health was not recorded." } },
+    { name: "Kite", health: 0, alive: false },
+    { name: "Wren", health: 100, alive: null },
+  );
+  const rows = within(screen.getByRole("list", { name: "South players" })).getAllByRole("listitem")
+    .filter(item => item.classList.contains("review-roster-player"));
+  const health = rows.map(row => row.querySelector(".review-roster-health"));
+  expect(health[0]).toHaveTextContent("72 HP");
+  expect(health[0]).toHaveAttribute("title", expect.stringContaining("last value reported"));
+  expect(health[0]).toHaveAttribute("title", expect.stringContaining("not estimated"));
+  // Unknown health is never shown as 0.
+  expect(health[1]).toHaveTextContent("HP unknown");
+  expect(health[1]).toHaveAttribute("title", "The player's health was not recorded.");
+  expect(health[2]).toBeNull();
+  expect(rows[2]).not.toHaveTextContent("HP");
+  // A player whose status is unknown still shows the health last reported.
+  expect(health[3]).toHaveTextContent("100 HP");
+});

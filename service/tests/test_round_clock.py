@@ -98,6 +98,7 @@ def test_the_sample_rounds_carry_their_clock(tmp_path):
     assert first["clock"] == {
         "round_seconds": 100,
         "spike_seconds": 45,
+        "barriers_drop": 5,
         "stretches": [
             {"shows": "buy_phase", "starts": 0, "zero_at": 5, "unknown": None},
             {"shows": "round", "starts": 5, "zero_at": 105, "unknown": None},
@@ -108,3 +109,17 @@ def test_the_sample_rounds_carry_their_clock(tmp_path):
     assert [s["shows"] for s in second["clock"]["stretches"]] == ["buy_phase", "round", "round_over"]
     assert second["clock"]["stretches"][-1]["starts"] == 16
     assert "clock" not in first["missing"]
+
+
+def test_the_clock_says_when_the_barriers_dropped():
+    assert round_clock(START, DROP, at(90), []).barriers_drop == 30
+    # A drop recorded with the round's start is at 0:00, with no buy phase before it.
+    assert round_clock(START, START, at(90), []).barriers_drop == 0
+
+
+@pytest.mark.parametrize("times_unusable", [False, True])
+def test_a_barrier_drop_that_was_not_recorded_or_cannot_be_placed_is_unknown(times_unusable):
+    dropped = None if not times_unusable else DROP
+    clock = round_clock(START, dropped, at(90), [], times_unusable=times_unusable)
+    assert clock.barriers_drop is None
+    assert clock.stretches[0].unknown in {NO_BARRIER_DROP, TIMES_OUT_OF_ORDER}
