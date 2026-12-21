@@ -8,6 +8,10 @@ Checks every staged file (default, used by the pre-commit hook) or every tracked
 3. Content, only when the GRID data repo is available locally (``STL_DATA_DIR``): no tracked text file may contain a
    real VALORANT or LoL series ID. ``2748743`` is allowed because it is the example in the data repo's public README.
 
+For separate Git metadata without core.worktree, discovery checks adjacent folders within
+the shared workspace, stopping before home or a filesystem root. Set STL_DATA_DIR to the
+absolute starter path for other layouts.
+
 Exit code 0 = clean, 1 = a problem was found (the files are listed), 2 = git failed.
 Standard library only, so it runs before anything is installed.
 """
@@ -19,7 +23,7 @@ import os
 import re
 import subprocess
 import sys
-from itertools import chain
+from collections.abc import Iterator
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -58,13 +62,30 @@ def path_problems(files: list[str]) -> list[str]:
     return bad
 
 
-def separate_checkout(common: Path) -> Path | None:
+def starter_candidates(common: Path, repo: Path) -> Iterator[Path]:
+    """Look beside the metadata and in sibling project folders up to the shared workspace."""
+    # --separate-git-dir can be nested arbitrarily far below the workspace. Only check
+    # the exact starter name at each level, never recursively walk a user's files.
+    yield common.parent / STARTER
+    try:
+        workspace = Path(os.path.commonpath([common.parent.parent, repo]))
+    except ValueError:  # Different drives have no shared workspace.
+        return
+    home = Path.home().resolve()
+    for parent in list(common.parents)[1:]:
+        if parent == home or parent in home.parents or not parent.name:
+            break
+        yield parent / STARTER
+        yield from parent.glob(f"*/{STARTER}")
+        if parent == workspace:
+            break
+
+
+def separate_checkout(common: Path, repo: Path) -> Path | None:
     """Git stores no path back to the main checkout for an unconfigured --separate-git-dir."""
-    # Check only the metadata's own folder and adjacent project folders containing a starter.
     # A nearby index alone isn't enough: its neighbour must point back to this exact Git directory.
-    adjacent = common.parent.parent.glob(f"*/{STARTER}")
     found_starter = False
-    for starter in chain([common.parent / STARTER], adjacent):
+    for starter in starter_candidates(common, repo):
         if starter.parent.is_symlink() or not starter.is_dir():
             continue
         found_starter = True
@@ -104,7 +125,7 @@ def main_checkout(repo: Path) -> Path | None:
         return (common / os.fsdecode(configured.stdout.rstrip(b"\n"))).resolve()
     if configured.returncode != 1:  # Git exits 1 when this setting is absent.
         configured.check_returncode()
-    return separate_checkout(common)
+    return separate_checkout(common, repo)
 
 
 def default_data_dir(repo: Path) -> Path:
@@ -157,7 +178,7 @@ def main() -> int:
         print(f"Restricted-data check FAILED ({scope} files). Do not commit or push; see docs/DATA_LICENSING.md:")
         print("  " + "\n  ".join(problems))
         return 1
-    note = "with series-ID scan" if ids else "path rules only (GRID data repo not found)"
+    note = "with series-ID scan" if ids else "path rules only (no series index found - set STL_DATA_DIR if installed)"
     print(f"Restricted-data check passed: {len(files)} {scope} files, {note}.")
     return 0
 

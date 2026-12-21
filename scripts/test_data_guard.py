@@ -11,16 +11,23 @@ from pathlib import Path
 
 class WorktreeGuardTest(unittest.TestCase):
     def test_rejects_a_matching_id_beside_the_main_checkout(self):
-        for layout in ("standard", "relative", "separate", "separate_sibling", "separate_dotgit", "configured"):
+        layouts = ("standard", "relative", "separate", "separate_sibling", "separate_dotgit",
+                   "separate_tree", "deep_metadata", "configured")
+        for layout in layouts:
             with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp).resolve()
-                main = root / "project" / "source"
+                main = root / "src" / "project"
                 main.parent.mkdir()
                 linked = root / "elsewhere" / "review"
                 metadata = main.parent / "repo-meta"
                 if layout in ("separate_sibling", "separate_dotgit", "configured"):
                     metadata = root / "metadata" / (".git" if layout == "separate_dotgit" else "repo-meta")
                     metadata.parent.mkdir()
+                if layout in ("separate_tree", "deep_metadata"):
+                    metadata = root / "state" / "git" / "project.git"
+                    if layout == "deep_metadata":
+                        metadata = root / "state" / "private" / "git" / "repos" / ".git"
+                    metadata.parent.mkdir(parents=True)
                 args = [] if layout in ("standard", "relative") else ["--separate-git-dir", str(metadata)]
                 env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "STL_DATA_DIR"}
 
