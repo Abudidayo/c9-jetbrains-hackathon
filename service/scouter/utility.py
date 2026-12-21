@@ -112,7 +112,7 @@ def recorded_side(value: str | None) -> Side | None:
 
 def actors(event) -> tuple[str | None, ...]:
     """The players an action shows were in the round: the caster, the killer and the one killed, or the player who
-    planted or defused."""
+    picked up, dropped, planted or defused the spike."""
     if isinstance(event, Cast):
         return (event.player_id,)
     if isinstance(event, Kill):
