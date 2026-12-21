@@ -231,7 +231,7 @@ thead .duels-player > span { max-width: 100%; }
   font: 600 14px/1.15 var(--font-display);
   letter-spacing: .02em;
   white-space: normal;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 .duels-team-head .review-monogram { flex: none; width: 24px; height: 24px; font-size: 11px; }
 .duels-team-head:not(.duels-corner) .review-team {
