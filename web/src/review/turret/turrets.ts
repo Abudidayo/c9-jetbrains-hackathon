@@ -29,7 +29,7 @@ export interface TurretPlacement {
   team: "coach" | "opponent" | undefined;
   agent: string | null;
   from: number;
-  /** When the player's next Turret took its place, or Infinity: it stays until the round ends. */
+  /** When the next Turret replaces this one or the round ends. Infinity only when neither time is known. */
   until: number;
 }
 
@@ -38,7 +38,8 @@ export interface TurretPlacement {
  * recorded can't be put on the round's clock, so it neither shows nor ends another. A use with no recorded position
  * still ends the one before it: the player picked that one up or put a new one down.
  */
-export function turretPlacements(timeline: Timeline, coachTeamId: string): TurretPlacement[] {
+export function turretPlacements(timeline: Timeline, coachTeamId: string, endedAt?: string | null): TurretPlacement[] {
+  const end = endedAt ? timestampMicros(endedAt) : NaN;
   const players = new Map((timeline.players ?? []).map(player => [player.player_id, player]));
   const roster = new Map(timeline.roster?.map(player => [player.player_id, player]));
   const uses = (timeline.events ?? []).filter((event): event is Cast =>
@@ -48,10 +49,13 @@ export function turretPlacements(timeline: Timeline, coachTeamId: string): Turre
     .sort((a, b) => a.at - b.at);
   return uses.map(({ cast, at }, index) => {
     const next = uses.slice(index + 1).find(other => other.cast.player_id === cast.player_id);
-    const known = players.get(cast.player_id) ?? roster.get(cast.player_id);
-    const team = !known?.team_id ? undefined : known.team_id === coachTeamId ? "coach" : "opponent";
-    return { cast, playerId: cast.player_id, name: playerName(known?.name), team,
-      agent: players.get(cast.player_id)?.agent ?? null, from: at, until: next?.at ?? Infinity };
+    const sample = players.get(cast.player_id);
+    const listed = roster.get(cast.player_id);
+    const teamId = sample?.team_id || listed?.team_id;
+    const team = !teamId ? undefined : teamId === coachTeamId ? "coach" : "opponent";
+    const until = Math.min(next?.at ?? Infinity, Number.isFinite(end) ? end : Infinity);
+    return { cast, playerId: cast.player_id, name: playerName(sample?.name?.trim() || listed?.name), team,
+      agent: sample?.agent ?? null, from: at, until };
   });
 }
 
@@ -80,6 +84,13 @@ export function estimateFacing(point: GamePoint, map: MapInfo, floor: Floor): Ga
   const step = MAP_SIZE / floor.size;
   const unitsPerGameUnit = MAP_SIZE * (Math.abs(map.xMultiplier) + Math.abs(map.yMultiplier)) / 2;
   const reach = REACH_GAME_UNITS * unitsPerGameUnit;
+  function clearDistance(dx: number, dy: number) {
+    let length = 0;
+    while (length + step <= reach
+      && onFloor({ x: origin.x + dx * (length + step), y: origin.y + dy * (length + step) }, floor, 0)) length += step;
+    return length;
+  }
+  let longest = 0;
   let pullX = 0;
   let pullY = 0;
   let total = 0;
@@ -87,17 +98,20 @@ export function estimateFacing(point: GamePoint, map: MapInfo, floor: Floor): Ga
     const angle = ray / RAYS * 2 * Math.PI;
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
-    let length = 0;
-    while (length + step <= reach
-      && onFloor({ x: origin.x + dx * (length + step), y: origin.y + dy * (length + step) }, floor, 0)) length += step;
+    const length = clearDistance(dx, dy);
+    longest = Math.max(longest, length);
     pullX += dx * length;
     pullY += dy * length;
     total += length;
   }
-  if (total === 0 || Math.hypot(pullX, pullY) < CLEAR_PULL * total) return null;
+  const pull = Math.hypot(pullX, pullY);
+  if (total === 0 || pull < CLEAR_PULL * total) return null;
+  // Equally open ends of a corridor can cancel out and leave a pull straight across it. Only keep a direction
+  // that is itself as open as the longest ray, allowing one floor pixel for sampling.
+  if (clearDistance(pullX / pull, pullY / pull) + step < longest) return null;
   const from = normalizedToGame(map, { nx, ny });
-  const ahead = normalizedToGame(map, { nx: nx + pullX / Math.hypot(pullX, pullY) / MAP_SIZE,
-    ny: ny + pullY / Math.hypot(pullX, pullY) / MAP_SIZE });
+  const ahead = normalizedToGame(map, { nx: nx + pullX / pull / MAP_SIZE,
+    ny: ny + pullY / pull / MAP_SIZE });
   const length = Math.hypot(ahead.x - from.x, ahead.y - from.y);
   return { x: (ahead.x - from.x) / length, y: (ahead.y - from.y) / length };
 }

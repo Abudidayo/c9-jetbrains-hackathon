@@ -262,11 +262,11 @@ function UtilityPick({ stats, view, state }: { stats: UtilityStats; view: Utilit
             const on = item === ability;
             return (
               <button key={item.row.ability_id} type="button" className="utility-ability" aria-pressed={on}
-                aria-label={`${item.info.name}, ${countedOverLabel(item.row.overall)}`}
+                aria-label={`${item.info.name}, ${countedOverLabel(item.row.overall, view.sideUnknown)}`}
                 onClick={() => state.setAbilityId(item.row.ability_id)}>
                 <AbilityIcon info={item.info} />
                 <span>{item.info.name}</span>
-                <em>{countedOverText(item.row.overall)}</em>
+                <em>{countedOverText(item.row.overall, view.sideUnknown)}</em>
               </button>
             );
           })}
@@ -319,7 +319,7 @@ export function UtilityPlaces({ stats, view, state, watch }: {
       <div className="utility-name">
         <h3><AbilityIcon info={ability.info} />{agentName(ability.row.agent)} {ability.info.name}</h3>
         <p>
-          {usedText(playerName(player), overall, side, part)}
+          {usedText(playerName(player), overall, side, part, view.sideUnknown)}
           {time && <>, <span title="Time after the barriers dropped">{timeText(time)}</span> ({timeCountText(time)})</>}.
         </p>
       </div>
@@ -340,7 +340,7 @@ export function UtilityPlaces({ stats, view, state, watch }: {
           ))}
         </ul>
       ) : (
-        <p className="utility-muted">{notUsedText(overall, side, part)}</p>
+        <p className="utility-muted">{notUsedText(overall, side, part, view.sideUnknown)}</p>
       )}
       {view.keptPlace
         ? <KeptPlace view={view} watch={watch} />

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -560,12 +560,22 @@ it("puts the key's drawn entries, the estimate and the spike into a slot, and ke
   expect(document.querySelector("figcaption")).toHaveTextContent(/^No position for Moth$/);
   expect(screen.queryByRole("button", { name: "Map notes" })).toBeNull();
   expect([...slot.children].map(item => item.textContent)).toEqual(["Invented mark", "Estimated movement",
-    "Moving this way", "Spike carrier unknown"]);
+    "Spike carrier unknown"]);
+  expect(within(slot).queryByText("Way of travel")).toBeNull();
   // Each entry is a small drawing of the mark with a few words, and the longer fact is on hover.
   expect(slot.children[0].querySelector("svg.map-key-sample circle")).toBeInTheDocument();
   expect(slot.children[0]).toHaveAttribute("title", "Where an invented mark is.");
   expect(slot.children[1]).toHaveAttribute("title", "Movement between recorded spots is estimated");
-  expect(slot.children[2]).toHaveAttribute("title", "The way the player is moving, not where they look");
+  // The carrier's badge and the arrow appear when there is a carrier and a recorded move.
+  const walk = [0, 1, 2].map(step => ({ ...player, at: `2030-01-01T12:00:0${step}Z`,
+    previous_event_at: step ? `2030-01-01T12:00:0${step - 1}Z` : null, position: { x: 5000 + step * 300, y: -4000 } }));
+  const moving = { ...carried, players: walk, events: [{ kind: "spike" as const, action: "player-started-plantBomb",
+    player_id: "wren", time_recorded: true, at: first, site_status: "not_a_plant" as const, missing: {} }] };
+  rerender(<MapView {...props} at="2030-01-01T12:00:01.500Z" timeline={moving} keySlot={{ element: slot }} />);
+  expect(document.querySelector(".map-carrier")).toBeInTheDocument();
+  expect(within(slot).getByText("Wren has the spike")).toBeVisible();
+  expect(within(slot).getByText("Moving this way").closest("li"))
+    .toHaveAttribute("title", "The way the player is moving, not where they look");
 
   // While the slot is not on screen, the notes are nowhere: still not above the map.
   rerender(<MapView {...props} timeline={carried} keySlot={{ element: null }} />);
