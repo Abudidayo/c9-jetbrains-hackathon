@@ -91,6 +91,16 @@ describe("estimateFacing", () => {
     expect(facing?.x).toBeGreaterThan(.99);
   });
 
+  it.each([250, 500, 1000])("keeps a broad room's facing past a shallow wall bump at resolution %i", size => {
+    // A 30 m wide, 20 m deep room with a 2 m wide bump extending 1 m from its far wall.
+    const floor = picture((column, row) => {
+      const across = Math.abs((column + .5) * 100 / size - 50);
+      const ahead = (row + .5) * 100 / size - 50;
+      return ahead >= 0 && across < 15 && ahead < (across < 1 ? 19 : 20);
+    }, size);
+    expect(estimateFacing({ x: 5000, y: 5000 }, map, floor)?.x).toBeGreaterThan(.99);
+  });
+
   it("does not point between two equally open passages at the far corners of a room", () => {
     const floor = picture((column, row) => {
       const across = Math.abs((column + .5) / 5 - 50);
