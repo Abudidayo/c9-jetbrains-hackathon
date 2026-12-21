@@ -95,14 +95,16 @@ export function visionHandleAt(from: GamePoint, angle: number, unit: number) {
   return inset(handle, edge);
 }
 
-/** Start at the cone's saved bearing even when the handle was shifted to fit. Over one handle length
- * of travel, ease out the difference so a longer drag still points straight at the pointer. */
+/** Drag the original aim point by the pointer delta, even when the visible handle was moved
+ * sideways to fit. Release that offset only as the pointer moves farther out from the icon.
+ * Moving across the icon must not undo the turn by pulling the aim back to the displaced handle. */
 export function visionDragAngle(centre: GamePoint, angle: number, start: GamePoint, next: GamePoint, unit: number) {
-  const direction = (point: GamePoint) => Math.atan2(point.y - centre.y, point.x - centre.x);
-  const difference = angle - direction(start);
-  const offset = Math.atan2(Math.sin(difference), Math.cos(difference));
-  const travel = Math.min(1, distance(start, next) / (visionHandleDistance * unit));
-  return direction(next) + offset * (1 - travel * travel * (3 - 2 * travel));
+  const aim = visionAimAt(centre, angle, unit);
+  const outward = Math.max(0, distance(centre, next) - distance(centre, start));
+  const remaining = Math.max(0, 1 - outward / (visionHandleDistance * unit));
+  const dx = next.x - centre.x + (aim.x - start.x) * remaining;
+  const dy = next.y - centre.y + (aim.y - start.y) * remaining;
+  return Math.hypot(dx, dy) < 1e-6 ? angle : Math.atan2(dy, dx);
 }
 
 /** The same wall-clipped sight lines for the live board and a snapshot's crop. */

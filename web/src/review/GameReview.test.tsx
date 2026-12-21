@@ -2414,6 +2414,51 @@ it("turns a relocated Vision handle gradually from the saved aim", async () => {
   expect(Math.min(angle, 360 - angle)).toBeLessThan(2);
 });
 
+it.each([120, 320])("turns a displaced handle consistently towards a sideways drag from x=%i", async x => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Vision");
+  drag(surface, [x, 30]);
+  await choose("Move");
+  const [startX, clientY] = onScreen(visionOn(layer).handle!);
+  const direction = x < 220 ? -1 : 1;
+  const pointer = (pixels: number) => ({ pointerId: 1, button: 0, clientX: startX + direction * pixels, clientY });
+  const slider = screen.getByRole("slider", { name: "Aim Vision" });
+  fireEvent.pointerDown(surface, pointer(0));
+  let previous = 0;
+  for (const pixels of [12, 24, 36, 48, 60, 72]) {
+    fireEvent.pointerMove(surface, pointer(pixels));
+    const turn = (direction * Number(slider.getAttribute("aria-valuenow")) + 360) % 360;
+    expect(turn).toBeGreaterThan(previous);
+    expect(turn).toBeLessThan(90);
+    previous = turn;
+  }
+  fireEvent.pointerUp(surface, pointer(72));
+  expect((direction * Number(slider.getAttribute("aria-valuenow")) + 360) % 360).toBe(previous);
+});
+
+it("moves a resized Vision cone down its narrow strip of floor without shifting it sideways", async () => {
+  const resize = observeResize();
+  const floor = { size: 512, alpha: new Uint8ClampedArray(512 * 512) };
+  // The practice board turns Ascent clockwise, so the bottom strip appears on the left.
+  floor.alpha.fill(255, (floor.size - 18) * floor.size);
+  vi.spyOn(mapFloor, "useMapFloor").mockReturnValue(floor);
+  const { choose, layer, surface, bounds } = await openEditor();
+  bounds.mockReturnValue(new DOMRect(20, 10, 512, 512));
+  resize(512, 512);
+  await choose("Vision");
+  drag(surface, [32, 110], [32, 150]);
+  await choose("Move");
+  bounds.mockReturnValue(new DOMRect(20, 10, 256, 256));
+  resize(256, 256);
+  const origin = () => layer.querySelector("[data-vision-cone]")?.getAttribute("points")?.split(" ")[0];
+  expect(origin()).toBe("24.00,200.00");
+  drag(surface, [32, 60], [32, 61]);
+  expect(origin()).toBe("24.00,204.00");
+  expect(screen.getByRole("slider", { name: "Aim Vision" })).toHaveAttribute("aria-valuenow", "180");
+});
+
 it("keeps a cropped Vision cone on its narrow strip of floor as the snapshot shrinks", () => {
   const resize = observeResize();
   const view = { project: (point: { x: number; y: number }) => point, unproject: (point: { x: number; y: number }) => point,

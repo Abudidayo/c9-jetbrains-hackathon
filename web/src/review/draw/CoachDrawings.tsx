@@ -284,18 +284,19 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
       const drawing = active.before[active.index];
       const points = drawing.points.map(project);
       const centre = markerCentre(points[0], unit);
-      if (distance(next, active.start) === 0 || distance(next, centre) === 0) return active.before;
+      if (distance(next, active.start) === 0) return active.before;
       const angle = visionDragAngle(centre, visionAngle(points), active.start, next, unit);
       return active.before.map((item, index) => index === active.index ? aimed(item, angle) : item);
     }
     if (active.kind === "edit") {
       if (distance(next, active.start) === 0) return active.before;
-      // Use the visible circle or icon, even when the pointer grabbed its edge or label.
+      // Vision moves from its saved floor position. Its icon can sit farther in after a resize.
+      // Other markers have only an icon and label, so move those from the displayed centre.
       const drawing = active.before[active.index];
       const points = drawing.points.map(project);
       const [from, to] = points;
       const marker = isMarker(drawing.kind);
-      const anchor = marker ? markerCentre(from, unit) : from;
+      const anchor = marker && drawing.kind !== "Vision" ? markerCentre(from, unit) : from;
       const placed = isLabel(drawing) || drawing.kind === "Circle" ? [anchor] : outline(drawing, points);
       // A line's width and round ends reach half its width past its points, so that stays on the map too.
       const edge = marker ? markerRadius * unit : drawing.kind === "Text" ? 0
