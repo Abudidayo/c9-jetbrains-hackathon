@@ -213,6 +213,7 @@ function openReview(saved?: EvaluationDocument, game = detail) {
     northPlayers: undefined as components["schemas"]["HeatPlayer"][] | undefined,
     /** The coach's saved drawings, or none. */
     drawings: undefined as object | undefined,
+    utilityExcluded: [] as components["schemas"]["UtilityExcludedRound"][],
     /** Rounds the heat map left out. */
     heatLeftOut: [] as components["schemas"]["HeatExcludedRound"][],
     /** The timelines of rounds, in place of a round with no players and no events. */
@@ -237,7 +238,7 @@ function openReview(saved?: EvaluationDocument, game = detail) {
       const side = new URL(url, "http://localhost").searchParams.get("side") as "attacker" | "defender" | null;
       const part = new URL(url, "http://localhost").searchParams.get("part") as "before_plant" | "after_plant" | null;
       const answer = utility(side, side ? smokes[side] : [...smokes.defender, ...smokes.attacker]);
-      return Response.json({ ...answer, filters: { ...answer.filters, part } });
+      return Response.json({ ...answer, excluded_rounds: service.utilityExcluded, filters: { ...answer.filters, part } });
     }
     if (url === `/api${path}/stats/economy`) return Response.json(service.economy);
     if (url.includes("/stats/heatmap")) {
@@ -1088,17 +1089,25 @@ it("draws a Utility snapshot saved with both sides on the team's first side, and
   expect(asked.every((url) => url.includes("side=defender"))).toBe(true);
 });
 
-it("keeps an older snapshot's place when only the team's second side has uses there", async () => {
+it.each([
+  [false, "The saved place isn't in the defense records."],
+  [true, "Some rounds have no recorded side. We can't confirm the saved place on defense."],
+] as const)("keeps an older snapshot on the first side even when the place is missing (unknown sides: %s)", async (unknown, message) => {
   // South played defense first. The extra smoke without a position is on attack only.
   const title = "Map - Ascent, Cy's Dark Cover";
-  const { user } = openReview(savedWith(snapshotBlock("s-utility", title, {
+  const { user, service } = openReview(savedWith(snapshotBlock("s-utility", title, {
     kind: "utility_map", region: null, drawings: [], moment: null,
     utility: { side: null, part: null, team_id: "b", player_id: "cy", agent: "Omen", ability_id: "dark-cover", place: "no_position:" },
   })));
+  if (unknown) service.utilityExcluded = [{ game_id: gameId, round_number: 12, team_id: "b", reason: "no_side" }];
   const page = await evaluationPage(user);
-  expect(await within(page).findByText("Cy used it in 1 of 2 attack rounds.")).toBeVisible();
+  expect(await within(page).findByText(message)).toBeVisible();
   expect(page.querySelector(".utility-mark")).toBeNull();
   await user.click(within(page).getByRole("button", { name: `Open in review: ${title}` }));
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Defense" })).toHaveAttribute("aria-pressed", "true");
+  expect(service.asked.some(url => url.includes("/stats/utility") && url.includes("side=attacker"))).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Attack" }));
   const place = await screen.findByRole("button", { name: /^Place unknown/ });
   expect(place).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("button", { name: "Attack" })).toHaveAttribute("aria-pressed", "true");

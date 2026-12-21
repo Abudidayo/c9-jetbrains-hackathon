@@ -78,17 +78,20 @@ export interface UtilityState {
 
 type UtilityChoice = components["schemas"]["UtilityChoice"];
 
-/**
- * Older snapshots could save a place across both sides. Try the team's first side, then the other if the saved
- * player and ability have no use there. Never combine the answers or silently widen the saved place to the whole map.
- */
-export function sideForPlace(first: Side, choice: UtilityChoice | undefined, answer: UtilityStats | null | undefined): Side {
-  if (!answer || choice?.side || !choice?.place) return first;
-  const found = answer.abilities.some((row) => (!choice.team_id || row.team_id === choice.team_id)
+/** Older snapshots could save a place across both sides. Keep the first side and explain any missing place. */
+export function savedPlaceProblem(choice: UtilityChoice | undefined, answer: UtilityStats, fallbackTeamId?: string) {
+  if (!choice?.place) return null;
+  const teamId = choice.team_id ?? fallbackTeamId;
+  const found = answer.abilities.some((row) => row.team_id === teamId
     && (!choice.player_id || (row.player_id === choice.player_id && row.agent === choice.agent))
     && (!choice.ability_id || row.ability_id === choice.ability_id)
     && row.overall.places.some((place) => placeKey(place) === choice.place));
-  return found ? first : first === "attacker" ? "defender" : "attacker";
+  if (found) return null;
+  const side = answer.filters.side === "attacker" ? "attack" : "defense";
+  if (answer.excluded_rounds.some(round => round.reason === "no_side" && round.team_id === teamId)) {
+    return `Some rounds have no recorded side. We can't confirm the saved place on ${side}.`;
+  }
+  return `The saved place isn't in the ${side} records.`;
 }
 
 const loading = { loading: true, error: null, data: null } as const;
@@ -98,14 +101,12 @@ const failure = "The ability uses could not be loaded.";
  * Asks the service for each side and part the coach picks, once the tab is opened, and keeps every answer for this
  * game. Leaving before an answer arrives drops the request; coming back asks again, also after an error.
  */
-function useUtilityStats(gameId: string, wanted: boolean, first: Side, part: Part | null, legacy?: UtilityChoice) {
-  const keyFor = (side: Side) => `${gameId}|${side}|${part ?? ""}`;
+function useUtilityStats(gameId: string, wanted: boolean, side: Side, part: Part | null, legacy?: UtilityChoice, firstTeamId?: string) {
+  const key = `${gameId}|${side}|${part ?? ""}`;
   const [kept, setKept] = useState<{
     gameId: string; results: Map<string, ApiResult<UtilityStats>>; last?: UtilityStats;
   }>(() => ({ gameId, results: new Map() }));
   const results = kept.gameId === gameId ? kept.results : undefined;
-  const side = sideForPlace(first, legacy, results?.get(keyFor(first))?.data);
-  const key = keyFor(side);
   const settled = results?.get(key);
   const last = kept.gameId === gameId ? kept.last : undefined;
   const loaded = settled?.data != null;
@@ -130,8 +131,9 @@ function useUtilityStats(gameId: string, wanted: boolean, first: Side, part: Par
   }, [wanted, loaded, gameId, key, side, part]);
 
   const stats = settled ?? loading;
-  if (legacy && stats.data && sideForPlace(side, legacy, stats.data) !== side) {
-    return { side, stats: { loading: false, error: new Error("This ability has no recorded uses at the saved place."), data: null } as const,
+  const problem = stats.data && savedPlaceProblem(legacy, stats.data, firstTeamId);
+  if (problem) {
+    return { side, stats: { loading: false, error: new Error(problem), data: null } as const,
       shown: null, stale: false };
   }
   const shown = stats.data ?? (stats.loading && !legacy ? last ?? null : null);
@@ -153,7 +155,7 @@ export function useUtilityState(gameId: string, active: boolean, rounds: Round[]
   const [pointedPlace, setPointedPlace] = useState<string>();
   const [legacy, setLegacy] = useState<UtilityChoice>();
   const first = utilitySide(pickedSide, rounds, teamId ?? firstTeamId);
-  const { side, stats, shown, stale } = useUtilityStats(gameId, active, first, part, legacy);
+  const { side, stats, shown, stale } = useUtilityStats(gameId, active, first, part, legacy, firstTeamId);
 
   function keepSide() {
     if (legacy) {
