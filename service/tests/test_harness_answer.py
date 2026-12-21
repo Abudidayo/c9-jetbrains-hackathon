@@ -34,9 +34,9 @@ GOOD_TEXT = KILLS["expected_answer"]["facts"][0]
 GIVE_UP = call("write_answer", cannot_answer=True)
 
 
-def ask(model, *, question=KILLS["question"], highlighted=(), source=None, game=GAME, **kwargs):
+def ask(model, *, question=KILLS["question"], highlighted=(), view=None, source=None, game=GAME, **kwargs):
     return answer_question(
-        Asked(question=question, highlighted=list(highlighted)),
+        Asked(question=question, highlighted=list(highlighted), view=view),
         model,
         source if source is not None else CatalogGameSource(sample_catalog()),
         game,
@@ -47,7 +47,7 @@ def ask(model, *, question=KILLS["question"], highlighted=(), source=None, game=
 
 def scripted(case):
     model = ScriptedModel([*case["expected_calls"], *(call("write_answer", **draft) for draft in case["drafts"])])
-    return ask(model, question=case["question"], highlighted=case["highlighted"]), model
+    return ask(model, question=case["question"], highlighted=case["highlighted"], view=case.get("view")), model
 
 
 def with_team_ids(arguments):
@@ -72,6 +72,56 @@ def test_scripted_questions(case):
         assert answer.item and answer.ask_instead and answer.ask_instead.endswith("?")
     else:
         assert [entry.tool for entry in answer.calls[: len(READY)]] == READY
+
+
+def test_open_round_side_decides_which_highlight_counts_run_first():
+    attack, model = scripted(CASES["attack-highlight"])
+    assert attack.calls[len(READY)].arguments["round_set"] == "R2"
+    assert attack.claims[0].counted_over == "Sentinels on attack"
+    system = model.turns[0].messages[0]["content"]
+    assert "Game state at round 14, 1:16:" in system
+    assert "Sentinels: attack, Eco." in system
+    # The question is about the open round, so the prompt names its sides' round sets in place of the usual ones.
+    assert "Count Sentinels on R1" in system
+    assert "The question is about the open round, so count Sentinels on R2 and Cloud9 on R4" in system
+    defense, model = scripted(CASES["example-1"])
+    assert defense.calls[len(READY)].arguments["round_set"] == "R1"
+    system = model.turns[0].messages[0]["content"]
+    assert "Open game:" in system
+    assert "Looking at: Replay - map, map area" in system
+    assert "Highlighted places: B Site" in system
+    assert "Game state at round 7, 0:52:" in system
+    assert "Sentinels: defense, Full buy." in system
+    assert system.index("Open game:") < system.index("Looking at:") < system.index("Round sets ready to use:")
+    assert "The question is about the open round, so count Sentinels on R1 and Cloud9 on R5" in system
+
+
+@pytest.mark.parametrize(
+    "question", ["How do we get onto B against their setup?", "Now, how do we get onto B against their setup?"]
+)
+def test_a_question_not_about_the_open_round_keeps_their_defense_first(question):
+    # Getting onto B is about their defense, even while the open round has them on attack. A leading "Now" only leads
+    # into the question.
+    case = {**CASES["panel-get-onto-b"], "view": CASES["attack-highlight"]["view"], "question": question}
+    answer, model = scripted(case)
+    assert answer.calls[len(READY)].arguments["round_set"] == "R1"
+    assert [claim.text for claim in answer.claims] == case["expected_answer"]["facts"]
+    system = model.turns[0].messages[0]["content"]
+    assert "Sentinels: attack" in system and "Count Sentinels on R1" in system
+    assert "The question is about the open round" not in system
+
+
+def test_no_view_keeps_the_original_prompt_and_default_highlight_order():
+    case = CASES["example-1"]
+    answer, model = scripted({key: value for key, value in case.items() if key != "view"})
+    assert answer.calls[len(READY)].arguments["round_set"] == "R1"
+    assert [claim.text for claim in answer.claims] == case["expected_answer"]["facts"]
+    system, user = model.turns[0].messages[:2]
+    assert "Looking at:" not in system["content"]
+    assert "Game state" not in system["content"]
+    assert "Use the game state" not in system["content"]
+    assert "Count Sentinels on R1" in system["content"]
+    assert json.loads(user["content"]) == {"question": case["question"], "highlighted": ["B Site"]}
 
 
 def last_reply(model):

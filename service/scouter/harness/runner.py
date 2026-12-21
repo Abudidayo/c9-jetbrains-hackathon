@@ -5,11 +5,13 @@ from functools import partial
 from threading import Lock, Thread
 from time import monotonic
 
+from ..store import SnapshotView
 from .compare import Comparison, compare_counts
 from .count import CountTools
 from .find import FindTools
+from .game_state import ReviewContext, build_review_context
 from .reference import AgentAbilities, MapAreas, agent_abilities, map_areas
-from .results import CountResult, Coverage, GameSet, RoundSet
+from .results import CountResult, Coverage, GameRow, GameSet, RoundSet
 from .source import GameSource
 
 MAX_TOOL_CALLS = 12
@@ -91,8 +93,8 @@ class ToolRunner:
         if self._clock() >= self._deadline:
             raise LimitReached("The question ran out of time.", self.results)
 
-    def _within_time(self, call: Callable[[], ToolResult]) -> ToolResult:
-        finished: list[ToolResult] = []
+    def _within_time[T](self, call: Callable[[], T]) -> T:
+        finished: list[T] = []
         failed: list[BaseException] = []
 
         def work():
@@ -109,6 +111,15 @@ class ToolRunner:
         if failed:
             raise failed[0]
         return finished[0]
+
+    def review_context(
+        self, view: SnapshotView, highlighted: list[str], game: GameRow, opponent_id: str
+    ) -> ReviewContext:
+        def describe() -> ReviewContext:
+            replay, _ = self._find.read(self.open_game_id)
+            return build_review_context(view, highlighted, game, replay, opponent_id)
+
+        return self._within_time(describe)
 
     def _find_rounds(self, name: str, /, *, game_set: object = None, **filters) -> RoundSet:
         games = self._sets.get(game_set) if isinstance(game_set, str) else None
