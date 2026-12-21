@@ -137,6 +137,22 @@ describe("estimateFacing", () => {
     expect(estimateFacing({ x: 5000, y: 5000 }, map, floor)).toBeNull();
   });
 
+  it.each([
+    { size: 500, degrees: 0, width: 3 },
+    { size: 512, degrees: 0, width: 3 },
+    { size: 512, degrees: 30, width: 4 },
+  ])("spots angled exits at $degrees degrees on a $size pixel floor", ({ size, degrees, width }) => {
+    const angle = degrees * Math.PI / 180;
+    const floor = picture((column, row) => {
+      const x = (column + .5) * 100 / size - 50;
+      const y = (row + .5) * 100 / size - 50;
+      const across = Math.abs(x * Math.cos(angle) - y * Math.sin(angle));
+      const ahead = x * Math.sin(angle) + y * Math.cos(angle);
+      return ahead >= 0 && across < 15 && (ahead < 24 || (across >= 9 && across < 9 + width && ahead < 34));
+    }, size);
+    expect(estimateFacing({ x: 5000, y: 5000 }, map, floor)).toBeNull();
+  });
+
   it("does not point between two equally open passages at the far corners of a room", () => {
     const floor = picture((column, row) => {
       const across = Math.abs((column + .5) / 5 - 50);
