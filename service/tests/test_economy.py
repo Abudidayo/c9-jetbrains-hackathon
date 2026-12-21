@@ -163,7 +163,18 @@ def test_known_gear_and_items_not_held_do_not_hide_a_gun():
     assert "guns" not in loadout.missing
 
 
-@pytest.mark.parametrize("unreadable", [{"quantity": 1}, {"id": 7}, {"id": " "}, "operator", None])
+@pytest.mark.parametrize(
+    "unreadable",
+    [
+        {"quantity": False},
+        {"id": "vandal", "quantity": False},
+        {"quantity": 1},
+        {"id": 7},
+        {"id": " "},
+        "operator",
+        None,
+    ],
+)
 @pytest.mark.parametrize("readable", [[], [{"id": "ghost"}]])
 def test_an_unreadable_item_leaves_the_inventory_incomplete(unreadable, readable):
     quill = {"id": "quill", "inventory": {"items": [*readable, unreadable]}}

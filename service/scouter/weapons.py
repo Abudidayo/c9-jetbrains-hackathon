@@ -20,10 +20,16 @@ def carried_gun(items: list) -> str | None:
     return next(iter(carried_guns(items)), None)
 
 
+def item_quantity(item: dict) -> int | None:
+    """A listed item without a quantity is held. An invalid quantity leaves possession unknown."""
+    quantity = item.get("quantity", 1)
+    return quantity if type(quantity) is int and quantity >= 0 else None
+
+
 def held_items(items: list) -> list[dict]:
     """The items a list says the player holds. The match data can give a quantity with each item. At 0, the player has
     none of it."""
-    return [item for item in items if isinstance(item, dict) and item.get("quantity") != 0]
+    return [item for item in items if isinstance(item, dict) and item_quantity(item)]
 
 
 def item_keys(item: dict) -> set[str]:
@@ -42,6 +48,6 @@ KNOWN = {name_key(name) for name in MAIN_GUNS + SIDEARMS + GEAR}
 def has_unidentified_item(items: list) -> bool:
     """An unrecognised item might be a gun or other gear. Its label alone cannot establish which."""
     # Malformed entries are unknown too. A zero-quantity item is not held, even when unnamed.
-    return any(not isinstance(item, dict) for item in items) or any(
+    return any(not isinstance(item, dict) or item_quantity(item) is None for item in items) or any(
         not item_keys(item) & KNOWN for item in held_items(items)
     )
