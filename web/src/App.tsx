@@ -9,6 +9,7 @@ import { Header } from "./Header";
 import { HeaderSlot } from "./headerSlot";
 import { hostedStartPath } from "./hostedStart";
 import { NoticePlace } from "./noticePlace";
+import { SampleWaitingNotice } from "./SampleWaitingNotice";
 import { SiteNotices } from "./SiteNotices";
 import { GameReview } from "./review/GameReview";
 
@@ -29,6 +30,7 @@ function AppShell({ sampleDataLoaded = false, hosted = false }: AppProps) {
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
       <Header context={context} contextSlot={setHeaderSlot} sampleDataLoaded={sampleDataLoaded} />
+      {hosted && <SampleWaitingNotice />}
       <main id="main-content" tabIndex={-1} className="app-main px-gutter pt-section pb-gutter">
         <HeaderSlot value={headerSlot}>
           <NoticePlace value={hosted ? setNoticePlace : null}>
