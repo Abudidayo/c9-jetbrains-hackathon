@@ -8,6 +8,10 @@ import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
 import { getMapByName } from "../map";
 import { MAP_SIZE, mapProjection } from "../map/projection";
+import * as mapFloor from "../map/useMapFloor";
+import { StillDrawings } from "./draw/CoachDrawings";
+import type { Drawing } from "./draw/drawings";
+import { drawingsIn } from "./snapshot/snapshotView";
 import { GameReview } from "./GameReview";
 
 // Invented, partial practice game with one recorded round on each side of half-time.
@@ -2063,6 +2067,108 @@ it("erases the line under the pointer, not a newer line close beside it", async 
   expect(left[0]).toHaveAttribute("points", newerPoints);
 });
 
+/** What the erase area tells screen readers. */
+const erasedNote = () => document.querySelector<HTMLElement>(".draw-erased")!;
+
+/** An editor with a text note on the map, and the erase area laid out in the map's bottom-left corner. */
+async function openEditorWithNote() {
+  const editor = await openEditor();
+  const area = document.querySelector<HTMLElement>(".draw-erase")!;
+  vi.spyOn(area, "getBoundingClientRect").mockReturnValue(new DOMRect(36, 350, 150, 50));
+  await editor.choose("Text");
+  drag(editor.surface, [125, 100]);
+  await editor.user.type(screen.getByRole("textbox", { name: "Map text" }), "smoke here{Enter}");
+  await editor.choose("Move");
+  await waitFor(() => expect(lastSave(editor.work)?.content).toHaveLength(1));
+  const pointer = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
+  return { ...editor, area, pointer, note: () => within(editor.layer).queryByText("smoke here") };
+}
+
+it("shows the erase area only while a note is carried, and lights it up over the area", async () => {
+  const { surface, area, pointer, note } = await openEditorWithNote();
+  expect(area).toHaveTextContent("Drop to erase");
+  expect(area).toHaveAttribute("data-shown", "false");
+
+  fireEvent.pointerDown(surface, pointer([125, 100]));
+  // Picked up, but not moved yet: a click on a note shows nothing.
+  expect(area).toHaveAttribute("data-shown", "false");
+  fireEvent.pointerMove(surface, pointer([160, 140]));
+  expect(area).toHaveAttribute("data-shown", "true");
+  expect(area).toHaveAttribute("data-over", "false");
+  fireEvent.pointerMove(surface, pointer([100, 370]));
+  expect(area).toHaveAttribute("data-over", "true");
+  fireEvent.pointerMove(surface, pointer([300, 200]));
+  expect(area).toHaveAttribute("data-over", "false");
+
+  fireEvent.pointerMove(surface, pointer([125, 100]));
+  expect(area).toHaveAttribute("data-shown", "true");
+
+  // The area goes when the drag is cancelled, and the note stays.
+  fireEvent.pointerCancel(surface, pointer([300, 200]));
+  expect(area).toHaveAttribute("data-shown", "false");
+  expect(note()).toBeInTheDocument();
+});
+
+it("erases a note dropped on the erase area, tells screen readers, and Undo brings it back", async () => {
+  const { surface, area, pointer, note, work, user } = await openEditorWithNote();
+  fireEvent.pointerDown(surface, pointer([125, 100]));
+  fireEvent.pointerMove(surface, pointer([100, 370]));
+  fireEvent.pointerUp(surface, pointer([100, 370]));
+  expect(note()).not.toBeInTheDocument();
+  expect(area).toHaveAttribute("data-shown", "false");
+  expect(erasedNote()).toHaveTextContent('Erased the note "smoke here". Undo brings it back.');
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(note()).toBeInTheDocument();
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  expect(erasedNote()).toBeEmptyDOMElement();
+  fireEvent.pointerDown(surface, pointer([125, 100]));
+  fireEvent.pointerMove(surface, pointer([100, 370]));
+  fireEvent.pointerUp(surface, pointer([100, 370]));
+  expect(erasedNote()).toHaveTextContent('Erased the note "smoke here". Undo brings it back.');
+});
+
+it("does not repeat a previous erase when another note is carried back to its starting point", async () => {
+  const { surface, pointer, user, choose, layer } = await openEditorWithNote();
+  await choose("Text");
+  drag(surface, [300, 200]);
+  await user.type(screen.getByRole("textbox", { name: "Map text" }), "hold here{Enter}");
+  await choose("Move");
+  fireEvent.pointerDown(surface, pointer([125, 100]));
+  fireEvent.pointerMove(surface, pointer([100, 370]));
+  fireEvent.pointerUp(surface, pointer([100, 370]));
+  expect(erasedNote()).toHaveTextContent('Erased the note "smoke here".');
+  fireEvent.pointerDown(surface, pointer([300, 200]));
+  fireEvent.pointerMove(surface, pointer([250, 180]));
+  expect(erasedNote()).toBeEmptyDOMElement();
+  fireEvent.pointerMove(surface, pointer([300, 200]));
+  fireEvent.pointerUp(surface, pointer([300, 200]));
+  expect(within(layer).getByText("hold here")).toBeVisible();
+  expect(erasedNote()).toBeEmptyDOMElement();
+});
+
+it("moves a note dropped anywhere else, and takes any drawing to the erase area, not only notes", async () => {
+  const { surface, layer, pointer, note, work, choose } = await openEditorWithNote();
+  fireEvent.pointerDown(surface, pointer([125, 100]));
+  fireEvent.pointerMove(surface, pointer([300, 200]));
+  fireEvent.pointerUp(surface, pointer([300, 200]));
+  expect(note()).toBeInTheDocument();
+  await waitFor(() => expect(lastSave(work)?.content).toMatchObject([{ kind: "Text", label: "smoke here" }]));
+  expect(erasedNote()).toBeEmptyDOMElement();
+
+  await choose("Arrow");
+  drag(surface, [100, 300], [200, 300]);
+  await choose("Move");
+  expect(layer.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(1);
+  fireEvent.pointerDown(surface, pointer([150, 300]));
+  fireEvent.pointerMove(surface, pointer([100, 370]));
+  fireEvent.pointerUp(surface, pointer([100, 370]));
+  expect(layer.querySelector('[data-drawing="Arrow"]')).not.toBeInTheDocument();
+  expect(note()).toBeInTheDocument();
+  expect(erasedNote()).toHaveTextContent("Erased the arrow.");
+});
+
 it("keeps a marker on the map when it is dragged by its label past the edge", async () => {
   const resize = observeResize();
   const { choose, layer, surface, work } = await openEditor();
@@ -2338,6 +2444,231 @@ it("moves a Vision marker that is aimed at the edge of the map", async () => {
   await choose("Move");
   drag(surface, [220, 210], [240, 210]);
   expect(iconX()).toBeCloseTo(512 + 20 * 1024 / 400);
+});
+
+// Where a Vision marker is on the board: its icon's centre, its aim handle, and the far ends of its cone.
+function visionOn(layer: Element) {
+  const mark = layer.querySelector('[data-drawing="Vision"]')!;
+  const [x, y] = mark.querySelector("[data-marker-icon]")!.getAttribute("transform")!.match(/translate\(([-\d.]+) ([-\d.]+)\)/)!
+    .slice(1).map(Number);
+  const cone = mark.querySelector("[data-vision-cone]")!.getAttribute("points")!.split(" ").slice(1)
+    .map(point => point.split(",").map(Number));
+  const handle = layer.querySelector("[data-vision-handle]")?.getAttribute("transform")
+    ?.match(/translate\(([-\d.]+) ([-\d.]+)\)/)?.slice(1).map(Number);
+  const bearing = (point: number[]) => (Math.atan2(point[1] - y, point[0] - x) * 180 / Math.PI + 450) % 360;
+  const [first, last] = [cone[0], cone.at(-1)!];
+  // Between the cone's two edges. Without walls every ray has the same reach.
+  const middle = [(first[0] + last[0]) / 2, (first[1] + last[1]) / 2];
+  const width = (bearing(last) - bearing(first) + 360) % 360;
+  return { x, y, cone, handle, looks: bearing(middle) % 360, width };
+}
+
+// Client pixels on the invented 400 by 400 board at (20, 10), for a board point.
+const onScreen = ([x, y]: number[]): [number, number] => [20 + x * 400 / MAP_SIZE, 10 + y * 400 / MAP_SIZE];
+
+it("places a Vision cone with a click, looking straight up, wide as the chosen size", async () => {
+  const { choose, layer, surface, work } = await openEditor();
+  await choose("Vision");
+  expect(screen.getByText(/Click where the player stands/)).toBeInTheDocument();
+  await choose("Thick");
+  drag(surface, [220, 210]);
+  const cone = visionOn(layer);
+  expect(cone.x).toBeCloseTo(512);
+  expect(cone.looks).toBeCloseTo(0, 0);
+  expect(cone.width).toBeCloseTo(103, 0);
+  // With no map picture to find walls, the cone reaches a set distance.
+  for (const end of cone.cone) expect(Math.hypot(end[0] - cone.x, end[1] - cone.y)).toBeLessThanOrEqual(320.01);
+  await waitFor(() => expect(lastSave(work)?.content).toMatchObject([
+    { kind: "Vision", size: "Thick", points: [expect.any(Object), expect.any(Object)] },
+  ]));
+  // Thin and Medium give narrower cones.
+  for (const [size, width] of [["Thin", 30], ["Medium", 60]] as const) {
+    await choose("Erase");
+    drag(surface, onScreen([cone.x, cone.y]));
+    await choose("Vision");
+    await choose(size);
+    drag(surface, [220, 210]);
+    expect(visionOn(layer).width).toBeCloseTo(width, 0);
+  }
+});
+
+it("aims a Vision cone the way a placing drag goes", async () => {
+  const { choose, layer, surface } = await openEditor();
+  await choose("Vision");
+  drag(surface, [220, 210], [220, 300], [260, 250]);
+  expect(visionOn(layer).looks).toBeCloseTo(180, 0);
+});
+
+it("rotates a Vision marker and its aim with the board when the viewing side changes", async () => {
+  const { choose, layer, surface, user } = await openEditor();
+  await choose("Vision");
+  drag(surface, [180, 190]);
+  const before = visionOn(layer);
+  await user.click(screen.getByRole("button", { name: "Appearance" }));
+  await user.click(within(appearancePanel()!).getByRole("button", { name: "Defender side" }));
+  const after = visionOn(layer);
+  expect(after.x).toBeCloseTo(MAP_SIZE - before.x);
+  expect(after.y).toBeCloseTo(MAP_SIZE - before.y);
+  expect(after.looks).toBeCloseTo(180, 0);
+});
+
+it("keeps a Vision handle on the board and draggable even when the marker faces the near edge", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Vision");
+  drag(surface, [220, 30]);
+  await choose("Move");
+  const placed = visionOn(layer);
+  const handle = onScreen(placed.handle!);
+  expect(handle[1]).toBeGreaterThanOrEqual(10 + 7);
+  expect(Math.hypot(handle[0] - 220, handle[1] - 30)).toBeGreaterThan(12 + 7);
+  drag(surface, handle, [220, 130]);
+  expect(visionOn(layer).looks).toBeCloseTo(180, 0);
+});
+
+it("turns a relocated Vision handle gradually from the saved aim", async () => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Vision");
+  drag(surface, [120, 30]);
+  await choose("Move");
+  const handle = onScreen(visionOn(layer).handle!);
+  expect(handle[0]).toBeCloseTo(120 + 48);
+  drag(surface, handle, [handle[0], handle[1] - 1]);
+  const angle = Number(screen.getByRole("slider", { name: "Aim Vision" }).getAttribute("aria-valuenow"));
+  expect(Math.min(angle, 360 - angle)).toBeLessThan(2);
+});
+
+it.each([120, 320])("turns a displaced handle consistently towards a sideways drag from x=%i", async x => {
+  const resize = observeResize();
+  const { choose, layer, surface } = await openEditor();
+  resize(400, 400);
+  await choose("Vision");
+  drag(surface, [x, 30]);
+  await choose("Move");
+  const [startX, clientY] = onScreen(visionOn(layer).handle!);
+  const direction = x < 220 ? -1 : 1;
+  const pointer = (pixels: number) => ({ pointerId: 1, button: 0, clientX: startX + direction * pixels, clientY });
+  const slider = screen.getByRole("slider", { name: "Aim Vision" });
+  fireEvent.pointerDown(surface, pointer(0));
+  let previous = 0;
+  for (const pixels of [12, 24, 36, 48, 60, 72]) {
+    fireEvent.pointerMove(surface, pointer(pixels));
+    const turn = (direction * Number(slider.getAttribute("aria-valuenow")) + 360) % 360;
+    expect(turn).toBeGreaterThan(previous);
+    expect(turn).toBeLessThan(90);
+    previous = turn;
+  }
+  fireEvent.pointerUp(surface, pointer(72));
+  expect((direction * Number(slider.getAttribute("aria-valuenow")) + 360) % 360).toBe(previous);
+});
+
+it("moves a resized Vision cone down its narrow strip of floor without shifting it sideways", async () => {
+  const resize = observeResize();
+  const floor = { size: 512, alpha: new Uint8ClampedArray(512 * 512) };
+  // The practice board turns Ascent clockwise, so the bottom strip appears on the left.
+  floor.alpha.fill(255, (floor.size - 18) * floor.size);
+  vi.spyOn(mapFloor, "useMapFloor").mockReturnValue(floor);
+  const { choose, layer, surface, bounds } = await openEditor();
+  bounds.mockReturnValue(new DOMRect(20, 10, 512, 512));
+  resize(512, 512);
+  await choose("Vision");
+  drag(surface, [32, 110], [32, 150]);
+  await choose("Move");
+  bounds.mockReturnValue(new DOMRect(20, 10, 256, 256));
+  resize(256, 256);
+  const origin = () => layer.querySelector("[data-vision-cone]")?.getAttribute("points")?.split(" ")[0];
+  expect(origin()).toBe("24.00,200.00");
+  drag(surface, [32, 60], [32, 61]);
+  expect(origin()).toBe("24.00,204.00");
+  expect(screen.getByRole("slider", { name: "Aim Vision" })).toHaveAttribute("aria-valuenow", "180");
+});
+
+it("keeps a cropped Vision cone on its narrow strip of floor as the snapshot shrinks", () => {
+  const resize = observeResize();
+  const view = { project: (point: { x: number; y: number }) => point, unproject: (point: { x: number; y: number }) => point,
+    rotation: 0 as const };
+  const floor = { size: 512, alpha: new Uint8ClampedArray(512 * 512) };
+  for (let i = 0; i < floor.size; i++) floor.alpha.fill(255, i * floor.size, i * floor.size + 18);
+  vi.spyOn(mapFloor, "useMapFloor").mockReturnValue(floor);
+  const marker: Drawing = { id: "watch", label: "Watch", kind: "Vision", size: "Medium", colour: "Teal",
+    points: [{ x: 24, y: 32 }, { x: 24, y: 128 }] };
+  const crop = { x: 0, y: 120, width: 900, height: 900 };
+  const drawings = drawingsIn([marker], crop, view, 2, floor);
+  expect(drawings).toEqual([marker]);
+  const { container } = render(<svg viewBox="0 120 900 900">
+    <StillDrawings drawings={drawings} view={view} mapName="Invented" />
+  </svg>);
+  resize(512, 512);
+  const polygon = () => container.querySelector("[data-vision-cone]")?.getAttribute("points");
+  const before = polygon();
+  expect(before).toMatch(/^24.00,32.00 /);
+  resize(256, 256);
+  expect(polygon()).toEqual(before);
+  expect(drawingsIn([marker], crop, view, 4, floor)).toEqual([marker]);
+});
+
+it("keeps a saved Vision bearing when resizing pushes its icon away from the edge", async () => {
+  const resize = observeResize();
+  const { choose, surface, bounds } = await openEditor();
+  resize(400, 400);
+  await choose("Vision");
+  drag(surface, [32, 210]);
+  await choose("Move");
+  const handle = screen.getByRole("slider", { name: "Aim Vision" });
+  expect(handle).toHaveAttribute("aria-valuenow", "0");
+  bounds.mockReturnValue(new DOMRect(20, 10, 200, 200));
+  resize(200, 200);
+  expect(handle).toHaveAttribute("aria-valuenow", "0");
+});
+
+it("turns a Vision cone by dragging its handle with Move, and keeps the turn when the map is moved", async () => {
+  const { choose, layer, surface, work } = await openEditor();
+  await choose("Vision");
+  drag(surface, [220, 210]);
+  expect(layer.querySelector("[data-vision-handle]")).toBeNull();
+  await choose("Move");
+  const placed = visionOn(layer);
+  expect(placed.handle![1]).toBeLessThan(placed.y);
+  // Drag the handle round to the right of the icon.
+  drag(surface, onScreen(placed.handle!), onScreen([placed.x + 100, placed.y]), onScreen([placed.x + 60, placed.y - 60]));
+  const turned = visionOn(layer);
+  expect(turned.looks).toBeCloseTo(90, 0);
+  expect(turned.x).toBeCloseTo(placed.x);
+  expect(turned.handle![0]).toBeGreaterThan(turned.x);
+  await waitFor(() => {
+    const [from, to] = (lastSave(work)?.content as { points: { x: number; y: number }[] }[])[0].points;
+    expect(Math.hypot(to.x - from.x, to.y - from.y)).toBeGreaterThan(0);
+  });
+  // Dragging the icon moves the cone and keeps the way it looks.
+  drag(surface, onScreen([turned.x, turned.y]), onScreen([turned.x - 50, turned.y + 40]));
+  const moved = visionOn(layer);
+  expect(moved.x).toBeCloseTo(turned.x - 50);
+  expect(moved.looks).toBeCloseTo(90, 0);
+});
+
+it("turns and removes a Vision cone from the keyboard", async () => {
+  const { choose, layer, surface, user } = await openEditor();
+  await choose("Vision");
+  drag(surface, [220, 210]);
+  await choose("Move");
+  const handle = screen.getByRole("slider", { name: "Aim Vision" });
+  expect(handle).toHaveAttribute("aria-valuenow", "0");
+  handle.focus();
+  await user.keyboard("{ArrowRight}{ArrowRight}");
+  expect(screen.getByRole("slider", { name: "Aim Vision" })).toHaveAttribute("aria-valuenow", "30");
+  await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+  expect(screen.getByRole("slider", { name: "Aim Vision" })).toHaveAttribute("aria-valuenow", "345");
+  expect(visionOn(layer).looks).toBeCloseTo(345, 0);
+  // Undo takes back one turn at a time.
+  await user.keyboard("{Control>}z{/Control}");
+  expect(screen.getByRole("slider", { name: "Aim Vision" })).toHaveAttribute("aria-valuenow", "30");
+  screen.getByRole("slider", { name: "Aim Vision" }).focus();
+  await user.keyboard("{Delete}");
+  expect(layer.querySelector('[data-drawing="Vision"]')).toBeNull();
+  expect(surface).toHaveFocus();
 });
 
 it("keeps another tab's drawing on save and can still undo this tab's drawing", async () => {

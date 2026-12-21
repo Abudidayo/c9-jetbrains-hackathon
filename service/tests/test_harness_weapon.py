@@ -28,7 +28,7 @@ def test_weapon_answer_warns_once_about_missing_gun_records(action):
         team = {"id": "blue", "players": [{"id": "kite", "inventory": {"items": items}}]}
         data[1] = replace(info, economy=info.economy | {"blue": {"players": player_loadouts([team])["blue"]}})
         question = "Which guns did Cloud9 have on attack?"
-        note = "Other guns may be missing from the list in round 1: a player's gun inventory was not recorded."
+        note = "Other guns may be missing from the list in round 1: an item at barrier drop could not be identified."
     else:
         data[1] = edit_kills(
             info, kill(info), kill(info, "Classic"), kill(info, None, unknown="a kill did not record its weapon")
@@ -406,19 +406,30 @@ def test_an_unknown_players_kill_hides_only_a_gun_that_has_no_row(pid, gun):
     assert len(count(runner, "kill", split_by="player").unlisted) == (pid == "nobody" or gun == "Ghost")
 
 
-def test_a_gun_read_from_an_incomplete_inventory_counts_and_the_rest_stays_unknown():
+@pytest.mark.parametrize(
+    "other",
+    [
+        None,
+        {"quantity": False},
+        {"id": "vandal", "quantity": False},
+        {"quantity": 1},
+        {"name": "Invented Blaster"},
+        {"id": "weapon_1234"},
+    ],
+)
+def test_a_gun_read_from_an_incomplete_inventory_counts_and_the_rest_stays_unknown(other):
     detail, data = drill()
     info = data[1]
-    items = [{"id": "operator"}, None]
+    items = [{"id": "ghost"}, other]
     team = {"id": "blue", "players": [{"id": "kite", "inventory": {"items": items}}]}
     data[1] = replace(info, economy=info.economy | {"blue": {"players": player_loadouts([team])["blue"]}})
     runner = variant_runner(detail, data)
-    for gun, tally in (("Operator", (1, 1)), ("Vandal", (None, 0))):
+    for gun, tally in (("Ghost", (1, 1)), ("Vandal", (None, 0))):
         (row,) = count(runner, gun=gun).rows
         assert (row.count, row.out_of) == tally
     result = count(runner)
-    assert [(row.gun, row.count) for row in result.rows] == [("Operator", 1)]
-    assert len(result.unlisted) == 1
+    assert [(row.gun, row.count) for row in result.rows] == [("Ghost", 1)]
+    assert [ref.reason for ref in result.unlisted] == ["an item at barrier drop could not be identified"]
 
 
 def test_an_ability_kill_by_an_unknown_player_hides_no_gun():
