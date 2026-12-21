@@ -38,6 +38,7 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /stats/utility?game_id=…&game_id=…` | `UtilityStats` | The same, across the selected games |
 | `GET /games/{game_id}/stats/heatmap` | `HeatStats` | Where players were in that game, counted over a grid of the map |
 | `GET /stats/heatmap?game_id=…&game_id=…` | `HeatStats` | The same across the selected games |
+| `POST /games/{game_id}/ask` | `Answer` | Little homie's checked answer about the open game (local service only) |
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
 Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
@@ -745,6 +746,28 @@ An invented example from the practice game (`side=attacker&player_id=kite`, shor
   ]
 }
 ```
+
+## Little homie
+
+`POST /games/{game_id}/ask` asks about the open game. Send a JSON body with:
+
+- `question` - the coach's question, 1 to 500 characters.
+- `team_id` - the coach's team ID in this game.
+- `highlighted` - the names of places highlighted on the map. Defaults to an empty list.
+- `view` - the coach's current view in the snapshot shape described below. Optional.
+
+The response is `Answer`. Its `status` is `answered`, `not_in_data`, `no_answer` or `ran_out`. Each
+claim includes the checked text, what it was counted over and the rounds to open. The answer can also give
+options, notes or a question to ask instead.
+
+The model runs on this machine only. The route is unavailable on the hosted sample site. The service answers
+one question at a time. The first question after the model stops while idle waits for it to load.
+
+Errors carry a plain `detail` sentence. An unknown game or team returns 404. A question that arrives while
+another is in progress returns 409 immediately. If the model cannot start or stops during a question, the
+service returns 503 with the reason. A match file that can't be read is not an error: the counts leave out what
+couldn't be read and say so, and an open game that can't be read at all gets `no_answer` with "I couldn't read the
+open game."
 
 ## Coach work
 

@@ -219,6 +219,216 @@
         "title": "AgentGames",
         "type": "object"
       },
+      "Answer": {
+        "properties": {
+          "ask_instead": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ask Instead"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/RanTool"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/AnswerClaim"
+            },
+            "title": "Claims",
+            "type": "array"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item"
+          },
+          "left_out": {
+            "default": false,
+            "title": "Left Out",
+            "type": "boolean"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/Option"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "answered",
+              "not_in_data",
+              "no_answer",
+              "ran_out"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Answer",
+        "type": "object"
+      },
+      "AnswerClaim": {
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No round was available to count.",
+            "title": "Count"
+          },
+          "counted_over": {
+            "description": "Which rounds were counted, such as only those a team won. The text can't always say it, so it is shown with the text.",
+            "title": "Counted Over",
+            "type": "string"
+          },
+          "filters": {
+            "additionalProperties": true,
+            "title": "Filters",
+            "type": "object"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "not_counted": {
+            "description": "The rounds the count had to leave out or can't be sure of, each with the reason. Shown with the text, which is only about the rounds that could be counted.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Counted",
+            "type": "array"
+          },
+          "opens_in": {
+            "enum": [
+              "Duels",
+              "Economy",
+              "Utility",
+              "Heatmap",
+              "Replay",
+              "chat"
+            ],
+            "title": "Opens In",
+            "type": "string"
+          },
+          "out_of": {
+            "title": "Out Of",
+            "type": "integer"
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/RoundMention"
+            },
+            "title": "Rounds",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "rounds",
+          "tool",
+          "opens_in",
+          "filters",
+          "counted_over",
+          "not_counted",
+          "count",
+          "out_of",
+          "missing"
+        ],
+        "title": "AnswerClaim",
+        "type": "object"
+      },
+      "AskRequest": {
+        "properties": {
+          "highlighted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Highlighted",
+            "type": "array"
+          },
+          "question": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "team_id": {
+            "description": "The coach's team in this game.",
+            "title": "Team Id",
+            "type": "string"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "question",
+          "team_id"
+        ],
+        "title": "AskRequest",
+        "type": "object"
+      },
       "BlockId": {
         "maxLength": 64,
         "minLength": 1,
@@ -2923,6 +3133,44 @@
         "title": "OpponentGames",
         "type": "object"
       },
+      "Option": {
+        "properties": {
+          "ability": {
+            "minLength": 1,
+            "title": "Ability",
+            "type": "string"
+          },
+          "agent": {
+            "minLength": 1,
+            "title": "Agent",
+            "type": "string"
+          },
+          "game_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Id"
+          },
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "ability",
+          "text"
+        ],
+        "title": "Option",
+        "type": "object"
+      },
       "Outcome": {
         "enum": [
           "win",
@@ -3434,6 +3682,25 @@
         "title": "Position",
         "type": "object"
       },
+      "RanTool": {
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "title": "Arguments",
+            "type": "object"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "arguments"
+        ],
+        "title": "RanTool",
+        "type": "object"
+      },
       "RecentGame": {
         "properties": {
           "game_id": {
@@ -3765,6 +4032,45 @@
             "$ref": "#/components/schemas/Spike"
           }
         ]
+      },
+      "RoundMention": {
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No time within the round is needed or recorded.",
+            "title": "Seconds"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "missing"
+        ],
+        "title": "RoundMention",
+        "type": "object"
       },
       "RoundMoment": {
         "additionalProperties": false,
@@ -6271,6 +6577,95 @@
           }
         },
         "summary": "Get Game"
+      }
+    },
+    "/games/{game_id}/ask": {
+      "post": {
+        "operationId": "askLittleHomie",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Ask Little Homie"
       }
     },
     "/games/{game_id}/rounds/{round_number}": {

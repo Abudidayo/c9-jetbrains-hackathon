@@ -1,5 +1,6 @@
 """The chat interface shared by the scripted tests and the local model."""
 
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -23,6 +24,12 @@ class ModelReply:
 class Model(Protocol):
     def reply(self, messages: list[dict], tools: list[dict], *, seconds: float) -> ModelReply:
         """Reply within `seconds`, or stop and raise `ModelTimeout`: nothing else holds a reply to the time limit."""
+        ...
+
+
+class QuestionModel(Model, Protocol):
+    def in_use(self) -> AbstractContextManager[None]:
+        """Get the model ready and keep it available for the whole question."""
         ...
 
 

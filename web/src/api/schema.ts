@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/games/{game_id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask Little Homie */
+        post: operations["askLittleHomie"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/games/{game_id}/rounds/{round_number}": {
         parameters: {
             query?: never;
@@ -619,6 +636,85 @@ export interface components {
             agent: string;
             /** Games */
             games: number;
+        };
+        /** Answer */
+        Answer: {
+            /** Ask Instead */
+            ask_instead?: string | null;
+            /** Calls */
+            calls?: components["schemas"]["RanTool"][];
+            /** Claims */
+            claims?: components["schemas"]["AnswerClaim"][];
+            /** Item */
+            item?: string | null;
+            /**
+             * Left Out
+             * @default false
+             */
+            left_out: boolean;
+            /** Message */
+            message?: string | null;
+            /** Notes */
+            notes?: string[];
+            /** Options */
+            options?: components["schemas"]["Option"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "answered" | "not_in_data" | "no_answer" | "ran_out";
+        };
+        /** AnswerClaim */
+        AnswerClaim: {
+            /**
+             * Count
+             * @description No round was available to count.
+             */
+            count: number | null;
+            /**
+             * Counted Over
+             * @description Which rounds were counted, such as only those a team won. The text can't always say it, so it is shown with the text.
+             */
+            counted_over: string;
+            /** Filters */
+            filters: {
+                [key: string]: unknown;
+            };
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Not Counted
+             * @description The rounds the count had to leave out or can't be sure of, each with the reason. Shown with the text, which is only about the rounds that could be counted.
+             */
+            not_counted: string[];
+            /**
+             * Opens In
+             * @enum {string}
+             */
+            opens_in: "Duels" | "Economy" | "Utility" | "Heatmap" | "Replay" | "chat";
+            /** Out Of */
+            out_of: number;
+            /** Rounds */
+            rounds: components["schemas"]["RoundMention"][];
+            /** Text */
+            text: string;
+            /** Tool */
+            tool: string;
+        };
+        /** AskRequest */
+        AskRequest: {
+            /** Highlighted */
+            highlighted?: string[];
+            /** Question */
+            question: string;
+            /**
+             * Team Id
+             * @description The coach's team in this game.
+             */
+            team_id: string;
+            view?: components["schemas"]["SnapshotView"] | null;
         };
         BlockId: string;
         BlockText: string;
@@ -1589,6 +1685,17 @@ export interface components {
             /** Name */
             name: string | null;
         };
+        /** Option */
+        Option: {
+            /** Ability */
+            ability: string;
+            /** Agent */
+            agent: string;
+            /** Game Id */
+            game_id?: string | null;
+            /** Text */
+            text: string;
+        };
         /** @enum {string} */
         Outcome: "win" | "loss";
         /**
@@ -1777,6 +1884,15 @@ export interface components {
             /** Y */
             y: number;
         };
+        /** RanTool */
+        RanTool: {
+            /** Arguments */
+            arguments: {
+                [key: string]: unknown;
+            };
+            /** Tool */
+            tool: string;
+        };
         /** RecentGame */
         RecentGame: {
             /** Game Id */
@@ -1882,6 +1998,22 @@ export interface components {
             stretches: components["schemas"]["ClockStretch"][];
         };
         RoundEvent: components["schemas"]["Cast"] | components["schemas"]["Kill"] | components["schemas"]["Spike"];
+        /** RoundMention */
+        RoundMention: {
+            /** Game Id */
+            game_id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Round Number */
+            round_number: number;
+            /**
+             * Seconds
+             * @description No time within the round is needed or recorded.
+             */
+            seconds?: number | null;
+        };
         /**
          * RoundMoment
          * @description The round and moment the round bar was on, so Open in review goes back to them.
@@ -3012,6 +3144,77 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    askLittleHomie: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Answer"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
