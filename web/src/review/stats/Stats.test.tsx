@@ -651,7 +651,7 @@ const kill = (round: number, seconds: number, killer: string, victim: string) =>
 it("shows the fights of the cell pointed at on the Stats map, and not the Replay's players", async () => {
   const { user } = await openStatsTab({
     timeline: {
-      game_id: gameId, round_number: 12, missing: {}, alive: [], events: [],
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [], events: [],
       players: [placed("ana", "a", "Ana", "Jett", 100), placed("cy", "b", "Cy", "Omen", 900)],
     },
   });
@@ -679,7 +679,7 @@ it("shows the fights of the cell pointed at on the Stats map, and not the Replay
 it("shows every kill of the chosen round on the Economy map, and says which kills have no place", async () => {
   const { user } = await openStatsTab({
     timeline: {
-      game_id: gameId, round_number: 12, missing: {}, alive: [],
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [],
       players: [placed("ana", "a", "Ana", "Jett", 100), placed("cy", "b", "Cy", "Omen", 900)],
       roster: [player("ana", "a", "Ana", "Jett"), player("cy", "b", "Cy", "Omen"), player("dee", "b", "Dee", "Raze")],
       events: [kill(12, 4, "ana", "cy"), kill(12, 20, "ana", "dee")],
@@ -697,7 +697,7 @@ it("shows every kill of the chosen round on the Economy map, and says which kill
 
 it("says when no kill was recorded in the chosen round, without a key for kills it cannot show", async () => {
   const { user } = await openStatsTab({
-    timeline: { game_id: gameId, round_number: 12, missing: {}, alive: [], events: [], players: [placed("ana", "a", "Ana", "Jett", 100)] },
+    timeline: { game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [], events: [], players: [placed("ana", "a", "Ana", "Jett", 100)] },
   });
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   const map = within(screen.getByRole("region", { name: "Stats map" }));
@@ -708,7 +708,7 @@ it("says when no kill was recorded in the chosen round, without a key for kills 
 it("says the kills are unavailable, not that none were recorded, when a round has no event list", async () => {
   const { user } = await openStatsTab({
     timeline: {
-      game_id: gameId, round_number: 12, missing: {}, alive: [], events: null, players: [placed("ana", "a", "Ana", "Jett", 100)],
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [], events: null, players: [placed("ana", "a", "Ana", "Jett", 100)],
     },
   });
   await user.click(screen.getByRole("tab", { name: "Economy" }));
@@ -721,7 +721,7 @@ it("says the kills are unavailable, not that none were recorded, when a round ha
 it("combines the time tags of Economy kills that share a midpoint, so each stays readable", async () => {
   const { user } = await openStatsTab({
     timeline: {
-      game_id: gameId, round_number: 12, missing: {}, alive: [],
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [],
       players: [placed("ana", "a", "Ana", "Jett", 100), placed("cy", "b", "Cy", "Omen", 900)],
       roster: [player("ana", "a", "Ana", "Jett"), player("cy", "b", "Cy", "Omen")],
       events: [kill(12, 4, "ana", "cy"), kill(12, 20, "cy", "ana")],
@@ -773,7 +773,7 @@ it("draws a kill where both players were at or before it, never from a place rec
   });
   const { user } = await openStatsTab({
     timeline: {
-      game_id: gameId, round_number: 12, missing: {}, alive: [],
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [],
       players: [
         // Ana is next recorded 4 seconds after the kill, far away: the Replay glides her there, the kill does not.
         sample("ana", "a", "Ana", "Jett", 0, -2000), sample("cy", "b", "Cy", "Omen", 0, 2000),
@@ -799,7 +799,7 @@ it("draws a kill where both players were at or before it, never from a place rec
 it("joins round tags that would cover each other on screen, and keeps tags apart that do not", async () => {
   const { user } = await openStatsTab({
     timeline: {
-      game_id: gameId, round_number: 12, missing: {}, alive: [],
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [],
       // Ana's and Ben's kills cross the map a few pixels apart; Ben's second is far from both.
       players: [
         placed("ana", "a", "Ana", "Jett", -2000), placed("cy", "b", "Cy", "Omen", 2000),

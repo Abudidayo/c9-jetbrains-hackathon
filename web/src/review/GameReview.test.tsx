@@ -54,7 +54,7 @@ const gamePath = `/games/${encodeURIComponent(inventedGame.id)}`;
 
 function emptyTimeline(number: number) {
   return Response.json({
-    game_id: inventedGame.id, round_number: number, players: [], events: [], missing: {}, alive: [],
+    game_id: inventedGame.id, round_number: number, players: [], events: [], missing: {}, alive: [], star_uses: [],
   } satisfies components["schemas"]["Timeline"]);
 }
 
@@ -199,7 +199,7 @@ it("shows the selected round at the shared time, with the review's team colours"
         { ...player, player_id: "fern", name: "Fern", team_id: "a" },
         { ...player, at: `${start}05.123456Z`, alive: false },
       ] : [{ ...player, player_id: "reed", name: "Reed" }],
-      alive: [],
+      alive: [], star_uses: [],
     } satisfies components["schemas"]["Timeline"]);
   });
   const user = openReview(Response.json({ ...detail, rounds }), Response.json({ team_id: "b" }), loadRound);
@@ -248,7 +248,7 @@ it("distinguishes a round with only null positions from one with a later recorde
         ...player, at: `2030-01-01T${number}:00:08Z`,
         ...(number === 13 && { position: { x: 100, y: 200 }, missing: {} }),
       }],
-      alive: [],
+      alive: [], star_uses: [],
     } satisfies components["schemas"]["Timeline"]);
   });
   const replay = within(await screen.findByRole("region", { name: "Replay map" }));
@@ -277,7 +277,7 @@ it("heads each team with the service's count of who is alive, which follows the 
     });
     return Response.json({
       game_id: inventedGame.id, round_number: number, events: [], missing: {}, players: [],
-      alive: [count(2, 2), count(5, 1), count(8, null)],
+      alive: [count(2, 2), count(5, 1), count(8, null)], star_uses: [],
     } satisfies components["schemas"]["Timeline"]);
   });
   const roster = within(await screen.findByRole("complementary", { name: "Round details" }));
@@ -307,7 +307,7 @@ it.each([
   }), undefined, number => Response.json({
     game_id: inventedGame.id, round_number: number, players: [player, { ...player, at: at(after), alive: false }],
     events: [], missing: {},
-    alive: [],
+    alive: [], star_uses: [],
   } satisfies components["schemas"]["Timeline"]));
 
   const map = within(await screen.findByRole("figure", { name: "Ascent round map" }));
@@ -821,7 +821,7 @@ it("keeps the clock still on Stats, whose map shows no players, and leaves playb
     ? Response.json({
         game_id: inventedGame.id, round_number: number, events: [], missing: {},
         players: [player, { ...player, at: round.ended_at, alive: false }],
-        alive: [],
+        alive: [], star_uses: [],
       } satisfies components["schemas"]["Timeline"])
     : emptyTimeline(number));
   const chosen = await screen.findByRole("radio", { name: "Round 13, North" });
@@ -922,7 +922,7 @@ it("updates the map and roster together while scrubbing and labels the events in
   const fern = { ...lark, player_id: "fern", team_id: "a", name: "Fern", agent: "Sova", abilities: null,
     position: { x: 5000, y: -4000 } };
   const load = vi.fn((number: number) => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [],
     players: [lark, fern,
       { ...lark, at: at("03.123456"), position: { x: 1500, y: -2000 }, weapon: "Operator",
         abilities: [{ ...lark.abilities[0], charges: 1 }] },
@@ -1015,7 +1015,7 @@ it("draws a kill over the area names and under the players, and says in the Map 
   const user = openReview(Response.json({
     ...detail, game: { ...detail.game, teams: [north, { ...south, name: null, missing: { name: "No name recorded." } }] },
   }), Response.json({ team_id: "b" }), number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [lark, fern, { ...fern, at: at(4), alive: false }],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [], players: [lark, fern, { ...fern, at: at(4), alive: false }],
     events: [{ kind: "kill", time_recorded: true, at: at(4), killer_id: "lark", victim_id: "fern" }],
   } satisfies components["schemas"]["Timeline"]));
   const map = await screen.findByRole("region", { name: "Replay map" });
@@ -1055,7 +1055,7 @@ it("omits Death when only the killer has a recorded position", async () => {
   };
   const victim = { ...killer, player_id: "fern", name: "Fern", team_id: "a", position: null, alive: false };
   openReview(Response.json(detail), Response.json({ team_id: "b" }), number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [killer, victim],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [], players: [killer, victim],
     events: [{ kind: "kill", time_recorded: true, at, killer_id: "lark", victim_id: "fern" }],
   } satisfies components["schemas"]["Timeline"]));
   const map = await screen.findByRole("region", { name: "Replay map" });
@@ -1066,14 +1066,16 @@ it("omits Death when only the killer has a recorded position", async () => {
   expect(openMapKey().queryByText("Death")).not.toBeInTheDocument();
 });
 
-it("lists only the dashed cast tag when every cast is placed away from the player", async () => {
+it.each([
+  ["Cypher", "trapwire"], ["Astra", "stars"],
+])("lists only the dashed cast tag for %s placing %s", async (agent, ability_id) => {
   const at = detail.rounds[0].started_at;
   const position = { x: 100, y: -2000 };
   openReview(Response.json(detail), Response.json({ team_id: "b" }), number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [],
-    players: [{ player_id: "lark", name: "Lark", agent: "Cypher", team_id: "b", position,
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [],
+    players: [{ player_id: "lark", name: "Lark", agent, team_id: "b", position,
       at, previous_event_at: null, alive: true, weapon: null, abilities: null, missing: {} }],
-    events: [{ kind: "cast", time_recorded: true, at, player_id: "lark", ability_id: "trapwire", charges_left: 0,
+    events: [{ kind: "cast", time_recorded: true, at, player_id: "lark", ability_id, charges_left: 0,
       cast_position: position, position_source: "feed", missing: {} }],
   } satisfies components["schemas"]["Timeline"]));
   const map = await screen.findByRole("region", { name: "Replay map" });
@@ -1096,7 +1098,7 @@ it("keeps the Map key to a drawn mark and a few words each, and only for the mar
     cast_position: { x: 100, y: -2000 }, cast_direction: { x: 0, y: 1 }, position_source: "feed" as const, missing: {},
   });
   openReview(Response.json(detail), Response.json({ team_id: "b" }), number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [lark],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [], players: [lark],
     events: [castOf("toxic-screen", 1), castOf("trapwire", 2)],
   } satisfies components["schemas"]["Timeline"]));
   await within(await screen.findByRole("region", { name: "Replay map" })).findByRole("button", { name: /^Lark/ });
@@ -1126,7 +1128,7 @@ it.each([
   // Invented round with no spike event for the recorded ending.
   const round = { ...detail.rounds[0], end_reason };
   openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [],
     players: [{
       player_id: "lark", name: "Lark", agent: "Sage", team_id: "b", position: { x: 100, y: 200 },
       at: round.started_at, previous_event_at: null, alive: true, weapon: null, abilities: [], missing: {},
@@ -1166,7 +1168,7 @@ it.each([
       at: detail.rounds[0].started_at, previous_event_at: null, alive: true, weapon: null, abilities: [{ id, charges: 2, missing: {} }],
       missing: { agent: "No agent recorded.", position: "No position recorded." },
     }],
-    alive: [],
+    alive: [], star_uses: [],
   } satisfies components["schemas"]["Timeline"]));
   const roster = within(await screen.findByRole("complementary", { name: "Round details" }));
   expect(await roster.findByText(label)).toBeVisible();
@@ -1176,7 +1178,7 @@ it("explains missing kills and spike events beside the slider only when events a
   const reason = "No events could be read for this round.";
   const user = openReview(Response.json(detail), undefined, number => number === 12 ? Response.json({
     game_id: inventedGame.id, round_number: number, players: [], events: null, missing: { events: reason },
-    alive: [],
+    alive: [], star_uses: [],
   } satisfies components["schemas"]["Timeline"]) : emptyTimeline(number));
   const notice = await screen.findByText("Kills and spike events unavailable");
   expect(notice).toBeVisible();
@@ -1272,7 +1274,7 @@ it("seeks forward and back across a health report without anticipating it", asyn
     previous_event_at: null, alive: true, position: { x: 10, y: 15 }, weapon: null, abilities: [], missing: {}, health: 100,
   };
   openReview(Response.json(detail), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, events: [], missing: {}, alive: [],
+    game_id: inventedGame.id, round_number: number, events: [], missing: {}, alive: [], star_uses: [],
     players: [player, { ...player, at: "2030-01-01T12:00:05Z", previous_event_at: player.at, health: 72 }],
   } satisfies components["schemas"]["Timeline"]));
   expect(await screen.findByText("100 HP")).toBeVisible();
@@ -1317,7 +1319,7 @@ it("hides a defuse from the event list in Economy and keeps the plant", async ()
       site_status: action === "player-completed-plantBomb" ? "no_position" as const : "not_a_plant" as const,
       missing: {} });
   const user = openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [], players: [],
     events: [spike("2030-01-01T12:00:30Z", "player-completed-plantBomb"), spike(round.ended_at, "player-completed-defuseBomb")],
   } satisfies components["schemas"]["Timeline"]));
   expect(await screen.findByTitle("1:30 Spike defused")).toHaveAttribute("data-kind", "defused");
@@ -1333,7 +1335,7 @@ it("hides a defuse from the event list in Economy and keeps the plant", async ()
 it("paints a team-coloured last kill above the taller end tick at the same moment", async () => {
   const [round] = detail.rounds;
   openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [],
     players: [{ player_id: "lark", team_id: "a", name: "Lark", agent: "Sage", alive: true,
       at: round.started_at, previous_event_at: null, position: null, weapon: null, abilities: [], missing: {} }],
     events: [{ kind: "kill", time_recorded: true, at: round.ended_at, killer_id: "lark", victim_id: "wren" }],
@@ -1349,7 +1351,7 @@ it("paints a team-coloured last kill above the taller end tick at the same momen
 it("shows the two kill-only players in the roster from the kill on without drawing either on the map", async () => {
   // Invented: the service gives the victim a sample at the kill. The killer is known only from the kill itself.
   openReview(Response.json(detail), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [],
     players: [{ player_id: "kite", team_id: "a", name: null, agent: null, alive: false, at: "2030-01-01T12:00:20Z",
       previous_event_at: null, position: null, weapon: null, abilities: null, missing: {} }],
     roster: [{ player_id: "fern", team_id: "b", name: "Fern", missing: {} },
@@ -1382,7 +1384,7 @@ it("shows the two kill-only players in the roster from the kill on without drawi
 it("labels and colours a kill from the game roster when the killer has no round sample", async () => {
   const [round] = detail.rounds;
   openReview(Response.json(detail), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [],
     roster: [{ player_id: "fern", team_id: "b", name: "Fern", missing: {} },
       { player_id: "kite", team_id: "a", name: "Kite", missing: {} }],
     players: [{ player_id: "kite", team_id: "a", name: null, agent: null, alive: true, at: round.started_at,
@@ -1402,7 +1404,7 @@ it("names a kill's players as the list beside the map does at that moment", asyn
   const kill = (second: number) => ({ kind: "kill" as const, time_recorded: true, at: at(second), killer_id: "fern",
     victim_id: "kite" });
   openReview(Response.json(detail), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [],
     roster: [{ player_id: "fern", team_id: "b", name: "Fern", missing: {} },
       { player_id: "kite", team_id: "a", name: "Kite", missing: {} }],
     players: [sample(0, "fern", "b", "Fren"), sample(0, "kite", "a", "Kiet"), sample(10, "fern", "b", "Fern"),
@@ -1419,7 +1421,7 @@ it("names a kill's players as the list beside the map does at that moment", asyn
 
 it("names a player whose team isn't known on a kill mark without a team colour", async () => {
   openReview(Response.json(detail), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: null,
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [], players: null,
     roster: [{ player_id: "fern", team_id: null, name: "Fern", missing: { team_id: "No team recorded." } },
       { player_id: "kite", team_id: "a", name: "Kite", missing: {} }],
     events: [{ kind: "kill", time_recorded: true, at: "2030-01-01T12:00:20Z", killer_id: "fern", victim_id: "kite" }],
@@ -1438,7 +1440,7 @@ it("keeps each face on its player's place, close to another or not, whatever tim
   openReview(Response.json({ ...detail, rounds: [detail.rounds[0]] }), undefined, number => Response.json({
     game_id: inventedGame.id, round_number: number, events: [], missing: {},
     players: [sample("Wren", 0, 300), sample("Moth", 0, 320), sample("Moth", 2, 310)],
-    alive: [],
+    alive: [], star_uses: [],
   } satisfies components["schemas"]["Timeline"]));
   await screen.findByRole("button", { name: /^Wren/ });
   const placeOf = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) }).closest("g")!
@@ -1463,7 +1465,7 @@ it("keeps each face on its player's place, close to another or not, whatever tim
 it("places marks with unrecorded times at their feed position and labels the missing time", async () => {
   const at = "2030-01-01T12:00:45Z";
   openReview(Response.json(detail), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [], players: [],
     events: [
       { kind: "kill", time_recorded: false, at, killer_id: "lark", victim_id: "wren" },
       { kind: "spike", time_recorded: false, at, action: "player-completed-plantBomb", player_id: "lark", site_status: "no_position", missing: { site: "The planter's position was not recorded." } },
@@ -1478,7 +1480,7 @@ it("places marks with unrecorded times at their feed position and labels the mis
 it("paints the last kill above the fallback defuse icon", async () => {
   const round = { ...detail.rounds[0], end_reason: "defuse" };
   openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [], players: [],
     events: [{ kind: "kill", time_recorded: true, at: round.ended_at, killer_id: "lark", victim_id: "wren" }],
   } satisfies components["schemas"]["Timeline"]));
   const kill = await screen.findByTitle("1:30 Unknown player killed Unknown player");
@@ -1508,7 +1510,7 @@ it("rewinds the chosen round when it is clicked again, and plays it from where i
 it("groups nearby marks with the defuse and round end in one time-ordered tip", async () => {
   const [round] = detail.rounds;
   openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [], players: [],
     events: [
       { kind: "kill", time_recorded: true, at: "2030-01-01T12:01:29.500Z", killer_id: "lark", victim_id: "wren" },
       { kind: "spike", time_recorded: true, at: round.ended_at, action: "player-completed-defuseBomb", player_id: "fern", site_status: "not_a_plant", missing: {} },
@@ -1733,7 +1735,7 @@ it("changes how the map looks from the Appearance panel, the same on every tab w
     at: detail.rounds[0].started_at, previous_event_at: null, alive: true, weapon: null, abilities: null, missing: {},
   };
   const user = openReview(Response.json(detail), undefined, number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [lark], events: [],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [], players: [lark], events: [],
   } satisfies components["schemas"]["Timeline"]));
   const player = await screen.findByRole("button", { name: /^Lark/ });
   const map = () => screen.getByRole("figure", { name: "Ascent round map" });
@@ -1777,7 +1779,7 @@ it("lets the coach pick how players move, and remembers the look in this browser
     missing: {},
   });
   const timeline = (number: number) => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [lark(0, 100), lark(10, 1100)], events: [],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [], players: [lark(0, 100), lark(10, 1100)], events: [],
   } satisfies components["schemas"]["Timeline"]);
   const user = openReview(Response.json(detail), undefined, timeline);
   await screen.findByRole("button", { name: /^Lark/ });

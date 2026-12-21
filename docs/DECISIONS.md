@@ -715,3 +715,22 @@ Decided by Jessica on 2026-12-18 (C9-47).
   "Planted, site unknown" and gives the reason.
 - Little homie's counts by site and plant-site round filters use the same site rule. A smaller spot uses the nearest
   callout (decided by Jessica, 2026-12-21).
+
+## D-056 How Astra's stars are counted and shown - Accepted
+
+Decided by Abudi on 2026-12-17, from the Replay's round panel (C9-57).
+
+- **What the match data records:** Astra's stars are an ability of their own, `stars`, whose charges are the stars
+  she has left to place. Placing one is a use of `stars`. Turning one into a Gravity Well, a Nova Pulse or a Nebula is
+  a use of `gravity-well`, `nova-pulse` or `nebula-dissipate`, each with charges of its own. So placing a star and
+  using one are told apart.
+- **What it doesn't:** Nebula and Dissipate share one ID, so a use of it can be either. A star coming back to her,
+  after a Dissipate or a recall, has no event: only a later report shows the stars left going up again. Where a star
+  sits is never recorded, only where she stood (D-045), so a star is never drawn as placed there.
+- **What the roster shows:** her C, Q, E and X under their own names and icons, then her stars with the Astral Form
+  icon, as she places them from it. The icon carries the stars left, from the charges at the Replay's time, and "3
+  placed" beside it is how many she placed from the round's start. The tooltip adds what she turned them into and
+  what the match data can't tell. The E reads "Nebula / Dissipate".
+- **Counted by the service:** `scouter/stars.py` counts the recorded uses at each moment (`star_uses` in the round's
+  timeline). A count becomes unknown from the moment its charges drop by more than the uses recorded since the report
+  before, and every count is unknown when the round's events were not recorded. A star coming back is not counted.

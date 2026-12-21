@@ -51,11 +51,30 @@ export function agentAbilities(agent: string | null): readonly CatalogAbility[] 
   return found ? abilitiesOf(found.id) : [];
 }
 
+/**
+ * Match data IDs that name an ability differently from the catalog, by agent, with the name to show. Astra's E is one
+ * ID for both Nebula and Dissipate, so it reads as both. Her stars have no catalog entry: the match data counts them as
+ * an ability whose charges are the stars she has left to place. She places them from Astral Form, so they take its
+ * icon.
+ */
+const feedNames: Record<string, Record<string, { catalog: string; name: string }>> = {
+  astra: {
+    nebuladissipate: { catalog: "nebula", name: "Nebula / Dissipate" },
+    stars: { catalog: "astralform", name: "Stars" },
+  },
+};
+
 function catalogAbility(agent: string | null, abilityId: string) {
   const found = getAgentByName(agent);
-  const ability = found && abilitiesOf(found.id).find((item) => key(item.name) === key(abilityId));
-  return found && ability ? { agentId: found.id, ability } : undefined;
+  if (!found) return undefined;
+  const alias = feedNames[key(found.name)]?.[key(abilityId)];
+  const wanted = alias?.catalog ?? key(abilityId);
+  const ability = abilitiesOf(found.id).find((item) => key(item.name) === wanted);
+  return ability ? { agentId: found.id, ability: alias ? { ...ability, name: alias.name } : ability } : undefined;
 }
+
+/** True for Astra's stars, which the match data counts as an ability of their own. */
+export const isStars = (id: string) => key(id) === "stars";
 
 /** "slow-orb" as "Slow orb". An ID that is only a code reads as an unnamed ability. */
 function readable(abilityId: string) {
@@ -85,9 +104,9 @@ export function abilityKeyOrder(info: AbilityInfo) {
 export function abilitiesWithoutRecord(agent: string | null, recordedIds: readonly string[]): string[] {
   const found = getAgentByName(agent);
   if (!found || recordedIds.some((id) => !catalogAbility(agent, id))) return [];
-  const recorded = new Set(recordedIds.map(key));
+  const recorded = new Set(recordedIds.map((id) => catalogAbility(agent, id)!.ability.slot));
   return abilitiesOf(found.id)
-    .filter((ability) => keyOrder.includes(ability.slot) && !recorded.has(key(ability.name)))
+    .filter((ability) => keyOrder.includes(ability.slot) && !recorded.has(ability.slot))
     .sort((a, b) => keyOrder.indexOf(a.slot) - keyOrder.indexOf(b.slot))
     .map((ability) => ability.name);
 }
@@ -100,7 +119,7 @@ export const isToxicScreen = (id: string) => key(id) === "toxicscreen";
  * anywhere on the map and are turned into a smoke, a pulse or a pull later, often from across the map.
  */
 const placedFromAfar = new Set([
-  "astralform", "gravitywell", "novapulse", "nebula", "dissipate", "cosmicdivide", // Astra
+  "stars", "astralform", "gravitywell", "novapulse", "nebuladissipate", "nebula", "dissipate", "cosmicdivide", // Astra
   "skysmoke", "orbitalstrike", // Brimstone
   "darkcover", "fromtheshadows", // Omen
   "ruse", // Clove

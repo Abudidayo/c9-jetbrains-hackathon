@@ -315,6 +315,10 @@ class ReplayPlayer(Observation):
     team_id: str | None
 
 
+# Why a count of star uses is unknown: the round's events were not recorded, or a use was left out of them.
+STAR_USES_UNKNOWN = "A use or its time is missing, so the count at this moment is unknown."
+
+
 class TeamAlive(Observation):
     """How many of a team's players were alive from `at` until the team's next entry (`scouter.alive`)."""
 
@@ -324,6 +328,24 @@ class TeamAlive(Observation):
     alive: int | None = Field(description="The record doesn't say whether one of these players was alive.")
     counted_over: Literal["the team's players the Replay shows at this moment"] = (
         "the team's players the Replay shows at this moment"
+    )
+
+
+class StarUses(Observation):
+    """What a player did with Astra's stars from the round's start until `at`, until their next entry (`scouter.stars`).
+
+    The match data records placing a star and turning one into a Gravity Well, a Nova Pulse or a Nebula / Dissipate,
+    each as its own use. It has no event for a star coming back, so those aren't counted, nor where a star sits.
+    """
+
+    at: datetime
+    player_id: str
+    placed: int | None = Field(description=STAR_USES_UNKNOWN)
+    gravity_well: int | None = Field(description=STAR_USES_UNKNOWN)
+    nova_pulse: int | None = Field(description=STAR_USES_UNKNOWN)
+    nebula_or_dissipate: int | None = Field(description=STAR_USES_UNKNOWN)
+    counted_over: Literal["the uses the match data recorded for this player from the round's start to this moment"] = (
+        "the uses the match data recorded for this player from the round's start to this moment"
     )
 
 
@@ -340,6 +362,13 @@ class Timeline(Observation):
         from .alive import alive_over_time  # The count reads this model, so it is imported when first asked.
 
         return alive_over_time(self.roster, self.players or [], self.events or [])
+
+    @computed_field(description="Each change in what a player did with Astra's stars this round, in time order.")
+    @property
+    def star_uses(self) -> list[StarUses]:
+        from .stars import star_uses_over_time  # As for `alive`, the count reads this model.
+
+        return star_uses_over_time(self.players or [], self.events)
 
 
 class DuelPlayer(Observation):

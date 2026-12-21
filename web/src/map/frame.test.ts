@@ -14,7 +14,7 @@ const next: Player = { ...first, at: "2030-01-01T11:00:00.123464Z", position: { 
 const middle = "2030-01-01T11:00:00.123460Z";
 
 function fromSamples(...players: Player[]) {
-  return indexRound({ game_id: "invented-test", round_number: 1, players, events: [], missing: {}, alive: [] });
+  return indexRound({ game_id: "invented-test", round_number: 1, players, events: [], missing: {}, alive: [], star_uses: [] });
 }
 
 it("interpolates world positions midway between alive samples and leaves the rest discrete", () => {
@@ -65,7 +65,7 @@ it("shows a killer and a spike carrier from their event until their own samples 
   const dead = (s: number, player_id: string, team_id: string): Player => ({ ...first, player_id, team_id, at: at(s),
     name: null, agent: null, alive: false, weapon: null, position: null, abilities: null });
   const frame = indexRound({
-    game_id: "invented-test", round_number: 1, missing: {}, alive: [],
+    game_id: "invented-test", round_number: 1, missing: {}, alive: [], star_uses: [],
     players: [dead(1, "wren", "north"), dead(3, "fern", "south")],
     roster: [
       { player_id: "fern", name: "Fern", team_id: "south", missing: {} },
@@ -96,7 +96,7 @@ it("follows the spike from player to player as the feed records it being picked 
   const kill = (s: number, victim_id: string) => ({
     kind: "kill" as const, at: at(s), time_recorded: true, killer_id: "moth", victim_id,
   });
-  const frame = indexRound({ game_id: "invented-test", round_number: 1, missing: {}, alive: [], players: [], roster: [],
+  const frame = indexRound({ game_id: "invented-test", round_number: 1, missing: {}, alive: [], star_uses: [], players: [], roster: [],
     events: [
       moved(1, "player-pickedUp-item", "wren"),
       moved(2, "player-dropped-item", "wren", { x: 30, y: 10 }),
@@ -126,7 +126,7 @@ it("shows a killer until their first sample takes over, including at its exact t
   const recorded = "2030-01-01T12:00:03Z";
   const sample = { ...first, at: recorded };
   const frame = indexRound({
-    game_id: "invented-test", round_number: 1, missing: {}, alive: [], players: [sample],
+    game_id: "invented-test", round_number: 1, missing: {}, alive: [], star_uses: [], players: [sample],
     roster: [{ player_id: sample.player_id, name: "Wren", team_id: "north", missing: {} }],
     events: [killed, recorded].map(at => ({ kind: "kill", at, time_recorded: true, killer_id: sample.player_id, victim_id: "fern" })),
   });
@@ -141,7 +141,7 @@ it("shows a killer until their first sample takes over, including at its exact t
 
 it("gives a sample without a name the last name the game recorded for that player", () => {
   const frame = indexRound({
-    game_id: "invented-test", round_number: 1, events: [], missing: {}, alive: [],
+    game_id: "invented-test", round_number: 1, events: [], missing: {}, alive: [], star_uses: [],
     players: [{ ...first, name: null, missing: { name: "Not recorded.", position: "Invented reason." } },
       { ...first, player_id: "moth", name: " " }],
     roster: [{ player_id: "wren", name: "Wren", team_id: "north", missing: {} },
@@ -241,7 +241,9 @@ it("gives each team the service's count of who is alive at the frame's time, as 
     count("2030-01-01T11:00:01Z", "north", 2, 2), count("2030-01-01T11:00:01Z", "south", 1, 1),
     count("2030-01-01T11:00:05Z", "north", 2, 1), count("2030-01-01T11:00:09Z", "south", 1, null),
   ];
-  const frame = indexRound({ game_id: "invented-test", round_number: 1, players: [], events: [], missing: {}, alive });
+  const frame = indexRound({
+    game_id: "invented-test", round_number: 1, players: [], events: [], missing: {}, alive, star_uses: [],
+  });
   const counts = (at: string) => Object.fromEntries([...frame(at).alive].map(([team, entry]) => [team, entry.alive]));
   expect(counts("2030-01-01T11:00:00Z")).toEqual({});
   expect(counts("2030-01-01T11:00:01Z")).toEqual({ north: 2, south: 1 });
@@ -250,4 +252,25 @@ it("gives each team the service's count of who is alive at the frame's time, as 
   expect(counts("2030-01-01T11:00:10Z")).toEqual({ north: 1, south: null });
   // Scrubbing back gives the earlier count again.
   expect(counts("2030-01-01T11:00:02Z")).toEqual({ north: 2, south: 1 });
+});
+
+it("gives each player with Astra's stars the service's count of what they did with them by the frame's time", () => {
+  type Uses = components["schemas"]["StarUses"];
+  const counted = "the uses the match data recorded for this player from the round's start to this moment" as const;
+  const uses = (at: string, placed: number | null, nebula: number): Uses => ({
+    at, player_id: "vega", placed, gravity_well: 0, nova_pulse: 0, nebula_or_dissipate: nebula, counted_over: counted,
+    missing: placed === null ? { placed: "Invented reason." } : {},
+  });
+  const star_uses = [uses("2030-01-01T11:00:01Z", 0, 0), uses("2030-01-01T11:00:03Z", 1, 0),
+    uses("2030-01-01T11:00:08Z", 1, 1), uses("2030-01-01T11:00:12Z", null, 1)];
+  const frame = indexRound({
+    game_id: "invented-test", round_number: 1, players: [], events: [], missing: {}, alive: [], star_uses,
+  });
+  const placed = (at: string) => [frame(at).stars?.get("vega")?.placed, frame(at).stars?.get("vega")?.nebula_or_dissipate];
+  expect(frame("2030-01-01T11:00:00Z").stars?.has("vega")).toBe(false);
+  expect(placed("2030-01-01T11:00:02Z")).toEqual([0, 0]);
+  expect(placed("2030-01-01T11:00:09Z")).toEqual([1, 1]);
+  expect(placed("2030-01-01T11:00:12Z")).toEqual([null, 1]);
+  // Scrubbing back gives the earlier count again.
+  expect(placed("2030-01-01T11:00:04Z")).toEqual([1, 0]);
 });

@@ -275,6 +275,16 @@
 .review-abilities { display: flex; gap: 10px; }
 .review-abilities li { position: relative; width: 26px; height: 26px; --left: 1; }
 .review-abilities li[data-ultimate] { margin-left: 4px; }
+/* Astra's stars: the count left on the icon, as for any charge, and how many she placed this round beside it. */
+.review-abilities li[data-stars] { display: flex; align-items: center; gap: 9px; width: auto; }
+.review-abilities li[data-stars] .utility-icon, .review-abilities li[data-stars] .utility-icon-letters { flex: 0 0 26px; }
+.review-abilities li[data-stars] b { right: auto; left: 20px; }
+.review-abilities li[data-stars] small {
+  color: var(--color-muted);
+  font: 500 11px/1 var(--font-display);
+  white-space: nowrap;
+  opacity: var(--alive, 1);
+}
 .review-abilities li[data-left="false"] { --left: .2; }
 .review-abilities li[data-left="unknown"] { --left: .45; }
 .review-abilities .utility-icon, .review-abilities .utility-icon-letters {

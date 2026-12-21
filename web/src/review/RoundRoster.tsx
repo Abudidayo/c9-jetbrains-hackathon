@@ -1,9 +1,9 @@
 import { memo, useMemo, useState } from "react";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { components } from "../api/schema";
-import { abilityInfo, agentAbilities, type AbilityInfo } from "../map/abilities";
+import { abilityInfo, agentAbilities, isStars, type AbilityInfo } from "../map/abilities";
 import { agentDisplayName } from "../map/catalog";
-import type { RoundFrame, TeamAlive } from "../map/frame";
+import type { RoundFrame, StarUses, TeamAlive } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
 import { playerName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
@@ -11,6 +11,7 @@ import { clockLabel } from "./roundClock";
 import { PartCamera } from "./snapshot/PartCamera";
 import { snapshotPart } from "./snapshot/snapshotParts";
 import { sideWord } from "./roundHalves";
+import { placedNote, starsText } from "./starsText";
 import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
 import { AbilityIcon } from "./utility/AbilityIcon";
@@ -37,9 +38,13 @@ const abilityKeys = [
 const unknownAbility: AbilityInfo = { slot: undefined, name: "Unknown ability", iconUrl: undefined };
 
 // Replay names an ability from the same place as Utility: the agent's abilities in the installed game data, else in
-// the bundled catalog. The match data can also name one by its slot, so without the agent its key is still known.
+// the bundled catalog, by name or by the match data's own ID for a few, such as Astra's stars. The match data can also
+// name one by its slot, so without the agent its key is still known.
 function recordedAbility(agent: string | null, id: string): AbilityInfo {
-  const known = agentAbilities(agent).find(({ slot, name }) => [key(slot), key(name)].includes(key(id)));
+  if (isStars(id)) return abilityInfo("Astra", id);
+  const named = abilityInfo(agent, id);
+  if (named.slot) return named;
+  const known = agentAbilities(agent).find(({ slot }) => key(slot) === key(id));
   if (known) return abilityInfo(agent, known.name);
   return { ...unknownAbility, ...abilityKeys.find(({ slot }) => key(slot) === key(id)) };
 }
@@ -83,14 +88,19 @@ function Health({ health, alive, missing }: { health: Player["health"]; alive: P
 }
 
 // As on the prototype, the row names the agent only; the weapon is not shown.
-const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, abilities, missing, carrier }: {
+const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, abilities, missing, carrier, stars }: {
   name: Player["name"]; agent: Player["agent"]; alive: Player["alive"]; health: Player["health"];
-  abilities: Player["abilities"]; missing: Player["missing"]; carrier: boolean;
+  abilities: Player["abilities"]; missing: Player["missing"]; carrier: boolean; stars?: StarUses;
 }) {
   const displayAgent = agentDisplayName(agent);
   const portrait = agentPortraitUrl(agent);
   const [failedPortrait, setFailedPortrait] = useState<string>();
-  const shown = abilities?.length ? rosterAbilities(agent, abilities) : [];
+  const showStars = Boolean(stars) || displayAgent?.toLowerCase() === "astra";
+  const shown = abilities?.length || showStars ? rosterAbilities(agent, abilities ?? []) : [];
+  // Placements are counted separately from the inventory, which can omit Stars entirely.
+  if (showStars && !shown.some(({ id }) => isStars(id))) {
+    shown.push({ id: "stars", info: abilityInfo("Astra", "stars"), left: null });
+  }
   return (
     <li className="review-roster-player" data-dead={alive === false} data-carrier={carrier || undefined}>
       <span className="review-roster-portrait" aria-hidden="true">
@@ -112,13 +122,16 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, ab
         <ul className="review-abilities" aria-label={`Abilities of ${playerName(name)}`}>
           {shown.map(ability => {
             const { id, info, left } = ability;
-            const badge = left === null ? "?" : left > 1 ? left : undefined;
-            const text = `${info.name}, ${leftText(ability)}`;
+            // Astra's stars show every count left, and beside them how many she placed this round.
+            const starItem = isStars(id);
+            const badge = left === null ? "?" : starItem || left > 1 ? left : undefined;
+            const text = starItem ? starsText(left, stars) : `${info.name}, ${leftText(ability)}`;
             return (
               <li key={id} title={text} data-left={left === null ? "unknown" : left > 0}
-                data-ultimate={info.slot === "Ultimate" || undefined}>
+                data-ultimate={info.slot === "Ultimate" || undefined} data-stars={starItem || undefined}>
                 <AbilityIcon info={info} letters />
-                {badge && <b aria-hidden="true">{badge}</b>}
+                {badge !== undefined && <b aria-hidden="true">{badge}</b>}
+                {starItem && <small aria-hidden="true">{placedNote(stars)}</small>}
                 <span className="sr-only">{text}</span>
               </li>
             );
@@ -166,9 +179,9 @@ function rosterByTeam(players: Player[]) {
  * drawn by the same code. `carrier` is the player who has the spike, if any, and `alive` the service's count of who is
  * alive at this moment.
  */
-export function RosterTeam({ team, round, roster, colours, carrier, alive, loading }: {
+export function RosterTeam({ team, round, roster, colours, carrier, alive, loading, stars }: {
   team: Team; round: Round; roster: Player[]; colours: TeamColours; carrier: string | null; alive?: TeamAlive;
-  loading: boolean;
+  loading: boolean; stars?: RoundFrame["stars"];
 }) {
   const info = round.teams.find(item => item.team_id === team.id);
   const name = teamName(team);
@@ -186,7 +199,7 @@ export function RosterTeam({ team, round, roster, colours, carrier, alive, loadi
       <ul aria-label={`${name} players`}>
         {roster.map(({ player_id, name, agent, alive, health, abilities, missing }) => (
           <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} health={health} abilities={abilities}
-            missing={missing} carrier={carrier === player_id && alive !== false} />
+            missing={missing} carrier={carrier === player_id && alive !== false} stars={stars?.get(player_id)} />
         ))}
       </ul>
     </section>
@@ -201,7 +214,7 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
     const coach = teams.find(team => colours.get(team.id) === "coach");
     return coach ? [coach, ...teams.filter(team => team !== coach)] : teams;
   }, [colours, teams]);
-  const { players, spike, alive } = frame;
+  const { players, spike, alive, stars } = frame;
   const carrier = spike.kind === "carried" ? spike.playerId : null;
   const byTeam = rosterByTeam(players);
 
@@ -216,7 +229,7 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
       </div>
       {round && orderedTeams.map(team => (
         <RosterTeam key={team.id} team={team} round={round} roster={byTeam.get(team.id) ?? []} colours={colours}
-          carrier={carrier} alive={alive.get(team.id)} loading={loading} />
+          carrier={carrier} alive={alive.get(team.id)} loading={loading} stars={stars} />
       ))}
       {round && !loading && !players.length && <p className="review-roster-empty">
         {hasSamples && round.started_at ? "No player details yet." : "Player details unavailable."}
