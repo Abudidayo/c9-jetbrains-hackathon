@@ -87,13 +87,12 @@ export function estimateFacing(point: GamePoint, map: MapInfo, floor: Floor): Ga
   const step = MAP_SIZE / floor.size;
   const unitsPerGameUnit = MAP_SIZE * (Math.abs(map.xMultiplier) + Math.abs(map.yMultiplier)) / 2;
   const reach = REACH_GAME_UNITS * unitsPerGameUnit;
-  function clearDistance(dx: number, dy: number) {
-    let length = 0;
-    while (length + step <= reach
+  function clearDistance(dx: number, dy: number, length = 0, limit = reach) {
+    while (length + step <= limit
       && onFloor({ x: origin.x + dx * (length + step), y: origin.y + dy * (length + step) }, floor, 0)) length += step;
     return length;
   }
-  const ends: GamePoint[] = [];
+  const rays: { dx: number; dy: number; length: number }[] = [];
   let squaredLengths = 0;
   let pullX = 0;
   let pullY = 0;
@@ -103,7 +102,7 @@ export function estimateFacing(point: GamePoint, map: MapInfo, floor: Floor): Ga
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
     const length = clearDistance(dx, dy);
-    ends.push({ x: dx * length, y: dy * length });
+    rays.push({ dx, dy, length });
     squaredLengths += length * length;
     pullX += dx * length;
     pullY += dy * length;
@@ -118,16 +117,22 @@ export function estimateFacing(point: GamePoint, map: MapInfo, floor: Floor): Ga
   if (aheadDistance === 0 || (aheadDistance + step) ** 2 < squaredLengths / RAYS) return null;
   // When passages on both sides continue past the wall straight ahead, their average points
   // between them. Compare forward progress, so long sideways rays in a T-junction don't count.
-  const passageDepth = Math.max(step, aheadDistance * PASSAGE_DEPTH_RATIO);
+  const threshold = aheadDistance + Math.max(step, aheadDistance * PASSAGE_DEPTH_RATIO);
   let left = false;
   let right = false;
-  for (const end of ends) {
-    const forward = (end.x * pullX + end.y * pullY) / pull;
-    if (forward <= aheadDistance + passageDepth) continue;
-    if (end.x * pullY < end.y * pullX) left = true;
+  for (const { dx, dy, length } of rays) {
+    const forward = (dx * pullX + dy * pullY) / pull;
+    if (length * forward <= aheadDistance) continue;
+    // The 25 m limit bounds the pull. If a ray reached that limit beyond the central wall,
+    // check just enough more floor to distinguish a passage from a shallow recess.
+    const depth = length + step > reach && length * forward <= threshold
+      ? clearDistance(dx, dy, length, threshold / forward + step)
+      : length;
+    if (depth * forward <= threshold) continue;
+    if (dx * pullY < dy * pullX) left = true;
     else right = true;
+    if (left && right) return null;
   }
-  if (left && right) return null;
   const from = normalizedToGame(map, { nx, ny });
   const ahead = normalizedToGame(map, { nx: nx + pullX / pull / MAP_SIZE,
     ny: ny + pullY / pull / MAP_SIZE });

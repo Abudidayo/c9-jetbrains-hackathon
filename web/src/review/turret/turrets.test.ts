@@ -101,6 +101,21 @@ describe("estimateFacing", () => {
     expect(estimateFacing({ x: 5000, y: 5000 }, map, floor)?.x).toBeGreaterThan(.99);
   });
 
+  it.each([250, 500, 512, 1000])("recognises twin passages near the ray limit at resolution %i", size => {
+    // A 23 m deep room with two 4 m passages extending another 10 m, or a shallow 1 m recess.
+    function room(extraDepth: number) {
+      return picture((column, row) => {
+        const across = Math.abs((column + .5) * 100 / size - 50);
+        const ahead = (row + .5) * 100 / size - 50;
+        const opening = across >= 5 && across < 9;
+        return ahead >= 0 && across < 15 && ahead < 23 + (opening ? extraDepth : 0);
+      }, size);
+    }
+    const spot = { x: 5000, y: 5000 };
+    expect(estimateFacing(spot, map, room(10))).toBeNull();
+    expect(estimateFacing(spot, map, room(1))?.x).toBeGreaterThan(.99);
+  });
+
   it("does not point between two equally open passages at the far corners of a room", () => {
     const floor = picture((column, row) => {
       const across = Math.abs((column + .5) / 5 - 50);
