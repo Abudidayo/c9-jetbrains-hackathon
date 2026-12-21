@@ -70,16 +70,21 @@ function GrowingText(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { valu
 const number = new Intl.NumberFormat("en-GB");
 
 /** A text box that says when its text is too long to save, and by how much. */
-function LimitedText(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
+function LimitedText({ normalizedTitle, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & {
+  value: string; normalizedTitle?: string;
+}) {
   const id = useId();
-  const over = characters(props.value) - textLimit;
+  const over = characters(normalizedTitle ?? props.value) - textLimit;
   return (
     <>
       <GrowingText {...props} aria-invalid={over > 0 || undefined} aria-describedby={over > 0 ? id : undefined} />
       {over > 0 && (
         <p id={id} className="evaluation-limit">
-          Too long to save: {number.format(over)} {over === 1 ? "character" : "characters"} over
-          the {number.format(textLimit)} a text can hold. Shorten it to save your evaluation.
+          {normalizedTitle !== undefined
+            ? <>Title unsaved. {number.format(over)} {over === 1 ? "character" : "characters"} over the limit.
+              Shorten it or press Esc to keep the previous title.</>
+            : <>Too long to save: {number.format(over)} {over === 1 ? "character" : "characters"} over
+              the {number.format(textLimit)} a text can hold. Shorten it to save your evaluation.</>}
         </p>
       )}
     </>
@@ -252,14 +257,16 @@ function InlineTitle({ title, onSave }: { title: string; onSave: (title: string)
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed]);
 
+  // Validate exactly what would be saved, counting Unicode code points like the service.
+  // Trimming alone can repair a legacy title. Preserve internal spacing on an untouched edit.
+  const next = draft !== null && changed ? draft.replace(/\s+/g, " ").trim() : trimmed;
   function finish(save: boolean, byKey: boolean) {
     if (finished.current || draft === null) return;
+    // Keep an invalid draft local. Tab can leave the field and other blocks can still save.
+    if (save && characters(next) > textLimit) return;
     finished.current = true;
     finishedByKey.current = byKey;
-    // Trimming alone can repair a legacy title. Preserve internal spacing on an untouched edit.
-    const next = changed ? draft.replace(/\s+/g, " ").trim() : trimmed;
-    const repaired = tooLong && characters(next) <= textLimit;
-    if (save && next && (next !== trimmed || repaired)) onSave(next);
+    if (save && next && (next !== trimmed || tooLong)) onSave(next);
     setDraft(null);
   }
 
@@ -277,11 +284,10 @@ function InlineTitle({ title, onSave }: { title: string; onSave: (title: string)
       </button>
     );
   }
-  // LimitedText and the save guard count Unicode code points like the service. HTML maxLength counts UTF-16 units.
   return (
-    <LimitedText className="evaluation-snapshot-title is-editing" value={draft} autoFocus
+    <LimitedText className="evaluation-snapshot-title is-editing" value={draft} normalizedTitle={next} autoFocus
       placeholder="Snapshot"
-      aria-label={`Title of ${shown}`} onFocus={event => event.currentTarget.select()}
+      aria-label={`Title of ${shown}`} onFocus={event => { if (!changed) event.currentTarget.select(); }}
       onChange={event => setDraft(event.target.value)} onBlur={() => finish(true, false)}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing) return;
