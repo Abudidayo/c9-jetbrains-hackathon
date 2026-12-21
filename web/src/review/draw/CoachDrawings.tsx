@@ -44,8 +44,10 @@ function VisionCone({ points, size, floor, rotation }: {
   );
 }
 
-function DrawingMark({ drawing, project, unit, floor, rotation, plateRef }: {
+function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef }: {
   drawing: Drawing;
+  /** A colour of its own in place of the drawing's, for what little homie draws. */
+  tint?: string;
   project: MapProjection["project"];
   unit: number;
   floor: Floor | null;
@@ -54,7 +56,7 @@ function DrawingMark({ drawing, project, unit, floor, rotation, plateRef }: {
 }) {
   const points = drawing.points.map(project);
   const [from] = points;
-  const colour = colours[drawing.colour];
+  const colour = tint ?? colours[drawing.colour];
   const stroke = { stroke: colour, strokeWidth: sizes[drawing.size], fill: "none" };
   if (isLabel(drawing)) {
     const { x, y, width, height, right, fontSize } = labelBox(drawing, from, unit);
@@ -92,14 +94,16 @@ function DrawingMark({ drawing, project, unit, floor, rotation, plateRef }: {
 const noPlate = () => {};
 
 /** The coach's drawings as they were, for a snapshot: drawn the same way, with nothing to pick or move. */
-export function StillDrawings({ drawings, view, mapName }: { drawings: Drawing[]; view: MapProjection; mapName: string | null }) {
+export function StillDrawings({ drawings, view, mapName, tint }: {
+  drawings: Drawing[]; view: MapProjection; mapName: string | null; tint?: string;
+}) {
   const anchor = useRef<SVGGElement>(null);
   const unit = useScreenUnit(anchor);
   const floor = useMapFloor(mapName);
   return (
     <g ref={anchor} className="draw-still" pointerEvents="none">
       {drawings.map(drawing => (
-        <DrawingMark key={drawing.id} drawing={drawing} project={view.project} unit={unit} floor={floor}
+        <DrawingMark key={drawing.id} drawing={drawing} tint={tint} project={view.project} unit={unit} floor={floor}
           rotation={view.rotation} plateRef={noPlate} />
       ))}
     </g>
