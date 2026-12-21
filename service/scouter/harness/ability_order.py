@@ -289,7 +289,7 @@ def pair_rows(
         agents = dict(catalog_ability(selector))
         key = name_key(selector)
         if not agents and not has_recorded_ability(games.values(), selector) and not unread:
-            raise ValueError(f"No ability matches {selector!r}.")
+            raise ValueError(f"No ability matches {selector!r}. Leave it out, or take a name from agent_abilities.")
         eligible = []
         for team, agent, player in subjects:
             if (

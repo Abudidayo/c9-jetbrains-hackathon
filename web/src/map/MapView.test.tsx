@@ -36,9 +36,9 @@ const props: MapViewProps = {
       { ...player, at: plant, alive: false, position: { x: 4100, y: -3000 } },
     ],
     events: [
-      { kind: "spike", time_recorded: true, at: first, action: "player-started-plantBomb", player_id: "moth", missing: {} },
-      { kind: "spike", time_recorded: true, at: plant, action: "player-completed-plantBomb", player_id: "moth", missing: {} },
-      { kind: "spike", time_recorded: true, at: after, action: "player-completed-explodeBomb", player_id: null, missing: {} },
+      { kind: "spike", time_recorded: true, at: first, action: "player-started-plantBomb", player_id: "moth", site_status: "not_a_plant", missing: {} },
+      { kind: "spike", time_recorded: true, at: plant, action: "player-completed-plantBomb", player_id: "moth", site_status: "no_position", missing: { site: "The planter's position was not recorded." } },
+      { kind: "spike", time_recorded: true, at: after, action: "player-completed-explodeBomb", player_id: null, site_status: "not_a_plant", missing: {} },
     ],
   },
 };
@@ -149,9 +149,9 @@ it("describes unknown player details without showing a character ID", async () =
 
 it("clears the carrier at a recorded death, and ignores an incomplete defuse", () => {
   const frame = indexRound({ ...props.timeline, events: [
-    { kind: "spike", time_recorded: true, at: first, action: "player-completed-pickupBomb", player_id: "wren", missing: {} },
+    { kind: "spike", time_recorded: true, at: first, action: "player-completed-pickupBomb", player_id: "wren", site_status: "not_a_plant", missing: {} },
     { kind: "kill", time_recorded: true, at: plant, killer_id: "moth", victim_id: "wren" },
-    { kind: "spike", time_recorded: true, at: after, action: "player-started-defuseBomb", player_id: "moth", missing: {} },
+    { kind: "spike", time_recorded: true, at: after, action: "player-started-defuseBomb", player_id: "moth", site_status: "not_a_plant", missing: {} },
   ] });
   expect(frame(first).spike).toEqual({ kind: "carried", playerId: "wren" });
   expect(frame(after).spike).toEqual({ kind: "dropped" });
@@ -386,7 +386,9 @@ it("describes missing art in plain words and sends the setup command to the cons
 
 it("draws no arrow for a walk too slow to tell, and pulses at the recorded planter until resolution", () => {
   const timeline = { ...props.timeline, players: [player, { ...player, at: plant, position: { x: 5100, y: -4000 } }],
-    events: props.timeline.events!.map(event => event.at === plant ? { ...event, actor_position: point } : event) };
+    events: props.timeline.events!.map(event => event.kind === "spike" && event.at === plant
+      ? { ...event, actor_position: point, site_status: "far_from_a_site" as const, missing: { site: "The planter was too far from any site." } }
+      : event) };
   const at = (time: string) => <MapView {...props} timeline={timeline} at={time} />;
   const { container, rerender } = render(at(first));
   // Before the first move there is no way of travel to show. After it, Wren covers 1 m in 5 s: too slow for an arrow.
@@ -396,6 +398,8 @@ it("draws no arrow for a walk too slow to tell, and pulses at the recorded plant
   expect(container.querySelector(".map-plant-wave")).toBeNull();
   rerender(at(plant));
   expect(container.querySelector(".map-facing")).toBeNull();
+  expect(screen.getByText("Spike planted where the planter stood")).toBeVisible();
+  expect(screen.getByRole("img", { name: "Planter position at plant" })).toBeInTheDocument();
   const placed = mapProjection(getMapByName("Ascent")!, "attacker").project(point);
   expect(container.querySelector(".map-plant-wave")?.parentElement)
     .toHaveAttribute("transform", `translate(${placed.x} ${placed.y})`);

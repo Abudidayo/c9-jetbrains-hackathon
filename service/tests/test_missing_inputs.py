@@ -62,7 +62,7 @@ UNKNOWN_LISTS = frozenset(
         "unavailable_games",
         "left_out",
         "unplaced_rounds",  # SpikeCount split by place: rounds whose plant or defuse has no named place
-        "unlisted",  # AbilityOrderCount: rounds where missing records may hide a pair that has no count
+        "unlisted",  # AbilityOrderCount, WeaponCount: rounds where missing records may hide a pair or gun with no row
         "games_without_opponent",
         "does_not_have",
         "unassigned_by_kind",
@@ -405,7 +405,18 @@ ALL_REMOVALS = shard(removals())
 def test_an_input_taken_away_is_shown_as_unknown(removal, full_answers, tmp_path):
     root = invented_game(tmp_path / "game")
     take_away(root, removal)
-    problems = judge(full_answers, dict(read_everything(root)))
+    answers = dict(read_everything(root))
+    if removal.how == "remove" and removal.path[-2:] == ("weaponKills", "vandal"):
+        # Removing the only entry leaves a present, empty object, the feed's explicit record of a kill with no gun.
+        for read in ("harness weapon_use gun kills", "harness weapon_use every gun kill"):
+            body = full_answers[read].body
+            result = body["result"]
+            (row,) = result["rows"]
+            # Only a gun that was asked for has a row without a kill.
+            rows = [row | {"count": 0, "rounds": []}] if result["filters"]["gun"] else []
+            full_answers = full_answers | {read: Outcome(200, body | {"result": result | {"rows": rows}})}
+            assert answers[read] == full_answers[read]
+    problems = judge(full_answers, answers)
     rules = [rule for rule in OPEN if re.search(rule.removal, removal.id)]
     known = [(read, how) for read, how in problems if any(re.search(rule.read, read) for rule in rules)]
     fixed = [rule.reason for rule in rules if not any(re.search(rule.read, read) for read, _ in known)]
@@ -428,7 +439,6 @@ NOT_INPUT_FIELDS = {
     "weapon": "a key of the replay's own player state",
     "team_id": "a key of the replay's own player state",
     "bomb": "searched for in an event type",
-    "Bomb": "searched for in an event type",
     "-!": "marks an undo in an event type",
     "/": "searched for in a game ID",
     "": "the roster's key for players reported without an ID (feed.py record_roster)",

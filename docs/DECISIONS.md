@@ -319,9 +319,7 @@ fights between two opposing players and who won them (C9-63, C9-44), and the Hea
 - **Areas:** `count_kills` and `position_heat` name each square of the Heatmap by the named place nearest its
   centre, as the Heatmap names its squares (`busiestPlaces` in `web/src/review/heatmap/heatDrawing.ts`). An area's
   count adds up its squares.
-- **No weapon yet:** the app's kills carry no weapon, so `count_kills` doesn't split by weapon. GRID's state keeps
-  each player's kills per weapon (`weaponKills`), which a kill may change. Abudi checks the real feed before
-  `weapon_use` is built.
+- **Weapon:** kills carry the gun inside the service (D-051). `count_kills` still doesn't split by weapon.
 - **Time in the round:** the part of the round, before or after the plant (D-033). No seconds windows.
 - **What the Heatmap doesn't draw:** a moment, kill or death with no recorded place, or a kill or death with no
   recorded team, isn't drawn on the Heatmap, which draws the rest of the round and says how many it left out. On a
@@ -527,9 +525,9 @@ Decided by Jessica on 2026-12-17 (C9-39, part 3e).
 - **One fixed sentence:** "Sentinels planted the spike at B Site in 5 of 12 attack rounds", or "Kite defused the spike
   in 2 of 5 defense rounds with a plant". The place comes before the count, as "with a plant at B Site" would say where
   the plant was. The checker reads it the way it reads a claim on `ability_use` (D-045).
-- **Who carries it is not counted yet:** GRID's public list of events has a player picking up an item, and none for the
-  spike alone. The service reads only the second, which so far only the invented match has. It waits for a look at the
-  real records.
+- **Who carries it is not counted yet:** a look at real records on 2026-12-17 showed that the feed records the spike
+  being picked up and dropped as it does any other item, with the item's id `spike`. The service reads those now, so
+  the Replay shows who carries it. `spike` still counts plants and defuses only.
 
 ## D-048 How two counts are put side by side - Accepted
 
@@ -598,3 +596,79 @@ the Turret gives only where Killjoy stood and, sometimes, the way she aimed (`ca
   aim, or estimated from the walls when her aim isn't recorded. The game data doesn't record where it sits or when
   it's destroyed." A Turret with no recorded position is not drawn and is listed above the map as "No position for
   <player>'s Turret" while it would stand.
+
+## D-051 How guns are counted and said - Accepted
+
+Decided by Jessica on 2026-12-17 (C9-39).
+
+- **Rounds, not guns or kills:** `weapon_use` counts the rounds a team or player had a gun, or got a kill with it.
+  The round set gives the side and buy level. A requested gun gets a row even if the records show zero.
+- **Had:** it counts the Economy panel's loadouts at the end of the buy phase. The gun can be bought, saved or
+  received, so an answer says "had", not "bought". A gun picked up later doesn't count. The answer opens in Economy.
+- **Kills:** only a kill the feed labels as a kill counts. Its own weapon change gives the gun. An ability or knife
+  kill has no gun, also with an ability that is itself a gun, such as Chamber's Tour De Force. The first kill with the
+  gun gives the round reference's time when recorded. A round with no recorded start, or whose times can't be used,
+  still counts a known kill, without its time. No panel shows a kill's gun, so this answers in the chat.
+- **Missing is not zero:** a round without team loadouts is excluded from a count of guns held. For each gun, leave a
+  round out when a relevant inventory or kill is unknown, or the records may stop before the end of a round of kills.
+  If a player is known to have had the gun or got a kill with it, the round still counts for that gun. When no gun is
+  asked for, the rounds that may hide a gun with no row are listed beside the rows, so it is not read as never had.
+- **One fixed sentence:** "Team Liquid had an Operator at the end of the buy phase in 5 of 12 defense rounds", or
+  "Kite got a kill with an Operator in 3 of 12 attack rounds". The claim names no place or time within the round.
+
+## D-052 An ultimate orb written late doesn't leave out its round - Accepted
+
+Decided by Jessica on 2026-12-17 (C9-39), after a look at real records.
+
+- **Why:** the feed can write down that a player took an ultimate orb a moment late, behind events that came after it.
+  Its time is then earlier than the time of the event before it. Until now any such time left the whole round out of
+  Duels, Utility, the Heatmap and little homie's counts, and Replay couldn't give the round's clock.
+- **What changes:** an orb up to 5 seconds behind no longer makes a round's times unusable, however many of them the
+  round has, as each is checked on its own. The app neither shows nor
+  counts the orb itself, and every ability, kill and spike action keeps its own recorded time.
+- **Where the players stood:** the players' places in that record count at the time of the event before it, so they can
+  be a moment off. Replay marks the time of those places as not exact, as for any moved event.
+- **Everything else stays strict:** any other event out of order, an orb further behind, or a time that can't be read
+  still leaves the round out, with the reason.
+
+## D-054 How the open-game answer is put together - Proposed
+
+How little homie gets from a question to a checked answer (C9-46, part 1). It covers the open game only; other games are
+C9-53. The steps below come from trying a real model on invented questions, which failed in the ways they prevent.
+
+- **The model names rows, code writes the sentences.** A draft lists count rows, such as C1.3, and up to three options.
+  Code writes each row's sentence and adds its rounds, so a number never passes through the model. The checker still
+  checks every part. The only words the model writes that reach the coach are the options' lines. An option says what an
+  ability can do, not what someone did, and is shown only beside at least one fact.
+- **The app takes the opening steps itself.** For every question it checks coverage, gets six round sets ready (each
+  team on defense, on attack and both) and adds the buy levels and the won or lost rounds the question names. With
+  highlighted places, it also counts what the other team does in the first two. These steps don't use up the model's 12
+  calls, but the 60 seconds cover them.
+- **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
+  left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text.
+- **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
+  chosen row fits all of them at once, the draft goes back. A question about what one team did, such as "where did they
+  plant", takes rows about that team only. This reads common wordings only, as the checker does.
+- **Three drafts at most.** After that, or when time or calls run out, the parts that passed are checked again together
+  and shown. When time or calls ran out, the answer says so. If there is no usable draft by then, it shows up to three
+  checked facts that fit the question's rounds. "I can't answer" goes back once, as the model sometimes gave up with a
+  count that fits.
+- **What the data lacks is answered by code,** before the model is asked.
+- **A suggested question is tried first.** The app runs its count on the open game and suggests it only if that finds
+  something. With nothing to suggest, or no time left to look, it suggests nothing.
+- **Not offered to the model:** choosing rounds by plant site, as no record names the site and the result was always
+  empty, or by how the round ended, as the records have it in free text the model would have to guess. `check_coverage`,
+  `find_games` and `map_areas` aren't offered either: the app runs the first two, and the place names are in the tool
+  list.
+
+## D-055 Where Replay puts the planted spike - Accepted
+
+Decided by Jessica on 2026-12-18 (C9-47).
+
+- **Where to draw it.** The feed records only where the planter stood when the plant completed. The spike is planted at
+  the planter's feet, so Replay draws it at that spot and says it is where the planter stood. Thrown or cast abilities
+  still have no recorded landing point.
+- **How to name the site.** A spike can only be planted on a site, so use the nearest site's named point. It must
+  be within 30 m of where the planter stood, and every other site's named point must be at least 1.5 times as far.
+  The round panel says "Planted, A Site" for A, or the equivalent for that site. Otherwise it says
+  "Planted, site unknown" and gives the reason.
