@@ -16,7 +16,8 @@ import type { useRoundPlayback } from "./useRoundPlayback";
 type Economy = components["schemas"]["Economy"];
 type GameDetail = components["schemas"]["GameDetail"];
 type RoundPlayback = ReturnType<typeof useRoundPlayback>;
-type Mark = { kind: "kill" | "planted" | "defused" | "end"; percent: number; label: string; team?: string };
+type Mark = { kind: "barriers" | "kill" | "planted" | "defused" | "end"; percent: number; label: string; team?: string };
+type Round = components["schemas"]["Round"];
 
 const TeamLegend = memo(function TeamLegend({ teams, colours }: { teams: GameDetail["game"]["teams"]; colours: TeamColours }) {
   return (
@@ -27,7 +28,8 @@ const TeamLegend = memo(function TeamLegend({ teams, colours }: { teams: GameDet
 });
 
 function playbackMarks(timeline: RoundPlayback["request"]["data"], frameAt: RoundPlayback["frameAt"], start: number,
-  duration: number | null, result: ReturnType<typeof roundResult> | undefined, colours: TeamColours, showResult: boolean) {
+  duration: number | null, result: ReturnType<typeof roundResult> | undefined, colours: TeamColours, showResult: boolean,
+  clock: Round["clock"]) {
   if (duration === null || !Number.isFinite(start) || !result) return [];
   // A mark names players as the list beside the map does at that moment. Someone whose team isn't known isn't in that
   // list, so their name comes from the game's roster.
@@ -36,6 +38,12 @@ function playbackMarks(timeline: RoundPlayback["request"]["data"], frameAt: Roun
       ?? timeline?.roster?.find(player => player.player_id === id);
   }
   const marks: Mark[] = [];
+  // When the barriers dropped and play began, as the service read it. A round whose drop wasn't recorded has no mark;
+  // its clock says why the time left is unknown.
+  const drop = clock?.barriers_drop;
+  if (typeof drop === "number" && drop >= 0 && drop <= duration) {
+    marks.push({ kind: "barriers", percent: duration > 0 ? drop / duration * 100 : 0, label: `${clockLabel(drop)} Barriers drop` });
+  }
   let hasDefuse = false;
   for (const event of timeline?.events ?? []) {
     const spikeKind = event.kind === "spike" ? spikeChange(event)?.kind : undefined;
@@ -63,7 +71,10 @@ const ScrubberMarks = memo(function ScrubberMarks({ marks }: { marks: Mark[] }) 
   // Paint the narrow kill ticks over wider marks at the same spot. Hover labels keep feed order.
   const paintOrder = [...marks.filter(mark => mark.kind !== "kill"), ...marks.filter(mark => mark.kind === "kill")];
   return paintOrder.map(({ kind, percent, label, team }, index) => (
-    <span key={index} className="review-mark" data-kind={kind} data-team={team} style={{ left: `${percent}%` }} title={label}>
+    <span key={index} className="review-mark" data-kind={kind} data-team={team} style={{ left: `${percent}%` }} title={label}
+      data-edge={kind === "barriers" ? (percent < 8 ? "start" : percent > 92 ? "end" : undefined) : undefined}>
+      {/* The barrier drop is named on the bar, as it is where the round's play begins. */}
+      {kind === "barriers" && <span className="review-mark-name">Barriers drop</span>}
       {kind === "planted" && <SpikeIcon planted />}
       {kind === "defused" && <svg viewBox="0 0 16 16" fill="none">
         <path d="m4 8 3 3 5-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
@@ -184,9 +195,10 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
   const { round, start, duration, seconds, playing, speed, request, frameAt } = playback;
   const timeline = request.data;
   const result = useMemo(() => round && roundResult(round, game.teams), [round, game.teams]);
-  const marks = useMemo(() => playbackMarks(timeline, frameAt, start, duration, result, colours, showResult),
-    [timeline, frameAt, start, duration, result, colours, showResult]);
+  const marks = useMemo(() => playbackMarks(timeline, frameAt, start, duration, result, colours, showResult, round?.clock),
+    [timeline, frameAt, start, duration, result, colours, showResult, round?.clock]);
   const playLabel = playing ? "Pause" : "Play";
+  const drop = round?.clock?.barriers_drop;
   // A round that failed to load, or came without its events, must not look like one where nothing happened.
   const eventsUnavailable = request.error !== null || timeline?.events === null;
   const strip = useRef<HTMLElement>(null);
@@ -234,7 +246,12 @@ export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, sh
           {duration !== null
             ? <RoundScrubber playback={playback} duration={duration} marks={marks} tab={tab} picking={Boolean(pick)}
                 describedBy={eventsUnavailable ? "review-events-unavailable" : undefined} />
-            : <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>}
+            : <>
+                <span title={round.missing.started_at ?? round.missing.ended_at}>Round time unavailable</span>
+                {typeof drop === "number" && drop >= 0 && (
+                  <ul aria-label="Events in this round"><li>{clockLabel(drop)} Barriers drop</li></ul>
+                )}
+              </>}
           {eventsUnavailable && <p id="review-events-unavailable" className="review-events-unavailable"
             title={request.error?.message ?? timeline?.missing.events}>
             Kills and spike events unavailable

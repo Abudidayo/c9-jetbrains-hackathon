@@ -30,7 +30,7 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 |---|---|---|
 | `GET /games` | `GameList` with `games` and `unreadable` | Game cards and index entries that could not be read across both collections |
 | `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
-| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players`, `events` and `alive` | One round of that game |
+| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players`, `events`, `alive` and `star_uses` | One round of that game |
 | `GET /games/{game_id}/stats/duels` | `DuelStats` | All opposing roster pairs in one game |
 | `GET /stats/duels?game_id=…&game_id=…` | `DuelStats` | Opposing roster pairs across the selected games |
 | `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team took into each round of that game, and the kind of round |
@@ -70,7 +70,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   `round_over`. `zero_at` is when that stretch's clock reaches 0:00, null after the spike or round ended and when
   `unknown` says in words why the time left can't be told: the barrier drop or the plant time was not recorded, or
   the round's times were borrowed or moved (`times_unusable`). `clock` is null with a reason in `missing` when the
-  round's start was not recorded.
+  round's start was not recorded. `barriers_drop` is when the barriers dropped (the feed's `round-ended-freezetime`,
+  the end of the buy phase), in seconds from the round's start, and the Replay names it on the round's bar. It is null
+  when the drop was not recorded or the round's times were borrowed or moved, and the bar then has no mark for it.
 - `score_after` lists each team's `team_id` and the `rounds_won` from round 1 up to and including this round, in the
   order of the game's teams. It is `null` with a reason in `missing` when it cannot be counted: a round between 1 and
   this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is
@@ -211,8 +213,19 @@ hosted team choice lives in tab memory.
   sample at or before `at`, so at a time with several samples the last decides. `alive` is null, with the reason in
   `missing`, while any of those players has no recorded status, including a player shown early. It is never counted
   as zero then. The Replay roster shows it as "3 alive" in the team's heading.
+- `star_uses` lists each change in what a player did with Astra's stars this round, in time order, as
+  `scouter/stars.py` counts them from this round's `players` and `events` (DECISIONS D-056). A player has an entry
+  once a sample lists the `stars` ability or a recorded use is of it. Each entry has `at`, `player_id` and four counts
+  of the recorded uses from the round's start to `at` (`counted_over`): `placed` (uses of `stars`), `gravity_well`,
+  `nova_pulse` and `nebula_or_dissipate` (the match data gives Nebula and Dissipate one ID). It holds until that
+  player's next entry. A count is null, with the reason in `missing`, from the moment that ability's charges drop by
+  more than the uses recorded since the sample before, and all four are null when the round's `events` are. It is never
+  counted as zero then. The match data has no event for a star coming back, so that isn't counted, and never says
+  where a star sits. The stars she has left are the `stars` ability's `charges` in `players`. The Replay roster shows
+  both on her stars item: the count left on the icon and "3 placed" beside it, with the rest in its tooltip.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
-  `team_id`, `name`, `agent`, `position`, `alive`, `weapon` and `abilities`. Positions are world-space x/y in centimetres.
+  `team_id`, `name`, `agent`, `position`, `alive`, `weapon`, `abilities` and `health`. Positions are world-space x/y
+  in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own
   time, `previous_event_at` is the last earlier event time in the round, even if that event changed nothing. It is
   null when there was no earlier event. If Replay moves an event earlier or later, or gives it a borrowed time, its
@@ -246,6 +259,11 @@ hosted team choice lives in tab memory.
   A list with only a sidearm counts only when the gun known before it was a sidearm too, because the player can have
   dropped their main gun when they died. Otherwise `weapon` stays as it was, known or not. Once they are alive again,
   it follows the rules above, also for what was reported in between.
+  `health` is the player's `currentHealth` as the report after an event gives it. A list of changes gives how much it
+  changed, which adds to a known health only. The feed reports health only when it changes, so between two reports it
+  stays at the last reported value and is never estimated. It is null with the reason in `missing` before the first
+  report, when a full report of the player leaves it out, and when it can't be read; it is never 0 then. The Replay
+  roster shows it beside a living player's agent as "72 HP".
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities. After one in the
   delta, only the counts the post-event state gives are left, not the one a cast's target gives. Undoing that cast
   doesn't bring its ability back.

@@ -1731,6 +1731,11 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /**
+             * Health
+             * @description The player's health was not recorded. Between two reports it stays at the last reported value.
+             */
+            health?: number | null;
             /** Missing */
             readonly missing: {
                 [key: string]: string;
@@ -1846,6 +1851,11 @@ export interface components {
          *     and the game's fixed timers. Every moment of the round falls in the last stretch that starts at or before it.
          */
         RoundClock: {
+            /**
+             * Barriers Drop
+             * @description When the barriers dropped, the end of the buy phase, in seconds from the start of the round. Null when the drop was not recorded, or when the round's times were borrowed or moved.
+             */
+            barriers_drop?: number | null;
             /**
              * Round Seconds
              * @description The round time after the barriers drop, a rule of the game.
@@ -2005,6 +2015,52 @@ export interface components {
              * @description Whether the feed recorded a readable time for this event.
              */
             time_recorded: boolean;
+        };
+        /**
+         * StarUses
+         * @description What a player did with Astra's stars from the round's start until `at`, until their next entry (`scouter.stars`).
+         *
+         *     The match data records placing a star and turning one into a Gravity Well, a Nova Pulse or a Nebula / Dissipate,
+         *     each as its own use. It has no event for a star coming back, so those aren't counted, nor where a star sits.
+         */
+        StarUses: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Counted Over
+             * @default the uses the match data recorded for this player from the round's start to this moment
+             * @constant
+             */
+            counted_over: "the uses the match data recorded for this player from the round's start to this moment";
+            /**
+             * Gravity Well
+             * @description Not every use was recorded this round, so this count isn't known.
+             */
+            gravity_well: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Nebula Or Dissipate
+             * @description Not every use was recorded this round, so this count isn't known.
+             */
+            nebula_or_dissipate: number | null;
+            /**
+             * Nova Pulse
+             * @description Not every use was recorded this round, so this count isn't known.
+             */
+            nova_pulse: number | null;
+            /**
+             * Placed
+             * @description Not every use was recorded this round, so this count isn't known.
+             */
+            placed: number | null;
+            /** Player Id */
+            player_id: string;
         };
         /**
          * StatsMapView
@@ -2290,6 +2346,11 @@ export interface components {
             roster?: components["schemas"]["ReplayPlayer"][];
             /** Round Number */
             round_number: number;
+            /**
+             * Star Uses
+             * @description Each change in what a player did with Astra's stars this round, in time order.
+             */
+            readonly star_uses: components["schemas"]["StarUses"][];
         };
         /** UnreadableGame */
         UnreadableGame: {

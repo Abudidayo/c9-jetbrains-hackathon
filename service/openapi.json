@@ -3313,6 +3313,18 @@
             "title": "At",
             "type": "string"
           },
+          "health": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's health was not recorded. Between two reports it stays at the last reported value.",
+            "title": "Health"
+          },
           "missing": {
             "additionalProperties": {
               "type": "string"
@@ -3683,6 +3695,18 @@
       "RoundClock": {
         "description": "The in-game clock through the round, from the recorded barrier drop, plant, defuse, detonation and round end,\nand the game's fixed timers. Every moment of the round falls in the last stretch that starts at or before it.",
         "properties": {
+          "barriers_drop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the barriers dropped, the end of the buy phase, in seconds from the start of the round. Null when the drop was not recorded, or when the round's times were borrowed or moved.",
+            "title": "Barriers Drop"
+          },
           "round_seconds": {
             "description": "The round time after the barriers drop, a rule of the game.",
             "title": "Round Seconds",
@@ -4145,6 +4169,93 @@
           "missing"
         ],
         "title": "Spike",
+        "type": "object"
+      },
+      "StarUses": {
+        "description": "What a player did with Astra's stars from the round's start until `at`, until their next entry (`scouter.stars`).\n\nThe match data records placing a star and turning one into a Gravity Well, a Nova Pulse or a Nebula / Dissipate,\neach as its own use. It has no event for a star coming back, so those aren't counted, nor where a star sits.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "counted_over": {
+            "const": "the uses the match data recorded for this player from the round's start to this moment",
+            "default": "the uses the match data recorded for this player from the round's start to this moment",
+            "title": "Counted Over",
+            "type": "string"
+          },
+          "gravity_well": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Not every use was recorded this round, so this count isn't known.",
+            "title": "Gravity Well"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "nebula_or_dissipate": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Not every use was recorded this round, so this count isn't known.",
+            "title": "Nebula Or Dissipate"
+          },
+          "nova_pulse": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Not every use was recorded this round, so this count isn't known.",
+            "title": "Nova Pulse"
+          },
+          "placed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Not every use was recorded this round, so this count isn't known.",
+            "title": "Placed"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "player_id",
+          "placed",
+          "gravity_well",
+          "nova_pulse",
+          "nebula_or_dissipate",
+          "missing"
+        ],
+        "title": "StarUses",
         "type": "object"
       },
       "StatsMapView": {
@@ -4875,6 +4986,15 @@
           "round_number": {
             "title": "Round Number",
             "type": "integer"
+          },
+          "star_uses": {
+            "description": "Each change in what a player did with Astra's stars this round, in time order.",
+            "items": {
+              "$ref": "#/components/schemas/StarUses"
+            },
+            "readOnly": true,
+            "title": "Star Uses",
+            "type": "array"
           }
         },
         "required": [
@@ -4883,7 +5003,8 @@
           "players",
           "events",
           "missing",
-          "alive"
+          "alive",
+          "star_uses"
         ],
         "title": "Timeline",
         "type": "object"

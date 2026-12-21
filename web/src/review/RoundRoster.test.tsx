@@ -10,8 +10,11 @@ import { RoundRoster } from "./RoundRoster";
 // Invented installed game data from before ability names were installed: it names Jett, by the ID the bundled catalog
 // uses, but has no abilities for her. Her portrait and one of her ability pictures are installed.
 vi.mock(import("../map/installedAssets"), () => ({
-  installedCatalog: { maps: [], agents: [{ id: "add6443a-41bd-e414-f6ad-e58d267f4e95", name: "Jett" }] },
+  installedCatalog: { maps: [], agents: [
+    { id: "add6443a-41bd-e414-f6ad-e58d267f4e95", name: "Jett" }, { id: "41fb69c1-4189-7b37-f117-bcaf1e96f1bf", name: "Astra" },
+  ] },
   installedImages: {
+    "./game-assets/ability/41fb69c1-4189-7b37-f117-bcaf1e96f1bf-passive.png": "/astral-form.png",
     "./game-assets/ability/add6443a-41bd-e414-f6ad-e58d267f4e95-ability1.png": "/updraft.png",
     "./game-assets/portrait/add6443a-41bd-e414-f6ad-e58d267f4e95.png": "/jett.png",
   },
@@ -37,10 +40,11 @@ const lark: Player = {
 const uses = (counts: Record<string, number | null>) => Object.entries(counts)
   .map(([id, charges]) => ({ id, charges, missing: {} }));
 
-type Props = Partial<ComponentProps<typeof RoundRoster>> & { spike?: RoundFrame["spike"]; alive?: RoundFrame["alive"] };
-function showWith({ spike = { kind: "unknown" }, alive = new Map(), ...props }: Props, ...players: Partial<Player>[]) {
+type Props = Partial<ComponentProps<typeof RoundRoster>>
+  & { spike?: RoundFrame["spike"]; alive?: RoundFrame["alive"]; stars?: RoundFrame["stars"] };
+function showWith({ spike = { kind: "unknown" }, alive = new Map(), stars, ...props }: Props, ...players: Partial<Player>[]) {
   render(<RoundRoster round={round} teams={[team]} colours={new Map([["a", "coach"]])} seconds={0} duration={10}
-    frame={{ players: players.map((player, i) => ({ ...lark, player_id: `player-${i}`, ...player })), spike, alive }}
+    frame={{ players: players.map((player, i) => ({ ...lark, player_id: `player-${i}`, ...player })), spike, alive, stars }}
     hasSamples loading={false} {...props} />);
 }
 const show = (...players: Partial<Player>[]) => showWith({}, ...players);
@@ -117,6 +121,65 @@ it.each([null, "Nobody"])("marks the key that the match data leaves out when the
   const items = showAbilities({ ability2: 1, grenade: 1, ability1: 0 }, agent);
   expect(said(items)).toEqual(["C ability, 1 left", "Q ability, used or not bought", "E ability, 1 left", "Ultimate, not recorded"]);
   expect(badges(items)).toEqual([undefined, undefined, undefined, "?"]);
+});
+
+// Invented counts of what an invented Astra did with her stars, as the service gives them (`scouter/stars.py`).
+type StarUses = NonNullable<RoundFrame["stars"]> extends ReadonlyMap<string, infer Uses> ? Uses : never;
+const starUses = (counts: Partial<StarUses>): StarUses => ({
+  at: "2030-01-01T12:00:05Z", player_id: "player-0", placed: 3, gravity_well: 1, nova_pulse: 0, nebula_or_dissipate: 1,
+  counted_over: "the uses the match data recorded for this player from the round's start to this moment", missing: {},
+  ...counts,
+});
+const astra = (stars: number | null) => ({
+  agent: "Astra", abilities: uses({ stars, "nebula-dissipate": 1, "nova-pulse": 1, "gravity-well": 0, "cosmic-divide": 1 }),
+});
+
+it("shows Astra's abilities by name in their keys, then her stars left and how many she placed this round", () => {
+  showWith({ stars: new Map([["player-0", starUses({})]]) }, astra(1));
+  const items = within(screen.getByRole("list", { name: "Abilities of Lark" })).getAllByRole("listitem");
+  const texts = said(items);
+  expect(texts.slice(0, 4)).toEqual(["Gravity Well, used or not bought", "Nova Pulse, 1 left", "Nebula / Dissipate, 1 left",
+    "Cosmic Divide, ready"]);
+  expect(screen.queryByText(/Unknown ability/)).toBeNull();
+  // Without its icon installed, the E shows its name's letters, not the slash between them.
+  expect(items[2].querySelector(".utility-icon-letters")).toHaveTextContent(/^ND$/);
+  const stars = items[4];
+  expect(stars.querySelector("img")).toHaveAttribute("src", "/astral-form.png");
+  // Every count of stars left shows, 1 too, as the count is the point of the item.
+  expect(stars.querySelector("b")).toHaveTextContent("1");
+  expect(within(stars).getByText("3 placed")).toBeVisible();
+  expect(texts[4]).toContain("Stars: 1 left to place.");
+  expect(texts[4]).toContain("So far this round: 3 placed, then 1 Gravity Well, 0 Nova Pulse and 1 Nebula / Dissipate");
+  expect(texts[4]).toContain("Nebula and Dissipate are one ability in the match data");
+  expect(texts[4]).toContain("Where each star sits isn't recorded, only where Astra stood.");
+});
+
+it("shows Astra's star counts it doesn't know as unknown, never as 0", () => {
+  const reason = "Not every use was recorded this round, so this count isn't known.";
+  showWith({ stars: new Map([["player-0", starUses({ placed: null, missing: { placed: reason } })]]) }, astra(null));
+  const stars = within(screen.getByRole("list", { name: "Abilities of Lark" })).getAllByRole("listitem")[4];
+  expect(stars.dataset.left).toBe("unknown");
+  expect(stars.querySelector("b")).toHaveTextContent("?");
+  expect(within(stars).getByText("? placed")).toBeVisible();
+  expect(stars.title).toContain("Stars: how many are left to place isn't recorded.");
+  expect(stars.title).toContain(`So far this round: ? placed, then 1 Gravity Well`);
+  expect(stars.title).toContain(reason);
+  cleanup();
+  // Before the service has a count for her, nothing is said to have been placed.
+  showWith({}, astra(0));
+  const none = within(screen.getByRole("list", { name: "Abilities of Lark" })).getAllByRole("listitem")[4];
+  expect(none.dataset.left).toBe("false");
+  expect(none.querySelector("b")).toHaveTextContent("0");
+  expect(within(none).getByText("? placed")).toBeVisible();
+  expect(none.title).toContain("What Astra did with her stars this round isn't recorded yet.");
+});
+
+it("keeps the recorded placements when the latest inventory leaves out the Stars entry", () => {
+  const abilities = astra(1).abilities.filter(({ id }) => id !== "stars");
+  showWith({ stars: new Map([["player-0", starUses({ placed: 1 })]]) }, { agent: "Astra", abilities });
+  const item = screen.getByText("1 placed").closest("li")!;
+  expect(item.querySelector("b")).toHaveTextContent("?");
+  expect(item.title).toContain("Stars: how many are left to place isn't recorded.");
 });
 
 it("counts no team total itself, as the service counts who is alive", () => {
@@ -232,4 +295,26 @@ it("leaves the count out for a team with no count yet, no player shown, or while
   cleanup();
   showWith({ alive: new Map([["a", aliveCount(1, 1)]]), loading: true }, {});
   expect(document.querySelector(".review-roster-alive")).toBeNull();
+});
+
+it("shows a living player's health as last reported, unknown health as unknown, and none for a dead player", () => {
+  show(
+    { name: "Lark", health: 72 },
+    { name: "Fern", health: null, missing: { health: "The player's health was not recorded." } },
+    { name: "Kite", health: 0, alive: false },
+    { name: "Wren", health: 100, alive: null },
+  );
+  const rows = within(screen.getByRole("list", { name: "South players" })).getAllByRole("listitem")
+    .filter(item => item.classList.contains("review-roster-player"));
+  const health = rows.map(row => row.querySelector(".review-roster-health"));
+  expect(health[0]).toHaveTextContent("72 HP");
+  expect(health[0]).toHaveAttribute("title", expect.stringContaining("last value reported"));
+  expect(health[0]).toHaveAttribute("title", expect.stringContaining("not estimated"));
+  // Unknown health is never shown as 0.
+  expect(health[1]).toHaveTextContent("HP unknown");
+  expect(health[1]).toHaveAttribute("title", "The player's health was not recorded.");
+  expect(health[2]).toBeNull();
+  expect(rows[2]).not.toHaveTextContent("HP");
+  // A player whose status is unknown still shows the health last reported.
+  expect(health[3]).toHaveTextContent("100 HP");
 });

@@ -85,6 +85,11 @@ class RoundClock(BaseModel):
 
     round_seconds: int = Field(description="The round time after the barriers drop, a rule of the game.")
     spike_seconds: int = Field(description="The spike's time from the plant to the detonation, a rule of the game.")
+    barriers_drop: float | None = Field(
+        default=None,
+        description="When the barriers dropped, the end of the buy phase, in seconds from the start of the round. Null "
+        "when the drop was not recorded, or when the round's times were borrowed or moved.",
+    )
     stretches: list[ClockStretch]
 
 
@@ -232,6 +237,10 @@ class PlayerSample(Observation):
     alive: bool | None
     weapon: str | None = Field(description="No gun was recorded for this player.")
     abilities: list[Ability] | None = Field(description="The player's ability inventory was not recorded.")
+    health: int | None = Field(
+        default=None,
+        description="The player's health was not recorded. Between two reports it stays at the last reported value.",
+    )
 
 
 class Cast(Observation):
@@ -290,6 +299,10 @@ class ReplayPlayer(Observation):
     team_id: str | None
 
 
+# Why a count of star uses is unknown: the round's events were not recorded, or a use was left out of them.
+STAR_USES_UNKNOWN = "Not every use was recorded this round, so this count isn't known."
+
+
 class TeamAlive(Observation):
     """How many of a team's players were alive from `at` until the team's next entry (`scouter.alive`)."""
 
@@ -299,6 +312,24 @@ class TeamAlive(Observation):
     alive: int | None = Field(description="The record doesn't say whether one of these players was alive.")
     counted_over: Literal["the team's players the Replay shows at this moment"] = (
         "the team's players the Replay shows at this moment"
+    )
+
+
+class StarUses(Observation):
+    """What a player did with Astra's stars from the round's start until `at`, until their next entry (`scouter.stars`).
+
+    The match data records placing a star and turning one into a Gravity Well, a Nova Pulse or a Nebula / Dissipate,
+    each as its own use. It has no event for a star coming back, so those aren't counted, nor where a star sits.
+    """
+
+    at: datetime
+    player_id: str
+    placed: int | None = Field(description=STAR_USES_UNKNOWN)
+    gravity_well: int | None = Field(description=STAR_USES_UNKNOWN)
+    nova_pulse: int | None = Field(description=STAR_USES_UNKNOWN)
+    nebula_or_dissipate: int | None = Field(description=STAR_USES_UNKNOWN)
+    counted_over: Literal["the uses the match data recorded for this player from the round's start to this moment"] = (
+        "the uses the match data recorded for this player from the round's start to this moment"
     )
 
 
@@ -315,6 +346,13 @@ class Timeline(Observation):
         from .alive import alive_over_time  # The count reads this model, so it is imported when first asked.
 
         return alive_over_time(self.roster, self.players or [], self.events or [])
+
+    @computed_field(description="Each change in what a player did with Astra's stars this round, in time order.")
+    @property
+    def star_uses(self) -> list[StarUses]:
+        from .stars import star_uses_over_time  # As for `alive`, the count reads this model.
+
+        return star_uses_over_time(self.players or [], self.events)
 
 
 class DuelPlayer(Observation):

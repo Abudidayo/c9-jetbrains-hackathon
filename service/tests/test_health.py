@@ -1,0 +1,79 @@
+"""Each player's health in the Replay: the last value the feed reported, never estimated and never zero when unknown.
+
+Every player, team and number here is invented."""
+
+from datetime import datetime
+
+from scouter.feed import RoundData
+
+START = "2030-01-01T12:00:00Z"
+UNKNOWN = "The player's health was not recorded. Between two reports it stays at the last reported value."
+
+
+def observe(round_data, at, *, post=None, delta=None, full=False):
+    moment = datetime.fromisoformat(at)
+    teams = [{"id": "north", "players": [{"id": "wren"} | post]}] if post is not None else []
+    delta_teams = [{"id": "north", "players": [{"id": "wren"} | delta]}] if delta is not None else []
+    event = {"type": "player-damaged-player", "includesFullState": full}
+    round_data.observe_event(event, moment, teams, delta_teams, {}, recorded_at=moment)
+
+
+def health_over_time(round_data):
+    samples = round_data.timeline("invented-test").model_dump(mode="json")["players"]
+    return [(sample["at"][-3:-1], sample["health"], sample["missing"].get("health")) for sample in samples]
+
+
+def test_health_is_the_last_reported_value_and_a_change_adds_to_it():
+    round_data = RoundData(1, started_at=START)
+    observe(round_data, "2030-01-01T12:00:00Z", post={"position": {"x": 0, "y": 0}, "currentHealth": 100}, full=True)
+    # A list of changes says how much health changed, and the report after the event says what it is now.
+    observe(round_data, "2030-01-01T12:00:10Z", post={"currentHealth": 70}, delta={"currentHealth": -30})
+    # A move says nothing of health, so it stays at the last reported value.
+    observe(round_data, "2030-01-01T12:00:20Z", post={"position": {"x": 5, "y": 0}})
+    # With no report after the event, the change adds to the known health.
+    observe(round_data, "2030-01-01T12:00:30Z", delta={"currentHealth": -45})
+    assert health_over_time(round_data) == [("00", 100, None), ("10", 70, None), ("20", 70, None), ("30", 25, None)]
+
+
+def test_a_change_without_a_known_health_leaves_it_unknown_not_zero():
+    round_data = RoundData(1, started_at=START)
+    observe(round_data, "2030-01-01T12:00:00Z", post={"position": {"x": 0, "y": 0}}, full=True)
+    observe(round_data, "2030-01-01T12:00:10Z", delta={"currentHealth": -30})
+    assert health_over_time(round_data) == [("00", None, UNKNOWN)]
+
+
+def test_health_that_cannot_be_read_is_unknown():
+    round_data = RoundData(1, started_at=START)
+    observe(round_data, "2030-01-01T12:00:00Z", post={"currentHealth": 100}, full=True)
+    observe(round_data, "2030-01-01T12:00:10Z", post={"currentHealth": "most"})
+    # A change from an unknown health is unknown too.
+    observe(round_data, "2030-01-01T12:00:20Z", post={"position": {"x": 1, "y": 0}}, delta={"currentHealth": -10})
+    assert health_over_time(round_data) == [("00", 100, None), ("10", None, UNKNOWN), ("20", None, UNKNOWN)]
+
+
+def test_a_full_report_without_health_makes_it_unknown():
+    round_data = RoundData(1, started_at=START)
+    observe(round_data, "2030-01-01T12:00:00Z", post={"currentHealth": 100}, full=True)
+    observe(round_data, "2030-01-01T12:00:10Z", post={"position": {"x": 0, "y": 0}}, full=True)
+    assert health_over_time(round_data) == [("00", 100, None), ("10", None, UNKNOWN)]
+
+
+def test_undo_kill_restores_health_and_applies_any_new_reading_once():
+    for post, delta, expected in [({}, {}, 72), ({"currentHealth": 63}, {}, 63), ({}, {"currentHealth": 72}, 72)]:
+        data = RoundData(1, started_at=START)
+        observe(data, START, post={"currentHealth": 72, "alive": True}, full=True)
+        action = {"actor": {"id": "kite", "type": "player"}, "target": {"id": "wren", "type": "player"}}
+
+        def team(update):
+            return [{"id": "north", "players": [{"id": "wren"} | update]}] if update else []
+
+        for second, kind, report, change in [
+            (10, "player-killed-player", {"currentHealth": 0}, {}),
+            (20, "player-!killed-player", post, delta),
+        ]:
+            at = datetime.fromisoformat(START).replace(second=second)
+            data.observe_event({"type": kind, **action}, at, team(report), team(change), {}, recorded_at=at)
+        players = data.timeline("invented-test").players
+        assert players[-1].alive is True
+        assert players[-1].health == expected
+        assert all(sample.health != 0 for sample in players)

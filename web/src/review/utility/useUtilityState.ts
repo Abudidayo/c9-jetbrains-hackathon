@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getGameUtility } from "../../api/client";
 import type { components } from "../../api/schema";
 import type { ApiResult } from "../../api/useApi";
+import { sideWord } from "../roundHalves";
 
 export type UtilityStats = components["schemas"]["UtilityStats"];
 export type UtilityAbility = components["schemas"]["UtilityAbility"];
@@ -10,6 +11,23 @@ export type AbilityUse = components["schemas"]["AbilityUse"];
 export type PlaceUsage = components["schemas"]["PlaceUsage"];
 export type Side = NonNullable<UtilityStats["filters"]["side"]>;
 export type Part = NonNullable<UtilityStats["filters"]["part"]>;
+type Round = components["schemas"]["Round"];
+
+/**
+ * The side a team played first in the game: its side in the first round that recorded one. Undefined when no round did.
+ * The Utility tab always shows one side, and opens on this one.
+ */
+export function firstSide(rounds: Round[] | null | undefined, teamId: string | undefined): Side | undefined {
+  for (const round of [...(rounds ?? [])].sort((a, b) => a.number - b.number)) {
+    const word = sideWord(round.teams.find((team) => team.team_id === teamId)?.side);
+    if (word) return word === "attack" ? "attacker" : "defender";
+  }
+  return undefined;
+}
+
+/** The side the Utility tab shows: the coach's pick, else the side the team shown played first, else attack. */
+export const utilitySide = (picked: Side | null | undefined, rounds: Round[] | null | undefined, teamId: string | undefined): Side =>
+  picked ?? firstSide(rounds, teamId) ?? "attacker";
 
 /** A player on one agent: the service counts a player who changed agent as two. */
 export interface PlayerChoice {
@@ -27,8 +45,9 @@ export const placeOfUse = (use: Pick<AbilityUse, "place" | "place_status">) =>
  * player, ability, filters and kept place, and the same numbers without counting them again.
  */
 export interface UtilityState {
-  side: Side | null;
-  setSide: (side: Side | null) => void;
+  /** The one side every Utility view is for: attack or defense, never both. */
+  side: Side;
+  setSide: (side: Side) => void;
   part: Part | null;
   setPart: (part: Part | null) => void;
   teamId: string | undefined;
@@ -59,6 +78,19 @@ export interface UtilityState {
 
 type UtilityChoice = components["schemas"]["UtilityChoice"];
 
+/**
+ * Older snapshots could save a place across both sides. Try the team's first side, then the other if the saved
+ * player and ability have no use there. Never combine the answers or silently widen the saved place to the whole map.
+ */
+export function sideForPlace(first: Side, choice: UtilityChoice | undefined, answer: UtilityStats | null | undefined): Side {
+  if (!answer || choice?.side || !choice?.place) return first;
+  const found = answer.abilities.some((row) => (!choice.team_id || row.team_id === choice.team_id)
+    && (!choice.player_id || (row.player_id === choice.player_id && row.agent === choice.agent))
+    && (!choice.ability_id || row.ability_id === choice.ability_id)
+    && row.overall.places.some((place) => placeKey(place) === choice.place));
+  return found ? first : first === "attacker" ? "defender" : "attacker";
+}
+
 const loading = { loading: true, error: null, data: null } as const;
 const failure = "The ability uses could not be loaded.";
 
@@ -66,12 +98,14 @@ const failure = "The ability uses could not be loaded.";
  * Asks the service for each side and part the coach picks, once the tab is opened, and keeps every answer for this
  * game. Leaving before an answer arrives drops the request; coming back asks again, also after an error.
  */
-function useUtilityStats(gameId: string, wanted: boolean, side: Side | null, part: Part | null) {
-  const key = `${gameId}|${side ?? ""}|${part ?? ""}`;
+function useUtilityStats(gameId: string, wanted: boolean, first: Side, part: Part | null, legacy?: UtilityChoice) {
+  const keyFor = (side: Side) => `${gameId}|${side}|${part ?? ""}`;
   const [kept, setKept] = useState<{
     gameId: string; results: Map<string, ApiResult<UtilityStats>>; last?: UtilityStats;
   }>(() => ({ gameId, results: new Map() }));
   const results = kept.gameId === gameId ? kept.results : undefined;
+  const side = sideForPlace(first, legacy, results?.get(keyFor(first))?.data);
+  const key = keyFor(side);
   const settled = results?.get(key);
   const last = kept.gameId === gameId ? kept.last : undefined;
   const loaded = settled?.data != null;
@@ -96,33 +130,54 @@ function useUtilityStats(gameId: string, wanted: boolean, side: Side | null, par
   }, [wanted, loaded, gameId, key, side, part]);
 
   const stats = settled ?? loading;
-  const shown = stats.data ?? (stats.loading ? last ?? null : null);
-  return { stats, shown, stale: !stats.data && shown !== null };
+  if (legacy && stats.data && sideForPlace(side, legacy, stats.data) !== side) {
+    return { side, stats: { loading: false, error: new Error("This ability has no recorded uses at the saved place."), data: null } as const,
+      shown: null, stale: false };
+  }
+  const shown = stats.data ?? (stats.loading && !legacy ? last ?? null : null);
+  return { side, stats, shown, stale: !stats.data && shown !== null };
 }
 
-export function useUtilityState(gameId: string, active: boolean): UtilityState {
-  const [side, setSide] = useState<Side | null>(null);
+/**
+ * `rounds` and `firstTeamId` (the team the tab opens on) say which side to open on: the side the team shown played
+ * first. A side the coach picks is kept for every team.
+ */
+export function useUtilityState(gameId: string, active: boolean, rounds: Round[] | null | undefined,
+  firstTeamId: string | undefined): UtilityState {
+  const [pickedSide, setSide] = useState<Side>();
   const [part, setPart] = useState<Part | null>(null);
   const [teamId, setTeam] = useState<string>();
   const [player, setChosenPlayer] = useState<PlayerChoice>();
   const [abilityId, setAbility] = useState<string>();
   const [keptPlace, setKeptPlace] = useState<string>();
   const [pointedPlace, setPointedPlace] = useState<string>();
-  const { stats, shown, stale } = useUtilityStats(gameId, active, side, part);
+  const [legacy, setLegacy] = useState<UtilityChoice>();
+  const first = utilitySide(pickedSide, rounds, teamId ?? firstTeamId);
+  const { side, stats, shown, stale } = useUtilityStats(gameId, active, first, part, legacy);
+
+  function keepSide() {
+    if (legacy) {
+      setSide(side);
+      setLegacy(undefined);
+    }
+  }
 
   // A new choice above starts the choices below it afresh, and a kept place belongs to one ability.
   function setTeamId(next: string) {
+    keepSide();
     setTeam(next);
     setChosenPlayer(undefined);
     setAbility(undefined);
     setKeptPlace(undefined);
   }
   function setPlayer(next: PlayerChoice) {
+    keepSide();
     setChosenPlayer(next);
     setAbility(undefined);
     setKeptPlace(undefined);
   }
   function setAbilityId(next: string) {
+    keepSide();
     setAbility(next);
     setKeptPlace(undefined);
   }
@@ -133,7 +188,8 @@ export function useUtilityState(gameId: string, active: boolean): UtilityState {
   }
 
   function restore(choice: UtilityChoice) {
-    setSide(choice.side);
+    setLegacy(!choice.side && choice.place ? choice : undefined);
+    setSide(choice.side ?? undefined);
     setPart(choice.part);
     setTeam(choice.team_id ?? undefined);
     setChosenPlayer(choice.player_id ? { playerId: choice.player_id, agent: choice.agent } : undefined);
@@ -143,7 +199,10 @@ export function useUtilityState(gameId: string, active: boolean): UtilityState {
   }
 
   return {
-    side, setSide, part, setPart, teamId, setTeamId, player, setPlayer, abilityId, setAbilityId, keepChoices,
-    keptPlace, setKeptPlace, pointedPlace, setPointedPlace, stats, shown, stale, restore,
+    side, setSide: (next) => { setLegacy(undefined); setSide(next); },
+    part, setPart: (next) => { keepSide(); setPart(next); },
+    teamId, setTeamId, player, setPlayer, abilityId, setAbilityId, keepChoices,
+    keptPlace, setKeptPlace: (next) => { keepSide(); setKeptPlace(next); },
+    pointedPlace, setPointedPlace, stats, shown, stale, restore,
   };
 }

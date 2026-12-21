@@ -456,6 +456,16 @@ def player_state(old, post, delta, full, feed_state, undone, reading):
     if "character" in patch:
         character = patch["character"] or {}
         state["agent"] = character.get("name") or character.get("id")
+    # The report gives a player's health after the event. A list of changes gives how much it changed, so it adds to a
+    # known health only, and an unknown one stays unknown. Health is a whole number of 0 or more, as a charge count is:
+    # anything else can't be read and is unknown.
+    if "currentHealth" in post:
+        state["health"] = charge_count(post["currentHealth"])
+    elif "currentHealth" in delta and ("health" in feed_state or "health" in state):
+        # A reversal's delta refers to the feed before the undo, not the restored health.
+        previous_health = feed_state.get("health")
+        change = charge_change(delta["currentHealth"])
+        state["health"] = charge_count(charge_after(previous_health, change))
 
     increments = {}
     if "abilities" in patch and not patch["abilities"]:
@@ -568,7 +578,7 @@ def event_effects(event, player_id, delta) -> tuple[set[str], dict[str, int | No
     kind = event["type"]
     actor, target = event_object(event, "actor"), event_object(event, "target")
     if kind in KILL_EVENTS or kind in RESPAWN_EVENTS:
-        return ({"alive"} if player_id == target.get("id") else set()), {}
+        return ({"alive", "health"} if player_id == target.get("id") else set()), {}
     if kind == "player-used-ability" or is_spike_action(event):
         return set(), {}
 

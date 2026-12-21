@@ -6,6 +6,7 @@ import type { Movement, Spot } from "./movement";
 type Player = components["schemas"]["PlayerSample"];
 type Spike = components["schemas"]["Spike"];
 export type TeamAlive = components["schemas"]["TeamAlive"];
+export type StarUses = components["schemas"]["StarUses"];
 export type Timeline = components["schemas"]["Timeline"];
 type Point = NonNullable<Player["position"]>;
 type SpikeState =
@@ -48,6 +49,8 @@ export type RoundFrame = {
   motion?: ReadonlyMap<string, PlayerMotion>;
   /** How many of each team's players are alive at the frame's time, by team ID, as the service counted them. */
   alive: ReadonlyMap<string, TeamAlive>;
+  /** What each player with Astra's stars has done with them by the frame's time, by player ID, as the service counted. */
+  stars?: ReadonlyMap<string, StarUses>;
 };
 export const emptyFrame: RoundFrame = { players: [], spike: { kind: "unknown" }, alive: new Map() };
 
@@ -149,6 +152,13 @@ export function indexRound(timeline: Timeline) {
     if (!entries.length) aliveByTeam.set(count.team_id, entries);
     entries.push({ time: timestampMicros(count.at), value: count });
   }
+  // The service counts star uses too (scouter/stars.py). Each player's entry holds until their next one.
+  const starsByPlayer = new Map<string, Entry<StarUses>[]>();
+  for (const uses of timeline.star_uses ?? []) {
+    const entries = starsByPlayer.get(uses.player_id) ?? [];
+    if (!entries.length) starsByPlayer.set(uses.player_id, entries);
+    entries.push({ time: timestampMicros(uses.at), value: uses });
+  }
   const paths = new Map([...tracks].map(([id, track]) => [id, pathOf(track)]));
   return (at: string | number, movement: Movement = "smooth"): RoundFrame => {
     const time = typeof at === "number" ? at : timestampMicros(at);
@@ -192,7 +202,13 @@ export function indexRound(timeline: Timeline) {
       const count = entries[indexAfter(entries, time) - 1];
       if (count) alive.set(team, count.value);
     }
-    return { players, movement, motion, alive, spike: spikes[indexAfter(spikes, time) - 1]?.value ?? emptyFrame.spike };
+    const stars = new Map<string, StarUses>();
+    for (const [player, entries] of starsByPlayer) {
+      const uses = entries[indexAfter(entries, time) - 1];
+      if (uses) stars.set(player, uses.value);
+    }
+    return { players, movement, motion, alive, stars,
+      spike: spikes[indexAfter(spikes, time) - 1]?.value ?? emptyFrame.spike };
   };
 }
 
