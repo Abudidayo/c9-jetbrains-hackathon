@@ -132,7 +132,9 @@ it("shows a single mark and missing notice without player positions, up to the e
   const replay = (seconds: number) => <ReplayMap game={game} round={round}
     frame={emptyFrame} frameAt={null} start={start} seconds={seconds} glide={false} blueTeamId="blue"
     request={{ data, loading: false, error: null }} />;
+  vi.mocked(abilityIconUrl).mockReturnValueOnce("/invented/turret.png");
   const { container, rerender } = render(replay(5));
+  expect(container.querySelector(".turret-mark .cast-chip img")).toHaveAttribute("src", "/invented/turret.png");
   expect(screen.getByText("No player positions for this round.")).toBeInTheDocument();
   expect(container.querySelectorAll(".cast-chip")).toHaveLength(1);
   expect(container.querySelector(".recent-casts .cast-pin")).toBeNull();
