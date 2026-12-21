@@ -478,6 +478,18 @@ def test_plant_between_sites_is_left_out_of_the_site_count_and_split():
         assert [(ref.round_number, ref.reason) for ref in row.left_out] == [(1, reason)]
 
 
+def test_plants_are_not_counted_again_on_rounds_picked_by_their_plant_site():
+    runner = ToolRunner(sample_source(), GAME_ID, "blue")
+    games = runner.run("find_games")
+    picked = runner.run("find_rounds", game_set=games.name, team="blue", side="attack", plant_site="B Site")
+    assert picked.plant_site == "B Site"
+    with pytest.raises(ValueError, match=rf"Every round in {picked.name} had a plant at B Site\. Count plants"):
+        runner.run("spike", round_set=picked.name, action="plant", area="A Site")
+    # Whether the spike was defused after a plant there is still a question about those rounds.
+    held = runner.run("find_rounds", game_set=games.name, team="red", side="defense", plant_site="B Site")
+    assert runner.run("spike", round_set=held.name, action="defuse").round_set == held.name
+
+
 def test_defuse_at_a_smaller_callout_counts_on_the_site():
     detail, data = drill()
     info = data[2]

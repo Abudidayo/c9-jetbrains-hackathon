@@ -147,6 +147,8 @@ def _argument_error(error: ValidationError, *, prefix: str = "") -> ValueError:
         return ValueError(f"Give only the name in '{field}', such as {'C1.3' if 'rows' in field else 'R1'}.")
     if kind == "extra_forbidden":
         return ValueError(f"Remove the unknown argument '{field}'.")
+    if kind == "literal_error" and field:
+        return ValueError(f"Give '{field}' one of: {first['ctx']['expected']}.")
     return ValueError(f"Give '{field or 'arguments'}' a value allowed by the tool.")
 
 

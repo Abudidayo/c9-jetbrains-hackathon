@@ -831,6 +831,12 @@ class CountTools:
     ) -> SpikeCount:
         if player is not None and split_by == "player":
             raise ValueError("Choose one player or split the count by player.")
+        if action == "plant" and round_set.plant_site is not None:
+            # Its rounds were picked by where the spike was planted, so a plant count on them would count that again.
+            raise ValueError(
+                f"Every round in {round_set.name} had a plant at {round_set.plant_site}. Count plants on a round set "
+                "without plant_site, with area for a site."
+            )
         required = "attacker" if action == "plant" else "defender"
         spatial = area is not None or split_by == "area"
         team, refs_by_game, selected, replays, excluded, unread, map_name, places, area_names = self._count_sources(

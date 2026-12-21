@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 from scripted_model import ScriptedModel, call
+from test_harness_find import GAME_ID
 from test_harness_runner import Clock
+from test_harness_spike import drill, edit, site, spike
 
 from scouter.catalog import Catalog, sample_catalog
 from scouter.harness import answer as flow
@@ -17,7 +19,7 @@ from scouter.harness.checker import Problem
 from scouter.harness.model import ModelReply, ModelTimeout, ModelUnavailable, ToolCall
 from scouter.harness.prompt import Asked
 from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, ToolRunner
-from scouter.harness.source import CatalogGameSource, read_entry
+from scouter.harness.source import CatalogGameSource, read_entry, sample_source
 from scouter.harness.tool_list import ToolList
 from scouter.weapons import GUNS_BY_KEY
 
@@ -367,6 +369,23 @@ def test_unknown_row_gets_a_hint(row, feedback):
     assert [(claim.text, claim.opens_in) for claim in answer.claims] == [(GOOD_TEXT, "Heatmap")]
 
 
+def test_no_answer_says_why_a_count_had_no_round_to_count():
+    detail, data = drill()
+    detail.game.map = "Haven"
+    one, two = data[1], data[2]
+    detail.rounds[1].teams = detail.rounds[0].teams
+    # Both of our plants were as close to one site as the other, so none can be counted at B Site.
+    data[1] = edit(one, spike(one, position=site("A Link", "Haven")))
+    data[2] = edit(replace(two, sides=one.sides), spike(two, position=site("A Link", "Haven")))
+    source = CatalogGameSource(Catalog(dict(sample_source().entries), []), lambda _: (detail, data))
+    model = ScriptedModel([call("spike", round_set="R5", action="plant", area="B Site"), GIVE_UP, GIVE_UP])
+    answer = ask(model, question="How often did we plant at B Site?", source=source, game=GAME_ID)
+    assert (answer.status, answer.message) == ("no_answer", flow.NO_ANSWER)
+    (note,) = answer.notes
+    assert note.startswith("Cloud9 planted the spike at B Site: no round could be counted. Left out rounds 1")
+    assert note.endswith(": the player who planted was at a similar distance from more than one site.")
+
+
 @pytest.mark.parametrize(
     "name, args, feedback",
     [
@@ -374,10 +393,11 @@ def test_unknown_row_gets_a_hint(row, feedback):
         ("find_rounds", "[]", "valid JSON object"),
         ("find_rounds", '{"team":"Sentinels","game_set":"G2"}', "Remove the unknown argument 'game_set'."),
         ("find_rounds", '{"team":"Sentinels","end_reason":"Defuse"}', "Remove the unknown argument 'end_reason'."),
-        ("find_rounds", '{"team":"Sentinels","plant_site":"B"}', "Give 'plant_site' a value allowed by the tool."),
+        ("find_rounds", '{"team":"Sentinels","plant_site":"B"}', "Give 'plant_site' one of: 'A Site' or 'B Site'."),
+        ("find_rounds", '{"team":"Sentinels","pistol":[1]}', "Give 'pistol' a value allowed by the tool."),
         ("find_rounds", "{}", "Add the required argument 'team'."),
-        ("find_rounds", '{"team":10}', "Give 'team' a value allowed by the tool."),
-        ("find_rounds", '{"team":"Team Liquid"}', "Give 'team' a value allowed by the tool."),
+        ("find_rounds", '{"team":10}', "Give 'team' one of: 'Cloud9' or 'Sentinels'."),
+        ("find_rounds", '{"team":"Team Liquid"}', "Give 'team' one of: 'Cloud9' or 'Sentinels'."),
         ("economy", '{"round_set":"R1 Sentinels"}', "Give only the name in 'round_set', such as R1."),
         ("write_answer", '{"rows":["C1.1 Sentinels"]}', "Give only the name in 'rows.0', such as C1.3."),
         ("write_answer", '{"rows":["C1.1","C1.2","C1.3","C1.4","C1.5","C1.6"]}', "Give at most 5 rows."),
@@ -587,7 +607,7 @@ def test_weapon_tool_offers_gun_names_and_action_descriptions():
     assert schemas["weapon_use"]["$defs"]["WeaponAction"]["enum"] == ["had", "kill"]
     assert weapon["action"]["description"] == "Count guns held at the end of the buy phase, or kills made with them."
     assert schemas["spike"]["properties"]["action"]["description"] == "Count plants or defuses."
-    with pytest.raises(ValueError, match="'gun' a value allowed"):
+    with pytest.raises(ValueError, match=r"Give 'gun' one of: 'Ares', 'Bucky', .* or 'Shorty'\.$"):
         tools.parse("weapon_use", '{"round_set":"R1","action":"had","gun":"not a gun"}')
 
 

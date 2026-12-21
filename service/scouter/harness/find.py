@@ -755,6 +755,7 @@ class FindTools:
             buy_level=buy_level,
             pistol=pistol,
             winner=winner,
+            plant_site=plant_site,
             rounds=sample.rounds,
             excluded_rounds=excluded,
             unavailable_games=problems,
