@@ -1051,7 +1051,7 @@ it("omits Death when only the killer has a recorded position", async () => {
   };
   const victim = { ...killer, player_id: "fern", name: "Fern", team_id: "a", position: null, alive: false };
   openReview(Response.json(detail), Response.json({ team_id: "b" }), number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [killer, victim],
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [], players: [killer, victim],
     events: [{ kind: "kill", time_recorded: true, at, killer_id: "lark", victim_id: "fern" }],
   } satisfies components["schemas"]["Timeline"]));
   const map = await screen.findByRole("region", { name: "Replay map" });
@@ -1062,14 +1062,16 @@ it("omits Death when only the killer has a recorded position", async () => {
   expect(openMapKey().queryByText("Death")).not.toBeInTheDocument();
 });
 
-it("lists only the dashed cast tag when every cast is placed away from the player", async () => {
+it.each([
+  ["Cypher", "trapwire"], ["Astra", "stars"],
+])("lists only the dashed cast tag for %s placing %s", async (agent, ability_id) => {
   const at = detail.rounds[0].started_at;
   const position = { x: 100, y: -2000 };
   openReview(Response.json(detail), Response.json({ team_id: "b" }), number => Response.json({
-    game_id: inventedGame.id, round_number: number, missing: {}, alive: [],
-    players: [{ player_id: "lark", name: "Lark", agent: "Cypher", team_id: "b", position,
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [],
+    players: [{ player_id: "lark", name: "Lark", agent, team_id: "b", position,
       at, previous_event_at: null, alive: true, weapon: null, abilities: null, missing: {} }],
-    events: [{ kind: "cast", time_recorded: true, at, player_id: "lark", ability_id: "trapwire", charges_left: 0,
+    events: [{ kind: "cast", time_recorded: true, at, player_id: "lark", ability_id, charges_left: 0,
       cast_position: position, position_source: "feed", missing: {} }],
   } satisfies components["schemas"]["Timeline"]));
   const map = await screen.findByRole("region", { name: "Replay map" });

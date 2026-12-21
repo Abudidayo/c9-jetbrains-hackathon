@@ -293,7 +293,7 @@ class ReplayPlayer(Observation):
 
 
 # Why a count of star uses is unknown: the round's events were not recorded, or a use was left out of them.
-STAR_USES_UNKNOWN = "Not every use was recorded this round, so this count isn't known."
+STAR_USES_UNKNOWN = "A use or its time is missing, so the count at this moment is unknown."
 
 
 class TeamAlive(Observation):
