@@ -134,7 +134,7 @@ every other data shape (D-024).
 |---|---|
 | `check_coverage` | Runs first, by the app and not the model: is there enough data for this question? Returns how many games and rounds exist for this team, map, side and agents, and which kinds of data are filled. |
 | `find_games` | Games in the library on this machine by team, opponent, map, side, date and agents played. Returns a named game set, open game first, with the agent each player played in each game. Never looks outside the library. |
-| `find_rounds` | Rounds inside those games by side, buy level, pistol or not, plant site, who won and how it was won. Returns a named round set the other tools reuse. Buy levels use the one rule the Economy panel uses, so "eco round" means the same thing in every game. |
+| `find_rounds` | Rounds inside those games by side, buy level, pistol or not, plant site, who won and how it was won. The plant-site filter offers sites on the open map and uses Replay's rule (D-055). Returns a named round set the other tools reuse. Buy levels use the one rule the Economy panel uses, so "eco round" means the same thing in every game. |
 | `find_similar_rounds` | Rounds that look like this one, in any team's games in the library. The match is on things the data has: side, which abilities were used in which area in which time window, and how many players were recorded in the area. Returns a named round set, split per team. |
 
 ### Count - the statistics
@@ -152,7 +152,7 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 | `ability_use` | In how many rounds an agent or player used an ability, where they stood, the named place they faced, and when in the round (D-045). Never where it landed. | abilities, casts | Utility |
 | `economy` | Buy level each round for one team, the round set's team unless another is asked for, by the same rule as the Economy panel. A second call counts the other team. | loadouts, rounds | Economy |
 | `position_heat` | The rounds in which a team or one player was recorded in an area, and their share of recorded moments there, by part of the round (D-033). The round set gives the side. | positions, loadouts | Heatmap |
-| `spike` | In how many attack rounds a team or player planted the spike, where they stood and when, and in how many defense rounds with a plant they defused it (D-047). Who carries it is not counted. | bomb, positions | Replay |
+| `spike` | In how many attack rounds a team or player planted the spike, where they stood and when, and in how many defense rounds with a plant they defused it (D-047). Counts on a site and splits by site use Replay's rule (D-055). Counts in smaller spots use the nearest callout. A plant count on rounds picked by their plant site is turned down, as each of those rounds had a plant there. Who carries it is not counted. | bomb, positions | Replay |
 | `ability_order` | Which two abilities a team uses within a few seconds of each other, 5 unless the question says otherwise, and in what order (D-046). | abilities, casts | Chat |
 | `responses_to` | For a set of rounds showing one play, what the other side did: abilities used in the area and from where, how many players, and how each round ended. Split per team. | abilities, casts, kills, rounds | Chat |
 | `compare` | The same count on two round sets, side by side, each with its sample size (D-048). A claim cites one of the two counts. | any of the counts above | Chat |
@@ -319,6 +319,8 @@ Checked against the local extract on 2026-12-04 (table and column names only).
 
 - Continuous movement. A quiet player has no recorded position, so "pushed up slowly" can only be estimated.
 - Where an ability landed. Only where the player stood and aimed.
+- A site name for a plant. Replay and little homie name the site from where the planter stood when a site is close
+  enough and clearly nearer than the others (D-055). Otherwise, the site is unknown and the answer gives the reason.
 - Who could see whom, sound, or comms.
 - Tournament names, map picks and bans.
 - Video.
