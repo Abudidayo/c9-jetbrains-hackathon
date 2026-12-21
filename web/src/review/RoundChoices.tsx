@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { memo, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { components } from "../api/schema";
 import type { ApiResult } from "../api/useApi";
@@ -54,10 +54,29 @@ function focusVisible(element: Element) {
   }
 }
 
+// Touch enters the chip even at the start of a swipe. Only a tap produces a click.
+function useTouchTap() {
+  const chip = useRef<HTMLLabelElement | null>(null);
+  return {
+    press(event: PointerEvent<HTMLLabelElement>) {
+      chip.current = event.pointerType === "touch" ? event.currentTarget : null;
+    },
+    cancel() {
+      chip.current = null;
+    },
+    tapped(event: MouseEvent<HTMLLabelElement>) {
+      const tapped = chip.current === event.currentTarget && event.detail > 0;
+      chip.current = null;
+      return tapped;
+    },
+  };
+}
+
 export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showScore, selectRound, pick, economy }: RoundChoicesProps) {
   const { game, rounds } = detail;
   const id = useId();
   const list = useRef<HTMLFieldSetElement>(null);
+  const touch = useTouchTap();
   const coachTeam = game.teams.find((team) => colours.get(team.id) === "coach");
   const round = rounds?.find((item) => item.number === selected);
   const [card, setCard] = useState<OpenCard | null>(null);
@@ -146,8 +165,14 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                   const buyText = teamBuys?.map(({ team, buy }) => buyWords(team, buy)).join(", ");
                   // On hover, on focus from the keyboard, and on a tap. The card names no winner (D-032).
                   const cardEvents = (note?: string) => ({
-                    onPointerEnter: (event: PointerEvent<HTMLLabelElement>) =>
-                      show(cardAt(event.currentTarget, item.number, note, event.pointerType === "touch")),
+                    onPointerEnter: (event: PointerEvent<HTMLLabelElement>) => {
+                      if (event.pointerType !== "touch") show(cardAt(event.currentTarget, item.number, note));
+                    },
+                    onPointerDown: touch.press,
+                    onPointerCancel: touch.cancel,
+                    onClick: (event: MouseEvent<HTMLLabelElement>) => {
+                      if (touch.tapped(event)) show(cardAt(event.currentTarget, item.number, note, true));
+                    },
                     onPointerLeave: leave,
                     onFocus: (event: FocusEvent<HTMLLabelElement>) => {
                       if (focusVisible(event.target)) show(cardAt(event.currentTarget, item.number, note));
@@ -174,8 +199,9 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                     return (
                       <label key={item.number} className="review-round review-pick" {...cardEvents(whyNot && `Can't be picked: ${whyNot}`)}
                         data-team={winner && colours.get(winner.id)} data-blocked={!allowed || undefined} data-buy={glow}>
-                        <input type="checkbox" aria-label={why} aria-description={describe(buyText)} aria-details={details} disabled={!allowed}
-                          checked={allowed && pick.picked.includes(item.number)} onChange={() => pick.togglePick(item.number)} />
+                        <input type="checkbox" aria-label={why} aria-description={describe(buyText)} aria-details={details}
+                          aria-disabled={!allowed || undefined} checked={allowed && pick.picked.includes(item.number)}
+                          onChange={() => { if (allowed) pick.togglePick(item.number); }} />
                         <span>{item.number}</span>
                       </label>
                     );

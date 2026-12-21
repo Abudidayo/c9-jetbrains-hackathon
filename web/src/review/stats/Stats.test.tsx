@@ -721,12 +721,27 @@ it("shows both teams' buys over a hovered round, coach's team first, and never t
   expect(economyRequests()).toBe(1);
 });
 
+it("does not open a buy card when swiping the round bar", async () => {
+  await openStatsTab();
+  const chip = screen.getByRole("radio", { name: "Round 12, North" }).parentElement!;
+  fireEvent.pointerEnter(chip, { pointerType: "touch" });
+  fireEvent.pointerDown(chip, { pointerType: "touch", clientX: 180 });
+  expect(document.querySelector(".round-buy-card")).toBeNull();
+  fireEvent.pointerMove(chip, { pointerType: "touch", clientX: 145 });
+  fireEvent.pointerCancel(chip, { pointerType: "touch" });
+  fireEvent.pointerLeave(chip, { pointerType: "touch" });
+  expect(document.querySelector(".round-buy-card")).toBeNull();
+});
+
 it("keeps a tapped round's buy card until the next tap elsewhere", async () => {
   await openStatsTab();
   const chip = () => screen.getByRole("radio", { name: "Round 12, North" }).parentElement!;
   const card = () => document.querySelector(".round-buy-card");
   fireEvent.pointerEnter(chip(), { pointerType: "touch" });
+  fireEvent.pointerDown(chip(), { pointerType: "touch" });
+  fireEvent.pointerUp(chip(), { pointerType: "touch" });
   fireEvent.pointerLeave(chip(), { pointerType: "touch" });
+  fireEvent.click(chip().querySelector("input")!, { detail: 1 });
   expect(card()).toHaveTextContent(/^Round 12/);
   fireEvent.pointerDown(document.body, { pointerType: "touch" });
   expect(card()).toBeNull();

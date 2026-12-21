@@ -1072,6 +1072,8 @@ it("browses one team's games by map and year, shows more as the coach scrolls, a
   const results = within(await screen.findByRole("list", { name: "Games in your Library" }));
   expect(results.getAllByRole("link")).toHaveLength(10);
   expect(screen.queryByRole("navigation", { name: "Game pages" })).not.toBeInTheDocument();
+  // The list can paint before the effect starts watching its end. A one-off scroll must reach that observer.
+  await waitFor(() => expect(scrolling.watching()).toBe(1));
   await scrolling.reachEnd();
   expect(results.getAllByRole("link")).toHaveLength(11);
   expect(results.getAllByRole("link")[10]).toHaveAttribute("href", "/library/games/invented%3A10");
