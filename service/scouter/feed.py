@@ -911,9 +911,14 @@ class RoundData:
                 if update.player_id == player_id
                 for edit in update.edits
             )
-            if relative_health and not undo_health and player_id != affected:
+            restored = old.get("health")
+            if relative_health and player_id != affected and (not undo_health or restored is not None):
                 edits = [edit for edit in edits if edit.field != "health"]
-                change = charge_change(delta["currentHealth"])
+                # Removing the hit already restored its HP. Record only the remaining change so
+                # undoing an earlier hit can still change the balance this frame builds on.
+                change = (
+                    without(state.get("health"), restored) if undo_health else charge_change(delta["currentHealth"])
+                )
                 if change != 0:
                     # A hit belongs to its target even when a previous undo is needed to know their HP.
                     owner = "action" if hit else "observation"
