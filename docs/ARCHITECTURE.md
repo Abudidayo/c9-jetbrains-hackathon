@@ -49,9 +49,10 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
   `compare` puts two of these counts side by side.
 - `map_areas` names the places on a map, and `agent_abilities` says what each ability does, in Riot's own words. Neither
   is match data.
-- `answer_question` takes a question about the open game from start to finish. It gets the rounds ready, lets the model
-  run counts and name the rows that answer, writes the sentences from those rows and checks them (D-054). The model is
-  behind a small interface. Until the real one is connected, the tests run it with scripted replies on invented games.
+- `answer_question` takes a question about the open game from start to finish. It builds the game state from the
+  open game's record and the coach's view. It gets the rounds ready, lets the model run counts and name the rows
+  that answer, then writes the sentences from those rows and checks them (D-054). Until the real model is connected,
+  the tests run it with scripted replies on invented games.
 
 ## Principles
 

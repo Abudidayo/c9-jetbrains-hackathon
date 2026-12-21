@@ -642,6 +642,36 @@ Decided by Jessica on 2026-12-17 (C9-39), after a look at real records.
 - **Everything else stays strict:** any other event out of order, an orb further behind, or a time that can't be read
   still leaves the round out, with the reason.
 
+## D-053 How the Vision marker works - Accepted
+
+Decided by Abudi on 2026-12-17: "investigate how vision can be placed in valoplant, it should function the same". We
+matched how ValoPlant's vision cones behave, from its public planner (valoplant.gg, tried without an account) and its
+Overwolf listing ("environment-clipping vision cones"). No code, art or branding was taken from it.
+
+- **What ValoPlant does:** three cone tools, narrow, medium and wide, dragged from the tool panel onto the map. A cone
+  starts at the point where it was dropped and looks straight up. A handle in front of it turns it. It reaches as far
+  as the player can see: every ray stops at the first wall, so the cone shows through a doorway and not through the
+  wall beside it, and a cone dropped outside the floor shows nothing. Dragging the cone's centre moves it and keeps the
+  way it looks. Dragging it onto the bin deletes it. Its width can't be changed once it is placed, and every cone is
+  white.
+- **Ours, the same where it matters to a coach:** with the Vision marker chosen, a click puts the cone where the
+  player stands, looking straight up the screen. A drag from that point aims it the way the drag goes. Size picks how
+  wide the player sees: Thin 30 degrees, Medium 60, Thick 103 (VALORANT's view, as the travel cones use). The cone
+  reaches to the first wall, read from the map picture as the travel cones are (`sightCone` in
+  `web/src/map/floor.ts`). With Move, the round handle in front of the icon turns the cone, and dragging the icon
+  moves it without turning it. The Eraser takes it away, as it does every drawing.
+- **Our own style kept:** the cone keeps our marker icon and its label, and the drawing colours. Teal and red are the
+  team colours (D-027), so a coach can show their team's and the opponent's sight lines apart. The cone fades with
+  distance and takes no pointer, so a player under it keeps their hover.
+- **Keyboard:** with Move, Tab reaches each cone's handle. The arrow keys turn it 15 degrees a press, 45 with Shift,
+  and Delete takes the cone away. Each step can be undone.
+- **Game units:** the cone's place and the way it looks are kept in game units (D-043), so it stays on the same spot
+  and looks the same way across the map whichever way the map is turned.
+- **What is different:** a cone is placed by clicking the map with the tool chosen, as every other drawing here,
+  rather than dragged out of the panel. Without the map picture there are no walls to find, so the cone reaches a set
+  320 map units. The map picture can't show height, smoke or doors, so a cone can go through a closed door or over a
+  box a player couldn't see past. A Vision marker saved before this change, with no way to look, looks straight up.
+
 ## D-054 How the open-game answer is put together - Proposed
 
 How little homie gets from a question to a checked answer (C9-46, part 1). It covers the open game only; other games are

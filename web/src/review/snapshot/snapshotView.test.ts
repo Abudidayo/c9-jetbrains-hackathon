@@ -133,6 +133,22 @@ describe("regions", () => {
     expect(ids(kept)).toEqual(["inside", "label"]);
   });
 
+  it("keeps a cropped sight line without the Vision icon, up to the first wall", () => {
+    const marker: Drawing = { id: "watch", kind: "Vision", colour: "Teal", size: "Thick", label: "Watch",
+      points: [point(512, 800), point(512, 750)] };
+    const box = { x: 448, y: 540, width: 128, height: 128 };
+    expect(drawingsIn([marker], box, projection, 1)).toEqual([marker]);
+    expect(drawingsIn([marker], { ...box, y: 100 }, projection, 1)).toEqual([]);
+    const floor = { size: 512, alpha: new Uint8ClampedArray(512 * 512).fill(255) };
+    const far = { ...box, y: 100 };
+    expect(drawingsIn([marker], far, projection, 1, floor)).toEqual([marker]);
+    // A wall across the centre of the board cuts off the far box but leaves the near one visible.
+    const turned = projection.rotation === 90 || projection.rotation === 270;
+    for (let i = 0; i < floor.size; i++) floor.alpha[turned ? i * floor.size + 256 : 256 * floor.size + i] = 0;
+    expect(drawingsIn([marker], box, projection, 1, floor)).toEqual([marker]);
+    expect(drawingsIn([marker], far, projection, 1, floor)).toEqual([]);
+  });
+
   it("keeps a drawing when only a middle or end part of its shape is in the box", () => {
     // A horizontal arrow along y = 500, from x = 100 to x = 600. Its upper arrowhead reaches above the shaft.
     const arrow: Drawing = { id: "arrow", kind: "Arrow", colour: "Red", size: "Medium", points: [point(100, 500), point(600, 500)] };
@@ -166,7 +182,7 @@ describe("titles", () => {
     heatmap,
     utility: { choice: utility, words: "Cy's Dark Cover on attack", choiceWords: "Cy's abilities on attack" },
     moment: { round_number: 7, seconds: 32.6 },
-    map: { mapName: "Ascent", viewFrom: "attacker", unit: 1, drawings: [], shows: { kind: "replay_map", round_number: 7, seconds: 32.6 } },
+    map: { mapName: "Ascent", viewFrom: "attacker", unit: 1, floor: null, drawings: [], shows: { kind: "replay_map", round_number: 7, seconds: 32.6 } },
   };
 
   it("names a box by the place in it, with the round and the moment", () => {
