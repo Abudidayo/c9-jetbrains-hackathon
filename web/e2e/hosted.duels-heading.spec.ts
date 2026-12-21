@@ -2,7 +2,14 @@ import { expect, test } from "@playwright/test";
 import { longNames, useLongNames } from "./support/longNames";
 
 const original = longNames.Cloud9;
-test.afterEach(() => { longNames.Cloud9 = original; });
+test.afterEach(async ({ page }) => {
+  // A background request can still be using the team's name when the last layout check finishes.
+  try {
+    await page.unrouteAll({ behavior: "wait" });
+  } finally {
+    longNames.Cloud9 = original;
+  }
+});
 
 for (const name of [original, "NorthbridgeEsportsAcademy"]) {
   test(`both team names stay readable when the narrow Duels grid scrolls - ${name}`, async ({ page }) => {
