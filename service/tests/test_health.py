@@ -114,3 +114,17 @@ def test_undo_respects_independent_reports_even_when_health_seemed_unchanged(kil
     at = at.replace(second=20)
     data.observe_event({"type": "player-!killed-player", **action}, at, [], [], {}, recorded_at=at)
     assert data.timeline("invented-test").players[-1].health == expected
+
+
+@pytest.mark.parametrize("change, expected", [(0, 72), (5, 77), (-8, 64), (-73, None), ("unknown", None)])
+def test_health_changes_between_a_kill_and_its_undo_apply_to_the_restored_balance(change, expected):
+    data = RoundData(1, started_at=START)
+    observe(data, START, post={"currentHealth": 72, "alive": True}, full=True)
+    action = {"actor": {"id": "kite", "type": "player"}, "target": {"id": "wren", "type": "player"}}
+    at = datetime.fromisoformat(START).replace(second=10)
+    target = [{"id": "north", "players": [{"id": "wren", "currentHealth": 0}]}]
+    data.observe_event({"type": "player-killed-player", **action}, at, target, [], {}, recorded_at=at)
+    observe(data, "2030-01-01T12:00:15Z", delta={"currentHealth": change})
+    at = at.replace(second=20)
+    data.observe_event({"type": "player-!killed-player", **action}, at, [], [], {}, recorded_at=at)
+    assert data.timeline("invented-test").players[-1].health == expected

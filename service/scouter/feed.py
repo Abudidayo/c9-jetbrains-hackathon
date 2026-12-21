@@ -901,9 +901,16 @@ class RoundData:
             # has, so there an ability without one is reported as unknown.
             reported = {a["id"] for a in post.get("abilities") or [] if full_player or "charges" in a}
             edits = list(edits_for_player(old, state, increments, fields, charges, mixed, changes, reported))
-            # An undo can change the preceding health. Keep independent readings even if unchanged,
-            # including the absence of health in a full report. Partial reports can omit it freely.
-            if (full_player or "currentHealth" in post or "currentHealth" in delta) and not any(
+            # Replay a change against the corrected balance if an earlier action is undone.
+            # The undo's own delta is different: player_state measured it against the pre-undo feed.
+            relative_health = not full_player and "currentHealth" not in post and "currentHealth" in delta
+            if relative_health and matched is None and player_id != affected:
+                edits = [edit for edit in edits if edit.field != "health"]
+                change = charge_change(delta["currentHealth"])
+                if change != 0:
+                    edits.append(Edit("health", None, change, "add"))
+            # Keep independent readings even if unchanged, including omitted health in a full report.
+            elif (full_player or "currentHealth" in post or "currentHealth" in delta) and not any(
                 edit.field == "health" for edit in edits
             ):
                 owner = "action" if "health" in fields else "observation"
