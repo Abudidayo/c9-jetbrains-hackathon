@@ -2,6 +2,7 @@ import { useContext, useMemo } from "react";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { components } from "../api/schema";
 import { getMapByName, MapView } from "../map";
+import { keyList, keySamples } from "../map/keySamples";
 import type { BoardBox, MapKeySlot, MapLayer } from "../map";
 import { AppearanceContext } from "../map/appearance";
 import type { Movement } from "../map/movement";
@@ -9,6 +10,8 @@ import type { RoundFrame, Timeline } from "../map/frame";
 import { isPlacedAway, isToxicScreen, screenDeploys } from "../map/abilities";
 import { RecentCasts } from "./RecentCasts";
 import { KillLines } from "./KillLines";
+import { TurretMarks } from "./turret/TurretMarks";
+import { TURRET_NOTE, turretPlacements, turretsAt } from "./turret/turrets";
 
 type Team = components["schemas"]["Team"];
 type Cast = components["schemas"]["Cast"];
@@ -56,12 +59,21 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     const drawn = (data?.events ?? []).filter((event): event is Cast =>
       event.kind === "cast" && event.time_recorded && Boolean(event.cast_position));
     return {
+      // A death is on the map while the round has a kill or a player recorded dead.
+      died: Boolean(data?.events?.some(event => event.kind === "kill") || data?.players?.some(player => player.alive === false)),
       any: drawn.length > 0,
       kept: data !== null && screenDeploys(data).size > 0,
       aimed: drawn.some(cast => isToxicScreen(cast.ability_id) && cast.cast_direction),
       afar: drawn.some(cast => isPlacedAway(cast.ability_id)),
     };
   }, [data]);
+  // Killjoy's Turrets stay where she stood until her next one or the round's end (D-050).
+  const turrets = useMemo(() => data && blueTeamId ? turretPlacements(data, blueTeamId) : [], [data, blueTeamId]);
+  const hasTurretPosition = turrets.some(turret => turret.cast.cast_position);
+  const turretsMissing = showPlayers
+    ? turretsAt(turrets, start + Math.round(seconds * 1_000_000)).filter(turret => !turret.cast.cast_position)
+      .map(turret => `No position for ${turret.name}'s Turret`)
+    : [];
   const key = [
     `Teal: ${teamName(game.teams.find(team => team.id === blueTeamId))}. `
       + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}.`,
@@ -73,17 +85,41 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     casts.aimed && "Green arrows estimate the way a Toxic Screen was cast, not how far it reached.",
     casts.afar && "Dashed tags: utility placed away from the player, from afar or at a spot they aimed at, such as "
       + "Astra's stars, Brimstone's smokes or a Trapwire. Where it was placed is not in the data.",
+    hasTurretPosition && TURRET_NOTE,
   ].filter((note): note is string => Boolean(note));
+  // The Map key in the Appearance menu: a drawing of each mark this round shows and a few words, so only the kinds of
+  // mark on the map are listed. What needs more words is in the hover title.
+  const keyEntries = keyList([
+    { id: "coach", sample: keySamples.team("coach"), label: teamName(game.teams.find(team => team.id === blueTeamId)),
+      title: "Your team" },
+    { id: "opponent", sample: keySamples.team("opponent"), label: teamName(game.teams.find(team => team.id !== blueTeamId)),
+      title: "The other team" },
+    casts.died && { id: "death", sample: keySamples.death, label: "Death" },
+    casts.any && { id: "cast", sample: keySamples.tag(false), label: "Cast from here, not landing",
+      title: "A tag marks where the player cast the ability, not where it landed." },
+    casts.afar && { id: "afar", sample: keySamples.tag(true), label: "Placed from afar, spot unknown",
+      title: "Utility placed away from the player, from afar or at a spot they aimed at, such as Astra's stars, "
+        + "Brimstone's smokes or a Trapwire. Where it was placed is not in the data." },
+    casts.kept && { id: "kept", sample: keySamples.sentFrom, label: "Toxic Screen sent from here",
+      title: "Where a Toxic Screen was sent out from, kept for the round whether or not it is still up." },
+    hasTurretPosition && { id: "turret", sample: keySamples.turret, label: "Turret cast and facing", title: TURRET_NOTE },
+    casts.aimed && { id: "aimed", sample: keySamples.aim, label: "Estimated cast direction",
+      title: "Estimates the way a Toxic Screen was cast, not how far it reached." },
+  ]);
   return (
     <div className="review-map-content">
       {map && <MapView mapName={game.map} frame={shown} hasSamples={Boolean(data?.players?.length)}
         coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide} region={region}
         notices={showPlayers && !keySlot && <span className="review-map-key">{key.join(" ")}</span>}
-        explanations={showPlayers ? keySlot ? [...key, ...explanations] : explanations : undefined} keySlot={keySlot}
-        belowPlayers={(view, icons) => showPlayers && data && frameAt && blueTeamId && (
+        explanations={showPlayers && !keySlot ? explanations : undefined} keySlot={keySlot}
+        keyEntries={showPlayers ? keyEntries : undefined}
+        missing={turretsMissing}
+        belowPlayers={(view, icons) => showPlayers && data && frameAt && blueTeamId && <>
+          <TurretMarks timeline={data} mapName={game.map} start={start} seconds={seconds} coachTeamId={blueTeamId}
+            view={view} />
           <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
             view={view} icons={icons} />
-        )}>
+        </>}>
           {view => <>
             {hasStart && blueTeamId && data &&
               <RecentCasts timeline={data} view={view} start={start} seconds={seconds} coachTeamId={blueTeamId} />}

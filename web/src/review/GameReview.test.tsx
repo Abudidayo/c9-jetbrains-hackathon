@@ -1022,8 +1022,7 @@ it("draws a kill over the area names and under the players, and says in the Map 
   expect(above.filter(note => !note?.endsWith("not installed yet."))).toEqual([]);
   const key = openMapKey();
   expect(key.getAllByRole("listitem").map(item => item.textContent)).toEqual([
-    "Teal: Team unknown. Red: North.", "X marks a death.", "Movement between recorded spots is estimated",
-    "Arrow on a face: the way the player is moving, not where they look", "Spike carrier unknown",
+    "Team unknown", "North", "Death", "Estimated movement", "Moving this way", "Spike carrier unknown",
   ]);
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(within(map).queryByRole("img")).not.toBeInTheDocument();
@@ -1042,6 +1041,39 @@ it("draws a kill over the area names and under the players, and says in the Map 
   expect(statsMap.queryByText(/^Teal: /)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
   expect(screen.queryByRole("region", { name: "Map key" })).not.toBeInTheDocument();
+});
+
+it("keeps the Map key to a drawn mark and a few words each, and only for the marks this round shows", async () => {
+  // Invented: Lark casts a Toxic Screen aimed forward and a Trapwire, with no kill in the round.
+  const at = (second: number) => `2030-01-01T12:00:0${second}Z`;
+  const lark = {
+    player_id: "lark", name: "Lark", agent: "Viper", team_id: "b", position: { x: 100, y: -2000 },
+    at: at(0), previous_event_at: null, alive: true, weapon: null, abilities: null, missing: {},
+  };
+  const castOf = (ability_id: string, second: number) => ({
+    kind: "cast" as const, time_recorded: true, at: at(second), player_id: "lark", ability_id, charges_left: 0,
+    cast_position: { x: 100, y: -2000 }, cast_direction: { x: 0, y: 1 }, position_source: "feed" as const, missing: {},
+  });
+  openReview(Response.json(detail), Response.json({ team_id: "b" }), number => Response.json({
+    game_id: inventedGame.id, round_number: number, missing: {}, alive: [], star_uses: [], players: [lark],
+    events: [castOf("toxic-screen", 1), castOf("trapwire", 2)],
+  } satisfies components["schemas"]["Timeline"]));
+  await within(await screen.findByRole("region", { name: "Replay map" })).findByRole("button", { name: /^Lark/ });
+  const key = openMapKey();
+  const items = key.getAllByRole("listitem");
+  expect(items.map(item => item.textContent)).toEqual([
+    "South", "North", "Cast from here, not landing", "Placed from afar, spot unknown", "Toxic Screen sent from here",
+    "Estimated cast direction", "Estimated movement", "Moving this way", "Spike carrier unknown",
+  ]);
+  // No death in this round, so no entry for one; each mark is drawn, and the longer fact is on hover.
+  expect(key.queryByText("Death")).not.toBeInTheDocument();
+  for (const item of items.slice(0, -1)) expect(item.querySelector("svg.map-key-sample")).toBeInTheDocument();
+  expect(key.getByText("Cast from here, not landing").closest("li")).toHaveAttribute("title",
+    "A tag marks where the player cast the ability, not where it landed.");
+  expect(key.getByText("Placed from afar, spot unknown").closest("li")!.getAttribute("title"))
+    .toMatch(/Where it was placed is not in the data\.$/);
+  // Nothing in the key is a sentence.
+  for (const item of items) expect(item.textContent!.split(/\s+/).length).toBeLessThanOrEqual(6);
 });
 
 it.each([

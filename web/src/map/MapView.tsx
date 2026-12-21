@@ -6,6 +6,8 @@ import { areaLabels, nameplate, playerMarkers, PORTRAIT_SIZE } from "./layout";
 import { mainAreas } from "./callouts";
 import { readFloor, travelCone } from "./floor";
 import type { Floor } from "./floor";
+import { keyList, keySamples } from "./keySamples";
+import { MapKeyItems, type MapKeyEntry } from "./MapKey";
 import { slideMarkers } from "./glide";
 import type { SlideState } from "./glide";
 import { agentPortraitUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
@@ -86,6 +88,10 @@ export type MapViewProps = {
    *  keeps only what is missing. The live replay puts them in the Appearance menu's Map key (no element while it is
    *  closed), so the map gets the room. */
   keySlot?: MapKeySlot;
+  /** With a `keySlot`, the caller's own entries in its key, before the map's own. */
+  keyEntries?: readonly MapKeyEntry[];
+  /** What else the caller could not draw for want of a position, listed with the players who have none. */
+  missing?: string[];
 } & (
   | { timeline: Timeline; at: string; frame?: never; hasSamples?: never }
   | { frame: RoundFrame; hasSamples: boolean; timeline?: never; at?: never }
@@ -244,7 +250,8 @@ function MotionTip({ movement, player, motion }: { movement: Movement; player: P
 }
 
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, showPlayers = true,
-  glide = false, underlay, belowPlayers, children, notices, explanations: drawn = [], region, keySlot }: MapViewProps) {
+  glide = false, underlay, belowPlayers, children, notices, explanations: drawn = [], region, keySlot,
+  keyEntries = [], missing: notDrawn = [] }: MapViewProps) {
   const { icons, iconBackground, nameplates, areaNames, viewFrom, travelCones, movement: chosen } =
     useContext(AppearanceContext);
   const size = PORTRAIT_SIZE * iconScale[icons];
@@ -365,11 +372,29 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
     showPlayers && players.length === 0 && ((hasSamples ?? Boolean(timeline?.players?.length))
       ? "No player positions yet." : "No player positions for this round."),
     showPlayers && missing.length > 0 && `No position for ${missing.join(", ")}`,
+    ...notDrawn,
   ]);
   const ownNotes = present([estimated, ...missingNotes, spikeNote]);
   // With a slot for the key, the line above the map keeps only what is missing, so a player who is not drawn is still
-  // explained there. The key, what is estimated, how the map draws things and the spike's state go to the slot.
-  const keyNotes = keySlot ? present([notices, ...drawn, estimated, ...howDrawn, spikeNote]) : [];
+  // explained there. The key is a short list of drawn marks, with the way the map moves its players and the spike's
+  // state; each says in a few words what a mark means, and its hover title says the rest.
+  const playersShown = showPlayers && players.length > 0;
+  const ownKey = !keySlot ? [] : keyList([
+    playersShown && movement === "smooth" && { id: "estimated", sample: keySamples.estimated, label: "Estimated movement",
+      title: movementNotices.smooth },
+    playersShown && movement === "recorded" && { id: "recorded", sample: keySamples.lastSpot, label: "Last recorded spot",
+      title: movementNotices.recorded },
+    playersShown && movement === "routes" && { id: "routes", sample: keySamples.ring, label: "Older spot, bigger ring",
+      title: movementNotices.routes },
+    playersShown && movement === "smooth" && { id: "facing", sample: keySamples.movingThisWay, label: "Moving this way",
+      title: "The way the player is moving, not where they look" },
+    showPlayers && Boolean(floor) && { id: "travel", sample: keySamples.travel, label: "Way of travel",
+      title: "Cones show the way of travel, not aim" },
+    showPlayers && spikeLabel !== undefined && { id: "spike", label: spikeLabel,
+      sample: <g color={spike.kind === "planted" ? "var(--color-sample)" : "var(--color-ink)"}>
+        <SpikeGlyph planted={spike.kind === "planted"} />
+      </g> },
+  ]);
 
   return (
     <figure className="map-view" aria-label={`${map.name} round map`} data-icon-background={iconBackground}
@@ -436,7 +461,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
             {explanations.length > 0 && <MapNotes>{explanations}</MapNotes>}
           </> : [...ownNotes, ...explanations].map((note, index) => <span key={index}>{note}</span>)}
       </figcaption>
-      {keySlot?.element && createPortal(keyNotes.map((note, index) => <li key={index}>{note}</li>), keySlot.element)}
+      {keySlot?.element && createPortal(<MapKeyItems entries={[...keyEntries, ...ownKey]} />, keySlot.element)}
     </figure>
   );
 }
