@@ -2037,7 +2037,7 @@ export interface components {
             counted_over: "the uses the match data recorded for this player from the round's start to this moment";
             /**
              * Gravity Well
-             * @description Not every use was recorded this round, so this count isn't known.
+             * @description A use or its time is missing, so the count at this moment is unknown.
              */
             gravity_well: number | null;
             /** Missing */
@@ -2046,17 +2046,17 @@ export interface components {
             };
             /**
              * Nebula Or Dissipate
-             * @description Not every use was recorded this round, so this count isn't known.
+             * @description A use or its time is missing, so the count at this moment is unknown.
              */
             nebula_or_dissipate: number | null;
             /**
              * Nova Pulse
-             * @description Not every use was recorded this round, so this count isn't known.
+             * @description A use or its time is missing, so the count at this moment is unknown.
              */
             nova_pulse: number | null;
             /**
              * Placed
-             * @description Not every use was recorded this round, so this count isn't known.
+             * @description A use or its time is missing, so the count at this moment is unknown.
              */
             placed: number | null;
             /** Player Id */

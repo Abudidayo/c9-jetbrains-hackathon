@@ -134,6 +134,16 @@ const astra = (stars: number | null) => ({
   agent: "Astra", abilities: uses({ stars, "nebula-dissipate": 1, "nova-pulse": 1, "gravity-well": 0, "cosmic-divide": 1 }),
 });
 
+it("shows recorded Stars inventory and placements even when the agent name is missing", () => {
+  showWith({ stars: new Map([["player-0", starUses({ placed: 1 })]]) }, { agent: null, abilities: uses({ stars: 3 }) });
+  const item = screen.getByText("1 placed").closest("li")!;
+  expect(item.querySelector("b")).toHaveTextContent("3");
+  expect(item.querySelector("img")).toHaveAttribute("src", "/astral-form.png");
+  expect(item.title).toContain("Stars: 3 left to place.");
+  expect(item.title).toContain("1 Gravity Well");
+  expect(screen.getByText("Unknown agent")).toBeVisible();
+});
+
 it("shows Astra's abilities by name in their keys, then her stars left and how many she placed this round", () => {
   showWith({ stars: new Map([["player-0", starUses({})]]) }, astra(1));
   const items = within(screen.getByRole("list", { name: "Abilities of Lark" })).getAllByRole("listitem");

@@ -1088,6 +1088,17 @@ it("switches between the two Cloud9 rosters without saving a new home team", asy
   expect(fetchApi.mock.calls.some(([, options]) => options?.method === "PUT")).toBe(false);
 });
 
+// Rendering the Players section can precede the request. Wait for each new request before answering it.
+function rosterReplies(teamId: string, answers: (() => Response)[]) {
+  const pending: ((response: Response) => void)[] = [];
+  replies.set(`/api/teams/overview?team_id=${teamId}&source=local&limit=0`, () =>
+    new Promise<Response>(resolve => pending.push(resolve)));
+  return async () => {
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await act(async () => pending.shift()!(answers.shift()!()));
+  };
+}
+
 it("shows Cloud9 GC's players as they are read, and never leaves the roster waiting on a failed read", async () => {
   // Invented games for both Cloud9 rosters. The GC roster has many games, so its players come in over several answers.
   const cloud9 = { ...blue, name: "Cloud9" };
@@ -1105,25 +1116,22 @@ it("shows Cloud9 GC's players as they are read, and never leaves the roster wait
     () => new Response("Busy", { status: 503 }),
     () => Response.json(full),
   ];
-  let next!: () => void;
-  replies.set("/api/teams/overview?team_id=invented-green&source=local&limit=0", () => new Promise<Response>(resolve => {
-    next = () => resolve(answers.shift()!());
-  }));
+  const next = rosterReplies("invented-green", answers);
   const user = await openApp("/my-team");
   await user.click(await screen.findByRole("button", { name: "Cloud9 GC", pressed: false }));
   expect(await screen.findByRole("heading", { name: "Cloud9 GC" })).toBeVisible();
   const players = await screen.findByRole("region", { name: "Players" });
   expect(within(players).getByText("Loading players…")).toBeInTheDocument();
 
-  await act(async () => next());
+  await next();
   expect(await within(players).findByText(
     "No players recorded in the newest 2 games. Checking the other 3.",
   )).toBeVisible();
-  await act(async () => next());
+  await next();
   expect(await within(players).findByText(/Players recorded in 1 of the newest 3 games\. Checking the other 2\./)).toBeVisible();
   expect(within(players).getByRole("button", { name: "Details for Practice Player" })).toBeInTheDocument();
 
-  await act(async () => next());
+  await next();
   expect(await within(players).findByRole("alert")).toHaveTextContent("The rest of the players could not be loaded.");
   // What was found is counted over the games checked, never over games the failed answer did not reach.
   expect(within(players).getByText(
@@ -1133,7 +1141,7 @@ it("shows Cloud9 GC's players as they are read, and never leaves the roster wait
   // The players already read stay while the coach tries again.
   expect(within(players).getByRole("button", { name: "Details for Practice Player" })).toBeInTheDocument();
   await user.click(within(players).getByRole("button", { name: "Try again" }));
-  await act(async () => next());
+  await next();
   expect(await within(players).findByText(/Players recorded in 1 of 5 games\./)).toBeVisible();
   expect(within(players).queryByRole("alert")).not.toBeInTheDocument();
   expect(within(players).queryByText("Loading players…")).not.toBeInTheDocument();
@@ -1197,21 +1205,18 @@ it("counts roster coverage over the games of one answer when a game is added dur
     () => Response.json({ ...five, games_with_players: 1, games_checked: 2 }),
     () => Response.json({ ...five, games_with_players: 5, games_checked: 5 }),
   ];
-  let next!: () => void;
-  replies.set("/api/teams/overview?team_id=invented-blue&source=local&limit=0", () => new Promise<Response>(resolve => {
-    next = () => resolve(answers.shift()!());
-  }));
+  const next = rosterReplies("invented-blue", answers);
   await openApp("/");
   const players = await screen.findByRole("region", { name: "Players" });
-  await act(async () => next());
+  await next();
   expect(await within(players).findByText(/Players recorded in 1 of the newest 3 games\. Checking the other 1\./))
     .toBeVisible();
-  await act(async () => next());
+  await next();
   // Fewer games checked than before is not a stalled scan: the set of games changed.
   expect(await within(players).findByText(/Players recorded in 1 of the newest 2 games\. Checking the other 3\./))
     .toBeVisible();
   expect(within(players).queryByRole("alert")).not.toBeInTheDocument();
-  await act(async () => next());
+  await next();
   expect(await within(players).findByText(/Players recorded in 5 of 5 games\./)).toBeVisible();
   expect(within(players).queryByText(/of 4 games/)).not.toBeInTheDocument();
 });

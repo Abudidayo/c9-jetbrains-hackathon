@@ -888,7 +888,8 @@ class RoundData:
                 state["weapon"] = guns.pop(player_id)
             fields, charges = event_effects(event, player_id, delta)
             # Only a measured change belongs to the action. An omitted or unreadable value stays missing.
-            if player_id == affected and state.get("health") is not None:
+            hit = kind.endswith("-damaged-player") and player_id == text_id(target)
+            if (player_id == affected or hit) and state.get("health") is not None:
                 fields.add("health")
             changes = listed_changes(delta)
             # Where the change an action made isn't given or can't be read, the counts before and after it can say it.
@@ -912,9 +913,29 @@ class RoundData:
             # has, so there an ability without one is reported as unknown.
             reported = {a["id"] for a in post.get("abilities") or [] if full_player or "charges" in a}
             edits = list(edits_for_player(old, state, increments, fields, charges, mixed, changes, reported))
-            # An undo can change the preceding health. Keep independent readings even if unchanged,
-            # including the absence of health in a full report. Partial reports can omit it freely.
-            if (full_player or "currentHealth" in post or "currentHealth" in delta) and not any(
+            # Replay a change against the corrected balance if an earlier action is undone.
+            # The undo's own delta is different: player_state measured it against the pre-undo feed.
+            relative_health = not full_player and "currentHealth" not in post and "currentHealth" in delta
+            undo_health = matched is not None and any(
+                edit.field == "health" and edit.owner == "action"
+                for update in matched.players
+                if update.player_id == player_id
+                for edit in update.edits
+            )
+            restored = old.get("health")
+            if relative_health and player_id != affected and (not undo_health or restored is not None):
+                edits = [edit for edit in edits if edit.field != "health"]
+                # Removing the hit already restored its HP. Record only the remaining change so
+                # undoing an earlier hit can still change the balance this frame builds on.
+                change = (
+                    without(state.get("health"), restored) if undo_health else charge_change(delta["currentHealth"])
+                )
+                if change != 0:
+                    # A hit belongs to its target even when a previous undo is needed to know their HP.
+                    owner = "action" if hit else "observation"
+                    edits.append(Edit("health", None, change, "add", owner))
+            # Keep independent readings even if unchanged, including omitted health in a full report.
+            elif (full_player or "currentHealth" in post or "currentHealth" in delta) and not any(
                 edit.field == "health" for edit in edits
             ):
                 owner = "action" if "health" in fields else "observation"

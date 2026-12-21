@@ -542,7 +542,6 @@ it("shows a saved snapshot as a block with its picture, and opens the review whe
   const mapBlock = await within(screen.getByRole("dialog", { name: "Evaluations" }))
     .findByRole("group", { name: "Snapshot, block 2 of 2" });
   // The picture keeps its key under it, though the live replay keeps it in the Appearance menu.
-  // The picture keeps its key under it, though the live replay keeps it in the Appearance menu.
   expect(await within(mapBlock).findByText("Teal: North. Red: South. X marks a death.")).toBeVisible();
   await user.click(within(mapBlock).getByRole("button", { name: /^Open in review/ }));
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");

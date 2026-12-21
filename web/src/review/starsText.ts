@@ -8,8 +8,8 @@ const count = (value: number | null) => value ?? "?";
  * service counted she did with them so far this round (`scouter/stars.py`). The match data records placing a star and
  * each use of one, but not where a star sits, which kind of E use it was, or a star coming back to her.
  */
-export function starsText(agent: string | null, left: number | null, uses: StarUses | undefined): string {
-  const name = (id: string) => abilityInfo(agent, id).name;
+export function starsText(left: number | null, uses: StarUses | undefined): string {
+  const name = (id: string) => abilityInfo("Astra", id).name;
   const lines = [left === null ? "Stars: how many are left to place isn't recorded." : `Stars: ${left} left to place.`];
   if (!uses) lines.push("What Astra did with her stars this round isn't recorded yet.");
   else {

@@ -41,6 +41,7 @@ const unknownAbility: AbilityInfo = { slot: undefined, name: "Unknown ability", 
 // the bundled catalog, by name or by the match data's own ID for a few, such as Astra's stars. The match data can also
 // name one by its slot, so without the agent its key is still known.
 function recordedAbility(agent: string | null, id: string): AbilityInfo {
+  if (isStars(id)) return abilityInfo("Astra", id);
   const named = abilityInfo(agent, id);
   if (named.slot) return named;
   const known = agentAbilities(agent).find(({ slot }) => key(slot) === key(id));
@@ -122,9 +123,9 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, ab
           {shown.map(ability => {
             const { id, info, left } = ability;
             // Astra's stars show every count left, and beside them how many she placed this round.
-            const starItem = isStars(id) && info.slot !== undefined;
+            const starItem = isStars(id);
             const badge = left === null ? "?" : starItem || left > 1 ? left : undefined;
-            const text = starItem ? starsText(agent, left, stars) : `${info.name}, ${leftText(ability)}`;
+            const text = starItem ? starsText(left, stars) : `${info.name}, ${leftText(ability)}`;
             return (
               <li key={id} title={text} data-left={left === null ? "unknown" : left > 0}
                 data-ultimate={info.slot === "Ultimate" || undefined} data-stars={starItem || undefined}>

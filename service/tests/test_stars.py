@@ -155,3 +155,24 @@ def test_the_round_timeline_carries_the_counts():
 def test_the_invented_game_has_no_star_counts_as_no_one_plays_astra(tmp_path):
     client = signed_in_client(tmp_path / "no-local-data")
     assert client.get("/games/practice.1.ascent/rounds/1").json()["star_uses"] == []
+
+
+def test_untimed_placement_is_not_backdated_to_the_previous_report():
+    placement = use(1, "stars").model_copy(update={"time_recorded": False})
+    players = [sample(1, **FULL)]
+    assert counts(players, [placement]) == [(1, None, 0, 0, 0)]
+    # The next timestamp bounds the use, even if it belongs to another player.
+    players += [sample(3, "kite", "Jett"), sample(4, stars=3)]
+    assert counts(players, [placement]) == [(1, None, 0, 0, 0), (3, 1, 0, 0, 0)]
+
+
+def test_untimed_uses_only_hide_their_own_counts_until_bounded():
+    players = [sample(1, **FULL), sample(3, stars=2)]
+    untimed = use(4, "nova-pulse").model_copy(update={"time_recorded": False})
+    events = [use(3, "stars"), use(4, "gravity-well"), untimed, use(5, "cloudburst", "kite")]
+    assert counts(players, events) == [
+        (1, 0, 0, 0, 0),
+        (3, None, 0, 0, 0),
+        (4, None, 1, None, 0),
+        (5, None, 1, 1, 0),
+    ]

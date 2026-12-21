@@ -9,8 +9,8 @@ Where a star sits is never recorded, only where she stood.
 
 from collections import defaultdict
 from collections.abc import Sequence
-from itertools import groupby
-from operator import attrgetter
+from datetime import datetime
+from itertools import pairwise
 
 from .agents import name_key
 from .models import Cast, PlayerSample, RoundEvent, StarUses
@@ -39,13 +39,22 @@ def star_uses_over_time(players: Sequence[PlayerSample], events: Sequence[RoundE
         for sample in players
         if any(name_key(ability.id) == STARS for ability in sample.abilities or ())
     }
-    moments: dict[str, list[PlayerSample | Cast]] = defaultdict(list)
+    # An untimed cast borrows the last feed time. Its use is certain only by the next
+    # distinct timestamp, which may come from another player or a different event.
+    next_at: dict[datetime, datetime] = {}
+    if any(not cast.time_recorded and name_key(cast.ability_id) in COUNTED for cast in casts):
+        times = {sample.at for sample in players} | {event.at for event in events or ()}
+        next_at = dict(pairwise(sorted(times)))
+    moments: dict[str, dict[datetime, list[PlayerSample | Cast]]] = defaultdict(lambda: defaultdict(list))
     for sample in players:
         if sample.player_id in with_stars:
-            moments[sample.player_id].append(sample)
+            moments[sample.player_id][sample.at].append(sample)
     for cast in casts:
         if cast.player_id in with_stars and name_key(cast.ability_id) in COUNTED:
-            moments[cast.player_id].append(cast)
+            timeline = moments[cast.player_id]
+            timeline[cast.at].append(cast)
+            if not cast.time_recorded and cast.at in next_at:
+                timeline.setdefault(next_at[cast.at], [])
 
     entries: list[StarUses] = []
     for player_id in sorted(moments):
@@ -55,14 +64,16 @@ def star_uses_over_time(players: Sequence[PlayerSample], events: Sequence[RoundE
         charges: dict[str, int] = {}
         since: dict[str, int] = defaultdict(int)
         shown: StarUses | None = None
-        timeline = sorted(moments[player_id], key=attrgetter("at"))
-        for at, reports in groupby(timeline, key=attrgetter("at")):
+        for at, reports in sorted(moments[player_id].items()):
+            untimed: set[str] = set()
             # The feed can give several samples and casts at the same instant. Keep the samples in feed order
             # and compare their combined drops with all uses at this instant, once per ability.
             drops: dict[str, int] = defaultdict(int)
             for item in reports:
                 if isinstance(item, Cast):
                     key = name_key(item.ability_id)
+                    if not item.time_recorded:
+                        untimed.add(COUNTED[key])
                     since[key] += 1
                     if (count := counts[COUNTED[key]]) is not None:
                         counts[COUNTED[key]] = count + 1
@@ -87,7 +98,8 @@ def star_uses_over_time(players: Sequence[PlayerSample], events: Sequence[RoundE
                 # A report at the cast time may precede the cast. Carry only unused casts
                 # at this instant forward to the next reading, never a cast already matched.
                 since[key] = max(0, since[key] - drop)
-            entry = StarUses(at=at, player_id=player_id, **counts)
+            # Keep the use for charge reconciliation, but hide the affected total while its time is uncertain.
+            entry = StarUses(at=at, player_id=player_id, **(counts | dict.fromkeys(untimed)))
             if shown is None or entry.model_dump(exclude={"at"}) != shown.model_dump(exclude={"at"}):
                 entries.append(entry)
                 shown = entry

@@ -222,7 +222,9 @@ hosted team choice lives in tab memory.
   `nova_pulse` and `nebula_or_dissipate` (the match data gives Nebula and Dissipate one ID). It holds until that
   player's next entry. A count is null, with the reason in `missing`, from the moment that ability's charges drop by
   more than the uses recorded since the sample before, and all four are null when the round's `events` are. It is never
-  counted as zero then. The match data has no event for a star coming back, so that isn't counted, and never says
+  counted as zero then. An untimed use leaves its count unknown from the preceding timestamp until the next
+  distinct timestamp in the timeline. If there is no later timestamp, it stays unknown for the rest of the round.
+  The match data has no event for a star coming back, so that isn't counted, and never says
   where a star sits. The stars she has left are the `stars` ability's `charges` in `players`. The Replay roster shows
   both on her stars item: the count left on the icon and "3 placed" beside it, with the rest in its tooltip.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
