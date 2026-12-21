@@ -10,6 +10,7 @@ from typing import get_args
 import orjson
 from pydantic import ValidationError
 
+from .abilities import is_ultimate
 from .agents import agent_name, name_key
 from .catalog import Entry
 from .models import (
@@ -32,7 +33,7 @@ from .places import places_for_map, plant_site
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
 from .round_clock import round_clock
 from .score import running_score
-from .weapons import GUNS_BY_KEY, SIDEARMS, carried_gun, carried_guns
+from .weapons import GUNS_BY_KEY, SIDEARMS, carried_gun, carried_guns, has_unidentified_item, held_items
 
 
 def records(path: Path):
@@ -455,6 +456,16 @@ def player_state(old, post, delta, full, feed_state, undone, reading):
     if "character" in patch:
         character = patch["character"] or {}
         state["agent"] = character.get("name") or character.get("id")
+    # The report gives a player's health after the event. A list of changes gives how much it changed, so it adds to a
+    # known health only, and an unknown one stays unknown. Health is a whole number of 0 or more, as a charge count is:
+    # anything else can't be read and is unknown.
+    if "currentHealth" in post:
+        state["health"] = charge_count(post["currentHealth"])
+    elif "currentHealth" in delta and ("health" in feed_state or "health" in state):
+        # A reversal's delta refers to the feed before the undo, not the restored health.
+        previous_health = feed_state.get("health")
+        change = charge_change(delta["currentHealth"])
+        state["health"] = charge_count(charge_after(previous_health, change))
 
     increments = {}
     if "abilities" in patch and not patch["abilities"]:
@@ -485,13 +496,10 @@ def held_abilities(abilities) -> list[Ability] | None:
     return held
 
 
-def names_every_item(items: list) -> bool:
-    """Whether each entry of an inventory names its item. One that doesn't could be a gun."""
-    return all(
-        isinstance(item, dict)
-        and any(isinstance(text, str) and text.strip() for text in (item.get("name"), item.get("id")))
-        for item in items
-    )
+# Why a player's gun at barrier drop is unknown when the match data does list their inventory.
+NOTHING_LISTED = "The match data listed nothing this player carried at barrier drop, so their gun is unknown."
+GUNS_UNLISTED = "The match data listed this player's gear at barrier drop without a gun, so their gun is unknown."
+ITEM_UNKNOWN = "An item at barrier drop could not be identified."
 
 
 def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
@@ -512,19 +520,32 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
         abilities = player.get("abilities")
         items = listed_items(player)
         known_guns = carried_guns(items or [])
+        recorded_agent = agent if isinstance(agent, str) else None
+        ultimates = [
+            item
+            for item in (abilities if isinstance(abilities, list) else [])
+            if isinstance(item, dict) and text_id(item) and is_ultimate(recorded_agent, item["id"])
+        ]
+        ready = ultimates[0].get("ready") if len(ultimates) == 1 else None
         loadout = PlayerLoadout(
             player_id=player_id,
             name=player["name"] if isinstance(player.get("name"), str) else None,
             agent=agent_name(agent) if isinstance(agent, str) else None,
-            # An inventory with no recognised gun holds none. As for abilities, one with an entry that can't be read
-            # can't say what the player holds, so it counts as not recorded.
-            guns=known_guns if items is not None and names_every_item(items) else None,
+            guns=known_guns or None,
             known_guns=known_guns,
             armor=charge_count(player.get("currentArmor")),
             credits=charge_count(player.get("money")),
             loadout_value=charge_count(player.get("loadoutValue")),
             abilities=held_abilities(abilities),
+            ultimate_points=charge_count(player.get("ultimatePoints")),
+            ultimate_ready=ready if isinstance(ready, bool) else None,
+            # Read across the whole game's rounds, in `economy.ultimate_points_needed`.
+            ultimate_points_needed=None,
         )
+        if items is not None and has_unidentified_item(items):
+            loadout = loadout.with_guns_unknown(ITEM_UNKNOWN)
+        elif items is not None and not known_guns:
+            loadout = loadout.with_guns_unknown(GUNS_UNLISTED if held_items(items) else NOTHING_LISTED)
         result.setdefault(team_id, []).append(loadout)
     return result
 
@@ -831,6 +852,16 @@ class RoundData:
         own_changes = {cast.player_id: {cast.ability_id: cost}} if cast else {}
         if affected is not None:
             edits_by_player[affected] = [Edit("alive", None, target_alive, owner="action")]
+            # A death or respawn breaks continuity even without a player report. A later delta cannot use
+            # pre-event health. Undo restores it unless a full report independently cleared the reading.
+            target_post = posts.get(affected, (None, {}))[1]
+            target_delta = deltas.get(affected, (None, {}))[1]
+            if (
+                not (full and affected in posts)
+                and "currentHealth" not in target_post
+                and "currentHealth" not in target_delta
+            ):
+                edits_by_player[affected].append(Edit("health", None, None, "remove", owner="action"))
         placed = set()  # The players whose place this event's report or changes give.
         for team_id, player_id, post, delta, full_player in patches:
             if post.get("position") or delta.get("position"):
@@ -856,6 +887,10 @@ class RoundData:
             if player_id in guns:
                 state["weapon"] = guns.pop(player_id)
             fields, charges = event_effects(event, player_id, delta)
+            # Only a measured change belongs to the action. An omitted or unreadable value stays missing.
+            hit = kind.endswith("-damaged-player") and player_id == text_id(target)
+            if (player_id == affected or hit) and state.get("health") is not None:
+                fields.add("health")
             changes = listed_changes(delta)
             # Where the change an action made isn't given or can't be read, the counts before and after it can say it.
             before, after = old.get("abilities") or {}, state.get("abilities") or {}
@@ -877,9 +912,36 @@ class RoundData:
             # The abilities whose count the player's report gives, not only a change. A full report gives every count it
             # has, so there an ability without one is reported as unknown.
             reported = {a["id"] for a in post.get("abilities") or [] if full_player or "charges" in a}
-            edits_by_player.setdefault(player_id, []).extend(
-                edits_for_player(old, state, increments, fields, charges, mixed, changes, reported)
+            edits = list(edits_for_player(old, state, increments, fields, charges, mixed, changes, reported))
+            # Replay a change against the corrected balance if an earlier action is undone.
+            # The undo's own delta is different: player_state measured it against the pre-undo feed.
+            relative_health = not full_player and "currentHealth" not in post and "currentHealth" in delta
+            undo_health = matched is not None and any(
+                edit.field == "health" and edit.owner == "action"
+                for update in matched.players
+                if update.player_id == player_id
+                for edit in update.edits
             )
+            restored = old.get("health")
+            if relative_health and player_id != affected and (not undo_health or restored is not None):
+                edits = [edit for edit in edits if edit.field != "health"]
+                # Removing the hit already restored its HP. Record only the remaining change so
+                # undoing an earlier hit can still change the balance this frame builds on.
+                change = (
+                    without(state.get("health"), restored) if undo_health else charge_change(delta["currentHealth"])
+                )
+                if change != 0:
+                    # A hit belongs to its target even when a previous undo is needed to know their HP.
+                    owner = "action" if hit else "observation"
+                    edits.append(Edit("health", None, change, "add", owner))
+            # Keep independent readings even if unchanged, including omitted health in a full report.
+            elif (full_player or "currentHealth" in post or "currentHealth" in delta) and not any(
+                edit.field == "health" for edit in edits
+            ):
+                owner = "action" if "health" in fields else "observation"
+                operation = "set" if "health" in state else "remove"
+                edits.append(Edit("health", None, state.get("health"), operation, owner))
+            edits_by_player.setdefault(player_id, []).extend(edits)
         for player_id, gun in guns.items():  # The event names these players without a report of them.
             if gun != self.states.get(player_id, {}).get("weapon"):
                 edits_by_player.setdefault(player_id, []).append(Edit("weapon", None, gun))
@@ -941,7 +1003,20 @@ class RoundData:
         """
         teams = {player.player_id: player.team_id for player in self.roster if player.team_id} if every_player else {}
         states, alive, guns = {}, {}, {}
+        screens_seen = set()
         for frame in self.frames:
+            action = None if frame.reversed_action else frame.action
+            if isinstance(action, Cast) and name_key(action.ability_id) == "toxicscreen":
+                # A switch-on and a deployment look alike. Inspect the inventory *before* this frame:
+                # an earlier frame can share its time, and the cast's own update can spend the screen.
+                pid = action.player_id
+                abilities = states.get(pid, {}).get("abilities") or {}
+                spent = any(name_key(key) == "toxicscreen" and count == 0 for key, count in abilities.items())
+                deploy = (
+                    pid not in screens_seen and action.time_recorded and action.cast_position is not None and not spent
+                )
+                action = action.model_copy(update={"screen_deploy": deploy})
+                screens_seen.add(pid)
             samples = []
             for change in frame.players:
                 state = change.apply(states, frame.undone(change.player_id))
@@ -960,7 +1035,7 @@ class RoundData:
                         sample.weapon = known
                     guns[sample.player_id] = sample.weapon
                     samples.append(sample)
-            yield samples, frame.action if frame.action and not frame.reversed_action else None
+            yield samples, action
 
     def timeline(self, game_id, *, every_player=False):
         samples = []

@@ -257,6 +257,7 @@ def collect_utility_evidence(
                 part=round_part(seconds, planted),
                 cast_position=event.cast_position,
                 cast_direction=event.cast_direction,
+                screen_deploy=event.screen_deploy,
                 position_source=event.position_source,
                 place=place,
                 place_status=place_status,

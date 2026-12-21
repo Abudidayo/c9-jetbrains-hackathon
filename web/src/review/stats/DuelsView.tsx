@@ -5,10 +5,13 @@ import { agentDisplayName, agentPortraitUrl } from "../../map";
 import { buildDuelsGrid, watchSeconds, type Cell, type Contender, type DuelsGrid, type Fight } from "./duelsGrid";
 import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
+import { TeamName } from "../TeamName";
+import type { TeamColours } from "../useCoachTeam";
 import type { StatsViewProps } from "./useStatsState";
 
 type Team = components["schemas"]["Team"];
 type Watch = StatsViewProps["watch"];
+type Side = "coach" | "opponent";
 
 const excludedRoundReason = {
   times_unusable: "some event times were missing or out of order",
@@ -72,10 +75,11 @@ function cellLabel(cell: Cell, row: Contender, col: Contender, scope: string | n
 /** The pair's name as a snapshot names it, as "bang vs neT". */
 const pairName = (row: Contender, col: Contender) => `${playerName(row)} vs ${playerName(col)}`;
 
-function PlayerLabel({ player }: { player: Contender }) {
+/** A player's portrait is ringed in their team's colour, as in the Replay's round panel (D-027). */
+function PlayerLabel({ player, side }: { player: Contender; side: Side }) {
   const portrait = agentPortraitUrl(player.agent);
   return (
-    <span className="duels-player">
+    <span className="duels-player" data-ring={side}>
       {portrait && <img className="duels-portrait" src={portrait} alt="" />}
       <span>
         <b>{playerName(player)}</b>
@@ -85,12 +89,15 @@ function PlayerLabel({ player }: { player: Contender }) {
   );
 }
 
-/** A player's face in a fight row: the agent's portrait in a ring, or the first letter of the name without one. */
-function Face({ player, role }: { player: Contender | undefined; role: "killer" | "victim" }) {
+/**
+ * A player's face in a fight row: the agent's portrait, or the first letter of the name without one, in a ring of
+ * their team's colour. The player who died is greyed, and keeps their team's ring.
+ */
+function Face({ player, role, side }: { player: Contender | undefined; role: "killer" | "victim"; side: Side }) {
   const portrait = player && agentPortraitUrl(player.agent);
   const name = player ? playerName(player) : "Unknown player";
   return (
-    <span className="duels-face" data-role={role} aria-hidden="true">
+    <span className="duels-face" data-role={role} data-ring={side} aria-hidden="true">
       {portrait ? <img src={portrait} alt="" /> : name.slice(0, 1).toUpperCase()}
     </span>
   );
@@ -113,6 +120,7 @@ function PlayButton({ label, title, onClick }: { label: string; title?: string; 
  */
 function FightList({ fights, row, col, watch }: { fights: Fight[]; row: Contender; col: Contender; watch: Watch }) {
   const byId = new Map([row, col].map((player) => [player.id, player]));
+  const sideOf = (id: string): Side => (id === row.id ? "coach" : "opponent");
   const nameOf = (id: string) => {
     const player = byId.get(id);
     return player ? playerName(player) : "Unknown player";
@@ -121,11 +129,11 @@ function FightList({ fights, row, col, watch }: { fights: Fight[]; row: Contende
     <ul className="duels-fights">
       {fights.map((fight) => (
         <li key={`${fight.roundNumber}-${fight.seconds}-${fight.killerId}-${fight.victimId}`}
-          data-killer={fight.killerId === row.id ? "coach" : "opponent"}>
+          data-killer={sideOf(fight.killerId)}>
           <span className="duels-round"><span aria-hidden="true">R{fight.roundNumber}</span><span className="sr-only">Round {fight.roundNumber}</span></span>
           <span className="duels-time">{clock(fight.seconds)}</span>
-          <Face player={byId.get(fight.killerId)} role="killer" />
-          <Face player={byId.get(fight.victimId)} role="victim" />
+          <Face player={byId.get(fight.killerId)} role="killer" side={sideOf(fight.killerId)} />
+          <Face player={byId.get(fight.victimId)} role="victim" side={sideOf(fight.victimId)} />
           {/* Cut short in a narrow pane, so the hover gives it in full. */}
           <span className="duels-kill" title={`${nameOf(fight.killerId)} killed ${nameOf(fight.victimId)}`}>
             {nameOf(fight.killerId)} killed {nameOf(fight.victimId)}
@@ -145,9 +153,10 @@ function FightList({ fights, row, col, watch }: { fights: Fight[]; row: Contende
   );
 }
 
-function DuelsGridView({ grid, state, caption, watch }: {
-  grid: DuelsGrid; state: StatsViewProps["state"]; caption: string; watch: Watch;
+function DuelsGridView({ grid, state, caption, watch, coachTeam, opponentTeam }: {
+  grid: DuelsGrid; state: StatsViewProps["state"]; caption: string; watch: Watch; coachTeam: Team; opponentTeam: Team;
 }) {
+  const colours: TeamColours = new Map([[coachTeam.id, "coach"], [opponentTeam.id, "opponent"]]);
   const roundsLeftOut = grid.excludedRounds.length > 0;
   const { openPair: selected, setOpenPair: setSelected, setPointedPair: point } = state;
   // A cell pointed at when the grid goes away is not pointed at any more when the coach comes back.
@@ -165,11 +174,21 @@ function DuelsGridView({ grid, state, caption, watch }: {
           <caption className="sr-only">{caption}</caption>
           {/* A name cut short by the narrow column is given in full on hover. */}
           <thead>
+            {/* Each team is named once, over its players: the coach's team over the names down the side, the opponent
+                over the columns. The logo and name carry the team's colour, as the Replay's team headings do. */}
+            <tr>
+              <th scope="col" className="duels-team-head duels-corner" data-team="coach">
+                <TeamName team={coachTeam} colours={colours} />
+              </th>
+              <th scope="colgroup" colSpan={grid.cols.length} className="duels-team-head" data-team="opponent">
+                <TeamName team={opponentTeam} colours={colours} />
+              </th>
+            </tr>
             <tr>
               <td />
               {grid.cols.map((player) => (
                 <th key={player.id} scope="col" data-team="opponent" data-active={highlighted?.col === player.id || undefined} title={player.name?.trim() || player.missingName}>
-                  <PlayerLabel player={player} />
+                  <PlayerLabel player={player} side="opponent" />
                 </th>
               ))}
             </tr>
@@ -178,7 +197,7 @@ function DuelsGridView({ grid, state, caption, watch }: {
             {grid.rows.map((rowPlayer) => (
               <tr key={rowPlayer.id}>
                 <th scope="row" data-team="coach" data-active={highlighted?.row === rowPlayer.id || undefined} title={rowPlayer.name?.trim() || rowPlayer.missingName}>
-                  <PlayerLabel player={rowPlayer} />
+                  <PlayerLabel player={rowPlayer} side="coach" />
                 </th>
                 {grid.cols.map((colPlayer) => {
                   const cell = grid.cell(rowPlayer, colPlayer);
@@ -278,13 +297,13 @@ export function DuelsView({ gameId, rounds, coachTeam, opponentTeam, watch, stat
   const table = { part: "duels_table" as const, name: `${coachName} vs ${opponentName}` };
   return (
     <div className="duels" {...snapshotPart(table, "Duels: the whole table")}>
-      {/* The board's sub-line, with this game's teams and what the fights were counted over. */}
+      {/* The board's sub-line: what the fights were counted over. The teams are named over their players. */}
       <p className="duels-sub">
-        {coachName} down, {opponentName} across. Fights won - lost
+        Fights won - lost
         {grid.roundsCounted ? `, over ${plural(grid.roundsCounted, "round")}.` : ". No rounds counted."}
       </p>
       {grid.rows.length && grid.cols.length
-        ? <DuelsGridView grid={grid} state={state} watch={watch}
+        ? <DuelsGridView grid={grid} state={state} watch={watch} coachTeam={coachTeam} opponentTeam={opponentTeam}
             caption={`Fights won - lost. ${coachName} down the side, ${opponentName} across the top.`} />
         : <p>The players on each team were not recorded for this game.</p>}
       {notes.length > 0 && <ul className="duels-notes">{notes.map((note) => <li key={note}>{note}</li>)}</ul>}
@@ -306,9 +325,9 @@ export function DuelCard({ grid, rowId, colId }: { grid: DuelsGrid; rowId: strin
   return (
     <div className="duel-card">
       <div className="duel-card-head">
-        <PlayerLabel player={row} />
+        <PlayerLabel player={row} side="coach" />
         <b className="duel-card-score" data-lead={cellLead(cell)}>{cellText(cell)}</b>
-        <PlayerLabel player={col} />
+        <PlayerLabel player={col} side="opponent" />
       </div>
       {cell.kind === "fights" ? (
         <ul className="duel-card-fights">

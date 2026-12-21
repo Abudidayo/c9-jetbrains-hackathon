@@ -10,7 +10,7 @@ import { watchLeadSeconds } from "../stats/duelsGrid";
 import { CastDirection } from "./CastDirection";
 import { AbilityIcon } from "./AbilityIcon";
 import { placeOfUse, type AbilityUse, type UtilityAbility, type UtilityState } from "./useUtilityState";
-import { clock, placeLabel } from "./utilityText";
+import { clock, filtersText, placeLabel } from "./utilityText";
 import { utilityView, type AbilityChoice } from "./utilityView";
 import "./utility.css";
 
@@ -26,7 +26,7 @@ const LIST_MOST_ROWS = 6;
 const LIST_BORDER = 2;
 
 const emptyTimeline: components["schemas"]["Timeline"] = {
-  game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [],
+  game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [], star_uses: [],
 };
 const emptyTime = "1970-01-01T00:00:00Z";
 
@@ -161,6 +161,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
   // position are drawn, and while a place is pointed at or kept, only that place's uses.
   const placed = (ability?.row.uses ?? []).map((use, index) => ({ use, index }))
     .filter(({ use }) => use.cast_position && (!active || placeOfUse(use) === active));
+  const deployments = placed.filter(({ use }) => use.screen_deploy && use.cast_direction);
   const playerName = view?.player?.name?.trim() || "The player";
 
   // Opening a list moves the focus into it. A list can also go and come back by itself, when the icon size or the place
@@ -181,7 +182,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
     const opened = open?.row === ability.row ? stacks.find((stack) => stack.key === open.key && stack.uses.length > 1) : undefined;
     return (
       <g className="utility-marks" data-stale={state.stale || undefined} data-afar={afar || undefined}>
-        {placed.map(({ use, index }) => <CastDirection key={index} cast={use} view={projection} />)}
+        {deployments.map(({ use, index }) => <CastDirection key={index} cast={use} view={projection} />)}
         {stacks.map((stack) => {
           const [{ use }] = stack.uses;
           const many = stack.uses.length > 1;
@@ -214,15 +215,17 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
 
   // The key explains the marks, so it shows only when there are marks to explain. It sits in the map's notices row.
   const directionNote = ability && isToxicScreen(ability.row.ability_id)
-    ? placed.some(({ use }) => use.cast_direction)
-      ? " Green arrows estimate cast direction only. Wall length is unknown. Marks without arrows have no reliable aim."
-      : " Cast direction unavailable."
+    ? deployments.length
+      ? " Green arrows show possible reach at deployment (up to 60 m), cut off at the map edge."
+        + " The screen may be shorter and where the wall ended is not in the data."
+      : " No deployment with recorded aim here."
     : "";
   const where = afar
     ? `Each mark is where ${playerName} stood when using ${ability!.info.name}. It is placed from afar, so where it acted is not in the data.`
     : `Each mark is where ${playerName} stood when using ${ability?.info.name}, not where it landed.`;
+  const scope = stats && !still ? ` Marks for ${filtersText(stats.filters.side, stats.filters.part)}.` : "";
   const key = ability && placed.length
-    ? `${where}${directionNote}${still ? "" : " Click one to watch it."}`
+    ? `${where}${scope}${directionNote}${still ? "" : " Click one to watch it."}`
     : undefined;
   return (
     <div className="review-map-content">

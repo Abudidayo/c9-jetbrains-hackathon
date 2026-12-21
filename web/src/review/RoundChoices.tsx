@@ -1,10 +1,15 @@
-import { memo, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent } from "react";
+import { memo, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { components } from "../api/schema";
+import type { ApiResult } from "../api/useApi";
+import { RoundBuyCard, type CardAnchor } from "./RoundBuyCard";
+import { buyWords, roundBuys } from "./roundBuys";
 import { roundResult } from "./roundResult";
 import { roundHalves } from "./roundHalves";
+import { kindGlow } from "./stats/economy";
 import type { TeamColours } from "./useCoachTeam";
 
+type Economy = components["schemas"]["Economy"];
 type GameDetail = components["schemas"]["GameDetail"];
 type Round = components["schemas"]["Round"];
 type Team = components["schemas"]["Team"];
@@ -27,21 +32,18 @@ interface RoundChoicesProps {
   selectRound: (number: number) => void;
   /** Picking rounds for the Heatmap: each round is a check box instead of a choice of one. */
   pick?: RoundPicks;
+  /** Each team's buy in every round, read once for the game: the chips' glow and the hover card (D-057). */
+  economy: ApiResult<Economy>;
 }
 
-/** A round chip's tooltip, above the chip as on the board. The first chip's lines up with its left edge, the last's with
- * its right edge, so neither runs off the bar. */
-interface ChipTip {
-  text: string;
-  left: number;
-  top: number;
-  align: "start" | "center" | "end";
-}
+/** Where a round's buy card goes: over its chip. A tap on a touch screen keeps it until the next tap elsewhere. */
+type OpenCard = CardAnchor & { chip: Element; touch: boolean };
 
-function tipAt(chip: Element, text: string, align: ChipTip["align"]): ChipTip {
+/** Over the chip's round bar, so the halves' names stay in view, and centred on the chip. */
+function cardAt(chip: Element, round: number, note: string | undefined, touch = false): OpenCard {
   const box = chip.getBoundingClientRect();
-  const left = align === "start" ? box.left : align === "end" ? box.right : box.left + box.width / 2;
-  return { text, left, top: box.top, align };
+  const top = chip.closest(".review-rounds")?.getBoundingClientRect().top ?? box.top;
+  return { round, note, left: box.left, right: box.right, top: Math.min(top, box.top), chip, touch };
 }
 
 function focusVisible(element: Element) {
@@ -52,26 +54,76 @@ function focusVisible(element: Element) {
   }
 }
 
-export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showScore, selectRound, pick }: RoundChoicesProps) {
+// Touch enters the chip even at the start of a swipe. Only a tap produces a click.
+function useTouchTap() {
+  const chip = useRef<HTMLLabelElement | null>(null);
+  return {
+    press(event: PointerEvent<HTMLLabelElement>) {
+      chip.current = event.pointerType === "touch" ? event.currentTarget : null;
+    },
+    cancel() {
+      chip.current = null;
+    },
+    tapped(event: MouseEvent<HTMLLabelElement>) {
+      const tapped = chip.current === event.currentTarget && event.detail > 0;
+      chip.current = null;
+      return tapped;
+    },
+  };
+}
+
+export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showScore, selectRound, pick, economy }: RoundChoicesProps) {
   const { game, rounds } = detail;
   const id = useId();
   const list = useRef<HTMLFieldSetElement>(null);
+  const touch = useTouchTap();
   const coachTeam = game.teams.find((team) => colours.get(team.id) === "coach");
   const round = rounds?.find((item) => item.number === selected);
-  const [tip, setTip] = useState<ChipTip | null>(null);
-
-  // The tooltip is placed on the page, outside the bar that scrolls its rounds, so it is never clipped. It goes when
-  // anything scrolls or the window changes size, as it would no longer sit over its chip.
+  const [card, setCard] = useState<OpenCard | null>(null);
+  const buys = economy.data;
+  const cardId = `${id}-buys`;
+  const [leaving, setLeaving] = useState(false);
+  const keepOpen = () => setLeaving(false);
+  const close = () => setCard(null);
+  function show(next: OpenCard) {
+    keepOpen();
+    setCard(next);
+  }
+  function leave(event: PointerEvent) {
+    if (event.pointerType !== "touch") setLeaving(true);
+  }
+  // Leave enough time to cross the half label and the gap between the chip and the card.
   useEffect(() => {
-    if (!tip) return;
-    const hide = () => setTip(null);
-    window.addEventListener("scroll", hide, true);
-    window.addEventListener("resize", hide);
-    return () => {
-      window.removeEventListener("scroll", hide, true);
-      window.removeEventListener("resize", hide);
+    if (!leaving) return;
+    const timer = window.setTimeout(() => {
+      if (document.activeElement?.id !== cardId) setCard(null);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [leaving, cardId]);
+
+  // The card is placed on the page, outside the bar that scrolls its rounds, so it is never clipped. When anything
+  // scrolls or the window changes size, it moves with its chip: choosing a round scrolls the bar to it. One opened by a
+  // tap stays open while scrolling the card itself.
+  const cardOpen = card !== null;
+  useEffect(() => {
+    if (!cardOpen) return;
+    const hide = () => setCard(null);
+    const follow = (event: Event) => {
+      if (event.target instanceof Element && event.target.id === cardId) return;
+      setCard((open) => open && (open.chip.isConnected ? cardAt(open.chip, open.round, open.note, open.touch) : null));
     };
-  }, [tip]);
+    const tapAway = (event: globalThis.PointerEvent) => {
+      if (!(event.target instanceof Element && event.target.closest(".review-round, .round-buy-card"))) hide();
+    };
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    document.addEventListener("pointerdown", tapAway, true);
+    return () => {
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
+      document.removeEventListener("pointerdown", tapAway, true);
+    };
+  }, [cardOpen, cardId]);
 
   // A narrow bar scrolls its rounds sideways. A round chosen elsewhere (the Economy chart) is brought into view by
   // moving the list alone: scrollIntoView would also scroll the page, and any scrolling ancestor, toward the bar.
@@ -96,47 +148,73 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
       {rounds?.length ? (
         <fieldset ref={list} className="review-rounds" data-scrolls-sideways>
           <legend className="sr-only">{pick ? "Pick rounds for the heat map" : "Choose a round"}</legend>
-          {roundHalves(rounds, coachTeam).map((half, index, halves) => (
+          {roundHalves(rounds, coachTeam).map((half, index) => (
             <div key={half.key} role="group" aria-labelledby={`${id}-${index}`} className="review-half"
               style={{ "--rounds": half.rounds.length } as CSSProperties}>
               <span id={`${id}-${index}`} className="review-half-label">{half.label}</span>
               <div className="review-half-rounds">
-                {half.rounds.map((item, place) => {
+                {half.rounds.map((item) => {
                   const result = roundResult(item, game.teams);
                   const winner = result.winner;
                   const winnerName = winner?.name?.trim() || "winner unknown";
                   const label = `Round ${item.number}, ${winnerName}`;
                   const checked = selected === item.number;
-                  const align = index === 0 && place === 0 ? "start"
-                    : index === halves.length - 1 && place === half.rounds.length - 1 ? "end" : "center";
-                  // On hover, and on focus from the keyboard. Where the result is kept out of view, it names only the
-                  // team whose colour the chip has.
-                  const tipEvents = (text: string) => ({
-                    onPointerEnter: (event: PointerEvent<HTMLLabelElement>) => setTip(tipAt(event.currentTarget, text, align)),
-                    onPointerLeave: () => setTip(null),
-                    onFocus: (event: FocusEvent<HTMLLabelElement>) => {
-                      if (focusVisible(event.target)) setTip(tipAt(event.currentTarget, text, align));
+                  // The kind of round of each team, coach's first. The chip glows in the coach's team's kind (D-057).
+                  const teamBuys = buys?.buys ? roundBuys(buys, item.number, game.teams, colours) : undefined;
+                  const coachKind = teamBuys?.find(({ team }) => colours.get(team.id) === "coach")?.buy?.kind;
+                  const buyText = teamBuys?.map(({ team, buy }) => buyWords(team, buy)).join(", ");
+                  // On hover, on focus from the keyboard, and on a tap. The card names no winner (D-032).
+                  const cardEvents = (note?: string) => ({
+                    onPointerEnter: (event: PointerEvent<HTMLLabelElement>) => {
+                      // A focused card owns Escape and must keep its original chip until focus leaves it.
+                      if (event.pointerType !== "touch" && document.activeElement?.id !== cardId) {
+                        show(cardAt(event.currentTarget, item.number, note));
+                      }
                     },
-                    onBlur: () => setTip(null),
+                    onPointerDown: touch.press,
+                    onPointerCancel: touch.cancel,
+                    onClick: (event: MouseEvent<HTMLLabelElement>) => {
+                      if (touch.tapped(event)) show(cardAt(event.currentTarget, item.number, note, true));
+                    },
+                    onPointerLeave: leave,
+                    onFocus: (event: FocusEvent<HTMLLabelElement>) => {
+                      if (focusVisible(event.target)) show(cardAt(event.currentTarget, item.number, note));
+                    },
+                    onBlur: (event: FocusEvent<HTMLLabelElement>) => {
+                      if (event.relatedTarget?.id !== cardId && card?.round === item.number && !card.touch) close();
+                    },
+                    onKeyDown: (event: KeyboardEvent<HTMLLabelElement>) => {
+                      if (event.key === "Escape") close();
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        show(cardAt(event.currentTarget, item.number, note));
+                        requestAnimationFrame(() => document.getElementById(cardId)?.focus({ preventScroll: true }));
+                      }
+                    },
                   });
+                  const details = card?.round === item.number ? cardId : undefined;
+                  const describe = (words?: string) => [words, details && "Press Enter to read player loadouts."].filter(Boolean).join(". ") || undefined;
+                  const glow = coachKind ? kindGlow[coachKind] : undefined;
                   if (pick) {
                     const allowed = pick.canPick(item);
-                    const why = allowed ? label : `Round ${item.number}: ${pick.whyNot(item) ?? "not on the side shown"}`;
+                    const whyNot = allowed ? undefined : pick.whyNot(item) ?? "not on the side shown";
+                    const why = whyNot ? `Round ${item.number}: ${whyNot}` : label;
                     return (
-                      <label key={item.number} className="review-round review-pick" {...tipEvents(why)}
-                        data-team={winner && colours.get(winner.id)} data-blocked={!allowed || undefined}>
-                        <input type="checkbox" aria-label={why} disabled={!allowed}
-                          checked={allowed && pick.picked.includes(item.number)} onChange={() => pick.togglePick(item.number)} />
+                      <label key={item.number} className="review-round review-pick" {...cardEvents(whyNot && `Can't be picked: ${whyNot}`)}
+                        data-team={winner && colours.get(winner.id)} data-blocked={!allowed || undefined} data-buy={glow}>
+                        <input type="checkbox" aria-label={why} aria-description={describe(buyText)} aria-details={details}
+                          aria-disabled={!allowed || undefined} checked={allowed && pick.picked.includes(item.number)}
+                          onChange={() => { if (allowed) pick.togglePick(item.number); }} />
                         <span>{item.number}</span>
                       </label>
                     );
                   }
-                  const text = `Round ${item.number}: ${showScore ? result.label : winnerName}`;
+                  const description = [showScore ? result.how : undefined, buyText].filter(Boolean).join(". ");
                   return (
-                    <label key={item.number} className="review-round" {...tipEvents(text)}
-                      data-team={winner && colours.get(winner.id)}>
+                    <label key={item.number} className="review-round" {...cardEvents()}
+                      data-team={winner && colours.get(winner.id)} data-buy={glow}>
                       <input type="radio" name="review-round" aria-label={label}
-                        aria-description={showScore ? result.how : undefined}
+                        aria-description={describe(description)} aria-details={details}
                         checked={checked} onChange={() => selectRound(item.number)}
                         onClick={checked ? () => selectRound(item.number) : undefined} />
                       <span>{item.number}</span>
@@ -149,11 +227,13 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
         </fieldset>
       ) : <p className="review-rounds-missing">{detail.missing.rounds ?? "No rounds recorded."}</p>}
       {round && showScore && <RoundScore round={round} teams={game.teams} />}
-      {tip && createPortal(
-        <span className="review-round-tip" aria-hidden="true" data-align={tip.align}
-          style={{ left: tip.left, top: tip.top }}>
-          {tip.text}
-        </span>,
+      {card && createPortal(
+        <RoundBuyCard key={card.round} id={cardId} anchor={card} economy={economy} teams={game.teams} colours={colours}
+          onPointerEnter={keepOpen} onPointerLeave={leave} onBlur={close}
+          returnToChip={() => {
+            card.chip.querySelector("input")?.focus({ preventScroll: true });
+            close();
+          }} />,
         document.body,
       )}
     </>

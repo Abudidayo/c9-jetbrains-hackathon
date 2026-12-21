@@ -30,7 +30,7 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 |---|---|---|
 | `GET /games` | `GameList` with `games` and `unreadable` | Game cards and index entries that could not be read across both collections |
 | `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
-| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players`, `events` and `alive` | One round of that game |
+| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players`, `events`, `alive` and `star_uses` | One round of that game |
 | `GET /games/{game_id}/stats/duels` | `DuelStats` | All opposing roster pairs in one game |
 | `GET /stats/duels?game_id=…&game_id=…` | `DuelStats` | Opposing roster pairs across the selected games |
 | `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team took into each round of that game, and the kind of round |
@@ -70,7 +70,9 @@ Listing games refreshes the added copies. An unreadable added copy with a known 
   `round_over`. `zero_at` is when that stretch's clock reaches 0:00, null after the spike or round ended and when
   `unknown` says in words why the time left can't be told: the barrier drop or the plant time was not recorded, or
   the round's times were borrowed or moved (`times_unusable`). `clock` is null with a reason in `missing` when the
-  round's start was not recorded.
+  round's start was not recorded. `barriers_drop` is when the barriers dropped (the feed's `round-ended-freezetime`,
+  the end of the buy phase), in seconds from the round's start, and the Replay names it on the round's bar. It is null
+  when the drop was not recorded or the round's times were borrowed or moved, and the bar then has no mark for it.
 - `score_after` lists each team's `team_id` and the `rounds_won` from round 1 up to and including this round, in the
   order of the game's teams. It is `null` with a reason in `missing` when it cannot be counted: a round between 1 and
   this one is not in the list, or this round or an earlier one has no winner from this game. Once a round's score is
@@ -90,8 +92,15 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   `agent`, `guns` (recognised main gun and sidearm), `armor` (points), `abilities` (ID and charges), `loadout_value`
   and `credits` remaining. This includes saved and gifted items. It does not say who paid for them.
   Ambiguous player IDs are omitted. Missing loadouts and missing fields are null with a reason in `missing`. An empty
-  `guns` or `abilities` list was recorded empty: an inventory with no recognised gun, or no abilities. The app shows it
-  as none, never as not recorded. An inventory with an entry that names no item counts as not recorded.
+  `abilities` list was recorded empty, and the app shows it as none. A complete `guns` list contains at least one
+  recognised gun. If no gun is listed or a held item cannot be identified, `guns` is null and `missing.guns` explains
+  why. Weapon counts still include recognised guns and flag incomplete coverage. Item IDs are never gun names.
+  Zero armor points means none. Missing armor points mean unknown.
+- Each player also has `ultimate_points` (held at barrier drop) and `ultimate_ready` (the feed's own flag on the
+  agent's ultimate). The feed has no field for the points an ultimate needs, so `ultimate_points_needed` is read from
+  the same game: the points the player held whenever their ultimate was ready at barrier drop, on the same agent. It is
+  null with a reason when the ultimate was never ready at barrier drop in the game, when those readings disagree, or
+  when the player held as many points while it was not ready (DECISIONS D-057). Unknown points are null, never 0.
 
 - `kind` is `pistol`, `full buy`, `half buy` or `eco`, named by one rule (DECISIONS D-032) that `rule` repeats in
   every response: rounds listed in `pistol_rounds` (1 and 13) are pistol rounds. Any other round is a full buy at a
@@ -206,8 +215,21 @@ hosted team choice lives in tab memory.
   sample at or before `at`, so at a time with several samples the last decides. `alive` is null, with the reason in
   `missing`, while any of those players has no recorded status, including a player shown early. It is never counted
   as zero then. The Replay roster shows it as "3 alive" in the team's heading.
+- `star_uses` lists each change in what a player did with Astra's stars this round, in time order, as
+  `scouter/stars.py` counts them from this round's `players` and `events` (DECISIONS D-056). A player has an entry
+  once a sample lists the `stars` ability or a recorded use is of it. Each entry has `at`, `player_id` and four counts
+  of the recorded uses from the round's start to `at` (`counted_over`): `placed` (uses of `stars`), `gravity_well`,
+  `nova_pulse` and `nebula_or_dissipate` (the match data gives Nebula and Dissipate one ID). It holds until that
+  player's next entry. A count is null, with the reason in `missing`, from the moment that ability's charges drop by
+  more than the uses recorded since the sample before, and all four are null when the round's `events` are. It is never
+  counted as zero then. An untimed use leaves its count unknown from the preceding timestamp until the next
+  distinct timestamp in the timeline. If there is no later timestamp, it stays unknown for the rest of the round.
+  The match data has no event for a star coming back, so that isn't counted, and never says
+  where a star sits. The stars she has left are the `stars` ability's `charges` in `players`. The Replay roster shows
+  both on her stars item: the count left on the icon and "3 placed" beside it, with the rest in its tooltip.
 - `players` contains timestamped player state changes in chronological order. Each includes `at`, `player_id`,
-  `team_id`, `name`, `agent`, `position`, `alive`, `weapon` and `abilities`. Positions are world-space x/y in centimetres.
+  `team_id`, `name`, `agent`, `position`, `alive`, `weapon`, `abilities` and `health`. Positions are world-space x/y
+  in centimetres.
   A sample carries the last recorded state for that player in the round. For events reported together at their own
   time, `previous_event_at` is the last earlier event time in the round, even if that event changed nothing. It is
   null when there was no earlier event. If Replay moves an event earlier or later, or gives it a borrowed time, its
@@ -230,7 +252,9 @@ hosted team choice lives in tab memory.
   hold that list, and so can an event's own record of its actor or target. When an event gives more than one list for
   the same player, the full report's decides, then the target's, then the actor's. If that report lists the player
   twice, their last list in it counts. Items that aren't a list count as no list, and an item with a `quantity` of 0
-  isn't carried. A partial report names only the items that changed, so the gun stays as it was. `weapon` is null,
+  isn't carried. When an item or its quantity is unreadable, a known main gun still counts. A sidearm alone
+  cannot rule out a main gun in that incomplete list, so the weapon is unknown. A partial report names only
+  the items that changed, so the gun stays as it was. `weapon` is null,
   with the reason in `missing`, before the first such list, when the list names no gun, when a full report covers the
   player but neither it nor the event's own record holds such a list, and after the player buys, picks up or drops
   something without a new one. Undoing one of those follows the same rule, so without a new list the gun is unknown.
@@ -241,6 +265,11 @@ hosted team choice lives in tab memory.
   A list with only a sidearm counts only when the gun known before it was a sidearm too, because the player can have
   dropped their main gun when they died. Otherwise `weapon` stays as it was, known or not. Once they are alive again,
   it follows the rules above, also for what was reported in between.
+  `health` is the player's `currentHealth` as the report after an event gives it. A list of changes gives how much it
+  changed, which adds to a known health only. The feed reports health only when it changes, so between two reports it
+  stays at the last reported value and is never estimated. It is null with the reason in `missing` before the first
+  report, when a full report of the player leaves it out, and when it can't be read; it is never 0 then. The Replay
+  roster shows it beside a living player's agent as "72 HP".
   An explicit empty inventory in post-event state or a player delta clears the recorded abilities. After one in the
   delta, only the counts the post-event state gives are left, not the one a cast's target gives. Undoing that cast
   doesn't bring its ability back.
@@ -269,6 +298,9 @@ hosted team choice lives in tab memory.
   supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position,
   or returns null when the feed has none or it can't be read. A cast whose own event ID isn't text matches no
   supplement. Only casts linked to round events are included. There is no landing field.
+  `screen_deploy` marks a Toxic Screen deployment inferred by the service, with the same rule as Utility below.
+  Earlier reports in the same instant count, even in the same feed envelope. The cast's own report and later
+  reports do not count as prior inventory. An undone cast does not take the first use.
   `cast_direction` is the horizontal x/y component of the supplement's interpolated aim vector at the cast. It
   requires a matching position and a usable view with quality `ok`. Otherwise it is null. It gives an estimated
   direction only, never a distance or a landing point. Player movement is not a substitute for aim.
@@ -490,6 +522,9 @@ timeline, with the same round clock and the same positions.
   same `cast_direction` and `position_source` as in the round timeline. The feed records no landing point, so the
   response has none and no field may be read as one. A cast with no recorded position has `cast_position: null` and
   `position_source: null` with a reason in the use's `missing`. It is never `0, 0`.
+- `screen_deploy` marks the inferred origin of Viper's Toxic Screen. Only the player's first Toxic Screen use of
+  the round qualifies, and only with a recorded time and position. If the last player report before the use shows
+  the screen already spent, no use qualifies. Filtering by round part or place cannot change that choice.
 - `side` is `attacker` or `defender` for the caster's team in that round. A round that did not record it gives
   `side: null` with a reason in `missing`. Such a use is listed under `uses` but belongs to no row of `sides`, and
   the round is named in `excluded_rounds` with the reason `no_side` (below).

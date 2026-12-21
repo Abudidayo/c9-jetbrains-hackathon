@@ -9,6 +9,11 @@ import { expectPlainWords, sweep } from "./support/sweep";
  */
 const game = "/library/games/practice.1.ascent";
 
+// Let pending sample responses finish before Playwright closes their page.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 async function openReview(page: Page) {
   await page.goto(game);
   await expect(page.getByRole("tab", { name: "Replay" })).toBeVisible();
@@ -38,6 +43,8 @@ const screens: [string, (page: Page) => Promise<void>][] = [
   ["Utility", async (page) => {
     await openTab(page, "Utility");
     await page.waitForLoadState("networkidle");
+    // One side at a time: Attack or Defense, never both.
+    await expect(page.getByRole("group", { name: "Side" }).getByRole("button")).toHaveText(["Attack", "Defense"]);
   }],
   ["Stats - Duels", async (page) => {
     await openTab(page, "Stats");
@@ -146,5 +153,28 @@ test.describe("error states", () => {
     await page.goto(game);
     await expect(page.getByText("The local match feed could not be read.")).toBeVisible();
     await expectPlainWords(page, "Review of an unreadable game");
+  });
+});
+
+test.describe("touch Map key", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("shows Toxic Screen's maximum reach and unknown endpoint without hovering", async ({ page }) => {
+    await page.route("**/api/games/practice.1.ascent/rounds/1", async (route) => {
+      const response = await route.fetch();
+      const timeline = await response.json();
+      // Give the invented drill's first cast a screen and an aim.
+      Object.assign(timeline.events.find((event: { kind: string }) => event.kind === "cast"), {
+        ability_id: "toxic-screen", screen_deploy: true, cast_direction: { x: 0, y: 1 },
+      });
+      await route.fulfill({ response, json: timeline });
+    });
+    await openReview(page);
+    await page.getByRole("button", { name: "Appearance" }).tap();
+    const key = page.getByRole("region", { name: "Map key" });
+    const entry = key.getByText("Screen 60 m max, endpoint unknown");
+    await expect(entry).toBeVisible();
+    await entry.scrollIntoViewIfNeeded();
+    await expect(entry).toBeInViewport({ ratio: 1 });
   });
 });

@@ -32,7 +32,7 @@ import type { StatsState } from "../stats/useStatsState";
 import type { TeamColours } from "../useCoachTeam";
 import { UtilityMap } from "../utility/UtilityMap";
 import { UtilityChoice as UtilityChoicePanel, UtilityPlaces } from "../utility/UtilityPanel";
-import { placeKey, placeOfUse, type UtilityState, type UtilityStats } from "../utility/useUtilityState";
+import { placeKey, placeOfUse, savedPlaceProblem, utilitySide, type Side, type UtilityState, type UtilityStats } from "../utility/useUtilityState";
 import {
   filtersText, placeCountLabel, placeLabel, playerName as utilityPlayerName, plural, usedText, utilityNotes,
 } from "../utility/utilityText";
@@ -54,7 +54,7 @@ export interface PictureGame {
   cache: PictureCache;
 }
 
-const emptyTimeline: components["schemas"]["Timeline"] = { game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [] };
+const emptyTimeline: components["schemas"]["Timeline"] = { game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [], star_uses: [] };
 const emptyTime = "1970-01-01T00:00:00Z";
 const noLoad = () => Promise.resolve(null);
 // A panel drawn in a picture is only looked at: what it would do on a click does nothing.
@@ -119,7 +119,7 @@ function ReplayPicture({ view, game }: { view: Extract<SnapshotView, { kind: "re
       {(box) => (
         <ReplayMap game={game.detail.game} round={round} blueTeamId={game.coachTeamId} region={box}
           frame={frame} frameAt={frameAt} start={start} seconds={seconds} glide={false} request={request}>
-          {(projection) => <StillDrawings drawings={drawings} view={projection} />}
+          {(projection) => <StillDrawings drawings={drawings} view={projection} mapName={game.detail.game.map} />}
         </ReplayMap>
       )}
     </MapFrame>
@@ -165,7 +165,7 @@ function StatsPicture({ view, game }: { view: Extract<SnapshotView, { kind: "sta
       {(box) => (
         <StatsMap game={detail.game} rounds={detail.rounds} coachTeamId={coachTeamId} opponentTeamId={opponentTeamId}
           state={state} round={round} request={request} region={box} readRound={readRound}>
-          {(projection) => <StillDrawings drawings={drawings} view={projection} />}
+          {(projection) => <StillDrawings drawings={drawings} view={projection} mapName={detail.game.map} />}
         </StatsMap>
       )}
     </MapFrame>
@@ -173,9 +173,9 @@ function StatsPicture({ view, game }: { view: Extract<SnapshotView, { kind: "sta
 }
 
 /** The Utility tab as a snapshot saved it, read-only: its choices, and the answer for its side and part. */
-function readOnlyUtility(choice: UtilityChoice, data: UtilityStats): UtilityState {
+function readOnlyUtility(choice: UtilityChoice, side: Side, data: UtilityStats): UtilityState {
   return {
-    side: choice.side, setSide: noop, part: choice.part, setPart: noop,
+    side, setSide: noop, part: choice.part, setPart: noop,
     teamId: choice.team_id ?? undefined, setTeamId: noop,
     player: choice.player_id ? { playerId: choice.player_id, agent: choice.agent } : undefined, setPlayer: noop,
     abilityId: choice.ability_id ?? undefined, setAbilityId: noop, keepChoices: noop,
@@ -187,15 +187,20 @@ function readOnlyUtility(choice: UtilityChoice, data: UtilityStats): UtilityStat
 /** The ability uses a Utility snapshot was taken from, and what the Utility tab shows for its choices. */
 function useUtilityPicture(choice: UtilityChoice, game: PictureGame) {
   const { detail } = game;
-  const { side, part } = choice;
+  const { part } = choice;
   const gameId = detail.game.id;
-  const answer = usePictureData(game.cache, `utility|${gameId}|${side ?? ""}|${part ?? ""}`, (signal) => getGameUtility(gameId, { side, part }, signal));
   const coachTeam = detail.game.teams.find((team) => team.id === game.coachTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== game.coachTeamId);
-  const state = answer.data ? readOnlyUtility(choice, answer.data) : null;
-  const shown = state && answer.data ? utilityView(answer.data, state, opponentTeam?.id ?? coachTeam?.id) : null;
+  const firstTeamId = opponentTeam?.id ?? coachTeam?.id;
+  const side = utilitySide(choice.side, detail.rounds, choice.team_id ?? firstTeamId);
+  const key = `utility|${gameId}|${side}|${part ?? ""}`;
+  const answer = usePictureData(game.cache, key, (signal) => getGameUtility(gameId, { side, part }, signal));
+  const state = answer.data ? readOnlyUtility(choice, side, answer.data) : null;
+  const shown = state && answer.data ? utilityView(answer.data, state, firstTeamId) : null;
   // A player or ability no longer in the record is said, never swapped for another one.
-  const gone = Boolean(shown && (shown.playerNotFound || shown.abilityNotFound || (choice.ability_id && !shown.ability)));
+  const problem = answer.data && savedPlaceProblem(choice, answer.data, firstTeamId);
+  const gone = problem ?? (shown && (shown.playerNotFound || shown.abilityNotFound || (choice.ability_id && !shown.ability))
+    ? GONE_ABILITY : null);
   return { answer, state, shown, gone, coachTeam, opponentTeam };
 }
 
@@ -206,13 +211,13 @@ function UtilityPicture({ view, game }: { view: Extract<SnapshotView, { kind: "u
   const { answer, state, shown, gone, coachTeam, opponentTeam } = useUtilityPicture(view.utility, game);
   const drawings = readSnapshotDrawings(view);
   if (!answer.data || !state || !shown) return <Waiting error={answer.error} what="the ability uses" />;
-  if (gone) return <Missing>{GONE_ABILITY}</Missing>;
+  if (gone) return <Missing>{gone}</Missing>;
   // What the uses were counted over, in the Utility tab's words, for the side and part the answer was counted for.
   const { side: countedSide, part: countedPart } = answer.data.filters;
   const overall = shown.ability?.row.overall;
   const keptPlace = overall?.places.find((place) => placeKey(place) === shown.keptPlace);
   const counted = overall
-    ? `${usedText(utilityPlayerName(shown.player), overall, countedSide, countedPart)}.`
+    ? `${usedText(utilityPlayerName(shown.player), overall, countedSide, countedPart, shown.sideUnknown)}.`
     : `${sentence(filtersText(countedSide, countedPart))}.`;
   const placeLine = keptPlace && overall ? `${placeLabel(keptPlace)}: ${placeCountLabel(keptPlace, overall)}.` : null;
   // Uses recorded without a position are not on the map, so the picture says how many, as the Utility tab does.
@@ -228,7 +233,7 @@ function UtilityPicture({ view, game }: { view: Extract<SnapshotView, { kind: "u
           <>
             <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={state} region={box} still
               watch={() => {}}>
-              {(projection) => <StillDrawings drawings={drawings} view={projection} />}
+              {(projection) => <StillDrawings drawings={drawings} view={projection} mapName={detail.game.map} />}
             </UtilityMap>
             {unplacedNote && noPosition === uses.length && <p className="snapshot-map-note">{unplacedNote}</p>}
           </>
@@ -293,7 +298,7 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
               underlay={(at) => !message && art.image
                 ? <HeatSpots layerKey="snapshot" spots={spots} mask={{ href: art.image.src, rotation: at.rotation }} />
                 : null}>
-              {(at) => <StillDrawings drawings={drawings} view={at} />}
+              {(at) => <StillDrawings drawings={drawings} view={at} mapName={detail.game.map} />}
             </MapView>
             {message && <p className="snapshot-map-note">{message}</p>}
           </>
@@ -383,7 +388,7 @@ function EconomyPicture({ view, game }: { view: Extract<SnapshotView, { kind: "e
 function UtilityChoicePicture({ view, game }: { view: Extract<SnapshotView, { kind: "utility_choice" }>; game: PictureGame }) {
   const { answer, state, shown, gone, coachTeam, opponentTeam } = useUtilityPicture(view.utility, game);
   if (!answer.data || !state || !shown) return <Waiting error={answer.error} what="the ability uses" />;
-  if (gone) return <Missing>{GONE_ABILITY}</Missing>;
+  if (gone) return <Missing>{gone}</Missing>;
   return (
     <div className="utility-panel snapshot-panel">
       <UtilityChoicePanel coachTeam={coachTeam} opponentTeam={opponentTeam} state={state} view={shown} />
@@ -395,7 +400,7 @@ function UtilityChoicePicture({ view, game }: { view: Extract<SnapshotView, { ki
 function UtilityPlacesPicture({ view, game }: { view: Extract<SnapshotView, { kind: "utility_places" }>; game: PictureGame }) {
   const { answer, state, shown, gone } = useUtilityPicture(view.utility, game);
   if (!answer.data || !state || !shown) return <Waiting error={answer.error} what="the ability uses" />;
-  if (gone) return <Missing>{GONE_ABILITY}</Missing>;
+  if (gone) return <Missing>{gone}</Missing>;
   if (!shown.players.length) return <Missing>No player of this team was recorded in this game.</Missing>;
   return (
     <div className="utility-panel snapshot-panel">
@@ -592,7 +597,7 @@ function RoundTeamPicture({ view, game }: { view: Extract<SnapshotView, { kind: 
   return (
     <div className="review-side snapshot-panel">
       <RosterTeam team={team} round={round} roster={roster} colours={colours} carrier={carrier}
-        alive={frame.alive.get(team.id)} loading={false} />
+        alive={frame.alive.get(team.id)} stars={frame.stars} loading={false} />
       {!roster.length && <Missing>Player details unavailable at this moment.</Missing>}
     </div>
   );

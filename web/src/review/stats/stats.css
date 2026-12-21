@@ -172,9 +172,9 @@
   border-collapse: separate;
   border-spacing: 4px;
 }
-.duels-grid thead td, .duels-grid tbody th { width: var(--duels-name-width); }
+.duels-grid thead td, .duels-grid thead th.duels-corner, .duels-grid tbody th { width: var(--duels-name-width); }
 /* The row names stay in view while the opponents scroll past; the shadow hides the gap to the next column. */
-.duels-grid thead td, .duels-grid tbody th {
+.duels-grid thead td, .duels-grid thead th.duels-corner, .duels-grid tbody th {
   position: sticky;
   left: 0;
   z-index: 1;
@@ -193,7 +193,53 @@
 .duels-player > span { min-width: 0; }
 thead .duels-player { flex-direction: column; gap: 2px; }
 thead .duels-player > span { max-width: 100%; }
-.duels-portrait { flex: none; width: 30px; height: 30px; background: var(--color-selected); object-fit: cover; }
+/* A round portrait in a ring of its team's colour, as in the Replay's round panel: the coach's team and the opponent
+   each keep their one colour for the whole game (D-027). */
+.duels-player[data-ring="coach"], .duels-face[data-ring="coach"] { --team-colour: var(--color-team-coach); }
+.duels-player[data-ring="opponent"], .duels-face[data-ring="opponent"] { --team-colour: var(--color-team-opponent); }
+.duels-portrait {
+  flex: none;
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--team-colour, var(--color-border-strong));
+  border-radius: 50%;
+  background: var(--color-selected);
+  object-fit: cover;
+}
+
+/* The team heading over its players: the logo ringed in the team's colour, the name, and a line in the same colour
+   under the players it names. The opponent's name stays at the left of its columns, in view while they scroll. */
+.duels-grid thead th.duels-team-head {
+  padding: 0 0 4px;
+  border-bottom: 2px solid var(--team-colour, var(--color-border-strong));
+  text-align: left;
+  vertical-align: bottom;
+}
+.duels-team-head[data-team="coach"] { --team-colour: var(--color-team-coach); }
+.duels-team-head[data-team="opponent"] { --team-colour: var(--color-team-opponent); }
+/* Team names wrap in full, including on touch screens. Only the player names scroll. */
+.duels-team-head .review-team {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 3px;
+  color: var(--color-ink);
+  font: 600 14px/1.15 var(--font-display);
+  letter-spacing: .02em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.duels-team-head .review-monogram { flex: none; width: 24px; height: 24px; font-size: 11px; }
+.duels-team-head:not(.duels-corner) .review-team {
+  position: sticky;
+  left: calc(var(--duels-name-width) + 8px);
+  /* Bound the sticky box by the visible part of the spanning cell, including table gaps. */
+  max-width: min(100%, calc(100cqi - var(--duels-name-width) - 16px));
+}
 .duels-grid td { padding: 0; }
 
 .duels-cell {
@@ -267,7 +313,7 @@ thead .duels-player > span { max-width: 100%; }
 .duels-fights li:hover { background: var(--color-raised); }
 .duels-fights .duels-round { font: 600 14px/1 var(--font-display); letter-spacing: .04em; }
 .duels-fights .duels-time { color: var(--color-muted); }
-/* The faces: 26px circles, the killer ringed in their team's colour, the player who died grey. */
+/* The faces: 26px circles, each ringed in their team's colour. */
 .duels-face {
   display: grid;
   place-items: center;
@@ -275,14 +321,15 @@ thead .duels-player > span { max-width: 100%; }
   width: 26px;
   height: 26px;
   overflow: hidden;
-  border: 2px solid var(--color-team-coach);
+  border: 2px solid var(--team-colour, var(--color-border-strong));
   border-radius: 50%;
   background: var(--color-canvas);
   color: var(--color-ink);
   font: 600 12px/1 var(--font-display);
 }
-.duels-fights li[data-killer="opponent"] .duels-face[data-role="killer"] { border-color: var(--color-team-opponent); }
-.duels-face[data-role="victim"] { border-color: #3a4a59; color: var(--color-muted); filter: grayscale(1) brightness(.85); }
+/* The player who died keeps their team's ring, with the face greyed. */
+.duels-face[data-role="victim"] { color: var(--color-muted); }
+.duels-face[data-role="victim"] img { filter: grayscale(1) brightness(.85); }
 .duels-face img { width: 100%; height: 100%; object-fit: cover; }
 .duels-fights .duels-kill { min-width: 0; overflow: hidden; color: var(--color-muted); text-overflow: ellipsis; white-space: nowrap; }
 .duels-none { display: block !important; height: auto !important; padding: 8px 6px !important; color: var(--color-muted); }

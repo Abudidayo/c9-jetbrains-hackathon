@@ -161,6 +161,13 @@ ability is usually used, and the screen only puts its answer into words.
   says it covers.
 - **Always counted over:** the screen always says how many timed uses the range is counted over ("3 of 4 timed
   uses"). A use whose round did not record when the barriers dropped has no time and is named, not counted.
+- **One side at a time:** Decided by Abudi on 2026-12-17: "should NEVER see both sides for utility section, only attack
+  or offense" (he means attack or defense). The Utility tab has no "both sides" choice: the side is Attack or Defense.
+  It opens on the side the team shown played first in the game (its side in its first round with a recorded side), or
+  Attack when no round recorded one; a side the coach picks stays when the team changes. Every Utility view (the map,
+  the counts, the lists and a snapshot of them) is for that one side and says so ("attack rounds"). The web never asks
+  the service for all sides of Utility, though the service still can; a snapshot saved before this change with no side
+  is drawn on the team's first side.
 
 ## D-035 When a heat picture is thin (Heatmap) - Accepted
 
@@ -388,11 +395,14 @@ board: "Defender and attacker spawn should always be bottom and up ... never lef
   are picked from the valorant-api.com callouts in `mainAreas` (`web/src/map/callouts.ts`). Everything else that names
   a place (a heat map's busiest places, a snapshot or highlight box, Utility's places) keeps the full callout names.
 - **Map key:** Abudi, 2026-12-16, removed the lines above the replay map to give it room ("I want the map to feel a
-  bit bigger"). The facts moved into the Appearance menu's Map key: which colour is which team, X marks a death,
-  ability tags mark where a player cast and not where it landed, movement between recorded spots is estimated, how
-  cones and other marks are drawn, and the spike's state (such as "Spike carrier unknown"). Only what is missing, such
-  as a player with no position or map art that isn't installed, stays above the map. Snapshot pictures keep the key
-  in their caption.
+  bit bigger"). The facts moved into the Appearance menu's Map key. On 2026-12-17 Abudi found the key wordy ("too much
+  text remove"), so the key is a compact legend: each entry is a small drawing of the mark itself (the team's colour, the
+  X of a death, a cast tag, a dashed tag, the arrow on a face, a travel cone) and two to six words ("Cast from here, not
+  landing", "Placed from afar, spot unknown", "Estimated movement", "Moving this way", "Way of travel"). The honesty facts
+  stay (a cast spot is not a landing spot, an estimate is an estimate, where utility placed from afar acted is not in the
+  data); what needs more words than that is in the entry's hover title. Only the marks the round on screen draws are
+  listed. The spike's state (such as "Spike carrier unknown") stays as a line. Only what is missing, such as a player with
+  no position or map art that isn't installed, stays above the map. Snapshot pictures keep the key in their caption.
 - **Faces on exact places:** Abudi, 2026-12-16: a player's face is always drawn exactly on their recorded or estimated
   place, never spread apart, and with no lines or dots back to a place ("I should not see that ever"). Faces of
   players standing close overlap; the hovered or focused face is drawn on top and the tooltip still names the player.
@@ -402,7 +412,7 @@ board: "Defender and attacker spawn should always be bottom and up ... never lef
   cast, so the arrow shows the way the player is moving: the heading Smooth estimates between recorded places, the
   same one the travel cones use. It shows only in Smooth, while the player moves at a tenth of a run or faster on a
   known way, and fades with the speed. Standing, on an unknown way, dead, or in Recorded spots and Routes, there is
-  no arrow. The Map key says "Arrow on a face: the way the player is moving, not where they look". This brings back
+  no arrow. The Map key says "Moving this way", and its hover title "The way the player is moving, not where they look". This brings back
   an arrow removed on 2026-12-15 to match the prototype.
 
 ## D-044 Fights in an area are counted by count_kills - Accepted
@@ -569,6 +579,35 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
   files in git on every machine.
 - **Permission:** whether the text may stay in a public repository is on the list in `DATA_LICENSING.md`.
 
+## D-050 Killjoy's Turret stays on the Replay map, with the way it faces - Accepted
+
+Decided by Abudi on 2026-12-17 (C9-57, Replay): "kill joy turret u will keep and where it is facing is the opposite of
+the wall since that is most likely how killjoy places the turret and the one facing the most angles".
+
+The game data never records where a Turret sits, which way it faces, or when it is picked up or destroyed. A use of
+the Turret gives only where Killjoy stood and, sometimes, the way she aimed (`cast_direction`).
+
+- **Where and how long:** the mark stands where Killjoy stood when she put the Turret down, from that moment for the
+  rest of the round. Her next Turret takes its place, as she has one at a time, even when that one has no recorded
+  position. It is gone at the round's end and before its own time when scrubbing back. A use whose time is not
+  recorded is not drawn and ends no other.
+- **The mark:** a kept round tag with the installed Turret icon (else its first letter), dashed like other utility
+  placed away from the player, in her team's colour (D-027). It is drawn under the players' faces, so a face still
+  shows on its exact place (D-043).
+- **Facing:** in the game a Turret faces where Killjoy looked when she put it down. When her aim at that use is
+  recorded, the cone shows it, solid, as "the way she aimed". When it is not, the cone is the way with the most open
+  floor from that spot, away from the nearest walls, dashed and fainter, as "estimated from the walls": one ray per
+  degree over the map picture's floor. Each ray stops at the first wall. Only the first 25 metres contribute to the
+  pull. The full distances help detect passages on both sides of a divider, where the facing is unknown
+  (`estimateFacing` in `web/src/review/turret/turrets.ts`). It is read from the picture before the map is turned and
+  kept in game units, so it stays on the same map spot whichever way the map is turned. With no map picture, a spot
+  off the picture's floor, or no clearly most open way (open all round, or the middle of a corridor), no cone is drawn
+  and the facing is "unknown". This is drawing of the map picture, not counting, so it lives in the web app.
+- **Never the landing spot:** the tooltip and the Map key say "Turret: placed from where Killjoy stood; facing is her
+  aim, or estimated from the walls when her aim isn't recorded. The game data doesn't record where it sits or when
+  it's destroyed." A Turret with no recorded position is not drawn and is listed above the map as "No position for
+  <player>'s Turret" while it would stand.
+
 ## D-051 How guns are counted and said - Accepted
 
 Decided by Jessica on 2026-12-17 (C9-39).
@@ -603,6 +642,36 @@ Decided by Jessica on 2026-12-17 (C9-39), after a look at real records.
 - **Everything else stays strict:** any other event out of order, an orb further behind, or a time that can't be read
   still leaves the round out, with the reason.
 
+## D-053 How the Vision marker works - Accepted
+
+Decided by Abudi on 2026-12-17: "investigate how vision can be placed in valoplant, it should function the same". We
+matched how ValoPlant's vision cones behave, from its public planner (valoplant.gg, tried without an account) and its
+Overwolf listing ("environment-clipping vision cones"). No code, art or branding was taken from it.
+
+- **What ValoPlant does:** three cone tools, narrow, medium and wide, dragged from the tool panel onto the map. A cone
+  starts at the point where it was dropped and looks straight up. A handle in front of it turns it. It reaches as far
+  as the player can see: every ray stops at the first wall, so the cone shows through a doorway and not through the
+  wall beside it, and a cone dropped outside the floor shows nothing. Dragging the cone's centre moves it and keeps the
+  way it looks. Dragging it onto the bin deletes it. Its width can't be changed once it is placed, and every cone is
+  white.
+- **Ours, the same where it matters to a coach:** with the Vision marker chosen, a click puts the cone where the
+  player stands, looking straight up the screen. A drag from that point aims it the way the drag goes. Size picks how
+  wide the player sees: Thin 30 degrees, Medium 60, Thick 103 (VALORANT's view, as the travel cones use). The cone
+  reaches to the first wall, read from the map picture as the travel cones are (`sightCone` in
+  `web/src/map/floor.ts`). With Move, the round handle in front of the icon turns the cone, and dragging the icon
+  moves it without turning it. The Eraser takes it away, as it does every drawing.
+- **Our own style kept:** the cone keeps our marker icon and its label, and the drawing colours. Teal and red are the
+  team colours (D-027), so a coach can show their team's and the opponent's sight lines apart. The cone fades with
+  distance and takes no pointer, so a player under it keeps their hover.
+- **Keyboard:** with Move, Tab reaches each cone's handle. The arrow keys turn it 15 degrees a press, 45 with Shift,
+  and Delete takes the cone away. Each step can be undone.
+- **Game units:** the cone's place and the way it looks are kept in game units (D-043), so it stays on the same spot
+  and looks the same way across the map whichever way the map is turned.
+- **What is different:** a cone is placed by clicking the map with the tool chosen, as every other drawing here,
+  rather than dragged out of the panel. Without the map picture there are no walls to find, so the cone reaches a set
+  320 map units. The map picture can't show height, smoke or doors, so a cone can go through a closed door or over a
+  box a player couldn't see past. A Vision marker saved before this change, with no way to look, looks straight up.
+
 ## D-054 How the open-game answer is put together - Proposed
 
 How little homie gets from a question to a checked answer (C9-46, part 1). It covers the open game only; other games are
@@ -615,7 +684,7 @@ C9-53. The steps below come from trying a real model on invented questions, whic
 - **The app takes the opening steps itself.** For every question it checks coverage, gets six round sets ready (each
   team on defense, on attack and both) and adds the buy levels and the won or lost rounds the question names. With
   highlighted places, it also counts what the other team does in the first two and looks up what our agents' abilities
-  can do, for the options (added 2026-12-21 with the real model, D-056). These steps don't use up the model's 12 calls,
+  can do, for the options (added 2026-12-21 with the real model, D-058). These steps don't use up the model's 12 calls,
   but the 60 seconds cover them.
 - **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
   left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text.
@@ -651,7 +720,56 @@ Decided by Jessica on 2026-12-18 (C9-47).
 - Little homie's counts by site and plant-site round filters use the same site rule. A smaller spot uses the nearest
   callout (decided by Jessica, 2026-12-21).
 
-## D-056 Little homie's model runs in llama.cpp on the coach's Mac - Proposed
+## D-056 How Astra's stars are counted and shown - Accepted
+
+Decided by Abudi on 2026-12-17, from the Replay's round panel (C9-57).
+
+- **What the match data records:** Astra's stars are an ability of their own, `stars`, whose charges are the stars
+  she has left to place. Placing one is a use of `stars`. Turning one into a Gravity Well, a Nova Pulse or a Nebula is
+  a use of `gravity-well`, `nova-pulse` or `nebula-dissipate`, each with charges of its own. So placing a star and
+  using one are told apart.
+- **What it doesn't:** Nebula and Dissipate share one ID, so a use of it can be either. A star coming back to her,
+  after a Dissipate or a recall, has no event: only a later report shows the stars left going up again. Where a star
+  sits is never recorded, only where she stood (D-045), so a star is never drawn as placed there.
+- **What the roster shows:** her C, Q, E and X under their own names and icons, then her stars with the Astral Form
+  icon, as she places them from it. The icon carries the stars left, from the charges at the Replay's time, and "3
+  placed" beside it is how many she placed from the round's start. The tooltip adds what she turned them into and
+  what the match data can't tell. The E reads "Nebula / Dissipate".
+- **Counted by the service:** `scouter/stars.py` counts the recorded uses at each moment (`star_uses` in the round's
+  timeline). A count becomes unknown from the moment its charges drop by more than the uses recorded since the report
+  before, and every count is unknown when the round's events were not recorded. A star coming back is not counted.
+
+## D-057 A round's buys on the round bar - Accepted
+
+Decided by Abudi on 2026-12-17: "when in select or single mode and hovering over that specific round, it shows bought
+util, weapons, who ... as well as ult x/y and then ready for ult ready. should summarise buy as eco, half buy, full buy
+with a slight glow in colors to represent that".
+
+- **The card:** hovering a round on the round bar, focusing it from the keyboard or tapping it on a touch screen shows
+  what both teams took in at barrier drop, the coach's team first, in the team colours of D-027. Each team has its
+  side, its kind of round and its value, then a row per player: face, name, agent, main gun and sidearm, armor, the
+  abilities held with their charges, and the ultimate. It works when choosing one round and when picking rounds for the
+  Heatmap, where it also says why a round can't be picked. It sits above the chips so the coach can hover or scroll
+  the rows and still reach other rounds. Enter moves focus into the card and Escape returns to the chip. It uses
+  the "<team> bought" rows of D-032 with the value in the team's line.
+- **No winner in the card:** the card replaces the chip's old tooltip and never says who won the round, so a buy is
+  never read as the round's result (D-032). The chip's colour and the line under the bar still say who won.
+- **The kind of round:** the service's `kind`, named by `buy_kind` alone. A kind that can't be named says so with the
+  service's reason, and a pistol round says "Pistol round". The web app never names a kind itself.
+- **The glow:** each chip glows softly in the coach's team's kind of round, as the coach reads the bar for their own
+  team. The card ends by saying whose buy the glow is. The colours are the Economy chart's buy levels, so the app has
+  one key: eco amber `#e9c46a`, half buy slate `#8d989f`, full buy green `#5bd69a`, as `--color-buy-*` in
+  `theme.css`. A pistol round and a kind that can't be named have no glow. The app has a dark theme only; the three
+  colours sit at mid lightness, so they would also read on a light one.
+- **The ultimate:** "Ult ready" when the feed's flag on the ultimate says so, otherwise "Ult 5/7". The feed records each
+  player's ultimate points but not the points the ultimate needs, so the service reads those from the same game: the
+  points the player held whenever the ultimate was ready at barrier drop, on the same agent. When that is never seen,
+  or the readings disagree, the card shows "Ult 5" with the reason on hover. Unknown points show a dash, never a 0. The
+  Economy view's rows show the same.
+- **Asking the service:** the buys of every round are read once when the game opens, for the glow, and kept for the
+  card and the Economy view, so hovering many rounds asks for nothing more.
+
+## D-058 Little homie's model runs in llama.cpp on the coach's Mac - Proposed
 
 Proposed by Jessica on 2026-12-21 (C9-46). It fills in two points of C9-71: where the model runs and how much memory
 the laptop needs. It builds on Abdullah's decision of 2026-12-04 that the model runs on his Mac laptop (spec section 9).

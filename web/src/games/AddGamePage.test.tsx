@@ -95,7 +95,7 @@ beforeEach(() => {
     round_number: 1,
     players: null,
     events: [],
-    alive: [],
+    alive: [], star_uses: [],
     missing: { players: "No timed player observations were recorded for this round." },
   } satisfies components["schemas"]["Timeline"]);
   checked();
@@ -1072,6 +1072,8 @@ it("browses one team's games by map and year, shows more as the coach scrolls, a
   const results = within(await screen.findByRole("list", { name: "Games in your Library" }));
   expect(results.getAllByRole("link")).toHaveLength(10);
   expect(screen.queryByRole("navigation", { name: "Game pages" })).not.toBeInTheDocument();
+  // The list renders before its effect starts watching for the next scroll.
+  await waitFor(() => expect(scrolling.watching()).toBe(1));
   await scrolling.reachEnd();
   expect(results.getAllByRole("link")).toHaveLength(11);
   expect(results.getAllByRole("link")[10]).toHaveAttribute("href", "/library/games/invented%3A10");
@@ -1124,6 +1126,7 @@ it("keeps showing more games while the end of the list stays in view", async () 
   const results = within(await screen.findByRole("list", { name: "Games in your Library" }));
   expect(results.getAllByRole("link")).toHaveLength(10);
   // The end is still in view after cards 11 to 20 appear, so cards 21 to 30 follow without another scroll.
+  await waitFor(() => expect(scrolling.watching()).toBe(1));
   await scrolling.holdEndInView();
   expect(results.getAllByRole("link")).toHaveLength(30);
   expect(screen.getByText("All 30 games shown")).toBeVisible();

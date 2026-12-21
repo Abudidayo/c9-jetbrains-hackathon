@@ -593,6 +593,12 @@ export interface components {
             /** Round Number */
             round_number: number;
             /**
+             * Screen Deploy
+             * @description Whether this use is the inferred deployment of a Toxic Screen, before filtering the round.
+             * @default false
+             */
+            screen_deploy: boolean;
+            /**
              * Seconds
              * @description Seconds since the round started, the same clock as the Replay. It includes the buy phase.
              */
@@ -662,6 +668,12 @@ export interface components {
              * @description No caster position was recorded.
              */
             position_source: ("supplement" | "feed") | null;
+            /**
+             * Screen Deploy
+             * @description Whether this cast is the inferred deployment of a Toxic Screen.
+             * @default false
+             */
+            screen_deploy: boolean;
             /**
              * Time Recorded
              * @description Whether the feed recorded a readable time for this event.
@@ -1681,6 +1693,21 @@ export interface components {
             name: string | null;
             /** Player Id */
             player_id: string;
+            /**
+             * Ultimate Points
+             * @description The player's ultimate points were not recorded.
+             */
+            ultimate_points: number | null;
+            /**
+             * Ultimate Points Needed
+             * @description No ready ultimate with a recorded point total was seen at barrier drop in this game.
+             */
+            ultimate_points_needed: number | null;
+            /**
+             * Ultimate Ready
+             * @description The player's ultimate was not in the recorded abilities.
+             */
+            ultimate_ready: boolean | null;
         };
         /** PlayerRatio */
         PlayerRatio: {
@@ -1716,6 +1743,11 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /**
+             * Health
+             * @description The player's health was not recorded. Between two reports it stays at the last reported value.
+             */
+            health?: number | null;
             /** Missing */
             readonly missing: {
                 [key: string]: string;
@@ -1831,6 +1863,11 @@ export interface components {
          *     and the game's fixed timers. Every moment of the round falls in the last stretch that starts at or before it.
          */
         RoundClock: {
+            /**
+             * Barriers Drop
+             * @description When the barriers dropped, the end of the buy phase, in seconds from the start of the round. Null when the drop was not recorded, or when the round's times were borrowed or moved.
+             */
+            barriers_drop?: number | null;
             /**
              * Round Seconds
              * @description The round time after the barriers drop, a rule of the game.
@@ -1990,6 +2027,52 @@ export interface components {
              * @description Whether the feed recorded a readable time for this event.
              */
             time_recorded: boolean;
+        };
+        /**
+         * StarUses
+         * @description What a player did with Astra's stars from the round's start until `at`, until their next entry (`scouter.stars`).
+         *
+         *     The match data records placing a star and turning one into a Gravity Well, a Nova Pulse or a Nebula / Dissipate,
+         *     each as its own use. It has no event for a star coming back, so those aren't counted, nor where a star sits.
+         */
+        StarUses: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Counted Over
+             * @default the uses the match data recorded for this player from the round's start to this moment
+             * @constant
+             */
+            counted_over: "the uses the match data recorded for this player from the round's start to this moment";
+            /**
+             * Gravity Well
+             * @description A use or its time is missing, so the count at this moment is unknown.
+             */
+            gravity_well: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Nebula Or Dissipate
+             * @description A use or its time is missing, so the count at this moment is unknown.
+             */
+            nebula_or_dissipate: number | null;
+            /**
+             * Nova Pulse
+             * @description A use or its time is missing, so the count at this moment is unknown.
+             */
+            nova_pulse: number | null;
+            /**
+             * Placed
+             * @description A use or its time is missing, so the count at this moment is unknown.
+             */
+            placed: number | null;
+            /** Player Id */
+            player_id: string;
         };
         /**
          * StatsMapView
@@ -2275,6 +2358,11 @@ export interface components {
             roster?: components["schemas"]["ReplayPlayer"][];
             /** Round Number */
             round_number: number;
+            /**
+             * Star Uses
+             * @description Each change in what a player did with Astra's stars this round, in time order.
+             */
+            readonly star_uses: components["schemas"]["StarUses"][];
         };
         /** UnreadableGame */
         UnreadableGame: {

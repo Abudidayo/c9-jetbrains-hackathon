@@ -37,11 +37,44 @@ def buy_kind(round_number: int, loadout_value: int | None) -> BuyKind | None:
     return "eco"
 
 
-def _players(rounds: dict[int, RoundData] | None, round_number: int, team_id: str) -> list[PlayerLoadout] | None:
+def ultimate_points_needed(rounds: dict[int, RoundData]) -> dict[tuple[str, str | None], int | None]:
+    """The points each player's ultimate needs, by player and agent, read from the same game (D-057).
+
+    The feed records a player's ultimate points and whether the ultimate is ready, but not the points it needs. Those
+    are the points held whenever it was ready at barrier drop. They are known only when every such reading gives the
+    same number and every reading while it was not ready is lower; otherwise they stay unknown, never guessed.
+    """
+    ready: dict[tuple[str, str | None], set[int]] = {}
+    building: dict[tuple[str, str | None], set[int]] = {}
+    for round_ in rounds.values():
+        for team in round_.economy.values():
+            for player in team.get("players") or []:
+                if player.ultimate_points is None or player.ultimate_ready is None:
+                    continue
+                readings = ready if player.ultimate_ready else building
+                readings.setdefault((player.player_id, player.agent), set()).add(player.ultimate_points)
+    # A present key with no value distinguishes conflicting reports from no ready reading.
+    needed: dict[tuple[str, str | None], int | None] = {}
+    for key, held in ready.items():
+        points = next(iter(held))
+        consistent = len(held) == 1 and all(lower < points for lower in building.get(key, ()))
+        needed[key] = points if consistent else None
+    return needed
+
+
+def _players(
+    rounds: dict[int, RoundData] | None,
+    round_number: int,
+    team_id: str,
+    needed: dict[tuple[str, str | None], int | None],
+) -> list[PlayerLoadout] | None:
     """Each player's loadout in a round. Without the round records it is unknown (None), never an empty list."""
     if rounds is None:
         return None
-    return rounds[round_number].economy.get(team_id, {}).get("players")
+    players = rounds[round_number].economy.get(team_id, {}).get("players")
+    if players is None:
+        return None
+    return [player.with_ultimate_requirement(needed) for player in players]
 
 
 def economy(
@@ -55,6 +88,7 @@ def economy(
 ) -> Economy:
     """Each team's buy, optionally limited by round number, buy kind or team."""
     buys = None
+    needed = ultimate_points_needed(rounds) if rounds is not None else {}
     if detail.rounds is not None:
         buys = []
         for round_ in detail.rounds:
@@ -69,7 +103,7 @@ def economy(
                     side=team.side,
                     credits=team.credits,
                     loadout_value=team.loadout_value,
-                    players=_players(rounds, round_.number, team.team_id),
+                    players=_players(rounds, round_.number, team.team_id, needed),
                     kind=buy_kind(round_.number, team.loadout_value),
                 )
                 for team in round_.teams

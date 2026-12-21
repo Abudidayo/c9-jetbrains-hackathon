@@ -31,6 +31,17 @@ export const kindNames: Record<BuyKind, string> = {
   eco: "Eco",
 };
 
+/**
+ * The buy level whose colour a kind of round glows in on the round bar, cheap to expensive (D-057). A pistol round has
+ * its own place at the start of each half and no glow, as on the chart, where it is marked on the points.
+ */
+export const kindGlow: Record<BuyKind, "eco" | "half" | "full" | undefined> = {
+  pistol: undefined,
+  eco: "eco",
+  "half buy": "half",
+  "full buy": "full",
+};
+
 const numbers = new Intl.NumberFormat("en-US");
 
 export function formatValue(value: number) {

@@ -50,7 +50,7 @@ function castAt(round: number, seconds: number, afterBuy: number | null, positio
     game_id: gameId, round_number: round, at: `2030-01-01T${round}:00:${String(seconds).padStart(2, "0")}Z`,
     seconds, seconds_after_buy_phase: afterBuy, team_id: team, player_id: player, agent: team === "b" ? "Omen" : "Jett",
     ability_id: ability, side: round === 12 ? "defender" : "attacker", part: "before_plant",
-    cast_position: position, position_source: position ? "feed" : null,
+    screen_deploy: false, cast_position: position, position_source: position ? "feed" : null,
     place, place_status: place ? "named" : position ? "elsewhere" : "no_position", missing: {},
   };
 }
@@ -70,7 +70,7 @@ function stats(overrides: Partial<UtilityStats> = {}): UtilityStats {
   return {
     rule: { parts: ["before_plant", "after_plant"], plant_event: "player-completed-plantBomb", summary: "Invented rule." },
     place_rule: { radius: 1500, summary: "A use is at the nearest named place within 15 metres. It is where the player stood, not where it landed." },
-    filters: { side: null, part: null, team_id: null, player_id: null, ability: null },
+    filters: { side: "attacker", part: null, team_id: null, player_id: null, ability: null },
     counted_over: { games: [{ game_id: gameId, round_numbers: [12, 13] }] },
     players: [
       { team_id: "a", player_id: "ana", name: "Ana", agent: "Jett", rounds_without_inventory: [], missing: {} },
@@ -116,20 +116,6 @@ function stats(overrides: Partial<UtilityStats> = {}): UtilityStats {
   };
 }
 
-// On attack, Cy used the smoke in round 13 only.
-const onAttack = stats({
-  filters: { side: "attacker", part: null, team_id: null, player_id: null, ability: null },
-  abilities: stats().abilities.map((row) => row.ability_id !== "dark-cover" ? row : {
-    ...row,
-    uses: smokes.slice(1, 2),
-    overall: {
-      ...row.overall, rounds_played: [ref(13)], rounds_used: [ref(13)], use_count: 1,
-      usual_time: { from_seconds: 25, to_seconds: 25, covers: "all", uses_timed: 1, uses_in_range: 1 }, uses_untimed: 0,
-      places: [{ place: "A Site", status: "named", use_count: 1, rounds_used: [ref(13)] }],
-    },
-  }),
-});
-
 // On defense, Cy used the smoke in round 12 only, and never the Paranoia.
 const onDefense = stats({
   filters: { side: "defender", part: null, team_id: null, player_id: null, ability: null },
@@ -156,7 +142,7 @@ afterEach(() => {
 });
 
 async function openUtilityTab(answer: (query: URLSearchParams) => Response | Promise<Response> =
-  (query) => Response.json(query.get("side") === "attacker" ? onAttack : stats()), game = detail) {
+  (query) => Response.json(query.get("side") === "defender" ? onDefense : stats()), game = detail) {
   const user = userEvent.setup();
   const fetchApi = vi.fn(async (url: string) => {
     if (url === `/api${path}`) return Response.json(game);
@@ -199,8 +185,8 @@ it("opens on the opponent's player who used something, and their most used abili
   // Cy's inventory was not recorded in round 13, so the Paranoia is counted over round 12 only.
   // Most used first, as on the board.
   expect(tiles.map((tile) => tile.textContent)).toEqual(["Dark Cover2 of 2", "Paranoia0 of 1 known"]);
-  expect(screen.getByText(/Cy used it in 2 of 2 rounds/)).toHaveTextContent(
-    "Cy used it in 2 of 2 rounds, between 0:05 and 0:40 (3 of 3 timed uses).",
+  expect(screen.getByText(/Cy used it in 2 of 2 attack rounds/)).toHaveTextContent(
+    "Cy used it in 2 of 2 attack rounds, between 0:05 and 0:40 (3 of 3 timed uses).",
   );
 });
 
@@ -303,22 +289,73 @@ it("opens the Replay 3 seconds before a use when its mark is clicked", async () 
   expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("17");
 });
 
-it("asks the service again for a side or a part, and keeps each answer", async () => {
+it("treats a cast with no recorded side as unknown rather than zero attack rounds", async () => {
+  const row = stats().abilities[2];
+  const answer = stats({
+    counted_over: { games: [{ game_id: gameId, round_numbers: [12] }] },
+    players: [{ ...stats().players[2], rounds_without_inventory: [] }],
+    abilities: [{ ...row, uses: [], overall: { ...row.overall, rounds_played: [], rounds_used: [], use_count: 0,
+      parts: [], places: [], usual_time: null } }],
+    excluded_rounds: [{ game_id: gameId, round_number: 12, reason: "no_side", team_id: "b" }],
+  });
+  await openUtilityTab(() => Response.json(answer), { ...detail, rounds: detail.rounds!.slice(0, 1) });
+  expect(await screen.findByText(/unknown whether Cy played any attack rounds/)).toBeVisible();
+  expect(within(panel()).getByRole("button", { name: "Dark Cover, not known: side not recorded" })).toBeVisible();
+  expect(panel()).not.toHaveTextContent(/played no|No rounds/);
+});
+
+it("always asks for one side, never both, and keeps each answer", async () => {
   const { user, utilityRequests } = await openUtilityTab();
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
-  expect(utilityRequests()).toEqual([`/api${path}/stats/utility`]);
+  // With no round recording a side, the tab opens on attack.
+  expect(utilityRequests()).toEqual([`/api${path}/stats/utility?side=attacker`]);
+  const side = within(screen.getByRole("group", { name: "Side" }));
+  expect(side.getAllByRole("button").map((button) => button.textContent)).toEqual(["Attack", "Defense"]);
+  expect(side.getByRole("button", { name: "Attack" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText(/Cy used it in 2 of 2 attack rounds/)).toBeVisible();
 
-  await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Attack" }));
-  expect(await screen.findByText(/Cy used it in 1 of 1 attack round,/)).toHaveTextContent("at 0:25 (1 of 1 timed use)");
+  await user.click(side.getByRole("button", { name: "Defense" }));
+  expect(await screen.findByText(/Cy used it in 1 of 1 defense round,/)).toHaveTextContent("at 0:05 (1 of 1 timed use)");
   expect(marks()).toHaveLength(1);
 
   await user.click(within(screen.getByRole("group", { name: "Part of the round" })).getByRole("button", { name: "After the plant" }));
-  expect(utilityRequests().at(-1)).toBe(`/api${path}/stats/utility?side=attacker&part=after_plant`);
+  expect(utilityRequests().at(-1)).toBe(`/api${path}/stats/utility?side=defender&part=after_plant`);
 
   await user.click(within(screen.getByRole("group", { name: "Part of the round" })).getByRole("button", { name: "Whole round" }));
-  await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Both sides" }));
-  expect(await screen.findByText(/Cy used it in 2 of 2 rounds/)).toBeVisible();
+  await user.click(side.getByRole("button", { name: "Attack" }));
+  expect(await screen.findByText(/Cy used it in 2 of 2 attack rounds/)).toBeVisible();
+  // Every question was for one side, and going back to a side already counted asks nothing new.
+  expect(utilityRequests().every((url) => /[?&]side=(attacker|defender)(&|$)/.test(url))).toBe(true);
   expect(utilityRequests()).toHaveLength(3);
+});
+
+it("opens on the side the team shown played first, and keeps a side the coach picked for the other team", async () => {
+  // Invented: South, the opponent, started on defense, so North started on attack.
+  const sideOf = (team: string, number: number) => (number <= 12) === (team === "b") ? "defender" : "attacker";
+  const sided = {
+    ...detail,
+    rounds: (detail.rounds ?? []).map((round) => ({
+      ...round,
+      teams: ["a", "b"].map((team_id) => ({
+        team_id, side: sideOf(team_id, round.number), credits: null, loadout_value: null, missing: {},
+      })),
+    })),
+  };
+  const { user, utilityRequests } = await openUtilityTab(undefined, sided);
+  await screen.findByRole("heading", { name: "Omen Dark Cover" });
+  expect(utilityRequests()).toEqual([`/api${path}/stats/utility?side=defender`]);
+  const side = () => within(screen.getByRole("group", { name: "Side" }));
+  expect(side().getByRole("button", { name: "Defense" })).toHaveAttribute("aria-pressed", "true");
+
+  // North started on attack, so its tab opens there, while nothing was picked.
+  await user.click(within(panel()).getByRole("button", { name: "North" }));
+  expect(side().getByRole("button", { name: "Attack" })).toHaveAttribute("aria-pressed", "true");
+  expect(utilityRequests().at(-1)).toBe(`/api${path}/stats/utility?side=attacker`);
+
+  // A side the coach picked stays when the team changes.
+  await user.click(side().getByRole("button", { name: "Defense" }));
+  await user.click(within(panel()).getByRole("button", { name: "South" }));
+  expect(side().getByRole("button", { name: "Defense" })).toHaveAttribute("aria-pressed", "true");
 });
 
 it("picks the coach's team, a player and an ability", async () => {
@@ -327,8 +364,8 @@ it("picks the coach's team, a player and an ability", async () => {
   await user.click(within(panel()).getByRole("button", { name: "Paranoia, used in 0 of 1 known round, 1 round not known" }));
   expect(screen.getByRole("heading", { name: "Omen Paranoia" })).toBeVisible();
   // Cy's inventory was not recorded in round 13, so only round 12 is a round the Paranoia was not used in.
-  expect(screen.getByText(/^Cy used it in/)).toHaveTextContent(/^Cy used it in 0 of 1 known round \(round 13 not known\)\.$/);
-  expect(screen.getByText("Not used in round 12; round 13 not known.")).toBeVisible();
+  expect(screen.getByText(/^Cy used it in/)).toHaveTextContent(/^Cy used it in 0 of 1 known attack round \(round 13 not known\)\.$/);
+  expect(screen.getByText("Not used in attack round 12; round 13 not known.")).toBeVisible();
   expect(marks()).toHaveLength(0);
   expect(screen.queryByText(/Each mark is where/)).toBeNull();
 
@@ -353,19 +390,22 @@ it("keeps the last numbers in their own words, dimmed and labelled, while the ne
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
 
   await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Defense" }));
-  // The defense answer is on its way. The numbers on screen are still for both sides and must say so.
+  // The defense answer is on its way. The numbers on screen are still for attack and must say so.
   expect(within(panel()).getByRole("status")).toHaveTextContent(
-    "Loading the new counts. Until then, these are for both sides, the whole round.",
+    "Loading the new counts. Until then, these are for attack rounds, the whole round.",
   );
-  expect(screen.getByText(/^Cy used it in/)).toHaveTextContent("Cy used it in 2 of 2 rounds, between 0:05 and 0:40");
+  expect(screen.getByText(/^Cy used it in/)).toHaveTextContent("Cy used it in 2 of 2 attack rounds, between 0:05 and 0:40");
   expect(panel().querySelector(".utility-shown")).toHaveAttribute("data-stale", "true");
   expect(marks()[0].closest(".utility-marks")).toHaveAttribute("data-stale", "true");
+  const map = screen.getByRole("region", { name: "Utility map" });
+  expect(map).toHaveTextContent("Marks for attack rounds, the whole round.");
 
   answerDefense(Response.json(onDefense));
   expect(await screen.findByText(/Cy used it in 1 of 1 defense round,/)).toBeVisible();
   expect(within(panel()).queryByRole("status")).toBeNull();
   expect(panel().querySelector(".utility-shown")).not.toHaveAttribute("data-stale");
   expect(marks()[0].closest(".utility-marks")).not.toHaveAttribute("data-stale");
+  expect(map).toHaveTextContent("Marks for defense rounds, the whole round.");
 });
 
 it("says one round as one round", async () => {
@@ -383,9 +423,9 @@ it("lets go of a kept place that the next filter has no use at", async () => {
   await user.click(screen.getByRole("button", { name: /^Place unknown \(no position\): cast from here/ }));
   expect(marks()).toHaveLength(0);
 
-  // On attack Cy's smoke has a position every time, so there is no "Place unknown" row to keep.
-  await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Attack" }));
-  await screen.findByText(/Cy used it in 1 of 1 attack round,/);
+  // On defense Cy's smoke has a position every time, so there is no "Place unknown" row to keep.
+  await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Defense" }));
+  await screen.findByText(/Cy used it in 1 of 1 defense round,/);
   expect(screen.queryByRole("button", { name: /^Place unknown/ })).toBeNull();
   expect(marks()).toHaveLength(1);
   expect(screen.getByText(/Point at a place/)).toBeVisible();
@@ -415,7 +455,7 @@ it("says why there is no usual time when no use has one", async () => {
     overall: { ...row.overall, usual_time: null, uses_untimed: 3 },
   }))));
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
-  expect(screen.getByText(/^Cy used it in/)).toHaveTextContent(/^Cy used it in 2 of 2 rounds\.$/);
+  expect(screen.getByText(/^Cy used it in/)).toHaveTextContent(/^Cy used it in 2 of 2 attack rounds\.$/);
   expect(screen.getByText("3 uses have no time, because the round did not record when the barriers dropped.")).toBeVisible();
 });
 
@@ -589,7 +629,7 @@ it("counts every number of uses only over the rounds where it is known", async (
   expect(within(panel()).getByRole("button", { name: "Dark Cover, used in 1 of 1 known round, 1 round not known" }))
     .toHaveTextContent("1 of 1 known");
   expect(screen.getByText(/^Cy used it in/)).toHaveTextContent(
-    "Cy used it in 1 of 1 known round (round 13 not known), at 0:05 (1 of 1 timed use).",
+    "Cy used it in 1 of 1 known attack round (round 13 not known), at 0:05 (1 of 1 timed use).",
   );
   const [aSite] = within(screen.getByRole("list", { name: "Where" })).getAllByRole("button");
   expect(aSite).toHaveTextContent("A Site1 of 1 known");
@@ -795,12 +835,27 @@ it("shows Toxic Screen direction from the supplement only at casts with recorded
   answer.abilities = answer.abilities.filter(row => row.ability_id === "dark-cover").map(row => ({
     ...row, agent: "Viper", ability_id: "toxic-screen",
     uses: row.uses.map((use, i) => ({
-      ...use, ability_id: "toxic-screen", agent: "Viper", cast_direction: i === 0 ? { x: 0, y: 1 } : null,
+      ...use, ability_id: "toxic-screen", agent: "Viper", screen_deploy: i === 0,
+      cast_direction: i === 0 ? { x: 0, y: 1 } : null,
       position_source: i === 0 ? "supplement" : use.position_source,
     })),
   }));
   await openUtilityTab(() => Response.json(answer));
-  expect(await screen.findByRole("img", { name: "Toxic Screen cast direction, estimated" })).toBeVisible();
-  expect(screen.getByText(/Wall length is unknown/)).toBeVisible();
+  expect(await screen.findByRole("img", { name: "Toxic Screen cast direction and longest possible reach, estimated" })).toBeVisible();
+  expect(screen.getByText(/where the wall ended is not in the data/)).toBeVisible();
   expect(marks()).toHaveLength(2);
+});
+
+it("keeps the mark for a switch-on with recorded aim but draws no new wall", async () => {
+  const answer = stats();
+  for (const player of answer.players) if (player.player_id === "cy") player.agent = "Viper";
+  answer.abilities = answer.abilities.filter(row => row.ability_id === "dark-cover").map(row => ({
+    ...row, agent: "Viper", ability_id: "toxic-screen",
+    uses: [{ ...smokes[0], ability_id: "toxic-screen", agent: "Viper", screen_deploy: false,
+      cast_direction: { x: 0, y: 1 }, position_source: "supplement" }],
+  }));
+  await openUtilityTab(() => Response.json(answer));
+  expect(await screen.findByRole("button", { name: /Toxic Screen, round 12/ })).toBeVisible();
+  expect(screen.queryByRole("img", { name: /Toxic Screen cast direction/ })).toBeNull();
+  expect(screen.queryByText(/Green arrows/)).toBeNull();
 });

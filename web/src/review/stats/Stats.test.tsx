@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -97,9 +97,10 @@ interface Options {
   statsResponse?: () => Response | Promise<Response>;
   timeline?: components["schemas"]["Timeline"];
   savedTeam?: string;
+  economyResponse?: () => Response | Promise<Response>;
 }
 
-async function openStatsTab({ detail: shown = detail, stats = duels, statsResponse, timeline, savedTeam }: Options = {}) {
+async function openStatsTab({ detail: shown = detail, stats = duels, statsResponse, timeline, savedTeam, economyResponse }: Options = {}) {
   const user = userEvent.setup();
   const path = `/games/${encodeURIComponent(gameId)}`;
   const fetchApi = vi.fn(async (url: string) => {
@@ -110,7 +111,7 @@ async function openStatsTab({ detail: shown = detail, stats = duels, statsRespon
         : Response.json({ detail: "No saved work here yet." }, { status: 404 });
     }
     if (url === `/api${path}/stats/duels`) return (statsResponse ?? (() => Response.json(stats)))();
-    if (url === `/api${path}/stats/economy`) return Response.json(economy);
+    if (url === `/api${path}/stats/economy`) return (economyResponse ?? (() => Response.json(economy)))();
     // Stats shows the map with the coach's drawings, as the Replay does. This game has none saved.
     if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url.startsWith(`/api${path}/rounds/`)) {
@@ -135,20 +136,61 @@ const cellTexts = (row: HTMLElement) => within(row).getAllByRole("button").map((
 it("shows each pair as fights won - lost from the coach's player, with what it was counted over", async () => {
   await openStatsTab();
   const grid = await screen.findByRole("table", { name: /North down the side, South across the top/ });
-  const rows = within(grid).getAllByRole("row");
-  expect(within(rows[0]).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["CyOmen", "Unknown playerRaze"]);
-  expect(within(rows[1]).getByRole("rowheader")).toHaveTextContent("AnaJett");
-  expect(cellTexts(rows[1])).toEqual(["2 - 1", "No fights of 1 round"]);
-  expect(cellTexts(rows[2])).toEqual(["No data no shared round counted", "0 - 1 of 1 round"]);
+  // The first row names the two teams. The players of each follow.
+  const [, header, ...rows] = within(grid).getAllByRole("row");
+  expect(within(header).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["CyOmen", "Unknown playerRaze"]);
+  expect(within(rows[0]).getByRole("rowheader")).toHaveTextContent("AnaJett");
+  expect(cellTexts(rows[0])).toEqual(["2 - 1", "No fights of 1 round"]);
+  expect(cellTexts(rows[1])).toEqual(["No data no shared round counted", "0 - 1 of 1 round"]);
   expect(screen.getByText(/North down the side, South across the top/)).toBeVisible();
   // The board's heading and caption, with this game's teams and what the fights were counted over.
   expect(screen.getByRole("heading", { level: 3, name: "Duels" })).toBeVisible();
-  const caption = screen.getByText("North down, South across. Fights won - lost, over 2 rounds.");
+  const caption = screen.getByText("Fights won - lost, over 2 rounds.");
   expect(caption).toBeVisible();
   expect(caption).toHaveClass("duels-sub");
   expect(screen.getByRole("button", { name: /Ana against Cy: 2 won, 1 lost, counted over the 2 rounds they both played/ })).toBeVisible();
   expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
   expect(screen.getByText("1 kill in round 12 left out because a player's team could not be confirmed.")).toBeVisible();
+});
+
+it("names each team over its players, and rings every portrait in its team's colour", async () => {
+  const { user } = await openStatsTab();
+  const grid = await screen.findByRole("table");
+  // The coach's team over the names down the side, the opponent over the columns it spans.
+  const coach = within(grid).getByRole("columnheader", { name: "North" });
+  const opponent = within(grid).getByRole("columnheader", { name: "South" });
+  expect(coach).toHaveAttribute("scope", "col");
+  expect(coach).toHaveAttribute("data-team", "coach");
+  expect(opponent).toHaveAttribute("scope", "colgroup");
+  expect(opponent).toHaveAttribute("colspan", "2");
+  expect(opponent).toHaveAttribute("data-team", "opponent");
+  // Without an installed logo the heading keeps the team's initials, as the top bar does.
+  expect(coach.querySelector(".review-monogram")).toHaveTextContent("N");
+  expect(opponent.querySelector(".review-monogram")).toHaveTextContent("S");
+
+  const sides = (selector: string, header: HTMLElement) => [...header.querySelectorAll(selector)].map((el) => el.getAttribute("data-ring"));
+  for (const cell of within(grid).getAllByRole("rowheader")) expect(sides(".duels-player", cell.parentElement!)).toEqual(["coach"]);
+  const [, players] = within(grid).getAllByRole("row");
+  expect(sides(".duels-player", players)).toEqual(["opponent", "opponent"]);
+
+  // The open pair's faces are ringed too: the one who killed and the one who died each in their own team's colour.
+  await user.click(screen.getByRole("button", { name: /Ana against Cy/ }));
+  const open = screen.getByRole("region", { name: /Ana vs Cy/ });
+  const faces = within(open).getAllByRole("listitem").map((item) =>
+    [...item.querySelectorAll(".duels-face")].map((face) => [face.getAttribute("data-role"), face.getAttribute("data-ring")]));
+  expect(faces).toEqual([
+    [["killer", "coach"], ["victim", "opponent"]],
+    [["killer", "opponent"], ["victim", "coach"]],
+    [["killer", "coach"], ["victim", "opponent"]],
+  ]);
+});
+
+it("keeps the team colours when the saved team is the other one", async () => {
+  await openStatsTab({ savedTeam: "b" });
+  const grid = await screen.findByRole("table");
+  expect(within(grid).getByRole("columnheader", { name: "South" })).toHaveAttribute("data-team", "coach");
+  expect(within(grid).getByRole("columnheader", { name: "North" })).toHaveAttribute("data-team", "opponent");
+  expect(within(grid).getAllByRole("rowheader")[0].querySelector(".duels-player")).toHaveAttribute("data-ring", "coach");
 });
 
 it("highlights just the pair shown on the map and restores the selection after previewing", async () => {
@@ -158,7 +200,7 @@ it("highlights just the pair shown on the map and restores the selection after p
   await user.click(selected);
   await user.hover(preview);
   expect(within(grid).getAllByRole("button").filter(cell => cell.hasAttribute("data-active"))).toEqual([preview]);
-  expect(within(grid).getAllByRole("columnheader")[1]).toHaveAttribute("data-active");
+  expect(within(grid).getByRole("columnheader", { name: /Unknown player/ })).toHaveAttribute("data-active");
   expect(within(grid).getAllByRole("rowheader")[0]).toHaveAttribute("data-active");
   await user.unhover(preview);
   expect(selected).toHaveAttribute("data-active");
@@ -177,7 +219,7 @@ it("names an agent the feed gives only by its ID, and never shows the ID", async
     game_id: gameId, team_id: "b", players: [player("cy", "b", "Cy", omenId), player("dee", "b", null, unknownId)],
   }] } });
   const grid = await screen.findByRole("table", { name: /North down the side, South across the top/ });
-  const [header] = within(grid).getAllByRole("row");
+  const [, header] = within(grid).getAllByRole("row");
   expect(within(header).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(
     ["CyOmen", "Unknown playerAgent unknown"],
   );
@@ -199,12 +241,14 @@ it("names each cell starting with the text shown on it", async () => {
 it("puts the saved team down the side, and flips the rows and the wins", async () => {
   await openStatsTab({ savedTeam: "b" });
   const grid = await screen.findByRole("table", { name: /South down the side, North across the top/ });
-  const rows = within(grid).getAllByRole("row");
-  expect(within(rows[0]).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["AnaJett", "BenSage"]);
-  expect(within(rows[1]).getByRole("rowheader")).toHaveTextContent("CyOmen");
-  expect(cellTexts(rows[1])).toEqual(["1 - 2", "No data no shared round counted"]);
-  expect(cellTexts(rows[2])).toEqual(["No fights of 1 round", "1 - 0 of 1 round"]);
-  expect(screen.getByText(/South down the side, North across the top/)).toBeVisible();
+  const [teams, header, ...rows] = within(grid).getAllByRole("row");
+  expect(within(teams).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["SSouth", "NNorth"]);
+  expect(within(header).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["AnaJett", "BenSage"]);
+  expect(within(rows[0]).getByRole("rowheader")).toHaveTextContent("CyOmen");
+  expect(cellTexts(rows[0])).toEqual(["1 - 2", "No data no shared round counted"]);
+  expect(cellTexts(rows[1])).toEqual(["No fights of 1 round", "1 - 0 of 1 round"]);
+  // Said once, in the table's name, for screen readers. The team headings over the players show it to everyone else.
+  expect(screen.queryByText(/down, .* across/)).not.toBeInTheDocument();
 });
 
 it.each([
@@ -239,7 +283,7 @@ it("shows a player missing from the win counts as no data, not as zero", async (
     },
   });
   const grid = await screen.findByRole("table");
-  expect(cellTexts(within(grid).getAllByRole("row")[1])).toEqual(["No data", "No fights of 1 round"]);
+  expect(cellTexts(within(grid).getAllByRole("row")[2])).toEqual(["No data", "No fights of 1 round"]);
 });
 
 it("shows a pair's own counted-over under its count only when it differs from the game's", async () => {
@@ -248,7 +292,7 @@ it("shows a pair's own counted-over under its count only when it differs from th
   const scopeLines = within(grid).getAllByRole("button").map((cell) => cell.querySelector(".duels-of")?.textContent ?? null);
   // Ana and Cy were counted over both rounds, like the game: nothing repeated. The other pairs say how many.
   expect(scopeLines).toEqual([null, "of 1 round", "no shared round counted", "of 1 round"]);
-  expect(screen.getByText("North down, South across. Fights won - lost, over 2 rounds.")).toBeVisible();
+  expect(screen.getByText("Fights won - lost, over 2 rounds.")).toBeVisible();
   expect(screen.getByRole("button", { name: /^0 - 1, of 1 round, Ben against Unknown player: 0 won, 1 lost, counted over the 1 round they both played/ })).toBeVisible();
 });
 
@@ -383,7 +427,8 @@ it("says so when a player is listed on both teams, and leaves them out of the gr
     },
   });
   const grid = await screen.findByRole("table");
-  expect(within(grid).getAllByRole("row")).toHaveLength(2);
+  // The row of team headings, the opponents' row and Ben's row.
+  expect(within(grid).getAllByRole("row")).toHaveLength(3);
   expect(within(grid).queryByRole("rowheader", { name: /Ana/ })).not.toBeInTheDocument();
   expect(within(grid).getByRole("rowheader")).toHaveTextContent("BenSage");
   expect(screen.getByText("Ana is listed on both teams, so their fights are not shown.")).toBeVisible();
@@ -398,7 +443,7 @@ it("says which rounds the left-out kills come from, even when they are outside t
     },
   });
   await screen.findByRole("table");
-  expect(screen.getByText("North down, South across. Fights won - lost, over 1 round.")).toBeVisible();
+  expect(screen.getByText("Fights won - lost, over 1 round.")).toBeVisible();
   expect(screen.getByText("1 kill in round 13 left out because a player's team could not be confirmed.")).toBeVisible();
 });
 
@@ -451,7 +496,9 @@ it("scrolls the grid sideways inside its own box, so five opponents keep a reada
   expect(box).toContainElement(grid);
   // The width of each column is worked out in the stylesheet from this count.
   expect(grid.style.getPropertyValue("--duels-cols")).toBe("5");
-  expect(within(grid).getAllByRole("columnheader")).toHaveLength(5);
+  // Five opponents, each with a heading of their own, after the two team headings.
+  const players = within(grid).getAllByRole("columnheader").filter((cell) => !cell.classList.contains("duels-team-head"));
+  expect(players).toHaveLength(5);
   expect(within(grid).getAllByRole("rowheader")).toHaveLength(5);
 
   // The list of fights is not inside the scrolling box, so it keeps the full width of the pane.
@@ -522,7 +569,8 @@ it("explains a failed request", async () => {
 it("chooses a round on the round bar from the Economy chart, and follows the round bar", async () => {
   const { user, economyRequests } = await openStatsTab();
   await screen.findByRole("table");
-  expect(economyRequests()).toBe(0);
+  // The buys are read once when the game opens, for the round bar's glow and hover card (D-057).
+  expect(economyRequests()).toBe(1);
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });
   expect(economyRequests()).toBe(1);
@@ -605,7 +653,7 @@ const kill = (round: number, seconds: number, killer: string, victim: string) =>
 it("shows the fights of the cell pointed at on the Stats map, and not the Replay's players", async () => {
   const { user } = await openStatsTab({
     timeline: {
-      game_id: gameId, round_number: 12, missing: {}, alive: [], events: [],
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [], events: [],
       players: [placed("ana", "a", "Ana", "Jett", 100), placed("cy", "b", "Cy", "Omen", 900)],
     },
   });
@@ -633,7 +681,7 @@ it("shows the fights of the cell pointed at on the Stats map, and not the Replay
 it("shows every kill of the chosen round on the Economy map, and says which kills have no place", async () => {
   const { user } = await openStatsTab({
     timeline: {
-      game_id: gameId, round_number: 12, missing: {}, alive: [],
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [],
       players: [placed("ana", "a", "Ana", "Jett", 100), placed("cy", "b", "Cy", "Omen", 900)],
       roster: [player("ana", "a", "Ana", "Jett"), player("cy", "b", "Cy", "Omen"), player("dee", "b", "Dee", "Raze")],
       events: [kill(12, 4, "ana", "cy"), kill(12, 20, "ana", "dee")],
@@ -651,7 +699,7 @@ it("shows every kill of the chosen round on the Economy map, and says which kill
 
 it("says when no kill was recorded in the chosen round, without a key for kills it cannot show", async () => {
   const { user } = await openStatsTab({
-    timeline: { game_id: gameId, round_number: 12, missing: {}, alive: [], events: [], players: [placed("ana", "a", "Ana", "Jett", 100)] },
+    timeline: { game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [], events: [], players: [placed("ana", "a", "Ana", "Jett", 100)] },
   });
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   const map = within(screen.getByRole("region", { name: "Stats map" }));
@@ -662,7 +710,7 @@ it("says when no kill was recorded in the chosen round, without a key for kills 
 it("says the kills are unavailable, not that none were recorded, when a round has no event list", async () => {
   const { user } = await openStatsTab({
     timeline: {
-      game_id: gameId, round_number: 12, missing: {}, alive: [], events: null, players: [placed("ana", "a", "Ana", "Jett", 100)],
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [], events: null, players: [placed("ana", "a", "Ana", "Jett", 100)],
     },
   });
   await user.click(screen.getByRole("tab", { name: "Economy" }));
@@ -675,7 +723,7 @@ it("says the kills are unavailable, not that none were recorded, when a round ha
 it("combines the time tags of Economy kills that share a midpoint, so each stays readable", async () => {
   const { user } = await openStatsTab({
     timeline: {
-      game_id: gameId, round_number: 12, missing: {}, alive: [],
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [],
       players: [placed("ana", "a", "Ana", "Jett", 100), placed("cy", "b", "Cy", "Omen", 900)],
       roster: [player("ana", "a", "Ana", "Jett"), player("cy", "b", "Cy", "Omen")],
       events: [kill(12, 4, "ana", "cy"), kill(12, 20, "cy", "ana")],
@@ -687,30 +735,117 @@ it("combines the time tags of Economy kills that share a midpoint, so each stays
   expect(map.getAllByRole("img")).toHaveLength(2);
 });
 
-it("omits the round result from the Economy tooltip and restores it on Replay", async () => {
-  // Give the invented rounds a known ending so the Replay tooltip can show it.
-  const { user } = await openStatsTab({
+it("shows both teams' buys over a hovered round, coach's team first, and never the round's result", async () => {
+  // Give the invented rounds a known ending, so a result in the card would show.
+  const { user, economyRequests } = await openStatsTab({
     detail: { ...detail, rounds: detail.rounds?.map(round => ({ ...round, end_reason: "explosion" })) ?? null },
   });
+  const card = () => document.querySelector<HTMLElement>(".round-buy-card");
+  const chip = (number: number) => screen.getByRole("radio", { name: `Round ${number}, North` });
+  // Each chip glows in the coach's team's kind: North's full buy in round 12. A pistol round has no glow.
+  await waitFor(() => expect(chip(12).parentElement).toHaveAttribute("data-buy", "full"));
+  expect(chip(13).parentElement).not.toHaveAttribute("data-buy");
+  expect(chip(12)).toHaveAccessibleDescription("spike exploded. North full buy, South eco");
 
+  await user.hover(chip(12).parentElement!);
+  expect(card()).toHaveTextContent(/^Round 12/);
+  const teams = [...card()!.querySelectorAll(".round-buy-team-block")];
+  expect(teams.map((team) => team.getAttribute("data-team"))).toEqual(["coach", "opponent"]);
+  expect(teams[0]).toHaveTextContent("NorthAttackFull buy21,000");
+  expect(teams[1]).toHaveTextContent("SouthDefenseEco9,000");
+  expect(teams[0].querySelector(".round-buy-kind")).toHaveAttribute("data-buy", "full");
+  expect(card()).toHaveTextContent("The round's glow is North's buy.");
+  expect(card()).not.toHaveTextContent(/won|exploded/);
+  await user.hover(chip(13).parentElement!);
+  expect(card()).toHaveTextContent(/^Round 13/);
+  expect(card()!.querySelector(".round-buy-team-block")).toHaveTextContent("Pistol round");
+  await user.unhover(chip(13).parentElement!);
+  await waitFor(() => expect(card()).toBeNull());
+  // From the keyboard too. Hovering any number of rounds asks the service nothing more.
+  act(() => chip(12).focus());
+  expect(card()).toHaveTextContent(/^Round 12/);
+  expect(economyRequests()).toBe(1);
+});
+
+it("keeps the focused buy card and its return chip when the pointer crosses another round", async () => {
+  const { user } = await openStatsTab();
+  const chip = screen.getByRole("radio", { name: "Round 12, North" });
+  const other = screen.getByRole("radio", { name: "Round 13, North" });
+  act(() => chip.focus());
+  await user.keyboard("{Enter}");
+  const card = screen.getByRole("region", { name: "Round 12 player loadouts" });
+  await waitFor(() => expect(card).toHaveFocus());
+  await user.hover(other.parentElement!);
+  expect(card).toHaveFocus();
+  expect(chip).toHaveAttribute("aria-details", card.id);
+  await user.keyboard("{Escape}");
+  expect(chip).toHaveFocus();
+  expect(document.querySelector(".round-buy-card")).toBeNull();
+});
+
+it("does not open a buy card when swiping the round bar", async () => {
+  await openStatsTab();
+  const chip = screen.getByRole("radio", { name: "Round 12, North" }).parentElement!;
+  fireEvent.pointerEnter(chip, { pointerType: "touch" });
+  fireEvent.pointerDown(chip, { pointerType: "touch", clientX: 180 });
+  expect(document.querySelector(".round-buy-card")).toBeNull();
+  fireEvent.pointerMove(chip, { pointerType: "touch", clientX: 145 });
+  fireEvent.pointerCancel(chip, { pointerType: "touch" });
+  fireEvent.pointerLeave(chip, { pointerType: "touch" });
+  expect(document.querySelector(".round-buy-card")).toBeNull();
+});
+
+it("keeps a tapped round's buy card until the next tap elsewhere", async () => {
+  await openStatsTab();
+  const chip = () => screen.getByRole("radio", { name: "Round 12, North" }).parentElement!;
+  const card = () => document.querySelector(".round-buy-card");
+  fireEvent.pointerEnter(chip(), { pointerType: "touch" });
+  fireEvent.pointerDown(chip(), { pointerType: "touch" });
+  fireEvent.pointerUp(chip(), { pointerType: "touch" });
+  fireEvent.pointerLeave(chip(), { pointerType: "touch" });
+  fireEvent.click(chip().querySelector("input")!, { detail: 1 });
+  expect(card()).toHaveTextContent(/^Round 12/);
+  fireEvent.pointerDown(document.body, { pointerType: "touch" });
+  expect(card()).toBeNull();
+});
+
+it("says in the card when the buys could not be loaded, and never guesses a glow", async () => {
+  const { user } = await openStatsTab({
+    economyResponse: () => Response.json({ detail: "The buys could not be read." }, { status: 503 }),
+  });
+  const chip = screen.getByRole("radio", { name: "Round 12, North" });
+  await user.hover(chip.parentElement!);
+  await waitFor(() => expect(document.querySelector(".round-buy-card")).toHaveTextContent("The buys could not be loaded. The buys could not be read."));
+  expect(chip.parentElement).not.toHaveAttribute("data-buy");
+});
+
+it("retries once if Economy opened while the round bar's request was pending", async () => {
+  let fail!: () => void;
+  const pending = new Promise<Response>(resolve => {
+    fail = () => resolve(Response.json({ detail: "The buys could not be read." }, { status: 503 }));
+  });
+  const respond = vi.fn().mockReturnValueOnce(pending).mockImplementation(() => Response.json(economy));
+  const { user, economyRequests } = await openStatsTab({ economyResponse: respond });
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  const roundChoice = () => screen.getByRole("radio", { name: "Round 12, North" }).parentElement!;
-  const tip = () => document.querySelector(".review-round-tip");
-  await user.hover(roundChoice());
-  expect(tip()).toHaveTextContent(/^Round 12: North$/);
-  await user.unhover(roundChoice());
-
-  await user.click(screen.getByRole("tab", { name: "Replay" }));
-  await user.hover(roundChoice());
-  expect(tip()).toHaveTextContent("Round 12: North won, spike exploded");
+  expect(economyRequests()).toBe(1);
+  await act(async () => fail());
+  expect(await screen.findByRole("region", { name: "North bought, round 12" })).toBeVisible();
+  expect(economyRequests()).toBe(2);
+  await user.click(screen.getByRole("tab", { name: "Duels" }));
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  expect(economyRequests()).toBe(2);
 });
 
 it("explains a failed Economy request", async () => {
-  const { user } = await openStatsTab();
+  const { user, economyRequests } = await openStatsTab({
+    economyResponse: () => Response.json({ detail: "The buys could not be read." }, { status: 503 }),
+  });
   await screen.findByRole("table");
-  vi.mocked(fetch).mockImplementation(async () => Response.json({ detail: "The buys could not be read." }, { status: 503 }));
+  await waitFor(() => expect(economyRequests()).toBe(1));
+  // Opening the Economy view after the failure asks once more, not in a loop.
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the economy. The buys could not be read.");
+  expect(economyRequests()).toBe(2);
 });
 
 /** The centre of each face of a kill on the map, the killer's first, in the map's board units. */
@@ -727,7 +862,7 @@ it("draws a kill where both players were at or before it, never from a place rec
   });
   const { user } = await openStatsTab({
     timeline: {
-      game_id: gameId, round_number: 12, missing: {}, alive: [],
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [],
       players: [
         // Ana is next recorded 4 seconds after the kill, far away: the Replay glides her there, the kill does not.
         sample("ana", "a", "Ana", "Jett", 0, -2000), sample("cy", "b", "Cy", "Omen", 0, 2000),
@@ -753,7 +888,7 @@ it("draws a kill where both players were at or before it, never from a place rec
 it("joins round tags that would cover each other on screen, and keeps tags apart that do not", async () => {
   const { user } = await openStatsTab({
     timeline: {
-      game_id: gameId, round_number: 12, missing: {}, alive: [],
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [],
       // Ana's and Ben's kills cross the map a few pixels apart; Ben's second is far from both.
       players: [
         placed("ana", "a", "Ana", "Jett", -2000), placed("cy", "b", "Cy", "Omen", 2000),

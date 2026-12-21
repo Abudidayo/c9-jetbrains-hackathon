@@ -1,0 +1,12 @@
+/* Killjoy's Turret (D-050): a kept tag where she stood, and a short cone for the way it faces, in her team's colour. */
+.turret-mark { color: var(--team-colour, var(--color-ink)); }
+.turret-cone {
+  fill: currentColor;
+  fill-opacity: .26;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+/* Her recorded aim is solid. A facing read from the walls around her is dashed and fainter. */
+.turret-mark[data-facing="estimated"] .turret-cone { fill-opacity: .12; stroke-dasharray: 7 5; }

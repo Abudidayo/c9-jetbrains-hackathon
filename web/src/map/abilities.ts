@@ -1,5 +1,4 @@
 import type { components } from "../api/schema";
-import { timestampMicros } from "../api/timestamps";
 import { getAgentByName } from "./catalog";
 import snapshot from "./data/map-metadata.json";
 import { installedCatalog } from "./installedAssets";
@@ -51,11 +50,30 @@ export function agentAbilities(agent: string | null): readonly CatalogAbility[] 
   return found ? abilitiesOf(found.id) : [];
 }
 
+/**
+ * Match data IDs that name an ability differently from the catalog, by agent, with the name to show. Astra's E is one
+ * ID for both Nebula and Dissipate, so it reads as both. Her stars have no catalog entry: the match data counts them as
+ * an ability whose charges are the stars she has left to place. She places them from Astral Form, so they take its
+ * icon.
+ */
+const feedNames: Record<string, Record<string, { catalog: string; name: string }>> = {
+  astra: {
+    nebuladissipate: { catalog: "nebula", name: "Nebula / Dissipate" },
+    stars: { catalog: "astralform", name: "Stars" },
+  },
+};
+
 function catalogAbility(agent: string | null, abilityId: string) {
   const found = getAgentByName(agent);
-  const ability = found && abilitiesOf(found.id).find((item) => key(item.name) === key(abilityId));
-  return found && ability ? { agentId: found.id, ability } : undefined;
+  if (!found) return undefined;
+  const alias = feedNames[key(found.name)]?.[key(abilityId)];
+  const wanted = alias?.catalog ?? key(abilityId);
+  const ability = abilitiesOf(found.id).find((item) => key(item.name) === wanted);
+  return ability ? { agentId: found.id, ability: alias ? { ...ability, name: alias.name } : ability } : undefined;
 }
+
+/** True for Astra's stars, which the match data counts as an ability of their own. */
+export const isStars = (id: string) => key(id) === "stars";
 
 /** "slow-orb" as "Slow orb". An ID that is only a code reads as an unnamed ability. */
 function readable(abilityId: string) {
@@ -85,9 +103,9 @@ export function abilityKeyOrder(info: AbilityInfo) {
 export function abilitiesWithoutRecord(agent: string | null, recordedIds: readonly string[]): string[] {
   const found = getAgentByName(agent);
   if (!found || recordedIds.some((id) => !catalogAbility(agent, id))) return [];
-  const recorded = new Set(recordedIds.map(key));
+  const recorded = new Set(recordedIds.map((id) => catalogAbility(agent, id)!.ability.slot));
   return abilitiesOf(found.id)
-    .filter((ability) => keyOrder.includes(ability.slot) && !recorded.has(key(ability.name)))
+    .filter((ability) => keyOrder.includes(ability.slot) && !recorded.has(ability.slot))
     .sort((a, b) => keyOrder.indexOf(a.slot) - keyOrder.indexOf(b.slot))
     .map((ability) => ability.name);
 }
@@ -95,12 +113,20 @@ export function abilitiesWithoutRecord(agent: string | null, recordedIds: readon
 export const isToxicScreen = (id: string) => key(id) === "toxicscreen";
 
 /**
+ * How far a Toxic Screen can reach at most, along the ground from where Viper stood, in game units (centimetres): 60
+ * metres, 30 emitters 2 metres apart (VALORANT Fandom wiki, Toxic Screen stats; the 30 emitters are counted in game, and
+ * no patch has changed the length). It burns through walls, so nothing on the map shortens it. A screen can be sent
+ * shorter, so this is the most it could reach, never where the wall ended.
+ */
+export const TOXIC_SCREEN_MAX_REACH = 6000;
+
+/**
  * Utility a player places from afar, from a map view or Astra's Astral Form, instead of throwing it from where they
  * stand. The feed records only where the player stood, which says nothing of where it acted: Astra's stars sit
  * anywhere on the map and are turned into a smoke, a pulse or a pull later, often from across the map.
  */
 const placedFromAfar = new Set([
-  "astralform", "gravitywell", "novapulse", "nebula", "dissipate", "cosmicdivide", // Astra
+  "stars", "astralform", "gravitywell", "novapulse", "nebuladissipate", "nebula", "dissipate", "cosmicdivide", // Astra
   "skysmoke", "orbitalstrike", // Brimstone
   "darkcover", "fromtheshadows", // Omen
   "ruse", // Clove
@@ -132,31 +158,10 @@ export const isPlacedAway = (id: string) => placedFromAfar.has(key(id)) || place
  * stays is placed or lands somewhere the feed does not record, so a mark at the caster for the round would read as the
  * utility being there.
  *
- * The feed records sending the screen out and switching it on again alike, as a use of the ability, and a switch-on is
- * recorded wherever she is then. She has one screen a round, so her first recorded use in the round sends it out,
- * unless her inventory before that use already showed it spent: then the use that sent it out was not recorded. Only
- * that use, with its own recorded position and time, gives a mark; a later switch-on is never taken for it.
+ * Replay and Utility use the service's decision because only the original frame order tells us whether
+ * a zero charge at the cast time came from an earlier update or the cast itself.
  */
 export function screenDeploys(timeline: Timeline): ReadonlySet<Cast> {
-  const deploys = new Set<Cast>();
-  const handled = new Set<string>();
-  const uses = (timeline.events ?? []).filter((event): event is Cast => event.kind === "cast"
-    && isToxicScreen(event.ability_id)).sort((a, b) => timestampMicros(a.at) - timestampMicros(b.at));
-  for (const use of uses) {
-    if (handled.has(use.player_id)) continue;
-    handled.add(use.player_id);
-    if (use.cast_position && use.time_recorded && !spentBefore(timeline, use)) deploys.add(use);
-  }
-  return deploys;
-}
-
-/** The player's last recorded inventory before the use showed no Toxic Screen left. */
-function spentBefore(timeline: Timeline, cast: Cast) {
-  const time = timestampMicros(cast.at);
-  let charges: number | null | undefined;
-  for (const sample of timeline.players ?? []) {
-    if (sample.player_id !== cast.player_id || timestampMicros(sample.at) >= time) continue;
-    charges = sample.abilities?.find(ability => isToxicScreen(ability.id))?.charges;
-  }
-  return charges === 0;
+  return new Set((timeline.events ?? []).filter((event): event is Cast => event.kind === "cast"
+    && event.screen_deploy && isToxicScreen(event.ability_id) && event.time_recorded && Boolean(event.cast_position)));
 }

@@ -13,6 +13,7 @@ import type { MapLayer } from "../map";
 import { AppearanceContext, useStoredAppearance } from "../map/appearance";
 import type { Appearance } from "../map/appearance";
 import { MAP_SIZE } from "../map/projection";
+import { useMapFloor } from "../map/useMapFloor";
 import { AppearanceMenu } from "./AppearanceMenu";
 import { AskPanel } from "./ask/AskPanel";
 import { AskPencil } from "./ask/AskPencil";
@@ -22,6 +23,7 @@ import { HighlightComposer } from "./ask/HighlightComposer";
 import { suggestionsFor } from "./ask/suggestions";
 import { useQuestions } from "./ask/useQuestions";
 import { CoachDrawings } from "./draw/CoachDrawings";
+import { EraseArea } from "./draw/EraseArea";
 import { DrawingTools } from "./draw/DrawingTools";
 import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
 import { EvaluationPage } from "./evaluation/EvaluationPage";
@@ -184,6 +186,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const playback = useRoundPlayback(detail.game.id, detail.rounds);
   const { round, index, seconds, duration, request, start, pause } = playback;
   const drawingSurface = useRef<SVGRectElement>(null);
+  const eraseArea = useRef<HTMLDivElement>(null);
   const returnToMap = useCallback(() => drawingSurface.current?.focus(), []);
   // What the coach highlighted with little homie's pencil: the one in the question box, or else the one the next
   // question is about. An area of the map stays marked on the map, as on the board.
@@ -191,12 +194,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const marked = highlightStep.step === "asking" ? highlightStep.picked : highlight;
   const markedRegion = marked && isMapView(marked.view) ? marked.view.region : null;
+  const floor = useMapFloor(detail.game.map);
   const drawingLayer = useCallback<MapLayer>(view => (
     <>
-      <StableCoachDrawings view={view} editor={editor} surface={drawingSurface} />
+      <StableCoachDrawings view={view} editor={editor} floor={floor} surface={drawingSurface} eraseArea={eraseArea} />
       {markedRegion && <HighlightBox region={markedRegion} view={view} />}
     </>
-  ), [editor, markedRegion]);
+  ), [editor, markedRegion, floor]);
   const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
   const [snapshot, setSnapshot] = useState<SnapshotStep>({ step: "idle" });
   // The camera's step as last drawn, so a note that is saving is never closed.
@@ -396,7 +400,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     } else return null;
     const square = mapSquare(mapArea.current);
     const unit = square ? MAP_SIZE / square.size : 1;
-    return { mapName: detail.game.map, viewFrom, unit, drawings: editor.drawings, shows };
+    return { mapName: detail.game.map, viewFrom, unit, floor, drawings: editor.drawings, shows };
   }
 
   function reviewNow() {
@@ -627,6 +631,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             </ReplayMap>
           )}
           {appearanceMenu}
+          <EraseArea editor={editor} area={eraseArea} />
           <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}>
             {cameraButton}
             {pencilButton}
@@ -655,7 +660,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       </SnapshotContext.Provider>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
       <RoundBar detail={detail} colours={colours} playback={playback} selectRoundNumber={selectRound} tab={tab}
-        showResult={showWinner} pick={picking ? heat : undefined} />
+        showResult={showWinner} pick={picking ? heat : undefined} economy={stats.economy} />
       </div>
       {covered && (
         <EvaluationPage editor={evaluation} matchTitle={publicMatch.title} match={publicMatch}
@@ -708,7 +713,9 @@ function ReviewWithDrawings({ detail, team }: ReviewProps) {
   const [tab, setTab] = useState<ReviewTab>("Replay");
   // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
   const stats = useStatsState(detail.game.id, tab === "Stats");
-  const utility = useUtilityState(detail.game.id, tab === "Utility");
+  // The opponent first, the team a coach scouts: the Utility tab opens on the side that team played first.
+  const utilityTeam = detail.game.teams.find((item) => item.id !== team.blueTeamId) ?? detail.game.teams[0];
+  const utility = useUtilityState(detail.game.id, tab === "Utility", detail.rounds, utilityTeam?.id);
   // The same for the Heatmap: its filters and the pictures already counted stay for the visit.
   const heat = useHeatmapState(detail.game.id, detail.rounds, team.blueTeamId, tab === "Heatmap");
   const [appearance, setAppearance] = useStoredAppearance();

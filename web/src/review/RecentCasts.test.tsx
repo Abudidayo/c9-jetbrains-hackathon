@@ -13,11 +13,11 @@ const at = "2030-01-01T12:00:00Z";
 const start = timestampMicros(at);
 const cast: components["schemas"]["Cast"] = {
   at, kind: "cast", time_recorded: true, player_id: "a", ability_id: "toxic-screen",
-  charges_left: 0, cast_position: { x: 1200, y: -4200 }, cast_direction: { x: 0, y: 1 },
+  screen_deploy: true, charges_left: 0, cast_position: { x: 1200, y: -4200 }, cast_direction: { x: 0, y: 1 },
   position_source: "supplement", missing: {},
 };
 const timeline: Timeline = {
-  game_id: "practice", round_number: 1, missing: {}, alive: [], events: [cast],
+  game_id: "practice", round_number: 1, missing: {}, alive: [], star_uses: [], events: [cast],
   players: [{ at, previous_event_at: null, player_id: "a", agent: "Viper", name: "Ivory", team_id: "blue",
     position: { x: 40, y: 80 }, alive: true, abilities: null, weapon: null, missing: {} }],
 };
@@ -75,7 +75,7 @@ it("stacks simultaneous labels and never projects a smoke landing from aim", () 
 });
 
 it("keeps the first origin of a Toxic Screen switched on again elsewhere, through seeking and round changes", () => {
-  const again = { ...cast, at: "2030-01-01T12:00:10Z", cast_position: { x: 500, y: 800 } };
+  const again = { ...cast, screen_deploy: false, at: "2030-01-01T12:00:10Z", cast_position: { x: 500, y: 800 } };
   const events = [again, cast];
   const { container, rerender } = render(markers(80, events));
   expect(container.querySelectorAll(".cast-chip[data-compact]")).toHaveLength(1);
@@ -83,6 +83,10 @@ it("keeps the first origin of a Toxic Screen switched on again elsewhere, throug
   const origin = mapProjection(map, "attacker").project(cast.cast_position!);
   expect(screen.getByRole("img", { name: "Ivory used Toxic Screen here" }).querySelector("circle"))
     .toHaveAttribute("cx", String(origin.x));
+  rerender(markers(11, events));
+  expect(container.querySelectorAll(".cast-direction")).toHaveLength(1);
+  expect(screen.getByRole("img", { name: /Toxic Screen cast direction and longest possible reach, estimated/ })
+    .parentElement).not.toHaveAttribute("role", "img");
   rerender(markers(1, events));
   expect(screen.getByText("Toxic Screen")).toBeVisible();
   rerender(markers(-1, events));
@@ -94,8 +98,9 @@ it("keeps the first origin of a Toxic Screen switched on again elsewhere, throug
 it("never takes a Toxic Screen switched on elsewhere for where the wall starts", () => {
   // Invented: Viper sends the screen out at 0:00 with no recorded position, then switches it on at 0:10 elsewhere.
   const deploy = { ...cast, cast_position: null };
-  const again = { ...cast, at: "2030-01-01T12:00:10Z", cast_position: { x: 500, y: 800 } };
+  const again = { ...cast, screen_deploy: false, at: "2030-01-01T12:00:10Z", cast_position: { x: 500, y: 800 } };
   const { container, rerender } = render(markers(11, [deploy, again]));
+  expect(container.querySelector(".cast-direction")).toBeNull();
   // The switch-on shows briefly where she stood then, as any use does.
   expect(screen.getByText("Toxic Screen")).toBeVisible();
   rerender(markers(80, [deploy, again]));

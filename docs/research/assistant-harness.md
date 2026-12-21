@@ -3,7 +3,7 @@
 Status: **design, revised on 2026-12-10 in C9-79 and again on 2026-12-11 with Jessica's answers to the five
 points asked in C9-79. Abdullah agreed it on 2026-12-14 (`docs/DECISIONS.md` D-038).** First written 2026-12-04. The
 ask panel shows a stand-in answer (C9-52). The service has the tools, the checker (C9-39) and the answer flow for the
-open game (C9-46, D-054), and the flow runs on the local model (D-056). It isn't connected to the panel yet.
+open game (C9-46, D-054), and the flow runs on the local model (D-058). It isn't connected to the panel yet.
 The prototype board "How the assistant works" shows the same design, with the boards "Ask little homie" and "Little
 homie sprite". The boards, this document and the sub-issues of the big issue
 "Little homie agent harness" (C9-71) must say the same thing: if one changes, update the others.
@@ -371,7 +371,7 @@ Limits: only during the Hackathon Period, and no training or fine-tuning of a mo
 kept afterwards (section 3(d)). Source:
 https://github.com/cloud9esports/stl-hackathon-2026-grid-starter/blob/af2355877299e99b27e247951415e6fb5a40fc82/LICENSE.md#L46
 
-**The model (D-056, proposed 2026-12-21):** gpt-oss-20b, an open model with tool calling, run by llama.cpp's own
+**The model (D-058, proposed 2026-12-21):** gpt-oss-20b, an open model with tool calling, run by llama.cpp's own
 server. The service starts it at the first question and stops it after 5 minutes without one, or when the service
 stops. It listens only on 127.0.0.1, works offline and needs a new key at each start. It speaks the same kind of API as
 hosted providers, so the harness code does not change between local and hosted. Setup is in `service/README.md`.

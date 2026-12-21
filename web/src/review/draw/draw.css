@@ -88,6 +88,9 @@
 .draw-surface[data-active="true"] { pointer-events: all; touch-action: none; cursor: crosshair; }
 .draw-surface[data-active="true"][data-tool="Erase"] { cursor: cell; }
 .coach-drawings[data-move="true"] [data-drawing] { cursor: grab; touch-action: none; }
+.draw-aim { cursor: grab; touch-action: none; }
+.draw-aim:focus { outline: none; }
+.draw-aim:focus-visible circle:nth-child(2) { stroke: var(--color-ink); stroke-width: 3; }
 .draw-map-label {
   display: flex;
   flex-direction: column;
@@ -114,3 +117,50 @@
 
 .draw-surface:focus { outline: none; }
 .draw-surface:focus-visible { outline: 1px dashed var(--color-muted); outline-offset: -3px; }
+
+/* The erase area: in the map's bottom-left corner while a drawing is carried. It takes no pointer of its own, as the
+   drawing layer has the pointer captured and checks where it is. */
+.draw-erase {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1.5px dashed var(--color-border-hover);
+  border-radius: 8px;
+  background: var(--color-control);
+  color: var(--color-muted);
+  font-size: 13.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .12s ease-out, visibility 0s .12s, color .12s, border-color .12s, background-color .12s;
+}
+.draw-erase svg { width: 20px; height: 20px; flex: none; }
+/* The dock can be dragged into this corner. Hide it only while carrying a drawing. */
+.draw-erase[data-shown="true"] ~ .ask-dock { visibility: hidden; }
+.draw-erase[data-shown="true"] { opacity: 1; visibility: visible; transition-delay: 0s; }
+.draw-erase[data-over="true"] {
+  border-style: solid;
+  border-color: var(--color-team-opponent);
+  background: color-mix(in srgb, var(--color-team-opponent) 22%, var(--color-canvas));
+  color: var(--color-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .draw-erase { transition: none; }
+}
+/* Read out, not seen. */
+.draw-erased {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

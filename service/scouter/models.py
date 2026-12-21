@@ -85,6 +85,11 @@ class RoundClock(BaseModel):
 
     round_seconds: int = Field(description="The round time after the barriers drop, a rule of the game.")
     spike_seconds: int = Field(description="The spike's time from the plant to the detonation, a rule of the game.")
+    barriers_drop: float | None = Field(
+        default=None,
+        description="When the barriers dropped, the end of the buy phase, in seconds from the start of the round. Null "
+        "when the drop was not recorded, or when the round's times were borrowed or moved.",
+    )
     stretches: list[ClockStretch]
 
 
@@ -127,8 +132,7 @@ class PlayerLoadout(Observation):
     player_id: str
     name: str | None
     agent: str | None
-    # The description is the reason given when a field is null. An empty list is recorded: no recognised gun, or no
-    # ability, which the app shows as none.
+    # A gun list is either complete and non-empty or unknown. An empty ability list is a recorded absence.
     guns: list[str] | None = Field(description="The player's inventory was not recorded.")
     # For the counts only: the guns the inventory names, also when `guns` is null because another entry can't be read.
     known_guns: list[str] = Field([], exclude=True)
@@ -136,6 +140,46 @@ class PlayerLoadout(Observation):
     abilities: list[Ability] | None = Field(description="The player's ability inventory was not recorded.")
     credits: int | None = Field(description="The player's remaining credits were not recorded.")
     loadout_value: int | None = Field(description="The player's loadout value was not recorded.")
+    ultimate_points: int | None = Field(description="The player's ultimate points were not recorded.")
+    ultimate_ready: bool | None = Field(description="The player's ultimate was not in the recorded abilities.")
+    # The feed has no field for the points an ultimate needs. They are the points the player held whenever the feed
+    # said the ultimate was ready, at barrier drop in the same game (D-057), so `economy` fills them in for the game.
+    ultimate_points_needed: int | None = Field(
+        description="No ready ultimate with a recorded point total was seen at barrier drop in this game.",
+    )
+    _guns_unknown: str | None = PrivateAttr(default=None)
+    _ultimate_conflict: bool = PrivateAttr(default=False)
+
+    def with_ultimate_requirement(self, needed: dict[tuple[str, str | None], int | None]):
+        key = (self.player_id, self.agent)
+        loadout = self.model_copy(update={"ultimate_points_needed": needed.get(key)})
+        loadout._ultimate_conflict = key in needed and needed[key] is None
+        return loadout
+
+    @computed_field
+    @property
+    def missing(self) -> dict[str, str]:
+        missing = super().missing
+        if self._ultimate_conflict:
+            missing["ultimate_points_needed"] = "The ultimate point readings at barrier drop disagree in this game."
+        if self.guns is None and self._guns_unknown is not None:
+            missing["guns"] = self._guns_unknown
+        return missing
+
+    @property
+    def gun_gap(self) -> str | None:
+        """The reason for excluding a gun from a count, as a clause in the answer."""
+        if self.guns is not None:
+            return None
+        if self._guns_unknown is None:
+            return "a player's gun inventory was not recorded"
+        return self._guns_unknown.removesuffix(".").lower()
+
+    def with_guns_unknown(self, reason: str):
+        """The loadout with no gun and the reason its inventory, though recorded, doesn't say which gun."""
+        loadout = self.model_copy(update={"guns": None})
+        loadout._guns_unknown = reason
+        return loadout
 
 
 class TeamBuy(RoundTeam):
@@ -225,6 +269,10 @@ class PlayerSample(Observation):
     alive: bool | None
     weapon: str | None = Field(description="No gun was recorded for this player.")
     abilities: list[Ability] | None = Field(description="The player's ability inventory was not recorded.")
+    health: int | None = Field(
+        default=None,
+        description="The player's health was not recorded. Between two reports it stays at the last reported value.",
+    )
 
 
 class Cast(Observation):
@@ -234,6 +282,9 @@ class Cast(Observation):
     player_id: str
     ability_id: str
     charges_left: int | None
+    screen_deploy: bool = Field(
+        default=False, description="Whether this cast is the inferred deployment of a Toxic Screen."
+    )
     cast_position: Position | None
     cast_direction: Position | None = Field(default=None, description="No reliable horizontal cast direction.")
     position_source: Literal["supplement", "feed"] | None = Field(description="No caster position was recorded.")
@@ -283,6 +334,10 @@ class ReplayPlayer(Observation):
     team_id: str | None
 
 
+# Why a count of star uses is unknown: the round's events were not recorded, or a use was left out of them.
+STAR_USES_UNKNOWN = "A use or its time is missing, so the count at this moment is unknown."
+
+
 class TeamAlive(Observation):
     """How many of a team's players were alive from `at` until the team's next entry (`scouter.alive`)."""
 
@@ -292,6 +347,24 @@ class TeamAlive(Observation):
     alive: int | None = Field(description="The record doesn't say whether one of these players was alive.")
     counted_over: Literal["the team's players the Replay shows at this moment"] = (
         "the team's players the Replay shows at this moment"
+    )
+
+
+class StarUses(Observation):
+    """What a player did with Astra's stars from the round's start until `at`, until their next entry (`scouter.stars`).
+
+    The match data records placing a star and turning one into a Gravity Well, a Nova Pulse or a Nebula / Dissipate,
+    each as its own use. It has no event for a star coming back, so those aren't counted, nor where a star sits.
+    """
+
+    at: datetime
+    player_id: str
+    placed: int | None = Field(description=STAR_USES_UNKNOWN)
+    gravity_well: int | None = Field(description=STAR_USES_UNKNOWN)
+    nova_pulse: int | None = Field(description=STAR_USES_UNKNOWN)
+    nebula_or_dissipate: int | None = Field(description=STAR_USES_UNKNOWN)
+    counted_over: Literal["the uses the match data recorded for this player from the round's start to this moment"] = (
+        "the uses the match data recorded for this player from the round's start to this moment"
     )
 
 
@@ -308,6 +381,13 @@ class Timeline(Observation):
         from .alive import alive_over_time  # The count reads this model, so it is imported when first asked.
 
         return alive_over_time(self.roster, self.players or [], self.events or [])
+
+    @computed_field(description="Each change in what a player did with Astra's stars this round, in time order.")
+    @property
+    def star_uses(self) -> list[StarUses]:
+        from .stars import star_uses_over_time  # As for `alive`, the count reads this model.
+
+        return star_uses_over_time(self.players or [], self.events)
 
 
 class DuelPlayer(Observation):
@@ -595,6 +675,10 @@ class AbilityUse(Observation):
     part: RoundPart
     cast_position: Position | None = Field(description="No caster position was recorded for this cast.")
     cast_direction: Position | None = Field(default=None, description="No reliable horizontal cast direction.")
+    screen_deploy: bool = Field(
+        default=False,
+        description="Whether this use is the inferred deployment of a Toxic Screen, before filtering the round.",
+    )
     position_source: Literal["supplement", "feed"] | None = Field(
         description="No caster position was recorded for this cast."
     )
