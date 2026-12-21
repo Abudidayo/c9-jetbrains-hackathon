@@ -877,7 +877,8 @@ class RoundData:
                 state["weapon"] = guns.pop(player_id)
             fields, charges = event_effects(event, player_id, delta)
             # Only a measured change belongs to the action. An omitted or unreadable value stays missing.
-            if player_id == affected and state.get("health") is not None:
+            hit = kind.endswith("-damaged-player") and player_id == text_id(target)
+            if (player_id == affected or hit) and state.get("health") is not None:
                 fields.add("health")
             changes = listed_changes(delta)
             # Where the change an action made isn't given or can't be read, the counts before and after it can say it.
@@ -904,11 +905,19 @@ class RoundData:
             # Replay a change against the corrected balance if an earlier action is undone.
             # The undo's own delta is different: player_state measured it against the pre-undo feed.
             relative_health = not full_player and "currentHealth" not in post and "currentHealth" in delta
-            if relative_health and matched is None and player_id != affected:
+            undo_health = matched is not None and any(
+                edit.field == "health" and edit.owner == "action"
+                for update in matched.players
+                if update.player_id == player_id
+                for edit in update.edits
+            )
+            if relative_health and not undo_health and player_id != affected:
                 edits = [edit for edit in edits if edit.field != "health"]
                 change = charge_change(delta["currentHealth"])
                 if change != 0:
-                    edits.append(Edit("health", None, change, "add"))
+                    # A hit belongs to its target even when a previous undo is needed to know their HP.
+                    owner = "action" if hit else "observation"
+                    edits.append(Edit("health", None, change, "add", owner))
             # Keep independent readings even if unchanged, including omitted health in a full report.
             elif (full_player or "currentHealth" in post or "currentHealth" in delta) and not any(
                 edit.field == "health" for edit in edits
