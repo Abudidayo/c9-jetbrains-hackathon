@@ -11,7 +11,7 @@ import { isPlacedAway, isToxicScreen, screenDeploys } from "../map/abilities";
 import { RecentCasts } from "./RecentCasts";
 import { KillLines } from "./KillLines";
 import { TurretMarks } from "./turret/TurretMarks";
-import { TURRET_NOTE, turretPlacements, turretsAt } from "./turret/turrets";
+import { isTurret, TURRET_NOTE, turretPlacements, turretsAt } from "./turret/turrets";
 
 type Team = components["schemas"]["Team"];
 type Cast = components["schemas"]["Cast"];
@@ -57,7 +57,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   // What the round's casts need explained: only the kinds of mark this round draws.
   const casts = useMemo(() => {
     const drawn = (data?.events ?? []).filter((event): event is Cast =>
-      event.kind === "cast" && event.time_recorded && Boolean(event.cast_position));
+      event.kind === "cast" && event.time_recorded && !isTurret(event.ability_id) && Boolean(event.cast_position));
     return {
       // A death is on the map while the round has a kill or a player recorded dead.
       died: Boolean(data?.events?.some(event => event.kind === "kill") || data?.players?.some(player => player.alive === false)),
@@ -68,12 +68,12 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     };
   }, [data]);
   // Killjoy's Turrets stay where she stood until her next one or the round's end (D-050).
-  const turrets = useMemo(() => data && blueTeamId ? turretPlacements(data, blueTeamId) : [], [data, blueTeamId]);
+  const turrets = useMemo(() => data && blueTeamId && hasStart ? turretPlacements(data, blueTeamId, round?.ended_at) : [],
+    [data, blueTeamId, hasStart, round?.ended_at]);
+  const now = start + Math.round(seconds * 1_000_000);
+  const turretsMissing = turretsAt(turrets, now).filter(turret => !turret.cast.cast_position)
+    .map(turret => `No position for ${turret.name}'s Turret`);
   const hasTurretPosition = turrets.some(turret => turret.cast.cast_position);
-  const turretsMissing = showPlayers
-    ? turretsAt(turrets, start + Math.round(seconds * 1_000_000)).filter(turret => !turret.cast.cast_position)
-      .map(turret => `No position for ${turret.name}'s Turret`)
-    : [];
   const key = [
     `Teal: ${teamName(game.teams.find(team => team.id === blueTeamId))}. `
       + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}.`,
@@ -111,14 +111,14 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
       {map && <MapView mapName={game.map} frame={shown} hasSamples={Boolean(data?.players?.length)}
         coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide} region={region}
         notices={showPlayers && !keySlot && <span className="review-map-key">{key.join(" ")}</span>}
-        explanations={showPlayers && !keySlot ? explanations : undefined} keySlot={keySlot}
-        keyEntries={showPlayers ? keyEntries : undefined}
+        explanations={!keySlot ? explanations : undefined} keySlot={keySlot}
+        keyEntries={showPlayers || hasTurretPosition || casts.any ? keyEntries : undefined}
         missing={turretsMissing}
-        belowPlayers={(view, icons) => showPlayers && data && frameAt && blueTeamId && <>
-          <TurretMarks timeline={data} mapName={game.map} start={start} seconds={seconds} coachTeamId={blueTeamId}
-            view={view} />
-          <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
-            view={view} icons={icons} />
+        belowPlayers={(view, icons) => <>
+          {turrets.length > 0 && <TurretMarks placements={turrets} mapName={game.map} now={now} view={view} />}
+          {showPlayers && data && frameAt && blueTeamId &&
+            <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
+              view={view} icons={icons} />}
         </>}>
           {view => <>
             {hasStart && blueTeamId && data &&
