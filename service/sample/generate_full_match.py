@@ -54,6 +54,9 @@ DEFUSE_SECONDS = 7
 BETWEEN_ROUNDS = 8
 RUN = 520  # cm a second with a rifle out, a little under the game's knife run (675).
 FIGHT_RANGE = 3000
+FULL_HEALTH = 100  # Every player starts a round on full health, a rule of the game.
+# How much health the winner of each fight loses, in turn. Invented, as the fights are.
+FIGHT_DAMAGE = (34, 12, 61, 25, 48, 0, 77)
 
 # --- Ascent route graph -------------------------------------------------------------------------------------------
 # Game units (cm). Nodes sit at the public callouts. Edge points lie on the minimap floor (see the module docstring).
@@ -370,6 +373,7 @@ class Player:
     armor: int = 0
     charges: dict[str, int] = field(default_factory=dict)
     ult_points: int = 0
+    health: int = FULL_HEALTH
 
     @property
     def abilities(self) -> tuple[AbilitySpec, ...]:
@@ -406,6 +410,7 @@ class Player:
                 "money": self.money,
                 "loadoutValue": self.loadout_value(),
                 "currentArmor": self.armor,
+                "currentHealth": self.health,
                 "abilities": self.ability_list(),
                 "inventory": {"items": self.items()},
             }
@@ -683,6 +688,8 @@ def play_round(feed: Feed, rng: random.Random, plan: RoundPlan, players: dict[st
     side = {plan.attack: "attacker", plan.defense: "defender"}
     round_ref = {"type": "round", "id": f"round-{plan.number}", "state": {"sequenceNumber": plan.number}}
     game_ref = {"type": "game", "id": GAME_ID}
+    for player in players.values():
+        player.health = FULL_HEALTH
 
     # Spawn spots.
     tracks: dict[str, Track] = {}
@@ -853,6 +860,9 @@ def play_round(feed: Feed, rng: random.Random, plan: RoundPlan, players: dict[st
         killer.money += 200
         killer.ult_points += 1
         victim.ult_points += 1
+        # The winner of a fight is hurt too, by an invented amount that never kills them.
+        killer.health = max(1, killer.health - FIGHT_DAMAGE[len(kills) % len(FIGHT_DAMAGE)])
+        victim.health = 0
         killer_place = tracks[killer.id].at(moment)
         feed.add(
             moment,
@@ -862,8 +872,8 @@ def play_round(feed: Feed, rng: random.Random, plan: RoundPlan, players: dict[st
             player_ref(victim),
             seriesState=changes(
                 [
-                    (victim, {"position": position(place), "alive": False}),
-                    (killer, {"position": position(killer_place)}),
+                    (victim, {"position": position(place), "alive": False, "currentHealth": 0}),
+                    (killer, {"position": position(killer_place), "currentHealth": killer.health}),
                 ]
             ),
         )

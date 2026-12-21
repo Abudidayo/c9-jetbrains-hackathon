@@ -1716,6 +1716,11 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /**
+             * Health
+             * @description The player's health was not recorded. Between two reports it stays at the last reported value.
+             */
+            health?: number | null;
             /** Missing */
             readonly missing: {
                 [key: string]: string;
@@ -1831,6 +1836,11 @@ export interface components {
          *     and the game's fixed timers. Every moment of the round falls in the last stretch that starts at or before it.
          */
         RoundClock: {
+            /**
+             * Barriers Drop
+             * @description When the barriers dropped, the end of the buy phase, in seconds from the start of the round. Null when the drop was not recorded, or when the round's times were borrowed or moved.
+             */
+            barriers_drop?: number | null;
             /**
              * Round Seconds
              * @description The round time after the barriers drop, a rule of the game.

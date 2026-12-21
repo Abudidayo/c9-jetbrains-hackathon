@@ -66,9 +66,25 @@ function leftText({ info, left }: RosterAbility) {
   return left ? `${left} left` : "used or not bought";
 }
 
+/**
+ * A living player's health at this moment: the last value the match data reported at or before it. The data reports
+ * health only when it changes, so between two reports it stays at the last one and is never estimated. Unknown health
+ * says so, never 0. A dead player shows none.
+ */
+function Health({ health, alive, missing }: { health: Player["health"]; alive: Player["alive"]; missing: Player["missing"] }) {
+  if (alive === false) return null;
+  const known = typeof health === "number";
+  const title = known
+    ? `${health} health, the last value reported at or before this moment. Health between two reports is not estimated.`
+    : missing.health ?? "The player's health was not recorded.";
+  return <> · <span className="review-roster-health" data-unknown={known ? undefined : true} title={title}>
+    {known ? `${health} HP` : "HP unknown"}
+  </span></>;
+}
+
 // As on the prototype, the row names the agent only; the weapon is not shown.
-const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities, missing, carrier }: {
-  name: Player["name"]; agent: Player["agent"]; alive: Player["alive"];
+const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, abilities, missing, carrier }: {
+  name: Player["name"]; agent: Player["agent"]; alive: Player["alive"]; health: Player["health"];
   abilities: Player["abilities"]; missing: Player["missing"]; carrier: boolean;
 }) {
   const displayAgent = agentDisplayName(agent);
@@ -89,6 +105,7 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, abilities,
         <small>
           <span title={missing.agent}>{displayAgent || "Unknown agent"}</span>
           {alive === null && <>, <span title={missing.alive}>status unknown</span></>}
+          <Health health={health} alive={alive} missing={missing} />
         </small>
       </div>
       {shown.length ? (
@@ -167,8 +184,8 @@ export function RosterTeam({ team, round, roster, colours, carrier, alive, loadi
       </div>
       {loading && <LoadingPlaceholder label={`Loading players for ${team.name?.trim() || "unknown team"}...`} variant="players" />}
       <ul aria-label={`${name} players`}>
-        {roster.map(({ player_id, name, agent, alive, abilities, missing }) => (
-          <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} abilities={abilities}
+        {roster.map(({ player_id, name, agent, alive, health, abilities, missing }) => (
+          <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} health={health} abilities={abilities}
             missing={missing} carrier={carrier === player_id && alive !== false} />
         ))}
       </ul>

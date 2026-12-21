@@ -317,10 +317,13 @@ function isClockStretch(stretch: unknown) {
     && (stretch.zero_at === null || finite(stretch.zero_at)) && nullableText(stretch.unknown);
 }
 
-// A service from before the clock sends none: the time left is then unknown.
+// A service from before the clock sends none: the time left is then unknown. One from before the barrier drop was
+// sent leaves it out, so the drop has no mark.
 function isRoundClock(clock: unknown) {
   return clock === undefined || clock === null || (isRecord(clock) && finite(clock.round_seconds)
-    && finite(clock.spike_seconds) && Array.isArray(clock.stretches) && clock.stretches.every(isClockStretch));
+    && finite(clock.spike_seconds) && (clock.barriers_drop === undefined || clock.barriers_drop === null
+      || finite(clock.barriers_drop))
+    && Array.isArray(clock.stretches) && clock.stretches.every(isClockStretch));
 }
 
 function isRound(round: unknown) {
