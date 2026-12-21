@@ -51,10 +51,12 @@ class Edit:
             return
         if self.operation == "add":
             before = target.get(key)
+            if self.field == "health" and before is None:
+                return  # A change without a known balance adds no new observation.
             # A count the feed reported sets a balance that the changes before it can't give.
             value = reading if before is None else None if value is None else before + value
         # A count worked out below 0 can't be right, so it is unknown.
-        target[key] = None if self.field == "abilities" and isinstance(value, int) and value < 0 else value
+        target[key] = None if self.field in ("abilities", "health") and isinstance(value, int) and value < 0 else value
 
 
 def edits_for_player(before, after, increments, effect_fields, effect_charges, mixed, listed, reported):
