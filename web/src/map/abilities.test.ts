@@ -1,6 +1,8 @@
 import { expect, it, vi } from "vitest";
 import type { components } from "../api/schema";
-import { abilitiesWithoutRecord, abilityInfo, abilityKeyOrder, isPlacedAway, isPlacedFromAfar, screenDeploys } from "./abilities";
+import {
+  abilitiesWithoutRecord, abilityInfo, abilityKeyOrder, isPlacedAway, isPlacedFromAfar, isStars, screenDeploys,
+} from "./abilities";
 
 // An invented installed catalog: one agent, its abilities and one installed icon.
 vi.mock(import("./installedAssets"), () => ({
@@ -26,11 +28,22 @@ vi.mock(import("./installedAssets"), () => ({
         { slot: "Ability2", name: "TURRET" },
         { slot: "Ultimate", name: "DIMENSIONAL DRIFT" },
       ],
+    }, {
+      id: "astra",
+      name: "Astra",
+      abilities: [
+        { slot: "Grenade", name: "Gravity Well" },
+        { slot: "Ability1", name: "Nova Pulse" },
+        { slot: "Ability2", name: "Nebula" },
+        { slot: "Ultimate", name: "Cosmic Divide" },
+        { slot: "Passive", name: "Astral Form" },
+      ],
     }],
   },
   installedImages: {
     "./game-assets/ability/spark-ability2.png": "/assets/slow-orb.png",
     "./game-assets/ability/spark-ultimate.png": "/assets/old-wildfire.png",
+    "./game-assets/ability/astra-passive.png": "/assets/astral-form.png",
   },
 }));
 
@@ -55,6 +68,18 @@ it("writes a name the catalog spells in capitals only as the game does in a sent
   expect(abilitiesWithoutRecord("Keeper", ["turret"])).toEqual(["NANO/net", "Alarmbot", "Dimensional Drift"]);
 });
 
+it("reads Astra's match data IDs, whose E is both Nebula and Dissipate and whose stars are a count of their own", () => {
+  expect(abilityInfo("Astra", "nebula-dissipate")).toEqual({ name: "Nebula / Dissipate", slot: "Ability2", iconUrl: undefined });
+  // She places her stars from Astral Form, so they take its icon.
+  expect(abilityInfo("Astra", "stars")).toEqual({ name: "Stars", slot: "Passive", iconUrl: "/assets/astral-form.png" });
+  expect(abilityInfo("Astra", "gravity-well").slot).toBe("Grenade");
+  expect(abilityInfo("Astra", "cosmic-divide").slot).toBe("Ultimate");
+  // Another agent's ID of the same name is not taken for Astra's.
+  expect(abilityInfo("Spark", "stars").slot).toBeUndefined();
+  expect(abilitiesWithoutRecord("Astra", ["stars", "nebula-dissipate", "gravity-well"])).toEqual(["Nova Pulse", "Cosmic Divide"]);
+  expect([isStars("stars"), isStars("Stars"), isStars("nebula-dissipate")]).toEqual([true, true, false]);
+});
+
 it("orders abilities by the keys a player presses, unknown abilities last", () => {
   const ids = ["wildfire", "mystery", "slow-orb", "ember-wall", "flash-step"];
   const sorted = [...ids].sort((a, b) => abilityKeyOrder(abilityInfo("Spark", a)) - abilityKeyOrder(abilityInfo("Spark", b)));
@@ -68,7 +93,8 @@ it("names the abilities with no record, only when every recorded ability is know
 });
 
 it("knows utility placed from afar, where the caster's spot says nothing of where it acted", () => {
-  for (const id of ["astral-form", "Nebula", "nova_pulse", "gravity-well", "cosmic-divide", "sky-smoke", "dark-cover", "ruse"]) {
+  for (const id of ["astral-form", "stars", "nebula-dissipate", "Nebula", "nova_pulse", "gravity-well", "cosmic-divide",
+    "sky-smoke", "dark-cover", "ruse"]) {
     expect(isPlacedFromAfar(id)).toBe(true);
   }
   for (const id of ["cloudburst", "toxic-screen", "poison-cloud", "spycam", "trapwire"]) expect(isPlacedFromAfar(id)).toBe(false);
@@ -100,7 +126,7 @@ const sample = (at: string, charges: number | null): Player => ({
   abilities: [{ id: "toxic-screen", charges, missing: {} }],
 });
 const deploys = (events: Cast[], players: Player[] = []) =>
-  screenDeploys({ game_id: "invented", round_number: 1, missing: {}, alive: [], events, players });
+  screenDeploys({ game_id: "invented", round_number: 1, missing: {}, alive: [], star_uses: [], events, players });
 
 it("keeps a mark for the round only for the use that sent a Toxic Screen out, at its own recorded position", () => {
   // Invented: Ivy sends the screen out at 0:01 and switches it on again at 0:09 elsewhere. Other utility never stays.

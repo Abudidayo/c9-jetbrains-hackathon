@@ -18,7 +18,7 @@ const sample = (player: string, team: string, name: string) => ({
   position: { x: 0, y: 0 }, alive: true, abilities: null, weapon: null, missing: {},
 });
 const timeline = (events: Timeline["events"]): Timeline => ({
-  game_id: "practice", round_number: 1, missing: {}, alive: [], events,
+  game_id: "practice", round_number: 1, missing: {}, alive: [], star_uses: [], events,
   players: [sample("juno", "blue", "Juno"), sample("pike", "red", "Pike")],
 });
 

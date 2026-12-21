@@ -137,7 +137,7 @@ it("loads one round and forwards cancellation to fetch", async () => {
     round_number: 2,
     players: [],
     events: [],
-    alive: [],
+    alive: [], star_uses: [],
     missing: {},
   } satisfies components["schemas"]["Timeline"];
   fetchMock.mockResolvedValue(Response.json(timeline));

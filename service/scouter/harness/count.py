@@ -831,6 +831,12 @@ class CountTools:
     ) -> SpikeCount:
         if player is not None and split_by == "player":
             raise ValueError("Choose one player or split the count by player.")
+        if action == "plant" and round_set.plant_site is not None:
+            # Its rounds were picked by where the spike was planted, so a plant count on them would count that again.
+            raise ValueError(
+                f"Every round in {round_set.name} had a plant at {round_set.plant_site}. Count plants on a round set "
+                "without plant_site, with area for a site."
+            )
         required = "attacker" if action == "plant" else "defender"
         spatial = area is not None or split_by == "area"
         team, refs_by_game, selected, replays, excluded, unread, map_name, places, area_names = self._count_sources(
@@ -847,6 +853,11 @@ class CountTools:
             raise ValueError(f"Choose a round set of {sides} rounds to count this team's {action}s.")
 
         area = self._named_place(area, area_names, map_name)
+        by_site = (
+            split_by == "area"
+            if area is None
+            else any(place.name == area and place.region == "Site" for place in places)
+        )
         evidence, game_players, roster, available = self._utility_sources(
             selected, replays, excluded, None, listed=True
         )
@@ -861,7 +872,9 @@ class CountTools:
                 labels[entry.id] = self.find.team_label(entry)
         if not labels:
             labels[team] = round_set.team_label if True in same_team and round_set.team_label else team
-        rounds, missing = spike_rounds(available, replays, evidence, selected, action, places, self.find.check_time)
+        rounds, missing = spike_rounds(
+            available, replays, evidence, selected, action, places, by_site, self.find.check_time
+        )
         excluded.extend(missing)
         sample = Sample(rounds=list(rounds), game_ids=[])
         rows_for = spike_rows(
@@ -874,6 +887,11 @@ class CountTools:
         who = recorded_names(roster).get(player_id, UNKNOWN_PLAYER) if player_id else player or "the team"
         counted = f"{who} {SPIKE_VERBS[action]}" + (f" at {area}" if area else "")
         over = "attack rounds" if action == "plant" else "defense rounds with a plant"
+        location_rule = (
+            "Sites use the same rule as Replay, based on where the player stood."
+            if by_site
+            else "The place is the nearest named place within 15 metres of where the player stood."
+        )
         return SpikeCount(
             name=name,
             tool="spike",
@@ -894,12 +912,12 @@ class CountTools:
             areas=list(area_names.values()),
             rule=(
                 f"A round counts if the team, or the player counted, {SPIKE_VERBS[action]}, out of the team's {over}. "
-                "The place is the nearest named place within 15 metres of where the player stood."
+                f"{location_rule}"
             ),
             game_players=game_players,
             team_names=list(dict.fromkeys(labels.values())),
             unplaced_rounds=unplaced_rounds(
-                rounds, player_id, {member.game_id for member in roster} if player is not None else set(replays), action
+                rounds, player_id, {member.game_id for member in roster} if player is not None else set(replays)
             )
             if split_by == "area" and area is None
             else [],

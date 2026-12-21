@@ -455,6 +455,16 @@ def player_state(old, post, delta, full, feed_state, undone, reading):
     if "character" in patch:
         character = patch["character"] or {}
         state["agent"] = character.get("name") or character.get("id")
+    # The report gives a player's health after the event. A list of changes gives how much it changed, so it adds to a
+    # known health only, and an unknown one stays unknown. Health is a whole number of 0 or more, as a charge count is:
+    # anything else can't be read and is unknown.
+    if "currentHealth" in post:
+        state["health"] = charge_count(post["currentHealth"])
+    elif "currentHealth" in delta and ("health" in feed_state or "health" in state):
+        # A reversal's delta refers to the feed before the undo, not the restored health.
+        previous_health = feed_state.get("health")
+        change = charge_change(delta["currentHealth"])
+        state["health"] = charge_count(charge_after(previous_health, change))
 
     increments = {}
     if "abilities" in patch and not patch["abilities"]:
@@ -831,6 +841,16 @@ class RoundData:
         own_changes = {cast.player_id: {cast.ability_id: cost}} if cast else {}
         if affected is not None:
             edits_by_player[affected] = [Edit("alive", None, target_alive, owner="action")]
+            # A death or respawn breaks continuity even without a player report. A later delta cannot use
+            # pre-event health. Undo restores it unless a full report independently cleared the reading.
+            target_post = posts.get(affected, (None, {}))[1]
+            target_delta = deltas.get(affected, (None, {}))[1]
+            if (
+                not (full and affected in posts)
+                and "currentHealth" not in target_post
+                and "currentHealth" not in target_delta
+            ):
+                edits_by_player[affected].append(Edit("health", None, None, "remove", owner="action"))
         placed = set()  # The players whose place this event's report or changes give.
         for team_id, player_id, post, delta, full_player in patches:
             if post.get("position") or delta.get("position"):
@@ -856,6 +876,10 @@ class RoundData:
             if player_id in guns:
                 state["weapon"] = guns.pop(player_id)
             fields, charges = event_effects(event, player_id, delta)
+            # Only a measured change belongs to the action. An omitted or unreadable value stays missing.
+            hit = kind.endswith("-damaged-player") and player_id == text_id(target)
+            if (player_id == affected or hit) and state.get("health") is not None:
+                fields.add("health")
             changes = listed_changes(delta)
             # Where the change an action made isn't given or can't be read, the counts before and after it can say it.
             before, after = old.get("abilities") or {}, state.get("abilities") or {}
@@ -877,9 +901,31 @@ class RoundData:
             # The abilities whose count the player's report gives, not only a change. A full report gives every count it
             # has, so there an ability without one is reported as unknown.
             reported = {a["id"] for a in post.get("abilities") or [] if full_player or "charges" in a}
-            edits_by_player.setdefault(player_id, []).extend(
-                edits_for_player(old, state, increments, fields, charges, mixed, changes, reported)
+            edits = list(edits_for_player(old, state, increments, fields, charges, mixed, changes, reported))
+            # Replay a change against the corrected balance if an earlier action is undone.
+            # The undo's own delta is different: player_state measured it against the pre-undo feed.
+            relative_health = not full_player and "currentHealth" not in post and "currentHealth" in delta
+            undo_health = matched is not None and any(
+                edit.field == "health" and edit.owner == "action"
+                for update in matched.players
+                if update.player_id == player_id
+                for edit in update.edits
             )
+            if relative_health and not undo_health and player_id != affected:
+                edits = [edit for edit in edits if edit.field != "health"]
+                change = charge_change(delta["currentHealth"])
+                if change != 0:
+                    # A hit belongs to its target even when a previous undo is needed to know their HP.
+                    owner = "action" if hit else "observation"
+                    edits.append(Edit("health", None, change, "add", owner))
+            # Keep independent readings even if unchanged, including omitted health in a full report.
+            elif (full_player or "currentHealth" in post or "currentHealth" in delta) and not any(
+                edit.field == "health" for edit in edits
+            ):
+                owner = "action" if "health" in fields else "observation"
+                operation = "set" if "health" in state else "remove"
+                edits.append(Edit("health", None, state.get("health"), operation, owner))
+            edits_by_player.setdefault(player_id, []).extend(edits)
         for player_id, gun in guns.items():  # The event names these players without a report of them.
             if gun != self.states.get(player_id, {}).get("weapon"):
                 edits_by_player.setdefault(player_id, []).append(Edit("weapon", None, gun))

@@ -18,8 +18,8 @@ PLANT = "player-completed-plantBomb"
 DEFUSE = "player-completed-defuseBomb"
 
 
-def site(name):
-    place = next(place for place in places_for_map("Ascent") if place.name == name)
+def site(name, map_name="Ascent"):
+    place = next(place for place in places_for_map(map_name) if place.name == name)
     return Position(x=place.x, y=place.y)
 
 
@@ -274,7 +274,8 @@ def test_missing_and_elsewhere_positions_and_unrecorded_player():
     data[1] = edit(info, spike(info, position=Position(x=1e6, y=1e6)))
     runner = variant_runner(detail, data)
     (row,) = count(runner, area="B Site").rows
-    assert (row.count, row.out_of) == (0, 1)
+    assert (row.count, row.out_of) == (None, 0)
+    assert row.left_out[0].reason == "the player who planted was more than 30 m from the nearest site's named point"
     unnamed = spike(info, player=None)
     data[1] = EditedRound(info, lambda timeline: timeline.model_copy(update={"players": None, "events": [unnamed]}))
     (row,) = count(variant_runner(detail, data), player="Kite").rows
@@ -323,6 +324,9 @@ def second_game_without_kite(teams=None, **planted):
                 unseen = EditedRound(replace(info._data, roster=roster, **kept), info._edit)
                 rounds[number] = edit(unseen, spike(info, **{"player": "robin", **planted})) if number == 1 else unseen
             data = rounds
+        else:
+            # This fixture checks the roster, so give Kite's plant a known site.
+            data = {**data, 1: edit(data[1], spike(data[1]))}
         return detail, data
 
     source.read_game = read_game
@@ -364,7 +368,7 @@ def test_a_plant_by_a_player_listed_on_the_other_team_or_on_two_is_not_counted_f
     "position,reason",
     [
         (None, "no position was recorded for the player who planted"),
-        (Position(x=1e6, y=1e6), "the player who planted was not near a named place"),
+        (Position(x=1e6, y=1e6), "the player who planted was more than 30 m from the nearest site's named point"),
     ],
 )
 def test_a_split_by_place_says_which_plants_have_no_place(position, reason):
@@ -398,6 +402,14 @@ def test_first_completed_action_splits_location_and_player_and_has_exact_plant_t
 @pytest.mark.parametrize("player", [None, "Kite"])
 def test_splits_keep_zero_rows_and_add_up_across_games(player):
     runner = _two_games("kite", "Omen")
+    source, read = runner._find.source, runner._find.source.read_game
+
+    def read_game(game_id):
+        detail, data = read(game_id)
+        # A recorded plant at A is a known non-match for B, so these are true zero counts.
+        return detail, {**data, 1: edit(data[1], spike(data[1], position="A Site"))}
+
+    source.read_game = read_game
     tool_result = count(runner, area="B Site", player=player)
     (total,) = tool_result.rows
     assert total.sample.game_ids == [GAME_ID, SECOND]
@@ -428,3 +440,59 @@ def test_defuse_without_a_position_or_named_actor_counts_for_the_team():
     assert row.left_out[0].reason == "no position was recorded for the player who defused"
     (row,) = count(runner, "defuse", player="Kite").rows
     assert row.left_out[0].reason == "the records do not say who defused"
+
+
+def test_sites_and_smaller_callouts_count_the_same_plant_by_different_rules():
+    detail, data = drill()
+    detail.game.map = "Haven"
+    one, two = data[1], data[2]
+    detail.rounds[1].teams = detail.rounds[0].teams
+    # A Link is still the nearest callout a quarter of the way towards A Site, now clearly the nearest site.
+    link, a_site = site("A Link", "Haven"), site("A Site", "Haven")
+    near_link = Position(x=link.x + (a_site.x - link.x) / 4, y=link.y + (a_site.y - link.y) / 4)
+    data[1] = edit(one, spike(one, position=near_link))
+    data[2] = edit(replace(two, sides=one.sides), spike(two, position=site("B Site", "Haven")))
+    runner = variant_runner(detail, data)
+    for place in ("A Site", "A Link"):
+        (row,) = count(runner, area=place).rows
+        assert (row.label, row.count, row.out_of) == (f"Cloud9 planted the spike at {place}", 1, 2)
+    assert [(row.area, row.count, row.out_of) for row in count(runner, split_by="area").rows] == [
+        ("A Site", 1, 2),
+        ("B Site", 1, 2),
+    ]
+
+
+def test_plant_between_sites_is_left_out_of_the_site_count_and_split():
+    detail, data = drill()
+    detail.game.map = "Haven"
+    one, two = data[1], data[2]
+    detail.rounds[1].teams = detail.rounds[0].teams
+    data[1] = edit(one, spike(one, position=site("A Link", "Haven")))
+    data[2] = edit(replace(two, sides=one.sides), spike(two, position=site("B Site", "Haven")))
+    runner = variant_runner(detail, data)
+    reason = "the player who planted was at a similar distance from more than one site"
+    split = count(runner, split_by="area")
+    assert [(ref.round_number, ref.reason) for ref in split.unplaced_rounds] == [(1, reason)]
+    for row in (count(runner, area="B Site").rows[0], *split.rows):
+        assert (row.area, row.count, row.out_of) == ("B Site", 1, 1)
+        assert [(ref.round_number, ref.reason) for ref in row.left_out] == [(1, reason)]
+
+
+def test_plants_are_not_counted_again_on_rounds_picked_by_their_plant_site():
+    runner = ToolRunner(sample_source(), GAME_ID, "blue")
+    games = runner.run("find_games")
+    picked = runner.run("find_rounds", game_set=games.name, team="blue", side="attack", plant_site="B Site")
+    assert picked.plant_site == "B Site"
+    with pytest.raises(ValueError, match=rf"Every round in {picked.name} had a plant at B Site\. Count plants"):
+        runner.run("spike", round_set=picked.name, action="plant", area="A Site")
+    # Whether the spike was defused after a plant there is still a question about those rounds.
+    held = runner.run("find_rounds", game_set=games.name, team="red", side="defense", plant_site="B Site")
+    assert runner.run("spike", round_set=held.name, action="defuse").round_set == held.name
+
+
+def test_defuse_at_a_smaller_callout_counts_on_the_site():
+    detail, data = drill()
+    info = data[2]
+    data[2] = edit(info, spike(info, player="fern"), spike(info, DEFUSE, position="A Tree", seconds=55))
+    (row,) = count(variant_runner(detail, data), "defuse", area="A Site").rows
+    assert (row.label, row.count, row.out_of) == ("Cloud9 defused the spike at A Site", 1, 1)
