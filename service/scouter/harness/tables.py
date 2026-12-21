@@ -15,6 +15,7 @@ from .results import CountResult, CountRow, Coverage, ExcludedRound, RoundMentio
 from .runner import ToolResult
 from .sentences import claim_rounds, sentence
 from .spike_count import SpikeCount
+from .weapon_count import WeaponCount
 
 MAX_ROWS = 15
 COVERAGE_FIELDS = ("kills", "ability_casts", "positions", "caster_positions", "loadout_value", "spike_plant")
@@ -22,6 +23,7 @@ COUNT_FILTERS = {
     "economy": "team",
     "duels": "player",
     "count_kills": "player or area",
+    "weapon_use": "player or gun",
     "position_heat": "player or area",
     "ability_use": "agent, player, area or ability",
     "ability_order": "ability",
@@ -177,6 +179,9 @@ def table(
         lines.extend(_count_exclusions(result))
         if isinstance(result, AbilityOrderCount):
             lines.extend(_exclusions(result.unlisted, "Unlisted ability pairs may occur in"))
+        if isinstance(result, WeaponCount):
+            label = "Unlisted players" if result.filters.get("gun") else "Unlisted guns"
+            lines.extend(_exclusions(result.unlisted, f"{label} may count in"))
         return "\n".join(lines)
     if isinstance(result, RoundSet):
         return "\n".join(

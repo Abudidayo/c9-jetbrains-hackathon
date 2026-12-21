@@ -4,6 +4,8 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+from scripted_model import ScriptedModel, call
+from test_harness_answer import ask
 from test_harness_count import find_rounds, two_game_runner
 from test_harness_find import GAME_ID, EditedRound, variant_runner
 from test_harness_spike import drill
@@ -12,7 +14,119 @@ from scouter.catalog import sample_catalog
 from scouter.feed import player_loadouts, reported_event
 from scouter.harness.runner import ToolRunner
 from scouter.harness.source import CatalogGameSource, sample_source
+from scouter.harness.tables import table
 from scouter.models import Kill, ReplayPlayer
+from scouter.weapons import GUNS_BY_KEY
+
+
+@pytest.mark.parametrize("action", ["had", "kill"])
+def test_weapon_answer_warns_once_about_missing_gun_records(action):
+    detail, data = drill()
+    info = data[1]
+    if action == "had":
+        items = [{"id": "operator"}, {"id": "classic"}, None]
+        team = {"id": "blue", "players": [{"id": "kite", "inventory": {"items": items}}]}
+        data[1] = replace(info, economy=info.economy | {"blue": {"players": player_loadouts([team])["blue"]}})
+        question = "Which guns did Cloud9 have on attack?"
+        note = "Other guns may be missing from the list in round 1: a player's gun inventory was not recorded."
+    else:
+        data[1] = edit_kills(
+            info, kill(info), kill(info, "Classic"), kill(info, None, unknown="a kill did not record its weapon")
+        )
+        question = "Which guns did Cloud9 get kills with on attack?"
+        note = "Kills with other guns may be missing from the list in round 1: a kill did not record its weapon."
+    model = ScriptedModel(
+        [call("weapon_use", round_set="R5", action=action), call("write_answer", rows=["C1.1", "C1.2"])]
+    )
+    answer = ask(model, game=GAME_ID, source=variant_runner(detail, data).source, question=question)
+    assert answer.status == "answered"
+    assert len(answer.claims) == 2
+    assert answer.notes.count(note) == 1
+
+
+@pytest.mark.parametrize("filters", [{}, {"split_by": "player"}, {"player": "Kite"}])
+@pytest.mark.parametrize("action", ["had", "kill"])
+def test_named_gun_answer_warns_about_players_hidden_by_missing_records(action, filters):
+    detail, data = drill()
+    info = data[1]
+    owl = ReplayPlayer(player_id="owl", name="Owl", team_id="blue")
+    info = replace(info, roster=[*info.roster, owl], roster_teams=info.roster_teams | {"owl": {"blue"}})
+    if action == "had":
+        data[1] = loadouts(info, {"kite": ["Operator"], "owl": None})
+        reason = "a player's gun inventory was not recorded"
+        question = "Who had the Operator on attack?"
+    else:
+        reason = "a kill did not record its weapon"
+        data[1] = edit_kills(info, kill(info), kill(info, None, pid="owl", unknown=reason))
+        question = "Who got kills with the Operator on attack?"
+    model = ScriptedModel(
+        [
+            call("weapon_use", round_set="R5", action=action, gun="Operator", **filters),
+            call("write_answer", rows=["C1.1"]),
+        ]
+    )
+    answer = ask(model, game=GAME_ID, source=variant_runner(detail, data).source, question=question)
+    assert answer.status == "answered"
+    assert (answer.claims[0].count, answer.claims[0].out_of) == (1, 1)
+    # Only a list of players can leave one out. A team's or one player's row says itself what it can't be sure of.
+    if filters.get("split_by") == "player":
+        assert answer.notes.count(f"Other players may be missing from the list in round 1: {reason}.") == 1
+    else:
+        assert not answer.notes
+
+
+@pytest.mark.parametrize("player", [None, "Kite"])
+@pytest.mark.parametrize("second_action", ["had", "kill"])
+def test_weapon_answer_checks_for_omissions_across_cited_counts(player, second_action):
+    detail, data = drill()
+    info = loadouts(data[1], {"kite": ["Operator", "Vandal"]})
+    data[1] = edit_kills(info, kill(info))
+    filters = {"player": player} if player else {}
+    model = ScriptedModel(
+        [
+            call("weapon_use", round_set="R5", action="had", **filters),
+            call("weapon_use", round_set="R5", action=second_action, gun="Operator", **filters),
+            call("write_answer", rows=["C1.1", "C2.1"]),
+        ]
+    )
+    answer = ask(model, game=GAME_ID, source=variant_runner(detail, data).source, question="What happened on attack?")
+    assert answer.status == "answered"
+    assert "Vandal" in answer.claims[0].text and "Operator" in answer.claims[1].text
+    assert any("also had other guns" in note for note in answer.notes) is (second_action != "had")
+
+
+@pytest.mark.parametrize(
+    "action, player, gun_count, cite_count",
+    [
+        ("had", None, 6, 5),
+        ("kill", "Kite", 20, 5),
+        ("kill", "Kite", 5, 5),
+    ],
+)
+def test_weapon_answer_says_if_recorded_guns_are_omitted(action, player, gun_count, cite_count):
+    detail, data = drill()
+    info = data[1]
+    guns = list(GUNS_BY_KEY.values())[:gun_count]
+    if action == "had":
+        data[1] = loadouts(info, {"kite": guns})
+        question = "Which guns did Cloud9 have on attack?"
+        note = (
+            "Cloud9 also had other guns at the end of the buy phase in the rounds counted. Ask about a gun by name to "
+            "see its rounds."
+        )
+    else:
+        data[1] = edit_kills(info, *(kill(info, gun, seconds=1 + i) for i, gun in enumerate(guns)))
+        question = "Which guns did Kite get kills with on attack?"
+        note = "Kite also got kills with other guns in the rounds counted. Ask about a gun by name to see its rounds."
+    filters = {"player": player} if player else {}
+    cites = [f"C1.{i}" for i in range(1, cite_count + 1)]
+    model = ScriptedModel(
+        [call("weapon_use", round_set="R5", action=action, **filters), call("write_answer", rows=cites)]
+    )
+    answer = ask(model, game=GAME_ID, source=variant_runner(detail, data).source, question=question)
+    assert answer.status == "answered"
+    assert len(answer.claims) == cite_count
+    assert answer.notes.count(note) == int(gun_count > cite_count)
 
 
 def count(runner, action="had", *, side="attack", **filters):
@@ -203,13 +317,14 @@ def test_a_round_with_an_unknown_kill_is_left_out_only_for_the_counts_it_can_cha
         (row,) = result.rows
         assert (row.count, row.out_of) == tally
         assert not result.excluded_rounds
-        assert not result.unlisted
         if gun == "Operator":
             assert row.rounds[0].seconds == 25
         if tally == (None, 0):
             assert reason in row.left_out[0].reason
         else:
             assert not row.left_out
+        # A single row says itself which rounds it can't be sure of.
+        assert not result.unlisted
 
 
 def test_kills_only_use_the_subjects_normal_kills_and_keep_untimed_hits():
@@ -268,10 +383,14 @@ def test_a_round_where_a_gun_may_have_no_row_is_listed_with_the_reason(action, f
             data[1] = loadouts(info, {"kite": ["Ghost"] if known else None})
         else:
             data[1] = edit_kills(info, kill(info, "Ghost") if known else kill(info, None, unknown="weapon missing"))
-        result = count(variant_runner(detail, data), action, **filters)
+        runner = variant_runner(detail, data)
+        result = count(runner, action, **filters)
         assert [(row.gun, row.count, row.out_of) for row in result.rows] == ([("Ghost", 1, 1)] if known else [])
         reason = "a player's gun inventory was not recorded" if action == "had" else "weapon missing"
         assert [ref.reason for ref in result.unlisted] == ([] if known else [reason])
+        reply = table(result, runner.results, question="What happened?", open_game_id=GAME_ID, coach_team_id="blue")
+        line = f"Unlisted guns may count in round 1: {reason}."
+        assert (line in reply) is not known
 
 
 @pytest.mark.parametrize("pid", [" ", "nobody"])

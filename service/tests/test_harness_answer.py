@@ -1,6 +1,7 @@
 """Exercise the entire answer flow without a real model."""
 
 import json
+import re
 from dataclasses import replace
 from functools import wraps
 from pathlib import Path
@@ -18,6 +19,7 @@ from scouter.harness.prompt import Asked
 from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, ToolRunner
 from scouter.harness.source import CatalogGameSource, read_entry
 from scouter.harness.tool_list import ToolList
+from scouter.weapons import GUNS_BY_KEY
 
 GAME = "showmatch.1.ascent"
 TEAM_IDS = {"Cloud9": "blue", "Sentinels": "sentinels"}
@@ -93,6 +95,59 @@ def test_answer_about_other_rounds_than_the_question_names_goes_back():
     stubborn = ScriptedModel([case["expected_calls"][0], *[call("write_answer", rows=["C1.1"])] * MAX_DRAFTS])
     answer = ask(stubborn, question=case["question"])
     assert (answer.status, answer.claims) == ("no_answer", [])
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "a kill with the Classic pistol",
+        "a kill with a pistol",
+        "a kill with pistols",
+        "pistol kills",
+        "a kill with the Sheriff pistol",
+        "a kill with the default pistol",
+        "a kill with the starting pistol",
+        "a kill with their sidearm",
+        "a kill with their sidearms",
+        "a kill with their pistols",
+    ],
+)
+def test_pistol_as_a_gun_does_not_limit_weapon_answer_to_pistol_rounds(phrase):
+    question = f"How many attack rounds did Cloud9 get {phrase}?"
+    gun = "Sheriff" if "Sheriff" in phrase else "Classic"
+    count = call("weapon_use", round_set="R5", action="kill", gun=gun)
+    model = ScriptedModel([count, *[call("write_answer", rows=["C1.1"])] * MAX_DRAFTS])
+    answer = ask(model, question=question)
+    assert answer.status == "answered"
+    assert answer.claims[0].counted_over == "Cloud9 on attack"
+    assert len(model.turns) == 2
+
+
+@pytest.mark.parametrize("gun", ["the Classic pistol", "the default pistol", "their sidearm"])
+def test_weapon_answer_rejects_a_pistol_round_count_when_pistol_names_the_gun(gun):
+    def replies():
+        yield call("find_rounds", team="Cloud9", side="attack", pistol=True)
+        result = last_reply(model)
+        pistol_set = re.match(r"R\d+", result)[0]
+        yield call("weapon_use", round_set=pistol_set, action="kill", gun="Classic")
+        yield call("write_answer", rows=["C1.1"])
+        yield call("weapon_use", round_set="R5", action="kill", gun="Classic")
+        yield call("write_answer", rows=["C2.1"])
+
+    model = ScriptedModel(replies())
+    answer = ask(model, question=f"How many attack rounds did Cloud9 get a kill with {gun}?")
+    assert answer.status == "answered"
+    assert answer.claims[0].counted_over == "Cloud9 on attack"
+    assert "these rows don't cover them" in model.turns[3].messages[-1]["content"]
+
+
+@pytest.mark.parametrize("buy", ["pistol", "non-pistol"])
+def test_weapon_answer_keeps_an_explicit_pistol_filter_beside_a_gun_description(buy):
+    count = call("weapon_use", round_set="R8", action="kill", gun="Classic")
+    model = ScriptedModel([count, call("write_answer", rows=["C1.1"])])
+    answer = ask(model, question=f"How many {buy} rounds did Cloud9 get a kill with the Classic pistol on attack?")
+    assert answer.status == "answered"
+    assert answer.claims[0].counted_over == f"Cloud9 on attack, {buy} rounds"
 
 
 def test_claims_carry_their_rounds_and_what_they_were_counted_over():
@@ -199,6 +254,22 @@ def test_a_team_without_a_name_is_never_shown_by_its_id(team, words, name):
         ("What do they do?", []),
         ("What do they do on ecos?", ["Sentinels on defense, buy level eco", "Sentinels on attack, buy level eco"]),
         ("Where are they on the defense pistol?", ["Sentinels on defense, pistol rounds"]),
+        ("Where are they on the attack pistol?", ["Sentinels on attack, pistol rounds"]),
+        ("Where are they on attack in the first pistol?", ["Sentinels on attack, pistol rounds"]),
+        ("Where are they on attack in the second pistol?", ["Sentinels on attack, pistol rounds"]),
+        ("Where are they on attack on the pistol?", ["Sentinels on attack, pistol rounds"]),
+        ("Where are they on attack in the pistol round?", ["Sentinels on attack, pistol rounds"]),
+        (
+            "Where are they on the pistols?",
+            ["Sentinels on defense, pistol rounds", "Sentinels on attack, pistol rounds"],
+        ),
+        (
+            "Where are they in both pistols?",
+            ["Sentinels on defense, pistol rounds", "Sentinels on attack, pistol rounds"],
+        ),
+        ("Where are they after a pistol?", []),
+        ("How do they play their pistol on attack?", ["Sentinels on attack, pistol rounds"]),
+        ("Where are they on defense except for the pistol?", ["Sentinels on defense, non-pistol rounds"]),
         ("What changes when they're saving on defense?", ["Sentinels on defense, buy level eco"]),
         ("Did they force on attack?", ["Sentinels on attack, buy level half buy"]),
         ("Where are they on defense in non-pistol rounds?", ["Sentinels on defense, non-pistol rounds"]),
@@ -500,3 +571,33 @@ def test_compact_schemas_and_compare_rejects_filters_for_a_different_count():
     assert tools.parse("ability_use", '{"round_set":"R1","team":null}')["team"] is None
     with pytest.raises(ValueError, match="unknown argument 'filters.player'"):
         tools.parse("compare", '{"tool":"economy","first":"R1","second":"R2","filters":{"player":"Kite"}}')
+
+
+def test_weapon_tool_offers_gun_names_and_action_descriptions():
+    runner = ToolRunner(CatalogGameSource(sample_catalog()), GAME, "blue")
+    game = runner.run("find_games", game_id=GAME).games[0]
+    tools = ToolList(game, "blue", {key: name for name, key in TEAM_IDS.items()})
+    schemas = {entry["function"]["name"]: entry["function"]["parameters"] for entry in tools.schemas()}
+    weapon = schemas["weapon_use"]["properties"]
+    assert weapon["gun"]["enum"] == list(GUNS_BY_KEY.values())
+    assert schemas["weapon_use"]["$defs"]["WeaponAction"]["enum"] == ["had", "kill"]
+    assert weapon["action"]["description"] == "Count guns held at the end of the buy phase, or kills made with them."
+    assert schemas["spike"]["properties"]["action"]["description"] == "Count plants or defuses."
+    with pytest.raises(ValueError, match="'gun' a value allowed"):
+        tools.parse("weapon_use", '{"round_set":"R1","action":"had","gun":"not a gun"}')
+
+
+@pytest.mark.parametrize(
+    "tool,filters",
+    [
+        ("weapon_use", {"action": "kill", "gun": "Operator", "split_by": "player"}),
+        ("spike", {"action": "plant", "split_by": "area"}),
+        ("position_heat", {"area": "B Site", "part": "before_plant"}),
+    ],
+)
+def test_compare_parses_filters_for_the_chosen_count(tool, filters):
+    runner = ToolRunner(CatalogGameSource(sample_catalog()), GAME, "blue")
+    game = runner.run("find_games", game_id=GAME).games[0]
+    tools = ToolList(game, "blue", {key: name for name, key in TEAM_IDS.items()})
+    args = {"tool": tool, "first": "R1", "second": "R2", "filters": filters}
+    assert tools.parse("compare", json.dumps(args)) == args

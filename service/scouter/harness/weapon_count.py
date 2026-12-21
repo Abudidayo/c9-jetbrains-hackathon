@@ -39,8 +39,8 @@ class WeaponCount(CountResult):
     rule: str
     game_players: list[DuelCountPlayer]
     team_names: list[str]
-    # When no gun was asked for, the rounds where a gun that has no row may count all the same, with what the records
-    # lack. A gun that has a row gives such a round in its own left_out.
+    # Rounds where missing records could hide another gun or, for a requested gun split by player, another player. A
+    # row says in its own left_out which of its rounds it can't be sure of.
     unlisted: list[ExcludedRound]
 
 
@@ -209,7 +209,23 @@ def weapon_rows(records, labels, roster, player, player_id, gun, split_by, actio
             )
         return sorted(rows, key=lambda row: (-len(row.rounds), row.label))
 
+    recorded_players = set()
+    if gun is not None:
+        for record in records.values():
+            check_time()
+            recorded_players.update((record.team_id, pid) for pid, found, _ in record.hits if found == gun)
+
     def may_lack_a_row(ref, team_id, who, which):
+        if gun is not None:
+            if which not in (None, gun):
+                return False
+            if (pid := who if who is not None else player_id) is not None:
+                return (team_id, pid) not in recorded_players
+            return any(
+                (tid, pid) not in recorded_players
+                for (tid, pid), games in members.items()
+                if tid == team_id and ref.game_id in games
+            )
         if which is None:
             return True
         counted = [player_id]
@@ -219,14 +235,20 @@ def weapon_rows(records, labels, roster, player, player_id, gun, split_by, actio
         return any((team_id, pid, which) not in groups for pid in counted)
 
     unlisted = []
-    if gun is None:
-        for ref, record in records.items():
-            check_time()
-            hidden = (
-                reason
-                for who, which, reason in record.gaps_of(player_id)
-                if may_lack_a_row(ref, record.team_id, who, which)
-            )
-            if reason := absent(ref, record, player_id) or next(hidden, None):
-                unlisted.append(exclude(ref, reason))
+    # With a gun asked for, a team's or one player's single row already says which of its rounds it can't be sure of.
+    # Only a list of players can leave out one whose records are missing.
+    if gun is not None and not split_by:
+        return rows_for, unlisted
+    for ref, record in records.items():
+        check_time()
+        hidden = (
+            reason
+            for who, which, reason in record.gaps_of(player_id)
+            if may_lack_a_row(ref, record.team_id, who, which)
+        )
+        reason = absent(ref, record, player_id)
+        if gun is not None and (record.team_id, player_id) in recorded_players:
+            reason = None
+        if reason := reason or next(hidden, None):
+            unlisted.append(exclude(ref, reason))
     return rows_for, unlisted

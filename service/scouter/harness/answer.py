@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from time import monotonic
@@ -18,13 +19,14 @@ from .draft import Claim, Draft, NotInData, Option
 from .find import DOES_NOT_HAVE, side_label
 from .model import Model, ModelReply, ModelTimeout
 from .prompt import Asked, first_messages
-from .results import CountResult, CountRow, RoundMention, RoundSet
+from .results import CountResult, CountRow, ExcludedRound, RoundMention, RoundSet
 from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
 from .scope import AskedRounds, buy_filter, buys_in, sides_in
 from .sentences import claim_rounds, sentence
 from .source import GameSource
-from .tables import not_counted, round_set_for, shown_rows, table
+from .tables import not_counted, round_ranges, round_set_for, shown_rows, table
 from .tool_list import ToolList
+from .weapon_count import WeaponAction, WeaponCount, WeaponRow
 
 MAX_DRAFTS = 3
 MAX_HIGHLIGHTS = 2
@@ -210,10 +212,62 @@ class _Question:
             message=RAN_OUT if ran_out else None,
             claims=[self.fact(item) for item in self.good_claims],
             options=self.good_options,
-            notes=verdict.notes,
+            notes=self._answer_notes(verdict, self.good_claims),
             left_out=left_out,
             calls=self.calls,
         )
+
+    def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
+        notes = list(verdict.notes)
+        counts: dict[str, WeaponCount] = {}
+        shown: dict[tuple[WeaponAction, str], set[tuple[str, str | None, str]]] = defaultdict(set)
+        for item in claims:
+            result, row = item.result, item.row
+            if isinstance(result, WeaponCount) and isinstance(row, WeaponRow):
+                counts[result.name] = result
+                shown[result.action, result.round_set].add((row.team_id, row.player_id, row.gun))
+                # A player's gun shown is the team's gun shown too.
+                shown[result.action, result.round_set].add((row.team_id, None, row.gun))
+
+        missing: dict[tuple[str, str], list[ExcludedRound]] = defaultdict(list)
+        for result in counts.values():
+            if result.filters.get("gun"):
+                what = "Other players"
+            else:
+                what = "Other guns" if result.action == "had" else "Kills with other guns"
+            for ref in result.unlisted:
+                missing[what, ref.reason].append(ref)
+        for (what, reason), refs in missing.items():
+            notes.append(f"{what} may be missing from the list in {round_ranges(refs)}: {reason}.")
+
+        for result in counts.values():
+            shown_guns = shown[result.action, result.round_set]
+            omitted = [
+                row
+                for row in result.rows
+                if isinstance(row, WeaponRow)
+                and row.count is not None
+                and row.count > 0
+                and (row.team_id, row.player_id, row.gun) not in shown_guns
+            ]
+            if not omitted:
+                continue
+            if gun := result.filters.get("gun"):
+                action = "had" if result.action == "had" else "got kills with"
+                notes.append(
+                    f"Other players also {action} the {gun} in the rounds counted. Ask about a player by name to see "
+                    "their rounds."
+                )
+                continue
+            action = (
+                "also had other guns at the end of the buy phase"
+                if result.action == "had"
+                else "also got kills with other guns"
+            )
+            for row in omitted:
+                subject = self._for_the_coach(row.subject, row.team_id) if row.player_id is None else row.subject
+                notes.append(f"{subject} {action} in the rounds counted. Ask about a gun by name to see its rounds.")
+        return list(dict.fromkeys(notes))
 
     def open(self, they: str, we: str, game_set: str, places: list[str]) -> list[str]:
         """Take the steps every question needs, so the model starts from named rounds and only has to count."""
@@ -355,7 +409,7 @@ class _Question:
             ask_instead=self.suggestion(),
             calls=self.calls,
             claims=[self.fact(item) for item in found] if verdict and verdict.passed else [],
-            notes=verdict.notes if verdict and verdict.passed else [],
+            notes=self._answer_notes(verdict, found) if verdict and verdict.passed else [],
         )
 
 

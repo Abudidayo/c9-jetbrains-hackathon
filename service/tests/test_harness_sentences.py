@@ -41,6 +41,8 @@ def test_count_table_sentences_pass_for_both_teams(source, game, opponent, scope
         ("economy", {}),
         ("duels", {}),
         ("count_kills", {"kind": "kills", "area": "B Site"}),
+        ("weapon_use", {"action": "had"}),
+        ("weapon_use", {"action": "kill", "split_by": "player"}),
         ("position_heat", {"area": "B Site", "part": "before_plant"}),
         ("ability_use", {"area": "B Site", "split_by": "facing"}),
     ]
@@ -48,9 +50,9 @@ def test_count_table_sentences_pass_for_both_teams(source, game, opponent, scope
     for team in ("Cloud9", opponent):
         other = opponent if team == "Cloud9" else "Cloud9"
         runner = ToolRunner(source, game, "blue")
-        picks = runner.run("find_games", game_id=game)
-        runner.run("check_coverage", game_id=game, team=team)
-        rounds = runner.run("find_rounds", game_set=picks.name, team=team, **scope)
+        picks = runner.prepare("find_games", game_id=game)
+        runner.prepare("check_coverage", game_id=game, team=team)
+        rounds = runner.prepare("find_rounds", game_set=picks.name, team=team, **scope)
         context = dict(question="What happened?", open_game_id=game, coach_team_id="blue")
         pair_filters = {}
         if game == GAMES[0][0]:
@@ -136,3 +138,60 @@ def test_round_ranges_merge_runs_and_use_singular_for_one():
     assert round_ranges(refs()) == "no rounds"
     assert round_ranges(refs(11, 11)) == "round 11"
     assert round_ranges(refs(7, 3, 4, 2, 1, 9, 8)) == "rounds 1-4, 7-9"
+
+
+@pytest.mark.parametrize(
+    "scope,filters,expected,numbers",
+    [
+        (
+            {"side": "attack"},
+            {"action": "had", "gun": "Vandal"},
+            "Cloud9 had a Vandal at the end of the buy phase in 7 of 12 attack rounds.",
+            [3, 4, 5, 6, 7, 9, 12],
+        ),
+        (
+            {"side": "attack", "pistol": True},
+            {"action": "had", "player": "Kite", "gun": "Classic"},
+            "Kite had a Classic at the end of the buy phase in 1 of 1 attack pistol round. Only a few rounds.",
+            [1],
+        ),
+        (
+            {},
+            {"action": "kill", "gun": "Vandal", "split_by": "player"},
+            "Quill got a kill with a Vandal in 8 of 22 rounds.",
+            [3, 4, 6, 7, 9, 12, 17, 21],
+        ),
+    ],
+)
+def test_weapon_sentence_and_its_rounds_pass_the_checker(source, scope, filters, expected, numbers):
+    game = GAMES[0][0]
+    runner = ToolRunner(source, game, "blue")
+    games = runner.run("find_games", game_id=game)
+    runner.run("check_coverage", game_id=game, team="blue")
+    rounds = runner.run("find_rounds", game_set=games.name, team="blue", **scope)
+    result = runner.run("weapon_use", round_set=rounds.name, **filters)
+    row = result.rows[0]
+    text = sentence(row, result, rounds)
+    assert text == expected
+    refs = claim_rounds(row)
+    assert [(ref.game_id, ref.round_number) for ref in refs] == [(game, number) for number in numbers]
+    verdict = check_draft(
+        Draft(claims=[Claim(text=text, result=result.name, rounds=refs)]),
+        runner.results,
+        question="What happened?",
+        open_game_id=game,
+        coach_team_id="blue",
+    )
+    assert verdict.passed, verdict.problems
+
+
+def test_weapon_table_asks_for_a_player_or_gun_when_capped(source):
+    game = GAMES[0][0]
+    runner = ToolRunner(source, game, "blue")
+    games = runner.run("find_games", game_id=game)
+    runner.run("check_coverage", game_id=game, team="blue")
+    rounds = runner.run("find_rounds", game_set=games.name, team="blue")
+    result = runner.run("weapon_use", round_set=rounds.name, action="had", split_by="player")
+    assert len(result.rows) > MAX_ROWS
+    reply = table(result, runner.results, question="What happened?", open_game_id=game, coach_team_id="blue")
+    assert f"{len(result.rows) - MAX_ROWS} more rows. Ask for one player or gun to see them." in reply

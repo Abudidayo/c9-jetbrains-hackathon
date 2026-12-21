@@ -148,7 +148,7 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 |---|---|---|---|
 | `count_kills` | Kills or deaths in an area, for a team or one player, with the agent each counted player played, by part of the round (D-033). A kill there is a fight won (D-044). | kills, positions | Heatmap |
 | `duels` | Who wins which fights, player against player: how many fights two opposing players had and how many each won. A fight is one kill between opposing players, as on the Duels panel. Fights in an area come from `count_kills` (D-044). | kills | Duels |
-| `weapon_use` | In how many rounds a team or player had a gun at the end of the buy phase, or got a kill with it (D-051). The round set gives the side and buy level. | kills, loadouts | Economy for guns they had, Chat for kills |
+| `weapon_use` | In how many rounds a team or player had a gun at the end of the buy phase, or got a kill with it (D-051). Offered for open-game answers. The round set gives the side and buy level. | kills, loadouts | Economy for guns they had, Chat for kills |
 | `ability_use` | In how many rounds an agent or player used an ability, where they stood, the named place they faced, and when in the round (D-045). Never where it landed. | abilities, casts | Utility |
 | `economy` | Buy level each round for one team, the round set's team unless another is asked for, by the same rule as the Economy panel. A second call counts the other team. | loadouts, rounds | Economy |
 | `position_heat` | The rounds in which a team or one player was recorded in an area, and their share of recorded moments there, by part of the round (D-033). The round set gives the side. | positions, loadouts | Heatmap |
