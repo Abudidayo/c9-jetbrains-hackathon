@@ -70,16 +70,21 @@ function GrowingText(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { valu
 const number = new Intl.NumberFormat("en-GB");
 
 /** A text box that says when its text is too long to save, and by how much. */
-function LimitedText(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
+function LimitedText({ normalizedTitle, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & {
+  value: string; normalizedTitle?: string;
+}) {
   const id = useId();
-  const over = characters(props.value) - textLimit;
+  const over = characters(normalizedTitle ?? props.value) - textLimit;
   return (
     <>
       <GrowingText {...props} aria-invalid={over > 0 || undefined} aria-describedby={over > 0 ? id : undefined} />
       {over > 0 && (
         <p id={id} className="evaluation-limit">
-          Too long to save: {number.format(over)} {over === 1 ? "character" : "characters"} over
-          the {number.format(textLimit)} a text can hold. Shorten it to save your evaluation.
+          {normalizedTitle !== undefined
+            ? <>Title unsaved. {number.format(over)} {over === 1 ? "character" : "characters"} over the limit.
+              Shorten it or press Esc to keep the previous title.</>
+            : <>Too long to save: {number.format(over)} {over === 1 ? "character" : "characters"} over
+              the {number.format(textLimit)} a text can hold. Shorten it to save your evaluation.</>}
         </p>
       )}
     </>
@@ -224,6 +229,75 @@ function SaveNote({ editor }: { editor: EvaluationEditor }) {
   return <span className="evaluation-saved" role="status">{text}</span>;
 }
 
+/**
+ * A snapshot's title, shown as the title and edited where it stands: Enter or leaving it saves, Esc keeps the title
+ * it had, and a title cleared to nothing goes back to the one it had.
+ */
+function InlineTitle({ title, onSave }: { title: string; onSave: (title: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const trimmed = title.trim();
+  const shown = trimmed || "Snapshot";
+  const tooLong = characters(title) > textLimit;
+  const button = useRef<HTMLButtonElement>(null);
+  // The key that ended the edit, so the focus goes back to the title for it and not for leaving it with the mouse.
+  const finishedByKey = useRef(false);
+  const finished = useRef(false);
+
+  useEffect(() => {
+    if (draft !== null || !finishedByKey.current) return;
+    finishedByKey.current = false;
+    button.current?.focus();
+  }, [draft]);
+
+  const changed = draft !== null && draft !== trimmed;
+  useEffect(() => {
+    if (!changed) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [changed]);
+
+  // Validate exactly what would be saved, counting Unicode code points like the service.
+  // Trimming alone can repair a legacy title. Preserve internal spacing on an untouched edit.
+  const next = draft !== null && changed ? draft.replace(/\s+/g, " ").trim() : trimmed;
+  function finish(save: boolean, byKey: boolean) {
+    if (finished.current || draft === null) return;
+    // Keep an invalid draft local. Tab can leave the field and other blocks can still save.
+    if (save && characters(next) > textLimit) return;
+    finished.current = true;
+    finishedByKey.current = byKey;
+    if (save && next && (next !== trimmed || tooLong)) onSave(next);
+    setDraft(null);
+  }
+
+  if (draft === null) {
+    return (
+      <button ref={button} type="button" className="evaluation-snapshot-title is-editable"
+        aria-label={`Edit title of ${shown}`} aria-invalid={tooLong || undefined}
+        onClick={() => { finished.current = false; setDraft(trimmed); }}>
+        {shown}
+        {tooLong && <span className="evaluation-limit"> Shorten this title to save.</span>}
+        <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M3.5 16.5l.8-3.6L13.6 3.6a1.6 1.6 0 012.3 0l.5.5a1.6 1.6 0 010 2.3L7.1 15.7z M11.8 5.4l2.8 2.8"
+            fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
+        </svg>
+      </button>
+    );
+  }
+  return (
+    <LimitedText className="evaluation-snapshot-title is-editing" value={draft} normalizedTitle={next} autoFocus
+      placeholder="Snapshot"
+      aria-label={`Title of ${shown}`} onFocus={event => { if (!changed) event.currentTarget.select(); }}
+      onChange={event => setDraft(event.target.value)} onBlur={() => finish(true, false)}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter") { event.preventDefault(); finish(true, true); }
+        // Esc only ends this edit: the page stays open.
+        else if (event.key === "Escape") { event.preventDefault(); finish(false, true); }
+      }} />
+  );
+}
+
 interface BlockProps {
   block: EvaluationBlock;
   index: number;
@@ -238,7 +312,6 @@ interface BlockProps {
 }
 
 function Block({ block, index, count, editor, register, addAt, move, remove, grab, snapshots }: BlockProps) {
-  const [editingTitle, setEditingTitle] = useState(false);
   const [editingNote, setEditingNote] = useState(false);
   const snapshotBody = useRef<HTMLDivElement>(null);
   // Add note puts the note's box on screen at once and the cursor in it.
@@ -310,11 +383,8 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
         {block.kind === "little_homie" && <p className="evaluation-homie-head"><LittleHomieMark /></p>}
         {block.kind === "snapshot" ? (
           <div ref={snapshotBody} className="evaluation-snapshot">
-            {/* The title heads the picture, as on the board. Edit title turns it into a text box. */}
-            {!snapshots || !block.view || editingTitle || characters(block.title) > textLimit ? (
-              <LimitedText className="evaluation-text is-snapshot-title" value={block.title} placeholder="Snapshot"
-                aria-label="Snapshot title" onChange={event => editor.setSnapshotTitle(block.id, event.target.value)} />
-            ) : <b className="evaluation-snapshot-title">{block.title.trim() || "Snapshot"}</b>}
+            {/* The title heads the picture, as on the board. Clicking it edits it where it stands. */}
+            <InlineTitle title={block.title} onSave={title => editor.setSnapshotTitle(block.id, title)} />
             {snapshots && block.view && snapshots.clock?.(block.view)}
             {snapshots && (
               <div className="evaluation-snapshot-picture">
@@ -327,13 +397,14 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
             {/* A picture without a note keeps the page quiet: Add note brings the box back. */}
             {(block.note || editingNote || !snapshots || !block.view) && textBox}
             {(block.note_by_little_homie || (snapshots && block.view)) && (
-              <div className="evaluation-snapshot-foot">
-                {snapshots && block.view && (
-                  <button type="button" className="evaluation-edit-title" aria-expanded={editingTitle}
-                    onClick={() => setEditingTitle(!editingTitle)}>
-                    {editingTitle ? "Hide title" : "Edit title"}
-                  </button>
-                )}
+              <div className="evaluation-snapshot-foot"
+                // Restoring a long title on blur can move the button between press and release.
+                // Transfer focus once the click has a target, so the first click still opens the snapshot.
+                onMouseDown={event => {
+                  if (event.button === 0 && (event.target as Element).closest("button")
+                    && document.activeElement?.matches(".evaluation-snapshot-title.is-editing")) event.preventDefault();
+                }}
+                onClickCapture={event => (event.target as Element).closest("button")?.focus()}>
                 {snapshots && block.view && !block.note && !editingNote && (
                   <button type="button" className="evaluation-edit-title" onClick={addNote}>
                     Add note

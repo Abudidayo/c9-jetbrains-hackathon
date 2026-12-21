@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
 import { GameReview } from "../GameReview";
@@ -365,7 +365,7 @@ it("shows snapshots and little homie's text that are saved, without offering to 
   expect(within(page).getByText("Evaluation - 4 blocks")).toBeVisible();
   const snapshot = within(page).getByRole("group", { name: "Snapshot, block 3 of 4" });
   expect(within(snapshot).queryByRole("textbox", { name: "Snapshot title" })).not.toBeInTheDocument();
-  // The title stands above the picture, as on the board, and becomes a text box only on Edit title.
+  // The title stands above the picture, as on the board, and becomes a text box only when it is clicked.
   expect(within(snapshot).getByText("Invented snapshot")).toBeVisible();
   expect(within(snapshot).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
   expect(within(snapshot).getByText("Written by little homie")).toBeVisible();
@@ -749,17 +749,211 @@ it("fits each text box to its text again when the page gets narrower", async () 
   expect(body.style.height).toBe("98px");
 });
 
-it("edits a snapshot's title where it stands", async () => {
-  const { user, page, service } = await openEvaluation({ saved: savedEvaluation(everyKind) });
-  const snapshot = await within(page).findByRole("group", { name: "Snapshot, block 3 of 4" });
-  await user.click(within(snapshot).getByRole("button", { name: "Edit title" }));
-  const title = within(snapshot).getByRole("textbox", { name: "Snapshot title" });
-  expect(title).toHaveValue("Invented snapshot");
-  await user.type(title, " at B");
-  await waitFor(() => expect(lastSave(service)?.content.blocks[2]).toEqual({
-    ...everyKind[2], title: "Invented snapshot at B",
-  }));
-  expect(within(snapshot).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
+describe("a snapshot's title", () => {
+  async function openSnapshot() {
+    const opened = await openEvaluation({ saved: savedEvaluation(everyKind) });
+    const snapshot = await within(opened.page).findByRole("group", { name: "Snapshot, block 3 of 4" });
+    return { ...opened, snapshot };
+  }
+
+  it("has no separate Edit title link and is edited where it stands, saving on Enter", async () => {
+    const { user, service, snapshot } = await openSnapshot();
+    expect(within(snapshot).queryByRole("button", { name: /^(Edit|Hide) title$/ })).not.toBeInTheDocument();
+    await user.click(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" }));
+    const title = within(snapshot).getByRole("textbox", { name: "Title of Invented snapshot" });
+    expect(title).toHaveFocus();
+    expect(title).toHaveValue("Invented snapshot");
+    await user.keyboard("{End} at B{Enter}");
+    // The text box is gone and the title it holds is back, with the focus on it again.
+    const back = within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot at B" });
+    expect(back).toHaveFocus();
+    expect(back).toHaveTextContent("Invented snapshot at B");
+    await waitFor(() => expect(lastSave(service)?.content.blocks[2]).toEqual({
+      ...everyKind[2], title: "Invented snapshot at B",
+    }));
+    expect(within(snapshot).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
+    expect(within(snapshot).getByRole("button", { name: "Open in review: Invented snapshot at B" })).toBeVisible();
+  });
+
+  it("warns before a reload with a draft, then clears the warning on Escape", async () => {
+    const { user, snapshot } = await openSnapshot();
+    const leave = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    await user.click(within(snapshot).getByRole("button", { name: /^Edit title/ }));
+    expect(leave()).toBe(true);
+    await user.keyboard("{End} revised");
+    expect(leave()).toBe(false);
+    await user.keyboard("{Escape}");
+    expect(leave()).toBe(true);
+  });
+
+  it("keeps the title in edit mode until the footer click lands", async () => {
+    const { user, snapshot } = await openSnapshot();
+    await user.click(within(snapshot).getByRole("button", { name: /^Edit title/ }));
+    const input = within(snapshot).getByRole("textbox", { name: /^Title of/ });
+    await user.clear(input);
+    const open = within(snapshot).getByRole("button", { name: /^Open in review/ });
+    await user.pointer({ target: open, keys: "[MouseLeft>]" });
+    expect(input).toHaveFocus();
+    await user.pointer({ target: open, keys: "[/MouseLeft]" });
+    expect(input).not.toBeInTheDocument();
+  });
+
+  it("keeps a second snapshot's Open button in place until release", async () => {
+    const first = everyKind[2];
+    if (first.kind !== "snapshot") throw new Error("Expected a snapshot");
+    const { user, page } = await openEvaluation({ saved: savedEvaluation([
+      { ...first, title: "A long title ".repeat(18) }, { ...first, id: "second", title: "Second" },
+    ]) });
+    await user.click(await within(page).findByRole("button", { name: /^Edit title of A long/ }));
+    const input = within(page).getByRole("textbox", { name: /^Title of A long/ });
+    await user.clear(input);
+    const open = within(page).getByRole("button", { name: "Open in review: Second" });
+    await user.pointer({ target: open, keys: "[MouseLeft>]" });
+    expect(input).toHaveFocus();
+    await user.pointer({ target: open, keys: "[/MouseLeft]" });
+    await waitFor(() => expect(page).not.toBeInTheDocument());
+  });
+
+  it("repairs an oversized title when trimming the outside spaces is enough", async () => {
+    const trimmed = "A".repeat(19_997) + "  B";
+    const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{
+      id: "legacy", kind: "snapshot", title: trimmed + " ", note: "", note_by_little_homie: false, view: null,
+    }]) });
+    await user.click(await within(page).findByRole("button", { name: /^Edit title of A/ }));
+    expect(within(page).getByRole("textbox", { name: /^Title of A/ })).toHaveValue(trimmed);
+    await user.keyboard("{Enter}");
+    expect(within(page).getByRole("button", { name: /^Edit title of A/ })).not.toHaveAttribute("aria-invalid");
+    await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ title: trimmed }));
+  });
+
+  it("lets a replacement character fit beside an emoji in a legacy title", async () => {
+    const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{
+      id: "legacy", kind: "snapshot", title: "A".repeat(20_000) + "🎯", note: "", note_by_little_homie: false, view: null,
+    }]) });
+    await user.click(await within(page).findByRole("button", { name: /^Edit title of A/ }));
+    const input = within(page).getByRole<HTMLTextAreaElement>("textbox", { name: /^Title of A/ });
+    input.setSelectionRange(0, 2);
+    await user.keyboard("{Backspace}B");
+    const expected = "B" + "A".repeat(19_998) + "🎯";
+    expect(input.value.startsWith("B")).toBe(true);
+    expect(input).toHaveValue(expected);
+    expect(input).not.toHaveAttribute("aria-invalid");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ title: expected }));
+  });
+
+  it("keeps an over-limit paste intact so the coach can shorten it before saving", async () => {
+    const { user, service, snapshot } = await openSnapshot();
+    await user.click(within(snapshot).getByRole("button", { name: /^Edit title/ }));
+    const input = within(snapshot).getByRole("textbox", { name: /^Title of/ });
+    const fits = "A".repeat(19_999) + "🎯";
+    await user.paste(fits + "B");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription(/1 character over/);
+    expect(input).toHaveValue(fits + "B");
+    expect(service.saves).toHaveLength(0);
+    await user.keyboard("{Backspace}{Enter}");
+    await waitFor(() => expect(lastSave(service)?.content.blocks[2]).toMatchObject({ title: fits }));
+  });
+
+  it.each(["Enter", "Tab"])("keeps a long draft out of note saves after %s", async key => {
+    const { user, service, snapshot } = await openSnapshot();
+    await user.click(within(snapshot).getByRole("button", { name: /^Edit title/ }));
+    const input = within(snapshot).getByRole("textbox", { name: /^Title of/ });
+    const draft = "A".repeat(20_001);
+    await user.paste(draft);
+    if (key === "Tab") await user.tab();
+    else await user.keyboard("{Enter}");
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveValue(draft);
+    expect(input).toHaveAccessibleDescription(/1 character over/);
+    if (key === "Tab") expect(input).not.toHaveFocus();
+    else expect(input).toHaveFocus();
+
+    const note = within(snapshot).getByRole("textbox", { name: "Note" });
+    await user.click(note);
+    await user.keyboard("{End} Updated.");
+    await waitFor(() => expect(lastSave(service)?.content.blocks[2]).toMatchObject({
+      title: "Invented snapshot", note: "Invented note. Updated.",
+    }));
+    expect(input).toHaveValue(draft);
+    await user.click(input);
+    if (key === "Tab") {
+      await user.keyboard("{Escape}");
+      expect(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" })).toBeVisible();
+    } else {
+      await user.clear(input);
+      await user.keyboard("Fixed{Enter}");
+      await waitFor(() => expect(lastSave(service)?.content.blocks[2]).toMatchObject({
+        title: "Fixed", note: "Invented note. Updated.",
+      }));
+    }
+  });
+
+  it("lets Escape cancel an edit to an oversized legacy title without a picture", async () => {
+    const title = "A".repeat(20_001);
+    const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{
+      id: "legacy", kind: "snapshot", title, note: "", note_by_little_homie: false, view: null,
+    }]) });
+    await user.click(await within(page).findByRole("button", { name: /^Edit title of A/ }));
+    const input = within(page).getByRole("textbox", { name: /^Title of A/ });
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(input, { target: { value: "Shorter" } });
+    await user.keyboard("{Escape}");
+    expect(within(page).getByRole("button", { name: /^Edit title of A/ })).toHaveTextContent(title);
+    expect(service.saves).toHaveLength(0);
+  });
+
+  it("edits a legacy title inline, preserves spacing on Tab and cancels on Escape", async () => {
+    const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{
+      id: "older", kind: "snapshot", title: "Two  spaces", note: "", note_by_little_homie: false, view: null,
+    }]) });
+    const edit = () => within(page).getByRole("button", { name: "Edit title of Two spaces" });
+    await user.click(await within(page).findByRole("button", { name: /^Edit title/ }));
+    await user.tab();
+    await user.click(edit());
+    expect(within(page).getByRole("textbox", { name: /^Title of/ })).toHaveValue("Two  spaces");
+    await user.keyboard("different{Escape}");
+    expect(edit()).toHaveFocus();
+    expect(page).toBeVisible();
+    expect(service.saves).toHaveLength(0);
+  });
+
+  it("opens from the keyboard", async () => {
+    const { user, snapshot } = await openSnapshot();
+    within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" }).focus();
+    await user.keyboard("{Enter}");
+    expect(within(snapshot).getByRole("textbox", { name: "Title of Invented snapshot" })).toHaveFocus();
+  });
+
+  it("saves when the focus leaves it", async () => {
+    const { user, service, snapshot } = await openSnapshot();
+    await user.click(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" }));
+    await user.keyboard("{End}!");
+    await user.click(within(snapshot).getByRole("textbox", { name: "Note" }));
+    expect(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot!" })).toBeVisible();
+    await waitFor(() => expect(lastSave(service)?.content.blocks[2]).toEqual({ ...everyKind[2], title: "Invented snapshot!" }));
+  });
+
+  it("keeps the title it had on Esc, without closing the page", async () => {
+    const { user, service, page, snapshot } = await openSnapshot();
+    await user.click(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" }));
+    await user.keyboard("{End} nope{Escape}");
+    expect(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" })).toHaveFocus();
+    expect(page).toBeVisible();
+    await act(() => new Promise(resolve => setTimeout(resolve, 700)));
+    expect(service.saves).toHaveLength(0);
+  });
+
+  it("goes back to the title it had when it is cleared", async () => {
+    const { user, service, snapshot } = await openSnapshot();
+    await user.click(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" }));
+    await user.clear(within(snapshot).getByRole("textbox", { name: "Title of Invented snapshot" }));
+    await user.keyboard("{Enter}");
+    expect(within(snapshot).getByRole("button", { name: "Edit title of Invented snapshot" })).toBeVisible();
+    await act(() => new Promise(resolve => setTimeout(resolve, 700)));
+    expect(service.saves).toHaveLength(0);
+  });
 });
 
 it("shows the match in the title's place without making it text the coach saves", async () => {
