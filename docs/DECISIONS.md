@@ -586,8 +586,9 @@ the Turret gives only where Killjoy stood and, sometimes, the way she aimed (`ca
   shows on its exact place (D-043).
 - **Facing:** in the game a Turret faces where Killjoy looked when she put it down. When her aim at that use is
   recorded, the cone shows it, solid, as "the way she aimed". When it is not, the cone is the way with the most open
-  floor from that spot, away from the nearest walls, dashed and fainter, as "estimated from the walls": rays every 5
-  degrees over the map picture's floor, each stopped by the first wall or at 25 metres, added up into one pull
+  floor from that spot, away from the nearest walls, dashed and fainter, as "estimated from the walls": one ray per
+  degree over the map picture's floor. Each ray stops at the first wall. Only the first 25 metres contribute to the
+  pull. The full distances help detect passages on both sides of a divider, where the facing is unknown
   (`estimateFacing` in `web/src/review/turret/turrets.ts`). It is read from the picture before the map is turned and
   kept in game units, so it stays on the same map spot whichever way the map is turned. With no map picture, a spot
   off the picture's floor, or no clearly most open way (open all round, or the middle of a corridor), no cone is drawn
