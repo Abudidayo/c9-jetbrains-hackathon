@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { timestampMicros } from "../../api/timestamps";
 import { getMapByName } from "../../map";
-import { emptyFrame, type Timeline } from "../../map/frame";
+import { emptyFrame, indexRound, type Timeline } from "../../map/frame";
 import { normalizedToGame } from "../../map/coordinates";
 import { readFloor } from "../../map/floor";
 import { abilityIconUrl } from "../../map/mapImages";
@@ -90,6 +90,31 @@ it("keeps a single visible Turret tag when a portrait covers the cast and aim is
   const tag = container.querySelector("foreignObject")!;
   expect(Math.hypot(Number(tag.getAttribute("x")) + 18 - point.x, Number(tag.getAttribute("y")) + 18 - point.y))
     .toBeGreaterThan(36);
+});
+
+it("keeps the displaced tag inside the saved Replay crop when the cast is near the right edge", () => {
+  const game = { map: "Ascent", teams: [{ id: "blue", name: "Blue" }] } as components["schemas"]["Game"];
+  const view = mapProjection(map, "attacker");
+  const point = { x: 500, y: 500 };
+  const cast = { ...first, cast_position: view.unproject(point), cast_direction: null };
+  const player = { ...timeline.players![0], position: view.unproject({ x: point.x - 5, y: point.y }) };
+  const data = { ...timeline, players: [player], events: [cast] };
+  const frameAt = indexRound(data);
+  const region = { x: 300, y: 400, width: 204, height: 200 };
+  const { container } = render(<ReplayMap game={game} round={{ number: 1 } as components["schemas"]["Round"]}
+    frame={frameAt(first.at)} frameAt={frameAt} start={start} seconds={5} glide={false} blueTeamId="blue"
+    region={region} request={{ data, loading: false, error: null }} />);
+  const tag = container.querySelector(".turret-mark foreignObject")!;
+  const x = Number(tag.getAttribute("x"));
+  const y = Number(tag.getAttribute("y"));
+  expect(x + Number(tag.getAttribute("width"))).toBeLessThanOrEqual(region.x + region.width);
+  expect(y + Number(tag.getAttribute("height"))).toBeLessThanOrEqual(region.y + region.height);
+  expect(x).toBeGreaterThanOrEqual(region.x);
+  expect(y).toBeGreaterThanOrEqual(region.y);
+  expect(Math.hypot(x + 18 - 495, y + 18 - 500)).toBeGreaterThan(36);
+  const leader = container.querySelector(".turret-leader")!;
+  expect(Number(leader.getAttribute("x1"))).toBeCloseTo(point.x);
+  expect(Number(leader.getAttribute("y1"))).toBeCloseTo(point.y);
 });
 
 it("uses installed art and gives the wall estimate its dashed cone when aim is missing", () => {
