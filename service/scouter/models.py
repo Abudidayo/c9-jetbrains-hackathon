@@ -166,6 +166,15 @@ class PlayerLoadout(Observation):
             missing["guns"] = self._guns_unknown
         return missing
 
+    @property
+    def gun_gap(self) -> str | None:
+        """The reason for excluding a gun from a count, as a clause in the answer."""
+        if self.guns is not None:
+            return None
+        if self._guns_unknown is None:
+            return "a player's gun inventory was not recorded"
+        return self._guns_unknown.removesuffix(".").lower()
+
     def with_guns_unknown(self, reason: str):
         """The loadout with no gun and the reason its inventory, though recorded, doesn't say which gun."""
         loadout = self.model_copy(update={"guns": None})
