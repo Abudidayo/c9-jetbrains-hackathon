@@ -90,8 +90,10 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   `agent`, `guns` (recognised main gun and sidearm), `armor` (points), `abilities` (ID and charges), `loadout_value`
   and `credits` remaining. This includes saved and gifted items. It does not say who paid for them.
   Ambiguous player IDs are omitted. Missing loadouts and missing fields are null with a reason in `missing`. An empty
-  `guns` or `abilities` list was recorded empty: an inventory with no recognised gun, or no abilities. The app shows it
-  as none, never as not recorded. An inventory with an entry that names no item counts as not recorded.
+  `abilities` list was recorded empty, and the app shows it as none. A complete `guns` list contains at least one
+  recognised gun. If no gun is listed or a held item cannot be identified, `guns` is null and `missing.guns` explains
+  why. Weapon counts still include recognised guns and flag incomplete coverage. Item IDs are never gun names.
+  Zero armor points means none. Missing armor points mean unknown.
 
 - `kind` is `pistol`, `full buy`, `half buy` or `eco`, named by one rule (DECISIONS D-032) that `rule` repeats in
   every response: rounds listed in `pistol_rounds` (1 and 13) are pistol rounds. Any other round is a full buy at a

@@ -30,7 +30,8 @@ const prices: Readonly<Record<string, number>> = {
 
 /** The gun's price, or undefined for a gun the table does not list. */
 export function gunPrice(name: string): number | undefined {
-  return prices[name.trim().toLowerCase()];
+  const key = name.trim().toLowerCase();
+  return Object.hasOwn(prices, key) ? prices[key] : undefined;
 }
 
 /** The price as the board writes it: "Free" for the Classic, otherwise the credits, as "2,900". */
