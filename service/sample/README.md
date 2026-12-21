@@ -34,3 +34,9 @@ writes, and what each tab counts from them.
 The feed is about 1 MB, so it has its own entry in the size rule of `scripts/check_no_restricted_data.py`. Fields the
 format leaves optional are left out where a real recording would not have them. For example, a use aimed at the spot
 where the player stands has no direction, and the service says so.
+
+## Questions for little homie
+
+[`questions.json`](questions.json) has invented questions a coach could ask about the full match. Each one has the tool
+calls it should take, a scripted reply that stands in for the model, and the answer the coach should get. The tests run
+all of them on every change. The numbers are counted from the invented match above.

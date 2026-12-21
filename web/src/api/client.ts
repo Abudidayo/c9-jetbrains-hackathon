@@ -31,7 +31,27 @@ const tabDocuments: { [Kind in WorkKind]: Map<string, WorkDocument<Kind>> } = {
 };
 
 const serviceUnavailable = "Could not reach the local match service. Check that it is running.";
+const sampleUnavailable = "The sample game could not be loaded. Reload the page in a minute to try again.";
 const unreadableResponse = "The match service returned an unreadable response.";
+const sampleRetryBudget = 120_000;
+const sampleNoticeDelay = 3_000;
+const sampleRetryStatuses = new Set([502, 503, 504]);
+
+let waitingRequests = 0;
+const waitingListeners = new Set<() => void>();
+
+export const sampleWaiting = {
+  subscribe(listener: () => void) {
+    waitingListeners.add(listener);
+    return () => { waitingListeners.delete(listener); };
+  },
+  getSnapshot: () => waitingRequests,
+};
+
+function changeWaitingRequests(change: number) {
+  waitingRequests += change;
+  for (const listener of waitingListeners) listener();
+}
 
 export const signedOutEvent = "scouter:signed-out";
 
@@ -69,30 +89,122 @@ function request<Operation extends keyof operations>(
   options: RequestInit,
 ): Promise<SuccessBody<operations[Operation]["responses"]>>;
 async function request(path: string, options: RequestInit): Promise<unknown> {
-  const response = await requestResponse(path, options);
-  return response.status === 204 ? undefined : readJson(response, options.signal);
+  if (!isHosted()) {
+    const response = await requestResponse(path, options);
+    return response.status === 204 ? undefined : readJson(response, options.signal);
+  }
+
+  let waiting = false;
+  const noticeTimer = setTimeout(() => {
+    waiting = true;
+    changeWaitingRequests(1);
+  }, sampleNoticeDelay);
+
+  try {
+    return await retryHosted(path, options);
+  } finally {
+    clearTimeout(noticeTimer);
+    if (waiting) changeWaitingRequests(-1);
+  }
 }
 
-async function requestResponse(path: string, options: RequestInit) {
+// The local service's answer, asked for once. The hosted site's calls are tried again in retryHosted instead, and it
+// keeps the coach's own work in the tab, so it never reads that work through here.
+function requestResponse(path: string, options: RequestInit) {
+  return fetchResponse(path, options, isHosted());
+}
+
+/**
+ * The hosted sample's service sleeps after a quiet spell. A first call can then hang while it wakes, or get a plain
+ * 502 from Render. Calls are tried again until the service answers, for at most two minutes in all.
+ */
+async function retryHosted(path: string, options: RequestInit): Promise<unknown> {
+  const { signal } = options;
+  const deadline = Date.now() + sampleRetryBudget;
+  let delay = 1_000;
+  while (true) {
+    signal?.throwIfAborted();
+    const attempt = new AbortController();
+    const stop = () => attempt.abort(signal?.reason);
+    signal?.addEventListener("abort", stop, { once: true });
+    // A call still hanging at the two minutes is stopped, so the visitor is told to reload.
+    let overdue = false;
+    const cutoff = setTimeout(() => {
+      overdue = true;
+      attempt.abort();
+    }, Math.max(deadline - Date.now(), 0));
+    try {
+      const response = await fetchResponse(path, { ...options, signal: attempt.signal }, true);
+      return response.status === 204 ? undefined : await readSampleJson(response, attempt.signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (overdue) throw new ApiError(sampleUnavailable);
+      if (!(error instanceof ApiError) || error.fromService
+        || (error.status !== null && !sampleRetryStatuses.has(error.status))) {
+        throw error;
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw error;
+      await waitForRetry(Math.min(delay, remaining), signal);
+      if (Date.now() >= deadline) throw error;
+      delay = Math.min(delay * 2, 5_000);
+    } finally {
+      clearTimeout(cutoff);
+      signal?.removeEventListener("abort", stop);
+    }
+  }
+}
+
+/** The answer's JSON. A connection lost while reading it is tried again, like one lost before the answer came. */
+async function readSampleJson(response: Response, signal: AbortSignal) {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new ApiError(sampleUnavailable);
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new ApiError(unreadableResponse, response.status);
+  }
+}
+
+async function waitForRetry(delay: number, signal?: AbortSignal | null) {
+  signal?.throwIfAborted();
+  await new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, delay);
+    signal?.addEventListener("abort", finish, { once: true });
+  });
+  signal?.throwIfAborted();
+}
+
+async function fetchResponse(path: string, options: RequestInit, hosted: boolean) {
   const { signal } = options;
   let response: Response;
   try {
     response = await fetch(`/api${path}`, options);
   } catch {
     signal?.throwIfAborted();
-    throw new ApiError(serviceUnavailable);
+    throw new ApiError(hosted ? sampleUnavailable : serviceUnavailable);
   }
 
-  if (response.status === 502) {
+  if (!hosted && response.status === 502) {
     throw new ApiError(serviceUnavailable, response.status);
   }
   if (!response.ok) {
     signal?.throwIfAborted();
     if (response.status === 401) window.dispatchEvent(new Event(signedOutEvent));
-    const error: { detail?: unknown } | null = await response.json().catch(() => null);
+    const error = await readError(response, signal, hosted);
     signal?.throwIfAborted();
     const detail = error?.detail;
-    let message = "The local match service could not answer. Check that it is running, then try again.";
+    let message = hosted ? sampleUnavailable : "The local match service could not answer. Check that it is running, then try again.";
     if (typeof detail === "string" && detail.trim()) {
       message = detail;
     } else if (response.status === 422 && Array.isArray(detail)) {
@@ -105,6 +217,26 @@ async function requestResponse(path: string, options: RequestInit) {
   }
 
   return response;
+}
+
+/**
+ * An error answer's JSON, or null when it isn't JSON. On the hosted site a connection lost while it is read is tried
+ * again like one lost before any answer came, as the service may still be waking.
+ */
+async function readError(response: Response, signal: AbortSignal | null | undefined, hosted: boolean) {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    signal?.throwIfAborted();
+    if (hosted) throw new ApiError(sampleUnavailable);
+    return null;
+  }
+  try {
+    return JSON.parse(text) as { detail?: unknown } | null;
+  } catch {
+    return null;
+  }
 }
 
 async function readJson(response: Response, signal?: AbortSignal | null) {
@@ -240,7 +372,7 @@ export async function listLibraryGames(query: LibraryQuery, signal?: AbortSignal
   // The cards show each game's status, so the listing waits for an evaluation save still on its way.
   await evaluationSavesSettled();
   signal?.throwIfAborted();
-  const statuses = usesTabWork() ? tabEvaluationStatuses() : undefined;
+  const statuses = isHosted() ? tabEvaluationStatuses() : undefined;
   const list = await request<"listLibraryGames">("/library/games", postJson({ ...query, statuses } satisfies LibraryQueryBody, signal));
   if (!isLibraryGames(list)) throw new ApiError(unreadableResponse, 200);
   return list;
@@ -492,13 +624,13 @@ export function getGameUtility(
   return request<"getGameUtility">(`/games/${encodeURIComponent(gameId)}/stats/utility${search}`, { signal });
 }
 
-function usesTabWork() {
+function isHosted() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
 }
 
 /** The hosted sample site saves no coach work on the service. Work is kept in this tab's memory and a reload clears it. */
 export function keepsWorkInTab() {
-  return usesTabWork();
+  return isHosted();
 }
 
 // Evaluation saves still on their way. The game cards wait for them, so a card shows the status the coach just set.
@@ -532,7 +664,7 @@ function jsonPut(document: unknown, signal?: AbortSignal): RequestInit {
 }
 
 export async function getMyTeam(signal?: AbortSignal) {
-  if (usesTabWork()) return readTabWork(tabTeam, signal);
+  if (isHosted()) return readTabWork(tabTeam, signal);
   // A page opened while a new choice is still being saved shows that choice, or the old one if the save fails.
   await teamSave?.catch(() => undefined);
   const team = await request<"getMyTeam">("/work/my-team", { signal });
@@ -546,7 +678,7 @@ function tabEvaluationStatuses(): Record<string, components["schemas"]["Evaluati
 
 export async function listEvaluationStatuses(signal?: AbortSignal): Promise<EvaluationStatuses> {
   await evaluationSavesSettled();
-  if (usesTabWork()) {
+  if (isHosted()) {
     signal?.throwIfAborted();
     return tabEvaluationStatuses();
   }
@@ -563,7 +695,7 @@ export async function saveMyTeam(
   team: operations["saveMyTeam"]["requestBody"]["content"]["application/json"],
   signal?: AbortSignal,
 ) {
-  if (usesTabWork()) {
+  if (isHosted()) {
     signal?.throwIfAborted();
     tabTeam = structuredClone(team);
     return;
@@ -577,14 +709,14 @@ function gameWorkPath(gameId: string, kind: WorkKind) {
 }
 
 export async function getGameWork<Kind extends WorkKind>(gameId: string, kind: Kind, signal?: AbortSignal) {
-  if (usesTabWork()) return readTabWork(tabDocuments[kind].get(gameId), signal);
+  if (isHosted()) return readTabWork(tabDocuments[kind].get(gameId), signal);
   return request<WorkReads[Kind]>(gameWorkPath(gameId, kind), { signal });
 }
 
 export async function saveGameWork<Kind extends WorkKind>(
   gameId: string, kind: Kind, document: WorkDocument<Kind>, signal?: AbortSignal,
 ) {
-  if (usesTabWork()) {
+  if (isHosted()) {
     signal?.throwIfAborted();
     tabDocuments[kind].set(gameId, structuredClone(document));
     return;
@@ -594,7 +726,7 @@ export async function saveGameWork<Kind extends WorkKind>(
 
 /** The saved evaluation and its version. The version is null on the hosted sample site, where only this tab writes. */
 export async function getEvaluation(gameId: string, signal?: AbortSignal) {
-  if (usesTabWork()) return { document: readTabWork(tabDocuments.evaluation.get(gameId), signal), etag: null };
+  if (isHosted()) return { document: readTabWork(tabDocuments.evaluation.get(gameId), signal), etag: null };
   const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { signal, cache: "no-store" });
   const etag = response.headers.get("ETag");
   if (!etag) throw new ApiError("The saved evaluation could not be read.", response.status);
@@ -607,7 +739,7 @@ export async function getEvaluation(gameId: string, signal?: AbortSignal) {
  * version. If it was saved from another tab since, the service answers 412 and nothing is written.
  */
 export async function saveEvaluation(gameId: string, document: WorkDocument<"evaluation">, etag: string | null) {
-  if (usesTabWork()) {
+  if (isHosted()) {
     await saveGameWork(gameId, "evaluation", document);
     return null;
   }
@@ -620,7 +752,7 @@ export async function saveEvaluation(gameId: string, document: WorkDocument<"eva
 }
 
 export async function getDrawings(gameId: string, signal?: AbortSignal) {
-  if (usesTabWork()) return { document: readTabWork(tabDocuments.drawings.get(gameId), signal), etag: null };
+  if (isHosted()) return { document: readTabWork(tabDocuments.drawings.get(gameId), signal), etag: null };
   const response = await requestResponse(gameWorkPath(gameId, "drawings"), { signal, cache: "no-store" });
   const etag = response.headers.get("ETag");
   if (!etag) throw new ApiError("The saved drawings for this game could not be read.", response.status);
@@ -629,7 +761,7 @@ export async function getDrawings(gameId: string, signal?: AbortSignal) {
 }
 
 export function saveDrawings(gameId: string, document: WorkDocument<"drawings">, etag: string | null) {
-  if (usesTabWork()) return saveGameWork(gameId, "drawings", document);
+  if (isHosted()) return saveGameWork(gameId, "drawings", document);
   const options = jsonPut(document);
   const headers = new Headers(options.headers);
   if (etag === null) headers.set("If-None-Match", "*");

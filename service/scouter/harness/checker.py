@@ -72,6 +72,9 @@ A spike claim names who planted or defused the spike, the place when the row giv
 The optional plant time is the row's time text. A defuse count says "with a plant" right after its rounds.
 The same count, round and scope checks apply, and the sentence makes no claim about how the round ended.
 
+A weapon-use claim names who had the gun at the end of the buy phase or got a kill with it, and its round count.
+The same count, round and scope checks apply. The sentence adds no place or time.
+
 A buy level says what the team right after "by" or "from" bought, as in "an eco by Team Liquid", or else the team
 named last before it in its sentence, or else the team named first after it. A team named only beside the one the
 claim is about, after words such as "against" or "unlike", is passed over. A buy level right after it, as in "against
@@ -451,6 +454,41 @@ VAGUE_AMOUNTS = _whole(
     r"multi-?kills?|(?:(?<!only\s)a\s+few|(?<!a\s)few|some)(?=\s+(?:of\s+(?:the|their|those|these)\s+)?"
     r"(?:[\w'-]+\s+){0,2}?(?:rounds?|games?|maps?|matches|times)(?!\w))"
 )
+# "Fade used Haunt", "they usually hold B": what someone did, which only a count can say. An ability is no one, so
+# "Haunt used over the wall" is fine, and so is "enemies revealed by Haunt".
+DID = r"\s+(?:(?:has|have|had|also|never|already|then|first)\s+)*"
+USUALLY_OR_PAST = (
+    r"(?:usually|often|always|mostly|tends?\s+to|used|threw|was|were|did|got|died|killed|held|played|pushed|placed|"
+    r"stood|took|planted|defused|saw|went|came|fell|won|lost)(?!\w)"
+)
+# After a name or "they", any word in the past tense.
+PAST = (
+    r"(?:(?!(?:need|speed|feed|bleed|proceed|succeed)(?!\w))[a-z]{2,}ed|ran|sent|left|broke|caught|kept|made|found|gave|"
+    r"brought|hid|shot|blew|swung|dealt|led|met)(?!\w)"
+)
+# These read the same in "Fade cast Haunt", which happened, and "have Fade cast Haunt", which is advice.
+SAME_IN_THE_PAST = r"(?:cast|hit|put|set|cut|shut)(?!\w)"
+NAME_HAPPENED = re.compile(rf"{DID}(?:{USUALLY_OR_PAST}|{PAST}|(?P<same>{SAME_IN_THE_PAST}))", re.IGNORECASE)
+TOLD_TO = re.compile(r"(?<!\w)(?:have|let|get|make|help)\s+(?:(?:our|your|the)\s+)?$", re.IGNORECASE)
+SOMEONE_HAPPENED = re.compile(
+    rf"(?<!\w)(?:(?:they|we|he|she){DID}(?:{USUALLY_OR_PAST}|{PAST})|"
+    rf"(?:enem(?:y|ies)|defenders?|attackers?|opponents?|players?|teams?){DID}{USUALLY_OR_PAST})",
+    re.IGNORECASE,
+)
+
+
+def _reports_an_event(text: str, people: Iterable[re.Pattern[str]]) -> bool:
+    """Whether an option tells what a team or player did instead of what an ability can do."""
+    if SOMEONE_HAPPENED.search(text):
+        return True
+    for name in chain.from_iterable(pattern.finditer(text) for pattern in people):
+        if (did := NAME_HAPPENED.match(text, name.end())) and not (
+            did["same"] and TOLD_TO.search(text, 0, name.start())
+        ):
+            return True
+    return False
+
+
 # "This tournament match" is the open game. "Which tournament", "the tournament" or "tournament matches" are not.
 GAP_EXCEPTIONS = _whole(r"(?:this|that|the|our|today's)\s+tournament\s+(?:match|game)")
 MAP_CHOICE = (
@@ -1016,7 +1054,7 @@ class _CountRow:
     times: frozenset[tuple[tuple[str, int], Number | None]] = frozenset()
     thresholds: frozenset[tuple[str, Number]] = frozenset()
     duel: _DuelEvidence | None = None
-    # The IDs of the players an ability, pair or spike count's row names. A row of an agent or a team gives none.
+    # The IDs of the players an ability, pair, spike or gun count's row names. A row of an agent or a team gives none.
     player_ids: tuple[str, ...] = ()
     action_time: str | None = None
     ability_facing: str | None = None
@@ -1055,8 +1093,9 @@ class _CountRow:
                     naming["ability_alias"] = alias.translate(QUOTES)
             naming["ability_facing"] = row["facing"]
             naming["ability_both_teams"] = row["on_both_teams"]
-        if "time_text" in row:
+        if "time_text" in row or "gun" in row:
             naming["player_ids"] = (row["player_id"],) if row["player_id"] else ()
+        if "time_text" in row:
             naming["action_time"] = row["time_text"]
         if names and "first" in row and "second" in row:
             pair = row["first"]["player_id"], row["second"]["player_id"]
@@ -2098,12 +2137,14 @@ TIME_BAND = _whole(
     rf"(?:first|second|last|final|other|latter|closing|later?)\s+(?:half|part|stage|phase|portion)\s+of\s+"
     rf"(?:the|a|each|every|their)\s+rounds?|(?:first|last|final|within)\s+(?:the\s+)?(?:{NUM}\s+)?(?:secs?|seconds?)"
 )
-# The app's kills don't say which weapon was used yet. A gun's name only as Riot writes it, so a ghost is no gun;
-# "pistol" and "rifle" before "rounds" or "buy" say which rounds.
-GUNS = "|".join(sorted((*MAIN_GUNS, *SIDEARMS), key=len, reverse=True))
+# Read gun names as Riot writes them, so a ghost is no gun.
+# "Pistol" and "rifle" before "rounds" or "buy" say which rounds.
+# A gun is named too in "Operator-equipped", "saved-Vandal" and "Vandal's".
+GUNS = rf"(?:{'|'.join(sorted((*MAIN_GUNS, *SIDEARMS), key=len, reverse=True))})s?"
+NAMED_GUN = re.compile(rf"(?<!\w)(?<![Cc]o-)(?:{GUNS}|(?i:ops?|operators?))(?!\w)")
 HEAT_WEAPONS = re.compile(
-    rf"(?<![\w'-])(?:{GUNS}|(?i:ops?|operators?|snipers?|sniping|shotguns?|smgs?|melee|knif(?:e|es|ed|ing)|knives|"
-    r"wall[\s-]?bang\w*|(?:rifles?|pistols?|guns?)(?!\s+(?:rounds?|buys?)(?!\w))))(?![\w'-])"
+    rf"(?<!\w)(?<![Cc]o-)(?:{GUNS}|(?i:ops?|operators?|snipers?|sniping|shotguns?|smgs?|melee|knif(?:e|es|ed|ing)|knives|"
+    r"wall[\s-]?bang\w*|(?:rifles?|pistols?|guns?)(?![\s-]+(?:rounds?|buys?)(?!\w))))(?!\w)"
 )
 HEAT_ACTIONS = _whole(
     rf"plant(?:s|ed|ing|er)?|defus\w*|spikes?|bombs?|{ABILITY_THINGS}|"
@@ -2124,7 +2165,8 @@ TEAM_NOUNS = _whole(
     r"(?:the|their|this|that|his|her|whole|entire)\s+(?:team|squad|roster|five|side(?!\s+of(?!\w)))|everyone|"
     r"everybody|all\s+five"
 )
-FIXED_SENTENCE_TOOLS = frozenset({"ability_use", "ability_order", "spike"})
+ACTION_SENTENCE_TOOLS = {"spike": "spike", "weapon_use": "gun"}
+FIXED_SENTENCE_TOOLS = frozenset({"ability_use", "ability_order", *ACTION_SENTENCE_TOOLS})
 HEAT_TOOLS = frozenset({"position_heat", "count_kills"})
 NOT_COUNTED = {
     "economy": (
@@ -2254,7 +2296,7 @@ def _check_heat_words(
     for pattern in HEAT_PARTS.values():
         plain = _blank(pattern, plain)
     for pattern, reason in (
-        (HEAT_WEAPONS, "The app's kills don't say which weapon was used yet."),
+        (HEAT_WEAPONS, "The cited result doesn't say which weapon was used. Use weapon_use for guns."),
         (HEAT_ACTIONS, f"The cited result counts {what}, not the spike or abilities."),
         (HEAT_DOING, f"The cited result counts {what}, not what the players did there."),
     ):
@@ -3602,6 +3644,8 @@ def _check_claim(
         pattern, reason = not_counted
         if found := list(dict.fromkeys(match[0] for match in pattern.finditer(scanned))):
             report_text(1, f"Remove {', '.join(f"'{word}'" for word in found)}. {reason}")
+    if facts.tool == "economy" and (gun := NAMED_GUN.search(scanned)):
+        report_text(1, f"Remove '{gun[0]}'. The cited result counts each round's buy level. Use weapon_use for guns.")
     if facts.tool == "duels":
         _check_duel_words(scanned, report_text)
     _check_heat_words(text, heat_text, facts, areas, named, mentions, teams, report_text)
@@ -3817,7 +3861,9 @@ def _ability_names() -> re.Pattern[str]:
 def _has_numbers(text: str) -> bool:
     """Whether text that may hold no number has a number or a count word. "ZERO/point" and "Double tap" are names."""
     text = _blank(_ability_names(), text)
-    return next(_tokenize(text), None) is not None or bool(_count_words(text))
+    # "\u00bd" and "\u2461" are numbers that the patterns, which read digits, don't see.
+    symbols = any(char.isnumeric() and not char.isdecimal() for char in text)
+    return symbols or next(_tokenize(text), None) is not None or bool(_count_words(text))
 
 
 def _check_option(
@@ -3975,13 +4021,14 @@ def _count_sentence(
 
     pair_claim = facts.tool == "ability_order"
     spike_claim = facts.tool == "spike"
+    action_claim = facts.tool in ACTION_SENTENCE_TOOLS
     area_word = "at" if spike_claim else "from"
     name_problem = (
         "Name the team and the two abilities as the cited result writes them"
         if pair_claim
         else "Name the caster and one ability from the cited result"
     )
-    if spike_claim:
+    if action_claim:
         name_problem = f"Name the team or player and say '{row.names[1]}'"
     if leading := space():
         offset = leading.end()
@@ -3993,7 +4040,7 @@ def _count_sentence(
     subject = literal(row.names[0])
     piece("subject", subject, True)
     if bracket := take(re.compile(r"\s+\(([^()]+)\)")):
-        if spike_claim:
+        if action_claim:
             return fail("Use the team or player's name as the cited result writes it, without a name in brackets")
         if pair_claim:
             return fail("Name the team without a player or agent in brackets")
@@ -4003,9 +4050,9 @@ def _count_sentence(
             return fail("Two players of these games share the name in brackets, so name the opponent instead")
         piece("alias", bracket, True)
     if not (join := space()):
-        return fail(name_problem if pair_claim or spike_claim else "Say that the caster used the ability")
+        return fail(name_problem if pair_claim or action_claim else "Say that the caster used the ability")
     offset = join.end()
-    if not spike_claim:
+    if not action_claim:
         if not (verb := take(re.compile(r"used\s+", re.I) if pair_claim else _ABILITY_VERB)):
             return fail(
                 "Say that the team 'used' both abilities"
@@ -4029,7 +4076,7 @@ def _count_sentence(
 
     while offset < end:
         if not (join := take(re.compile(r"(?:\s*,\s*|\s+)"))):
-            action = "spike action" if spike_claim else "ability use"
+            action = {"spike": "spike action", "weapon_use": "gun use"}.get(facts.tool, "ability use")
             return fail(f"Keep the {action} and its count in one sentence")
         offset = join.end()
         if offset == end:
@@ -4095,6 +4142,8 @@ def _count_sentence(
                 continue
         if spike_claim:
             return fail("Keep only the spike action, its recorded place and time, and the rounds it was counted over")
+        if action_claim:
+            return fail("Keep only who had the gun or got a kill with it, and the rounds counted")
         return fail(
             "Keep only the team, the two abilities with their order and seconds, and the rounds counted"
             if pair_claim
@@ -4140,7 +4189,7 @@ def _count_example(row: _CountRow | None, facts: _Evidence) -> str:
     rounds = "round" if row.rounds == 1 else "rounds"
     games = f" across {len(row.games)} games" if len(row.games) > 1 else ""
     few = " Only a few rounds." if row.rounds < MIN_ROUNDS else ""
-    action = ability if spike_claim else f"used {ability}"
+    action = ability if facts.tool in ACTION_SENTENCE_TOOLS else f"used {ability}"
     suffix = " with a plant" if facts.spike_action == "defuse" else ""
     sentence = f"{subject} {action}{area}{facing}{part} in {row.count} of {row.rounds} {rounds}{suffix}{games}.{few}"
     return f" For example, '{sentence}'"
@@ -4159,9 +4208,14 @@ def _check_fixed_count_claim(
     notes: dict[str, None],
 ) -> _Checked:
     matches = defaultdict(list)
-    kind = "spike" if facts.tool == "spike" else "ability"
+    kind = ACTION_SENTENCE_TOOLS.get(facts.tool, "ability")
     best = (-1, f"The cited result has no {kind} count that can back a claim", None)
-    for row in dict.fromkeys(facts.named):
+    rows = list(dict.fromkeys(facts.named))
+    if facts.tool == "weapon_use":
+        # Show the row of the gun the claim names when the claim's wording fits none.
+        words = set(re.findall(r"\w+", original.lower()))
+        rows.sort(key=lambda row: -len(words.intersection(re.findall(r"\w+", row.names[1].lower()))))
+    for row in rows:
         parsed, offset, reason = _count_sentence(original, row, facts, map_names, team_names, team_spellings)
         if parsed is not None:
             matches[row.names[:2], row.area, row.ability_facing].append(parsed)
@@ -4170,7 +4224,7 @@ def _check_fixed_count_claim(
     example = (
         best[2]
         if best[2] is not None and best[2].count is not None
-        else next((row for row in facts.named if row.count is not None), None)
+        else next((row for row in rows if row.count is not None), None)
     )
     if len(matches) != 1:
         reason = (
@@ -4342,6 +4396,8 @@ def check_draft(
             )
 
     abilities = _ability_lists(results)
+    player_names = {player.player_name for game in players.values() for player in game if player.player_name}
+    people = (agent_names, team_names, _names_pattern(player_names, case=True))
     for index, option in enumerate(draft.options, 1):
         part = f"option {index}"
         own_names = {name.strip() for name in (option.agent, agent_name(option.agent), option.ability) if name.strip()}
@@ -4353,6 +4409,8 @@ def check_draft(
         _check_option(
             option, text, mentioned_agents, players, abilities, open_game_id, coach_team_id, partial(add, part)
         )
+        if _reports_an_event(original, people):
+            add(part, 5, "Say what the ability can do, not what a team or player did. Only a count can say that.")
 
     question_gaps = _gaps(question, map_names, _names_pattern(other_names - agents))
     if question_gaps and draft.not_in_data is None:

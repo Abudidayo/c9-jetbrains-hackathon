@@ -65,6 +65,10 @@ HARNESS: tuple[tuple[str, str, dict], ...] = (
     ("plants", "spike", {"round_set": "attack", "action": "plant"}),
     ("plant places", "spike", {"round_set": "attack", "action": "plant", "split_by": "area"}),
     ("defuses", "spike", {"round_set": "defense", "action": "defuse"}),
+    ("guns at buy end", "weapon_use", {"round_set": "R", "action": "had", "gun": "Vandal"}),
+    ("gun kills", "weapon_use", {"round_set": "R", "action": "kill", "team": "red", "gun": "Vandal"}),
+    ("every gun at buy end", "weapon_use", {"round_set": "R", "action": "had", "split_by": "player"}),
+    ("every gun kill", "weapon_use", {"round_set": "R", "action": "kill", "team": "red"}),
     ("compare buys", "compare", {"tool": "economy", "first": "R", "second": "attack"}),
     ("compare abilities", "compare", {"tool": "ability_use", "first": "R", "second": "attack"}),
 )
@@ -131,6 +135,7 @@ def invented_records() -> dict[str, object]:
             event["actor"]["state"]["teamId"] = "blue"
             event["target"]["stateDelta"] = {"charges": -1}
         elif kind == "player-killed-player":
+            event["actor"]["stateDelta"] = {"round": {"weaponKills": {"vandal": 1}}}
             event["target"]["stateDelta"] = {"game": {"alive": False}}
             event["seriesStateDelta"] = event.pop("seriesState")
     totals = [("blue", "kite", "Kite", 0, 1), ("red", "fern", "Fern", 1, 0)]
@@ -196,13 +201,14 @@ def harness_reads(root: Path, game: str) -> Iterator[tuple[str, Outcome]]:
         yield "harness", Outcome(500, f"{type(error).__name__}: {error}")
         return
     pairs = tuple(step for step in HARNESS if step[1] == "ability_order")
+    weapons = tuple(step for step in HARNESS if step[1] == "weapon_use")
     spikes = tuple(step for step in HARNESS if step[0] in {"attack", "defense"} or step[1] == "spike")
     comparisons = tuple(step for step in HARNESS if step[1] == "compare")
     yield from harness_question(
-        source, game, tuple(step for step in HARNESS if step not in (*pairs, *spikes, *comparisons))
+        source, game, tuple(step for step in HARNESS if step not in (*pairs, *weapons, *spikes, *comparisons))
     )
     # A fresh question keeps all the tools under the production tool-call limit.
-    yield from harness_question(source, game, (*HARNESS[1:3], *pairs), dependencies={"G", "R"})
+    yield from harness_question(source, game, (*HARNESS[1:3], *pairs, *weapons), dependencies={"G", "R"})
     yield from harness_question(source, game, (HARNESS[1], *spikes), dependencies={"G", "attack", "defense"})
     attack = next(step for step in spikes if step[0] == "attack")
     yield from harness_question(source, game, (*HARNESS[1:3], attack, *comparisons), dependencies={"G", "R", "attack"})
