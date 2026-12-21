@@ -28,7 +28,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 800 
     await expect(page.getByRole("tab", { name: "Replay" })).toBeVisible();
     await expect(notice).toBeHidden();
 
-    // Once the review opens, keep its round request pending to check the pill alongside the controls.
+    // Once the review opens, keep its round request pending to check the line alongside the controls.
     await expect(notice).toBeVisible();
     const pill = await notice.boundingBox();
     expect(pill).not.toBeNull();
@@ -41,6 +41,15 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 800 
       expect(pill!.y + pill!.height).toBeLessThanOrEqual(bounds!.y);
     }
     await page.screenshot({ path: testInfo.outputPath(`review-waiting-${size}.png`) });
+    // The line scrolls with the page, so scrolling never slides the review's tabs under it.
+    await page.evaluate(() => window.scrollBy(0, 400));
+    if (viewport.width < 600) await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await expect(notice).toHaveCSS("position", "static");
+    const scrolledPill = await notice.boundingBox();
+    const tab = await page.getByRole("tab", { name: "Replay" }).boundingBox();
+    expect(scrolledPill).not.toBeNull();
+    expect(tab).not.toBeNull();
+    expect(scrolledPill!.y + scrolledPill!.height).toBeLessThanOrEqual(tab!.y);
     releaseRound();
     await expect(page.getByRole("list", { name: "Events in this round" })).toBeVisible();
     await expect(notice).toBeHidden();

@@ -278,19 +278,16 @@ body {
   color: var(--color-muted);
 }
 
-.sample-waiting-slot:has(.sample-waiting-notice) {
+/* In the page's flow under the header, so it pushes the page down and scrolls with it, never covering a control. */
+.sample-waiting-slot {
   flex: none;
-  min-height: 42px;
+  display: flex;
+  justify-content: center;
 }
 
 .sample-waiting-notice {
-  position: fixed;
-  z-index: 5;
-  inset-block-start: 60px;
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
-  width: max-content;
   max-width: calc(100% - 2 * var(--shell-gutter));
+  margin-block-start: 8px;
   padding: 6px 14px;
   border: 1px solid var(--color-border);
   border-radius: 999px;
@@ -299,16 +296,6 @@ body {
   font-size: 12px;
   line-height: 1.4;
   text-align: center;
-}
-
-@media (max-width: 42rem) {
-  .sample-waiting-slot:has(.sample-waiting-notice) {
-    min-height: 66px;
-  }
-
-  .sample-waiting-notice {
-    inset-block-start: 92px;
-  }
 }
 
 .page-title {

@@ -287,16 +287,55 @@ describe("hosted sample requests", () => {
     expect(sampleWaiting.getSnapshot()).toBe(0);
   });
 
-  it("lets an in-flight fetch succeed after the retry budget", async () => {
-    let respond!: (response: Response) => void;
-    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { respond = resolve; }));
-    const result = listGames();
-    await vi.advanceTimersByTimeAsync(121_000);
+  // A call that never answers ends only when its signal aborts, as a real fetch does.
+  const hanging = (_url: unknown, init?: RequestInit) => new Promise<Response>((_, reject) => {
+    init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+  });
+
+  it("stops a call still hanging at two minutes and says to reload", async () => {
+    fetchMock.mockImplementation(hanging);
+    const rejected = expect(listGames()).rejects.toMatchObject({
+      name: "ApiError",
+      message: "The sample game could not be loaded. Reload the page in a minute to try again.",
+      status: null,
+    });
+    await vi.advanceTimersByTimeAsync(119_999);
     expect(sampleWaiting.getSnapshot()).toBe(1);
-    respond(Response.json(inventedGameList));
-    await expect(result).resolves.toEqual(inventedGameList);
+    await vi.advanceTimersByTimeAsync(1);
+    await rejected;
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sampleWaiting.getSnapshot()).toBe(0);
+  });
+
+  it("stops a hanging call at once when the caller aborts, without trying again", async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementation(hanging);
+    const rejected = expect(listGames(controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    await vi.advanceTimersByTimeAsync(500);
+    controller.abort();
+    await rejected;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a connection lost while reading the answer", async () => {
+    const cutOff = new Response("{}", { status: 200 });
+    Object.defineProperty(cutOff, "text", { value: () => Promise.reject(new TypeError("network error")) });
+    fetchMock.mockResolvedValueOnce(cutOff).mockResolvedValueOnce(Response.json(inventedGameList));
+
+    const result = listGames();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(result).resolves.toEqual(inventedGameList);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry an answer that isn't JSON", async () => {
+    fetchMock.mockResolvedValue(new Response("not json", { status: 200 }));
+    await expect(listGames()).rejects.toMatchObject({
+      message: "The match service returned an unreadable response.",
+      status: 200,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("counts pending requests separately after three seconds and stops notifying unsubscribed listeners", async () => {

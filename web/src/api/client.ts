@@ -101,28 +101,44 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
   }, sampleNoticeDelay);
 
   try {
-    const response = await requestResponse(path, options);
-    return response.status === 204 ? undefined : await readJson(response, options.signal);
+    return await retryHosted(path, options);
   } finally {
     clearTimeout(noticeTimer);
     if (waiting) changeWaitingRequests(-1);
   }
 }
 
+// The local service's answer, asked for once. The hosted site's calls are tried again in retryHosted instead, and it
+// keeps the coach's own work in the tab, so it never reads that work through here.
 function requestResponse(path: string, options: RequestInit) {
-  return isHosted() ? retryHostedResponse(path, options) : fetchResponse(path, options, false);
+  return fetchResponse(path, options, isHosted());
 }
 
-async function retryHostedResponse(path: string, options: RequestInit) {
+/**
+ * The hosted sample's service sleeps after a quiet spell. A first call can then hang while it wakes, or get a plain
+ * 502 from Render. Calls are tried again until the service answers, for at most two minutes in all.
+ */
+async function retryHosted(path: string, options: RequestInit): Promise<unknown> {
   const { signal } = options;
   const deadline = Date.now() + sampleRetryBudget;
   let delay = 1_000;
   while (true) {
     signal?.throwIfAborted();
+    const attempt = new AbortController();
+    const stop = () => attempt.abort(signal?.reason);
+    signal?.addEventListener("abort", stop, { once: true });
+    // A call still hanging at the two minutes is stopped, so the visitor is told to reload.
+    let overdue = false;
+    const cutoff = setTimeout(() => {
+      overdue = true;
+      attempt.abort();
+    }, Math.max(deadline - Date.now(), 0));
     try {
-      return await fetchResponse(path, options, true);
+      const response = await fetchResponse(path, { ...options, signal: attempt.signal }, true);
+      return response.status === 204 ? undefined : await readSampleJson(response, attempt.signal);
     } catch (error) {
       signal?.throwIfAborted();
+      if (overdue) throw new ApiError(sampleUnavailable);
       if (!(error instanceof ApiError) || error.fromService
         || (error.status !== null && !sampleRetryStatuses.has(error.status))) {
         throw error;
@@ -132,7 +148,26 @@ async function retryHostedResponse(path: string, options: RequestInit) {
       await waitForRetry(Math.min(delay, remaining), signal);
       if (Date.now() >= deadline) throw error;
       delay = Math.min(delay * 2, 5_000);
+    } finally {
+      clearTimeout(cutoff);
+      signal?.removeEventListener("abort", stop);
     }
+  }
+}
+
+/** The answer's JSON. A connection lost while reading it is tried again, like one lost before the answer came. */
+async function readSampleJson(response: Response, signal: AbortSignal) {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new ApiError(sampleUnavailable);
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new ApiError(unreadableResponse, response.status);
   }
 }
 
