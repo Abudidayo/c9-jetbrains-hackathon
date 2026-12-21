@@ -21,6 +21,10 @@ export const keySamples = {
     <circle cx="8" cy="12" r="2.5" fill={ink} stroke="none" />
     <path d="M13 12h6" stroke={ink} strokeWidth="2" />
   </>,
+  turret: <>
+    <path d="M5 12L18 3Q24 12 18 21Z" fill={ink} fillOpacity=".26" stroke={ink} strokeWidth="1.5" />
+    <rect x="1" y="8" width="8" height="8" rx="2" fill="var(--color-canvas)" stroke={ink} strokeWidth="1.5" />
+  </>,
   sentFrom: <circle cx="12" cy="12" r="7.5" fill="var(--color-canvas)" stroke={wall} strokeWidth="2.5" />,
   aim: <>
     <path d="M2 12h20" stroke="#123a22" strokeWidth="5" opacity=".75" />

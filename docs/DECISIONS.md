@@ -579,6 +579,34 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
   files in git on every machine.
 - **Permission:** whether the text may stay in a public repository is on the list in `DATA_LICENSING.md`.
 
+## D-050 Killjoy's Turret stays on the Replay map, with the way it faces - Accepted
+
+Decided by Abudi on 2026-12-17 (C9-57, Replay): "kill joy turret u will keep and where it is facing is the opposite of
+the wall since that is most likely how killjoy places the turret and the one facing the most angles".
+
+The game data never records where a Turret sits, which way it faces, or when it is picked up or destroyed. A use of
+the Turret gives only where Killjoy stood and, sometimes, the way she aimed (`cast_direction`).
+
+- **Where and how long:** the mark stands where Killjoy stood when she put the Turret down, from that moment for the
+  rest of the round. Her next Turret takes its place, as she has one at a time, even when that one has no recorded
+  position. It is gone at the round's end and before its own time when scrubbing back. A use whose time is not
+  recorded is not drawn and ends no other.
+- **The mark:** a kept round tag with the installed Turret icon (else its first letter), dashed like other utility
+  placed away from the player, in her team's colour (D-027). It is drawn under the players' faces, so a face still
+  shows on its exact place (D-043).
+- **Facing:** in the game a Turret faces where Killjoy looked when she put it down. When her aim at that use is
+  recorded, the cone shows it, solid, as "the way she aimed". When it is not, the cone is the way with the most open
+  floor from that spot, away from the nearest walls, dashed and fainter, as "estimated from the walls": rays every 5
+  degrees over the map picture's floor, each stopped by the first wall or at 25 metres, added up into one pull
+  (`estimateFacing` in `web/src/review/turret/turrets.ts`). It is read from the picture before the map is turned and
+  kept in game units, so it stays on the same map spot whichever way the map is turned. With no map picture, a spot
+  off the picture's floor, or no clearly most open way (open all round, or the middle of a corridor), no cone is drawn
+  and the facing is "unknown". This is drawing of the map picture, not counting, so it lives in the web app.
+- **Never the landing spot:** the tooltip and the Map key say "Turret: placed from where Killjoy stood; facing is her
+  aim, or estimated from the walls when her aim isn't recorded. The game data doesn't record where it sits or when
+  it's destroyed." A Turret with no recorded position is not drawn and is listed above the map as "No position for
+  <player>'s Turret" while it would stand.
+
 ## D-051 How guns are counted and said - Accepted
 
 Decided by Jessica on 2026-12-17 (C9-39).
