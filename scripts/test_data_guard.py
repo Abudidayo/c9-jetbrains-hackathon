@@ -11,7 +11,7 @@ from pathlib import Path
 
 class WorktreeGuardTest(unittest.TestCase):
     def test_rejects_a_matching_id_beside_the_main_checkout(self):
-        layouts = ("home_workspace", "home_other", "standard", "relative", "separate", "separate_sibling",
+        layouts = ("home_src", "home_workspace", "home_other", "standard", "relative", "separate", "separate_sibling",
                    "separate_dotgit", "separate_tree", "deep_metadata", "configured")
         for layout in layouts:
             with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
@@ -34,9 +34,15 @@ class WorktreeGuardTest(unittest.TestCase):
                     if layout == "deep_metadata":
                         metadata = root / "state" / "private" / "git" / "repos" / ".git"
                     metadata.parent.mkdir(parents=True)
+                if layout == "home_src":
+                    metadata = root / "src" / "state" / "repo.git"
+                    metadata.parent.mkdir()
+                    linked = root / "src" / "worktrees" / "review"
                 args = [] if layout in ("standard", "relative") else ["--separate-git-dir", str(metadata)]
                 env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "STL_DATA_DIR"}
 
+                if layout == "home_src":
+                    env["HOME"] = str(root)
                 if layout in ("home_workspace", "home_other"):
                     env["HOME"] = str(root)
                     # A starter belonging to another repo must not block path-only checks.
@@ -91,7 +97,8 @@ class WorktreeGuardTest(unittest.TestCase):
                         self.assertEqual(blocked.returncode, 1, blocked.stdout + blocked.stderr)
                         self.assertIn("blocked.jsonl: data file type", blocked.stdout)
                 (root / "uninstalled").rename(index.parent.parent)
-                if layout == "separate_sibling":
+                if layout in ("separate_sibling", "home_src"):
+                    git("-C", str(linked), "rm", "--cached", "--", "blocked.jsonl")
                     # A nearby starter does not prove its neighbour is our main checkout.
                     (main / ".git").write_text("gitdir: ../other-metadata\n")
                     run = guard(linked)

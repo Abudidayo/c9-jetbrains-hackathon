@@ -63,11 +63,11 @@ def path_problems(files: list[str]) -> list[str]:
     return bad
 
 
-def starter_candidates(common: Path, repo: Path) -> Iterator[Path]:
-    """Look beside the metadata and in sibling project folders up to the shared workspace."""
+def starter_candidates(common: Path, repo: Path) -> Iterator[tuple[Path, bool]]:
+    """Yield possible starters and whether they came from a wider search across home."""
     # --separate-git-dir can be nested arbitrarily far below the workspace. Only check
     # the exact starter name at each level, never recursively walk a user's files.
-    yield common.parent / STARTER
+    yield common.parent / STARTER, False
     try:
         workspace = Path(os.path.commonpath([common.parent.parent, repo]))
     except ValueError:  # Different drives have no shared workspace.
@@ -76,13 +76,13 @@ def starter_candidates(common: Path, repo: Path) -> Iterator[Path]:
     for parent in list(common.parents)[1:]:
         if parent in home.parents or not parent.name or (parent == home and workspace != home):
             break
-        yield parent / STARTER
+        yield parent / STARTER, parent == home
         # At most one directory listing per level. Probe exact paths under each real
         # directory, without entering symlinks or listing the contents of sibling projects.
         with os.scandir(parent) as children:
             for child in children:
                 if child.is_dir(follow_symlinks=False):
-                    yield Path(child.path) / STARTER
+                    yield Path(child.path) / STARTER, parent == home
         if parent == workspace:
             break
 
@@ -90,14 +90,13 @@ def starter_candidates(common: Path, repo: Path) -> Iterator[Path]:
 def separate_checkout(common: Path, repo: Path) -> Path | None:
     """Git stores no path back to the main checkout for an unconfigured --separate-git-dir."""
     # A nearby index alone isn't enough: its neighbour must point back to this exact Git directory.
-    home = Path.home().resolve()
     found_starter = False
-    for starter in starter_candidates(common, repo):
+    for starter, from_home_search in starter_candidates(common, repo):
         if starter.parent.is_symlink() or not starter.is_dir():
             continue
         # A separate project under home may have its own unrelated starter. Only a verified
         # marker ties that candidate to this repo. Keep reporting broken workspace pointers.
-        if starter.parent != home and starter.parent.parent != home:
+        if not from_home_search:
             found_starter = True
         for marker in starter.parent.glob("*/.git"):
             if marker.parent.is_symlink() or marker.is_symlink() or not marker.is_file():
