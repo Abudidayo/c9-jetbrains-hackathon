@@ -45,9 +45,13 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
   [the API contract](API_CONTRACT.md).
 - Over named round sets, the harness counts buy levels with `economy`, player matchups with `duels`, kills and deaths
   by area with `count_kills`, recorded positions by area with `position_heat`, ability uses with `ability_use`, pairs of
-  abilities with `ability_order`, and plants and defuses with `spike`. `compare` puts two of these counts side by side.
+  abilities with `ability_order`, plants and defuses with `spike`, and guns held or used for kills with `weapon_use`.
+  `compare` puts two of these counts side by side.
 - `map_areas` names the places on a map, and `agent_abilities` says what each ability does, in Riot's own words. Neither
   is match data.
+- `answer_question` takes a question about the open game from start to finish. It gets the rounds ready, lets the model
+  run counts and name the rows that answer, writes the sentences from those rows and checks them (D-054). The model is
+  behind a small interface. Until the real one is connected, the tests run it with scripted replies on invented games.
 
 ## Principles
 

@@ -12,11 +12,12 @@ import pytest
 from auth_helpers import signed_in_client
 from fastapi.testclient import TestClient
 
+from scouter import places
 from scouter.app import create_app
 from scouter.catalog import SAMPLE, catalog
 from scouter.feed import CastSample, RoundData, read_game, supplement_casts
 from scouter.library import PickError, validate_replay
-from scouter.models import ReplayPlayer
+from scouter.models import Position, ReplayPlayer
 
 GAME = "/games/practice.1.ascent"
 ROUND = GAME + "/rounds/"
@@ -343,6 +344,40 @@ def assert_timing_scope(client, *, excluded):
         reasons = [(r["round_number"], r["reason"]) for r in stats["excluded_rounds"]]
         assert reasons == ([(1, "times_unusable")] if excluded else []), module
         assert stats["counted_over"]["games"][0]["round_numbers"] == ([2] if excluded else [1, 2]), module
+
+
+ORB = "player-completed-captureUltimateOrb"
+
+
+@pytest.mark.parametrize(
+    "late,excluded",
+    [
+        ([(ORB, "2026-01-01T12:00:13.5Z")], False),
+        ([(ORB, "2026-01-01T12:00:09Z")], False),
+        ([(ORB, "2026-01-01T12:00:12Z"), (ORB, "2026-01-01T12:00:13Z")], False),
+        ([(ORB, "2026-01-01T12:00:08.999Z")], True),
+        ([(ORB, "unreadable")], True),
+        ([("player-updated-player", "2026-01-01T12:00:13.5Z")], True),
+        ([(ORB, "2026-01-01T12:00:13Z"), ("player-updated-player", "2026-01-01T12:00:13.5Z")], True),
+    ],
+    ids=["late-orb", "five-seconds", "two-orbs", "too-late", "no-time", "another-event", "orb-and-another-event"],
+)
+def test_an_orb_written_a_moment_late_keeps_its_round(starter, late, excluded):
+    root, envelopes = starter
+    cast = next(i for i, env in enumerate(envelopes) if env["events"][0]["type"] == "player-used-ability")
+    assert envelopes[cast]["occurredAt"] == "2026-01-01T12:00:14Z"
+    actor, state = {"type": "player", "id": "kite"}, {"position": {"x": 61, "y": 62}}
+    orbs = [observation(at, kind, actor=actor, state=state) for kind, at in late]
+    replay = insert_round_updates(starter, "player-completed-plantBomb", orbs)
+    client = signed_in_client(root)
+    assert_timing_scope(client, excluded=excluded)
+    # With usable times, Replay tells the time left.
+    stretches = client.get(GAME).json()["rounds"][0]["clock"]["stretches"]
+    told = [] if excluded else ["buy_phase", "round", "spike", "spike_detonated"]
+    assert [stretch["shows"] for stretch in stretches if stretch["unknown"] is None] == told
+    # Replay places it right after the event it was written behind, and says its time is not exact.
+    moved = next(p for p in replay["players"] if p["position"] == {"x": 61, "y": 62})
+    assert moved["at"] == moved["previous_event_at"] == "2026-01-01T12:00:14Z"
 
 
 def test_stats_exclude_cast_moved_to_plant_time(starter):
@@ -2161,6 +2196,42 @@ def test_reversal_of_untimed_kill_keeps_another_players_spend(starter):
     assert all(event["kind"] != "kill" for event in replay["events"])
 
 
+@pytest.mark.parametrize(
+    "x,map_callouts,site,status",
+    [
+        pytest.param(0, "all", "A Site", "named", id="at-site"),
+        pytest.param(-3000, "all", "A Site", "named", id="near-other-sites-link-at-radius"),
+        pytest.param(1800, "all", "A Site", "named", id="at-margin"),
+        pytest.param(None, "all", None, "no_position", id="no-position"),
+        pytest.param(-3001, "all", None, "far_from_a_site", id="beyond-radius"),
+        pytest.param(2250, "all", None, "between_sites", id="between-sites"),
+        pytest.param(0, "link", None, "no_named_places", id="map-with-no-sites"),
+        pytest.param(0, "unknown", None, "no_named_places", id="unknown-map"),
+    ],
+)
+def test_replay_names_the_plant_site_from_the_planters_position(starter, monkeypatch, x, map_callouts, site, status):
+    # Invented callouts and planter positions. The nearby Link belongs to B, whose Site is much farther away.
+    link = places.MapPlace(name="B Link", region="Link", super_region="B", x=-2900, y=0)
+    sites = (
+        places.MapPlace(name="A Site", region="Site", super_region="A", x=0, y=0),
+        places.MapPlace(name="B Site", region="Site", super_region="B", x=4500, y=0),
+    )
+    maps = {"all": {"ascent": (link, *sites)}, "link": {"ascent": (link,)}, "unknown": {}}
+    monkeypatch.setattr(places, "_maps", lambda: maps[map_callouts])
+    point = None if x is None else {"x": x, "y": 0}
+    plant = observation(
+        "2026-01-01T12:00:19Z",
+        "Player-completed-PlantBomb",
+        actor={"type": "player", "id": "kite"},
+        state={"position": point},
+    )
+    replay = insert_round_updates(starter, "player-completed-plantBomb", [plant])
+    recorded = next(event for event in replay["events"] if event.get("action") == "Player-completed-PlantBomb")
+    assert recorded["actor_position"] == point
+    assert (recorded["site"], recorded["site_status"]) == (site, status)
+    assert bool(recorded["missing"].get("site")) == (site is None)
+
+
 def test_undoing_a_plant_that_changed_no_player_takes_it_back(starter):
     _, envelopes = starter
     plant = next(env for env in envelopes if env["events"][0]["type"] == "player-completed-plantBomb")
@@ -2169,6 +2240,102 @@ def test_undoing_a_plant_that_changed_no_player_takes_it_back(starter):
     replay = insert_round_updates(starter, "player-completed-explodeBomb", [undo])
     spikes = [event["action"] for event in replay["events"] if event["kind"] == "spike"]
     assert spikes == ["player-completed-explodeBomb"]
+    (explosion,) = [event for event in replay["events"] if event["kind"] == "spike"]
+    assert (explosion["site"], explosion["site_status"]) == (None, "not_a_plant")
+
+
+def test_a_planter_on_a_site_callout_of_the_public_map_data_gets_that_site():
+    # The real loader and the public map data, with no invented places: each map's Site callouts name their own site.
+    checked = 0
+    for map_name in places.known_maps():
+        map_places = places.places_for_map(map_name)
+        for place in map_places:
+            if place.region == "Site":
+                assert places.plant_site(map_places, Position(x=place.x, y=place.y)) == (place.name, "named")
+                checked += 1
+    assert checked > 0
+    ascent = places.places_for_map("Ascent")
+    a_site = next(place for place in ascent if place.name == "A Site")
+    assert places.plant_site(ascent, Position(x=a_site.x, y=a_site.y)) == ("A Site", "named")
+
+
+def item_moved(second, kind, player="kite", item="spike"):
+    """An invented record of a player picking up or dropping an item, in the real feed's shape."""
+    actor = {"type": "player", "id": player, "state": {"game": {"position": {"x": second, "y": 45}}}}
+    return observation(f"2026-01-01T12:00:{second}Z", kind, actor=actor, target={"type": "item", "id": item})
+
+
+def test_picking_up_and_dropping_the_spike_are_spike_actions(starter):
+    picked, dropped = "player-pickedUp-item", "player-dropped-item"
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            item_moved(13, picked),
+            item_moved(14, dropped),
+            item_moved(15, picked, "wren"),
+            # Any other item is not the spike.
+            item_moved(16, picked, "kite", "operator"),
+            item_moved(17, dropped, "kite", "operator"),
+        ],
+    )
+    spikes = [event for event in replay["events"] if event["kind"] == "spike"][:-2]  # The plant and the explosion.
+    assert [(event["action"], event["player_id"], event["actor_position"]) for event in spikes] == [
+        (picked, "kite", {"x": 13, "y": 45}),
+        (dropped, "kite", {"x": 14, "y": 45}),
+        (picked, "wren", {"x": 15, "y": 45}),
+    ]
+
+
+@pytest.mark.parametrize(
+    "state,delta,place",
+    [
+        ({"position": {"x": 7, "y": 8}}, None, {"x": 7, "y": 8}),
+        (None, {"position": {"x": 7, "y": 8}}, {"x": 7, "y": 8}),
+        ({"position": {"x": 7}}, {"position": {"y": 8}}, {"x": 7, "y": 8}),
+        ({"alive": True}, {"position": {"x": 7, "y": 8}}, {"x": 7, "y": 8}),
+        ({"alive": True}, None, None),
+        ({"position": None}, {"position": {"x": 7, "y": 8}}, None),
+    ],
+    ids=["report", "changes", "both", "changes-beside-a-report", "neither", "report-says-unknown"],
+)
+def test_a_spike_action_without_its_own_place_uses_the_one_reported_with_it(starter, state, delta, place):
+    actor, target = {"type": "player", "id": "kite"}, {"type": "item", "id": "spike"}
+    at = "2026-01-01T12:00:14Z"
+    drop = observation(at, "player-dropped-item", actor=actor, target=target, state=state, delta=delta)
+    replay = insert_round_updates(starter, "player-completed-plantBomb", [drop])
+    dropped = next(event for event in replay["events"] if event["kind"] == "spike")
+    assert dropped["actor_position"] == place
+
+
+def test_undoing_a_spike_pickup_or_drop_takes_it_back(starter):
+    picked = "player-pickedUp-item"
+    replay = insert_round_updates(
+        starter,
+        "player-completed-plantBomb",
+        [
+            item_moved(12, picked),
+            item_moved(13, "player-dropped-item"),
+            item_moved(13, "player-!dropped-item"),
+            item_moved(14, picked, "wren"),
+            item_moved(15, "player-!pickedUp-item", "wren"),
+        ],
+    )
+    spikes = [(event["action"], event["player_id"]) for event in replay["events"] if event["kind"] == "spike"][:-2]
+    assert spikes == [(picked, "kite")]
+
+
+def test_undoing_a_spike_pickup_keeps_a_spend_reported_with_it(starter):
+    # As for a plant, a charge reported with the pickup was not spent by it.
+    pickup = item_moved(14, "player-pickedUp-item")
+    patch = {"id": "kite", "abilities": [{"id": "cloudburst", "charges": -1}]}
+    pickup["events"][0]["seriesStateDelta"] = {
+        "games": [{"id": "ascent", "teams": [{"id": "blue", "players": [patch]}]}]
+    }
+    undo = item_moved(15, "player-!pickedUp-item")
+    replay = insert_round_updates(starter, "player-completed-plantBomb", [pickup, undo])
+    charges = [p["abilities"][0]["charges"] for p in replay["players"] if p["player_id"] == "kite"]
+    assert charges == [2, 1, 0]
 
 
 def test_reversed_cast_without_player_patch_does_not_create_a_charge(starter):
