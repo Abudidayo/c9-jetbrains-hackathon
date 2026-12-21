@@ -760,6 +760,22 @@ The response is `Answer`. Its `status` is `answered`, `not_in_data`, `no_answer`
 claim includes the checked text, what it was counted over and the rounds to open. The answer can also give
 options, notes or a question to ask instead.
 
+Each claim also says how to show it (DECISIONS D-059). Plain code fills this in from the counted records, never the
+model:
+
+- `ticks` - one entry for each round counted, in order, with `found` for whether what the claim says happened in that
+  round and `seconds` for a recorded moment of it to open the round at, from the round's start. It is the earliest one
+  recorded, not a claim that nothing came before it. `seconds` is null when no time was recorded.
+- `view` - the panel that shows the claim, with its filters set, in the snapshot shape described below. Null when no
+  panel shows it, so it is only in the chat.
+- `marks` - what little homie draws on the map for it, in game coordinates. `shows` is `place` for a ring around a
+  named place, or `cast` for where a player stood and the way they faced when using an ability. Abilities are never
+  drawn where they landed: the match data doesn't have that. At most 5 uses in the open game are drawn. The list is
+  empty when there is nothing to draw.
+
+Each option has a `plan`: marks with `shows` set to `plan`, an idea for the coach's team rather than something from the
+match data. It is empty when the answer names no place to plan for.
+
 The model runs on this machine only. The route is unavailable on the hosted sample site. The service answers
 one question at a time. The model starts only when a question needs it: an answer that plain code gives on its own,
 such as for a question the match data can't answer, never waits for it. The first question that needs the model after

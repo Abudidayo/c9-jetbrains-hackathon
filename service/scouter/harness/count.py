@@ -254,6 +254,33 @@ def heat_in_round(
     return cells, None, None
 
 
+def first_seconds(
+    game: GameHeat,
+    number: int,
+    started_at: datetime | None,
+    team_id: str,
+    player_id: str | None,
+    layer: HeatLayerKind,
+    part: RoundPart | None,
+) -> dict[Cell, float]:
+    """The earliest recorded time in the round for each square with one of the moments, kills or deaths `heat_in_round`
+    counts, so a link to the round opens it at a moment that shows it. An earlier one may not have been recorded."""
+    heat = game.rounds.get(number)
+    if heat is None or started_at is None:
+        return {}
+    if layer == "positions":
+        seen = [(reading.at, pid, reading.cell) for pid, readings in heat.moments.items() for reading in readings]
+    else:
+        strikes = heat.kills if layer == "kills" else heat.deaths
+        seen = [(strike.at, strike.player_id, strike.cell) for strike in strikes]
+    first: dict[Cell, float] = {}
+    for at, pid, cell in sorted(seen, key=lambda item: item[0]):
+        counted = player_id == pid if player_id else heat.teams.get(pid) == team_id
+        if counted and cell is not None and part in (None, round_part(at, heat.plant_at)):
+            first.setdefault(cell, shown(at - started_at.timestamp()))
+    return first
+
+
 def heat_area(cell: Cell, places: list[MapPlace]) -> str:
     x, y = ((index + 0.5) * HEAT_RULE.cell_size for index in cell)
     # min keeps the first place on a tie, like the panel's busiestPlaces.
@@ -462,6 +489,7 @@ class CountTools:
         round_areas: dict[RoundRef, Counter[str]] = {}
         unsure: dict[RoundRef, str] = {}
         cell_areas: dict[Cell, str] = {}
+        first_seen: dict[tuple[RoundRef, str], float] = {}
         for game_id, (heat, refs) in evidence.items():
             team_id = selected_teams[game_id].id
             for ref in refs:
@@ -477,6 +505,12 @@ class CountTools:
                     if cell not in cell_areas:
                         cell_areas[cell] = heat_area(cell, places)
                     counts[cell_areas[cell]] += count
+                started_at = replays[game_id][1][ref.round_number].started_at
+                for cell, seconds in first_seconds(
+                    heat, ref.round_number, started_at, team_id, player_id, layer, part
+                ).items():
+                    if cell in cells:
+                        first_seen.setdefault((ref, cell_areas[cell]), seconds)
 
         def rows_for(game_ids: list[str], sample: Sample) -> list[CountRow]:
             totals: Counter[str] = Counter()
@@ -485,7 +519,10 @@ class CountTools:
                 self.find.check_time()
                 totals.update(round_areas[ref])
                 for place in round_areas[ref]:
-                    hits[place].append(mention(ref))
+                    seconds = first_seen.get((ref, place))
+                    hits[place].append(
+                        RoundMention(game_id=ref.game_id, round_number=ref.round_number, seconds=seconds)
+                    )
             total = totals.total()
             areas = [area] if area is not None else sorted(totals, key=lambda p: (-len(hits[p]), -totals[p], p))
             team_ids = {selected_teams[g].id for g in game_ids if g in selected_teams}

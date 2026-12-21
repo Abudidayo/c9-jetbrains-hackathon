@@ -174,6 +174,8 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 
 ### Show - act inside the app
 
+Plain code runs these on the facts of a checked answer. The model isn't offered them (D-059).
+
 | Tool | What it does |
 |---|---|
 | `draw_on_map` | Draws with the same pen, arrow, text, markers and ability icons the coach has, on little homie's own layer and in its own colour. |

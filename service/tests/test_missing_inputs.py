@@ -317,7 +317,12 @@ def comparable(before, after):
 COMPANIONS = {"GET /teams?": "GET /games", "GET /teams/games?": "GET /games", "GET /teams/overview?": "GET /games"}
 # Answers whose job is to count what is recorded, so taking a record away lowers them. Coverage says how many rounds
 # record kills, casts, positions, loadout values and plants: fewer is its answer, not a zero posing as known.
-COUNTS_RECORDS = (("harness check_coverage", r"^\.result\.\w+\.(count|rounds)\b"),)
+COUNTS_RECORDS = (
+    ("harness check_coverage", r"^\.result\.\w+\.(count|rounds)\b"),
+    # Where a link opens the round: a moment the records show the player there. Without an earlier report it is a later
+    # recorded moment, still a true one, and the app never says it was the first (D-059).
+    ("harness position_heat", r"\.rounds\[[^\]]*\]\.seconds$"),
+)
 
 
 def judge(full: dict[str, Outcome], variant: dict[str, Outcome]) -> list[tuple[str, str]]:
