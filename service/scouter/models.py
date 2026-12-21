@@ -266,6 +266,9 @@ class Cast(Observation):
     player_id: str
     ability_id: str
     charges_left: int | None
+    screen_deploy: bool = Field(
+        default=False, description="Whether this cast is the inferred deployment of a Toxic Screen."
+    )
     cast_position: Position | None
     cast_direction: Position | None = Field(default=None, description="No reliable horizontal cast direction.")
     position_source: Literal["supplement", "feed"] | None = Field(description="No caster position was recorded.")
@@ -656,6 +659,10 @@ class AbilityUse(Observation):
     part: RoundPart
     cast_position: Position | None = Field(description="No caster position was recorded for this cast.")
     cast_direction: Position | None = Field(default=None, description="No reliable horizontal cast direction.")
+    screen_deploy: bool = Field(
+        default=False,
+        description="Whether this use is the inferred deployment of a Toxic Screen, before filtering the round.",
+    )
     position_source: Literal["supplement", "feed"] | None = Field(
         description="No caster position was recorded for this cast."
     )

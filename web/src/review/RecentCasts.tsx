@@ -70,17 +70,18 @@ export function RecentCasts({ timeline, start, seconds, coachTeamId, view }: Rec
     occupied.push({ x, y, width });
     const wall = isToxicScreen(cast.ability_id);
     const afar = isPlacedAway(cast.ability_id);
-    return [{ index, cast, name, team, info, point, age, x, y, width, wall, afar, compact,
+    return [{ index, cast, name, team, info, point, age, x, y, width, wall, afar, compact, persistent,
       opacity: persistent ? (compact ? 0.85 : 1) : Math.min(1, SECONDS_VISIBLE - age) }];
   });
 
   // Paint all connectors beneath the labels so simultaneous casts never put a line through another name.
   return (
     <g className="recent-casts" pointerEvents="none">
-      {visible.map(({ index, cast, name, team, info, point, age, x, y, width, wall, afar, opacity }) => (
+      {/* A separate image keeps the reach description accessible alongside the named cast marker. */}
+      {visible.map(({ index, cast, persistent }) => persistent && <CastDirection key={index} cast={cast} view={view} />)}
+      {visible.map(({ index, name, team, info, point, age, x, y, width, wall, afar, opacity }) => (
         <g key={index} role="img" aria-label={castLabel(name, info.name, afar)}
           data-team={team} opacity={opacity}>
-          <CastDirection cast={cast} view={view} />
           <g className="cast-pin" data-wall={wall || undefined} data-afar={afar || undefined}>
             <line x1={point.x} y1={point.y} x2={x + width / 2} y2={y + HEIGHT / 2} stroke="currentColor" strokeWidth="2"
               strokeDasharray={afar ? "5 4" : undefined} />

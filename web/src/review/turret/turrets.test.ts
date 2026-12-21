@@ -10,7 +10,7 @@ import { estimateFacing, turretFacing, turretPlacements, turretsAt } from "./tur
 const at = (second: number) => `2030-01-01T12:00:${String(second).padStart(2, "0")}Z`;
 const turret = (second: number, player = "juno", extra: Partial<components["schemas"]["Cast"]> = {}) => ({
   at: at(second), kind: "cast" as const, time_recorded: true, player_id: player, ability_id: "turret",
-  charges_left: 0, cast_position: { x: 1000 + second, y: 2000 }, cast_direction: null,
+  screen_deploy: false, charges_left: 0, cast_position: { x: 1000 + second, y: 2000 }, cast_direction: null,
   position_source: "supplement" as const, missing: {}, ...extra,
 });
 const sample = (player: string, team: string, name: string) => ({

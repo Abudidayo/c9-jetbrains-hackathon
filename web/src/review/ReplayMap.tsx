@@ -7,7 +7,7 @@ import type { BoardBox, MapKeySlot, MapLayer } from "../map";
 import { AppearanceContext } from "../map/appearance";
 import type { Movement } from "../map/movement";
 import type { RoundFrame, Timeline } from "../map/frame";
-import { isPlacedAway, isToxicScreen, screenDeploys } from "../map/abilities";
+import { isPlacedAway, screenDeploys } from "../map/abilities";
 import { RecentCasts } from "./RecentCasts";
 import { KillLines } from "./KillLines";
 import { TurretMarks } from "./turret/TurretMarks";
@@ -67,11 +67,12 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   const casts = useMemo(() => {
     const drawn = (data?.events ?? []).filter((event): event is Cast =>
       event.kind === "cast" && event.time_recorded && !isTurret(event.ability_id) && Boolean(event.cast_position));
+    const deployments = data ? [...screenDeploys(data)] : [];
     return {
       any: drawn.length > 0,
       solid: drawn.some(cast => !isPlacedAway(cast.ability_id)),
-      kept: data !== null && screenDeploys(data).size > 0,
-      aimed: drawn.some(cast => isToxicScreen(cast.ability_id) && cast.cast_direction),
+      kept: deployments.length > 0,
+      aimed: deployments.some(cast => cast.cast_direction),
       afar: drawn.some(cast => isPlacedAway(cast.ability_id)),
     };
   }, [data]);
@@ -90,7 +91,8 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   ].filter((line): line is string => Boolean(line));
   const explanations = [
     casts.kept && "Small icons: where a Toxic Screen was sent out from, kept for the round whether or not it is still up.",
-    casts.aimed && "Green arrows estimate the way a Toxic Screen was cast, not how far it reached.",
+    casts.aimed && "Green arrows show possible Toxic Screen reach (up to 60 m), cut off at the map edge. "
+      + "It may have been sent shorter; where the wall ended is not in the data.",
     casts.afar && "Dashed tags: utility placed away from the player, from afar or at a spot they aimed at, such as "
       + "Astra's stars, Brimstone's smokes or a Trapwire. Where it was placed is not in the data.",
     hasTurretPosition && TURRET_NOTE,
@@ -111,8 +113,8 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     casts.kept && { id: "kept", sample: keySamples.sentFrom, label: "Toxic Screen sent from here",
       title: "Where a Toxic Screen was sent out from, kept for the round whether or not it is still up." },
     hasTurretPosition && { id: "turret", sample: keySamples.turret, label: "Turret cast and facing", title: TURRET_NOTE },
-    casts.aimed && { id: "aimed", sample: keySamples.aim, label: "Estimated cast direction",
-      title: "Estimates the way a Toxic Screen was cast, not how far it reached." },
+    casts.aimed && { id: "aimed", sample: keySamples.aim, label: "Screen 60 m max, endpoint unknown",
+      title: "Estimated Toxic Screen direction and maximum reach (60 m), clipped at the map edge. Actual endpoint unknown." },
   ]);
   return (
     <div className="review-map-content">

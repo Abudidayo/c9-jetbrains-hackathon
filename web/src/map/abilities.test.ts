@@ -118,7 +118,7 @@ type Cast = components["schemas"]["Cast"];
 type Player = components["schemas"]["PlayerSample"];
 const use = (at: string, cast_position: Cast["cast_position"], player_id = "ivy", ability_id = "toxic-screen"): Cast => ({
   kind: "cast", at: `2030-01-01T12:00:${at}Z`, time_recorded: true, player_id, ability_id, charges_left: 0,
-  cast_position, position_source: cast_position ? "feed" : null, missing: {},
+  screen_deploy: false, cast_position, position_source: cast_position ? "feed" : null, missing: {},
 });
 const sample = (at: string, charges: number | null): Player => ({
   player_id: "ivy", team_id: "north", name: "Ivy", agent: "Viper", at: `2030-01-01T12:00:${at}Z`, previous_event_at: null,
@@ -130,19 +130,19 @@ const deploys = (events: Cast[], players: Player[] = []) =>
 
 it("keeps a mark for the round only for the use that sent a Toxic Screen out, at its own recorded position", () => {
   // Invented: Ivy sends the screen out at 0:01 and switches it on again at 0:09 elsewhere. Other utility never stays.
-  const deploy = use("01", { x: 1, y: 2 });
+  const deploy = { ...use("01", { x: 1, y: 2 }), screen_deploy: true };
   expect([...deploys([deploy, use("09", { x: 5, y: 6 }), use("02", { x: 1, y: 2 }, "ivy", "poison-cloud")])])
     .toEqual([deploy]);
   // Each Viper has her own screen.
-  const other = use("03", { x: 7, y: 8 }, "moss");
+  const other = { ...use("03", { x: 7, y: 8 }, "moss"), screen_deploy: true };
   expect(deploys([deploy, other]).size).toBe(2);
   // A deploy with no recorded position or time gives no mark, and the switch-on is never taken for it.
   expect(deploys([use("01", null), use("09", { x: 5, y: 6 })]).size).toBe(0);
   expect(deploys([{ ...deploy, time_recorded: false }, use("09", { x: 5, y: 6 })]).size).toBe(0);
   // Her inventory showed the screen spent before her first recorded use: that use only switched it on.
   expect(deploys([use("09", { x: 5, y: 6 })], [sample("05", 0)]).size).toBe(0);
-  // A ready screen, or an unknown count, before the use leaves it the deploy. A count at the use's own time is after it.
-  for (const players of [[sample("05", 1)], [sample("05", null)], [sample("09", 0)]]) {
-    expect(deploys([use("09", { x: 5, y: 6 })], players).size).toBe(1);
-  }
+  // Equal timestamps alone cannot tell whether the inventory was updated before the cast.
+  const atUse = [sample("01", 0)];
+  expect(deploys([deploy], atUse).size).toBe(1);
+  expect(deploys([{ ...deploy, screen_deploy: false }], atUse).size).toBe(0);
 });

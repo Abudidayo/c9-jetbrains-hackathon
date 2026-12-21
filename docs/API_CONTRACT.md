@@ -293,6 +293,9 @@ hosted team choice lives in tab memory.
   supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position,
   or returns null when the feed has none or it can't be read. A cast whose own event ID isn't text matches no
   supplement. Only casts linked to round events are included. There is no landing field.
+  `screen_deploy` marks a Toxic Screen deployment inferred by the service, with the same rule as Utility below.
+  Earlier reports in the same instant count, even in the same feed envelope. The cast's own report and later
+  reports do not count as prior inventory. An undone cast does not take the first use.
   `cast_direction` is the horizontal x/y component of the supplement's interpolated aim vector at the cast. It
   requires a matching position and a usable view with quality `ok`. Otherwise it is null. It gives an estimated
   direction only, never a distance or a landing point. Player movement is not a substitute for aim.
@@ -514,6 +517,9 @@ timeline, with the same round clock and the same positions.
   same `cast_direction` and `position_source` as in the round timeline. The feed records no landing point, so the
   response has none and no field may be read as one. A cast with no recorded position has `cast_position: null` and
   `position_source: null` with a reason in the use's `missing`. It is never `0, 0`.
+- `screen_deploy` marks the inferred origin of Viper's Toxic Screen. Only the player's first Toxic Screen use of
+  the round qualifies, and only with a recorded time and position. If the last player report before the use shows
+  the screen already spent, no use qualifies. Filtering by round part or place cannot change that choice.
 - `side` is `attacker` or `defender` for the caster's team in that round. A round that did not record it gives
   `side: null` with a reason in `missing`. Such a use is listed under `uses` but belongs to no row of `sides`, and
   the round is named in `excluded_rounds` with the reason `no_side` (below).

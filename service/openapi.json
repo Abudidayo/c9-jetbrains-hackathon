@@ -141,6 +141,12 @@
             "title": "Round Number",
             "type": "integer"
           },
+          "screen_deploy": {
+            "default": false,
+            "description": "Whether this use is the inferred deployment of a Toxic Screen, before filtering the round.",
+            "title": "Screen Deploy",
+            "type": "boolean"
+          },
           "seconds": {
             "description": "Seconds since the round started, the same clock as the Replay. It includes the buy phase.",
             "title": "Seconds",
@@ -339,6 +345,12 @@
             ],
             "description": "No caster position was recorded.",
             "title": "Position Source"
+          },
+          "screen_deploy": {
+            "default": false,
+            "description": "Whether this cast is the inferred deployment of a Toxic Screen.",
+            "title": "Screen Deploy",
+            "type": "boolean"
           },
           "time_recorded": {
             "description": "Whether the feed recorded a readable time for this event.",

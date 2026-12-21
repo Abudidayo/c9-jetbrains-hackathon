@@ -1076,7 +1076,7 @@ it.each([
     players: [{ player_id: "lark", name: "Lark", agent, team_id: "b", position,
       at, previous_event_at: null, alive: true, weapon: null, abilities: null, missing: {} }],
     events: [{ kind: "cast", time_recorded: true, at, player_id: "lark", ability_id, charges_left: 0,
-      cast_position: position, position_source: "feed", missing: {} }],
+      cast_position: position, position_source: "feed", screen_deploy: false, missing: {} }],
   } satisfies components["schemas"]["Timeline"]));
   const map = await screen.findByRole("region", { name: "Replay map" });
   await within(map).findByRole("button", { name: /^Lark/ });
@@ -1095,6 +1095,7 @@ it("keeps the Map key to a drawn mark and a few words each, and only for the mar
   };
   const castOf = (ability_id: string, second: number) => ({
     kind: "cast" as const, time_recorded: true, at: at(second), player_id: "lark", ability_id, charges_left: 0,
+    screen_deploy: ability_id === "toxic-screen",
     cast_position: { x: 100, y: -2000 }, cast_direction: { x: 0, y: 1 }, position_source: "feed" as const, missing: {},
   });
   openReview(Response.json(detail), Response.json({ team_id: "b" }), number => Response.json({
@@ -1106,7 +1107,7 @@ it("keeps the Map key to a drawn mark and a few words each, and only for the mar
   const items = key.getAllByRole("listitem");
   expect(items.map(item => item.textContent)).toEqual([
     "South", "North", "Cast from here, not landing", "Placed from afar, spot unknown", "Toxic Screen sent from here",
-    "Estimated cast direction", "Estimated movement", "Spike carrier unknown",
+    "Screen 60 m max, endpoint unknown", "Estimated movement", "Spike carrier unknown",
   ]);
   // No death in this round, so no entry for one; each mark is drawn, and the longer fact is on hover.
   expect(key.queryByText("Death")).not.toBeInTheDocument();
@@ -1115,6 +1116,8 @@ it("keeps the Map key to a drawn mark and a few words each, and only for the mar
     "A tag marks where the player cast the ability, not where it landed.");
   expect(key.getByText("Placed from afar, spot unknown").closest("li")!.getAttribute("title"))
     .toMatch(/Where it was placed is not in the data\.$/);
+  // A phone has no hover. Both qualifications must be visible without the title.
+  expect(key.getByText("Screen 60 m max, endpoint unknown")).toBeVisible();
   // Nothing in the key is a sentence.
   for (const item of items) expect(item.textContent!.split(/\s+/).length).toBeLessThanOrEqual(6);
 });

@@ -50,7 +50,7 @@ function castAt(round: number, seconds: number, afterBuy: number | null, positio
     game_id: gameId, round_number: round, at: `2030-01-01T${round}:00:${String(seconds).padStart(2, "0")}Z`,
     seconds, seconds_after_buy_phase: afterBuy, team_id: team, player_id: player, agent: team === "b" ? "Omen" : "Jett",
     ability_id: ability, side: round === 12 ? "defender" : "attacker", part: "before_plant",
-    cast_position: position, position_source: position ? "feed" : null,
+    screen_deploy: false, cast_position: position, position_source: position ? "feed" : null,
     place, place_status: place ? "named" : position ? "elsewhere" : "no_position", missing: {},
   };
 }
@@ -835,12 +835,27 @@ it("shows Toxic Screen direction from the supplement only at casts with recorded
   answer.abilities = answer.abilities.filter(row => row.ability_id === "dark-cover").map(row => ({
     ...row, agent: "Viper", ability_id: "toxic-screen",
     uses: row.uses.map((use, i) => ({
-      ...use, ability_id: "toxic-screen", agent: "Viper", cast_direction: i === 0 ? { x: 0, y: 1 } : null,
+      ...use, ability_id: "toxic-screen", agent: "Viper", screen_deploy: i === 0,
+      cast_direction: i === 0 ? { x: 0, y: 1 } : null,
       position_source: i === 0 ? "supplement" : use.position_source,
     })),
   }));
   await openUtilityTab(() => Response.json(answer));
-  expect(await screen.findByRole("img", { name: "Toxic Screen cast direction, estimated" })).toBeVisible();
-  expect(screen.getByText(/Wall length is unknown/)).toBeVisible();
+  expect(await screen.findByRole("img", { name: "Toxic Screen cast direction and longest possible reach, estimated" })).toBeVisible();
+  expect(screen.getByText(/where the wall ended is not in the data/)).toBeVisible();
   expect(marks()).toHaveLength(2);
+});
+
+it("keeps the mark for a switch-on with recorded aim but draws no new wall", async () => {
+  const answer = stats();
+  for (const player of answer.players) if (player.player_id === "cy") player.agent = "Viper";
+  answer.abilities = answer.abilities.filter(row => row.ability_id === "dark-cover").map(row => ({
+    ...row, agent: "Viper", ability_id: "toxic-screen",
+    uses: [{ ...smokes[0], ability_id: "toxic-screen", agent: "Viper", screen_deploy: false,
+      cast_direction: { x: 0, y: 1 }, position_source: "supplement" }],
+  }));
+  await openUtilityTab(() => Response.json(answer));
+  expect(await screen.findByRole("button", { name: /Toxic Screen, round 12/ })).toBeVisible();
+  expect(screen.queryByRole("img", { name: /Toxic Screen cast direction/ })).toBeNull();
+  expect(screen.queryByText(/Green arrows/)).toBeNull();
 });

@@ -94,7 +94,7 @@ const economy: components["schemas"]["Economy"] = {
 const smoke = (round: number, seconds: number, position: { x: number; y: number } | null): AbilityUse => ({
   game_id: gameId, round_number: round, at: at(round, seconds), seconds, seconds_after_buy_phase: seconds - 15,
   team_id: "b", player_id: "cy", agent: "Omen", ability_id: "dark-cover", side: round === 12 ? "defender" : "attacker",
-  part: "before_plant", cast_position: position, position_source: position ? "feed" : null,
+  part: "before_plant", screen_deploy: false, cast_position: position, position_source: position ? "feed" : null,
   place: position ? "A Site" : null, place_status: position ? "named" : "no_position", missing: {},
 });
 const ref = (round_number: number) => ({ game_id: gameId, round_number });
