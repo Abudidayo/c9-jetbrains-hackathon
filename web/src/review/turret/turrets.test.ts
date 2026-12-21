@@ -91,6 +91,40 @@ describe("estimateFacing", () => {
     expect(facing?.x).toBeGreaterThan(.99);
   });
 
+  it.each([250, 500, 1000])("keeps a broad room's facing past a shallow wall bump at resolution %i", size => {
+    // A 30 m wide, 20 m deep room with a 2 m wide bump extending 1 m from its far wall.
+    const floor = picture((column, row) => {
+      const across = Math.abs((column + .5) * 100 / size - 50);
+      const ahead = (row + .5) * 100 / size - 50;
+      return ahead >= 0 && across < 15 && ahead < (across < 1 ? 19 : 20);
+    }, size);
+    expect(estimateFacing({ x: 5000, y: 5000 }, map, floor)?.x).toBeGreaterThan(.99);
+  });
+
+  it.each([250, 500, 512, 1000])("recognises twin passages near the ray limit at resolution %i", size => {
+    // A 23 m deep room with two 4 m passages extending another 10 m, or a shallow 1 m recess.
+    function room(extraDepth: number) {
+      return picture((column, row) => {
+        const across = Math.abs((column + .5) * 100 / size - 50);
+        const ahead = (row + .5) * 100 / size - 50;
+        const opening = across >= 5 && across < 9;
+        return ahead >= 0 && across < 15 && ahead < 23 + (opening ? extraDepth : 0);
+      }, size);
+    }
+    const spot = { x: 5000, y: 5000 };
+    expect(estimateFacing(spot, map, room(10))).toBeNull();
+    expect(estimateFacing(spot, map, room(1))?.x).toBeGreaterThan(.99);
+  });
+
+  it("leaves facing unknown when a divider splits the room just inside the ray limit", () => {
+    const floor = picture((column, row) => {
+      const across = Math.abs((column + .5) / 5 - 50);
+      const ahead = (row + .5) / 5 - 50;
+      return ahead >= 0 && across < 15 && (ahead < 23.5 || across >= 1);
+    }, 500);
+    expect(estimateFacing({ x: 5000, y: 5000 }, map, floor)).toBeNull();
+  });
+
   it("does not point between two equally open passages at the far corners of a room", () => {
     const floor = picture((column, row) => {
       const across = Math.abs((column + .5) / 5 - 50);
