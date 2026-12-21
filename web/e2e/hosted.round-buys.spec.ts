@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * A round's buys over its chip on the round bar (D-052), on the invented full match. The card sits above the bar, inside
+ * A round's buys over its chip on the round bar (D-057), on the invented full match. The card sits above the bar, inside
  * the window, and the pointer passes through it, so the next round can be hovered.
  */
 const GAME = "/library/games/showmatch.1.ascent";

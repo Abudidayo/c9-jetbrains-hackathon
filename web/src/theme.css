@@ -19,7 +19,7 @@
   --color-team-coach: #2fd9b6;
   --color-team-opponent: #ff4655;
   --color-accent-hover: #0095cc;
-  /* The buy levels, cheap to expensive, as the Economy chart draws them and the round bar's chips glow (D-052). */
+  /* The buy levels, cheap to expensive, as the Economy chart draws them and the round bar's chips glow (D-057). */
   --color-buy-eco: #e9c46a;
   --color-buy-half: #8d989f;
   --color-buy-full: #5bd69a;
@@ -280,6 +280,26 @@ body {
 
 .site-notices-temporary {
   color: var(--color-muted);
+}
+
+/* In the page's flow under the header, so it pushes the page down and scrolls with it, never covering a control. */
+.sample-waiting-slot {
+  flex: none;
+  display: flex;
+  justify-content: center;
+}
+
+.sample-waiting-notice {
+  max-width: calc(100% - 2 * var(--shell-gutter));
+  margin-block-start: 8px;
+  padding: 6px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-header);
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
 }
 
 .page-title {

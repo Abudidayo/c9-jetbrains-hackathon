@@ -3056,6 +3056,17 @@
         "title": "PlaceUsage",
         "type": "object"
       },
+      "PlantSiteStatus": {
+        "enum": [
+          "named",
+          "no_position",
+          "no_named_places",
+          "far_from_a_site",
+          "between_sites",
+          "not_a_plant"
+        ],
+        "type": "string"
+      },
       "PlayerLoadout": {
         "description": "Equipment held at the end of the buy phase, including anything saved or received.",
         "properties": {
@@ -4103,6 +4114,22 @@
             ],
             "description": "No player was identified for this spike event.",
             "title": "Player Id"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plant site could not be named.",
+            "title": "Site"
+          },
+          "site_status": {
+            "$ref": "#/components/schemas/PlantSiteStatus",
+            "default": "not_a_plant"
           },
           "time_recorded": {
             "description": "Whether the feed recorded a readable time for this event.",

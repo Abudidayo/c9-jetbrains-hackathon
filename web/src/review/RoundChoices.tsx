@@ -32,7 +32,7 @@ interface RoundChoicesProps {
   selectRound: (number: number) => void;
   /** Picking rounds for the Heatmap: each round is a check box instead of a choice of one. */
   pick?: RoundPicks;
-  /** Each team's buy in every round, read once for the game: the chips' glow and the hover card (D-052). */
+  /** Each team's buy in every round, read once for the game: the chips' glow and the hover card (D-057). */
   economy: ApiResult<Economy>;
 }
 
@@ -120,7 +120,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                   const winnerName = winner?.name?.trim() || "winner unknown";
                   const label = `Round ${item.number}, ${winnerName}`;
                   const checked = selected === item.number;
-                  // The kind of round of each team, coach's first. The chip glows in the coach's team's kind (D-052).
+                  // The kind of round of each team, coach's first. The chip glows in the coach's team's kind (D-057).
                   const teamBuys = buys?.buys ? roundBuys(buys, item.number, game.teams, colours) : undefined;
                   const coachKind = teamBuys?.find(({ team }) => colours.get(team.id) === "coach")?.buy?.kind;
                   const buyText = teamBuys?.map(({ team, buy }) => buyWords(team, buy)).join(", ");

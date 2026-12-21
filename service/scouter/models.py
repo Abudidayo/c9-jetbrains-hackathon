@@ -130,6 +130,8 @@ class PlayerLoadout(Observation):
     # The description is the reason given when a field is null. An empty list is recorded: no recognised gun, or no
     # ability, which the app shows as none.
     guns: list[str] | None = Field(description="The player's inventory was not recorded.")
+    # For the counts only: the guns the inventory names, also when `guns` is null because another entry can't be read.
+    known_guns: list[str] = Field([], exclude=True)
     armor: int | None = Field(description="The player's armor points were not recorded.")
     abilities: list[Ability] | None = Field(description="The player's ability inventory was not recorded.")
     credits: int | None = Field(description="The player's remaining credits were not recorded.")
@@ -137,7 +139,7 @@ class PlayerLoadout(Observation):
     ultimate_points: int | None = Field(description="The player's ultimate points were not recorded.")
     ultimate_ready: bool | None = Field(description="The player's ultimate was not in the recorded abilities.")
     # The feed has no field for the points an ultimate needs. They are the points the player held whenever the feed
-    # said the ultimate was ready, at barrier drop in the same game (D-052), so `economy` fills them in for the game.
+    # said the ultimate was ready, at barrier drop in the same game (D-057), so `economy` fills them in for the game.
     ultimate_points_needed: int | None = Field(
         description="The points this ultimate needs were not seen: it was never ready at barrier drop in this game.",
     )
@@ -252,6 +254,9 @@ class Kill(BaseModel):
     victim_id: str
     # The feed's own label for the kill. Duels trust it over rosters; it is not part of the API.
     label: Literal["kill", "teamkill", "selfkill"] = Field("kill", exclude=True)
+    # The gun the kill was made with, for the counts only. None with no `weapon_unknown` is a kill without a gun.
+    weapon: str | None = Field(None, exclude=True)
+    weapon_unknown: str | None = Field("a kill did not record its weapon", exclude=True)
 
 
 class Spike(Observation):
@@ -263,6 +268,17 @@ class Spike(Observation):
         default=None, description="The player's position at the spike action was not recorded."
     )
     player_id: str | None = Field(description="No player was identified for this spike event.")
+
+    site: str | None = Field(default=None, description="The plant site could not be named.")
+    site_status: PlantSiteStatus = "not_a_plant"
+
+    @computed_field
+    @property
+    def missing(self) -> dict[str, str]:
+        missing = super().missing
+        if self.site is None and self.site_status in PLANT_SITE_REASONS:
+            missing["site"] = PLANT_SITE_REASONS[self.site_status]
+        return missing
 
 
 type RoundEvent = Annotated[Cast | Kill | Spike, Field(discriminator="kind")]
@@ -367,6 +383,16 @@ class DuelStats(BaseModel):
 
 type Side = Literal["attacker", "defender"]
 type PlaceStatus = Literal["named", "elsewhere", "no_position", "no_named_places"]
+type PlantSiteStatus = Literal[
+    "named", "no_position", "no_named_places", "far_from_a_site", "between_sites", "not_a_plant"
+]
+PLANT_SITE_REASONS = {
+    "no_position": "The planter's position was not recorded.",
+    "no_named_places": "No spike sites are known for this map.",
+    "far_from_a_site": "The planter was more than 30 m from the nearest site's named point.",
+    "between_sites": "The planter was at a similar distance from more than one site.",
+    "not_a_plant": "This action did not plant the spike.",
+}
 type HeatLayerKind = Literal["positions", "kills", "deaths"]
 
 

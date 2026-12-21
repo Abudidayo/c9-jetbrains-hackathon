@@ -38,7 +38,7 @@ def buy_kind(round_number: int, loadout_value: int | None) -> BuyKind | None:
 
 
 def ultimate_points_needed(rounds: dict[int, RoundData]) -> dict[tuple[str, str | None], int]:
-    """The points each player's ultimate needs, by player and agent, read from the same game (D-052).
+    """The points each player's ultimate needs, by player and agent, read from the same game (D-057).
 
     The feed records a player's ultimate points and whether the ultimate is ready, but not the points it needs. Those
     are the points held whenever it was ready at barrier drop. They are known only when every such reading gives the

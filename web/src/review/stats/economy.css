@@ -7,7 +7,7 @@
   --axis-h: 24px;
   --edge: 58px;
   --round-w: 16px; /* A regulation game plus overtime fits the desktop pane without scrolling. */
-  /* The buy levels' colours, shared with the round bar's glow (D-052). */
+  /* The buy levels' colours, shared with the round bar's glow (D-057). */
   --band-full: var(--color-buy-full);
   --band-half: var(--color-buy-half);
   --band-eco: var(--color-buy-eco);

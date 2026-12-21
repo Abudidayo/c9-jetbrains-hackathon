@@ -89,7 +89,7 @@ function useKept<T>(
 
 /**
  * Counts the fights once the Stats tab is first opened. The buys are read once when the game opens, as the round bar's
- * chips glow in each round's kind and its hover card shows them (D-052). The Economy view uses the same answer, so
+ * chips glow in each round's kind and its hover card shows them (D-057). The Economy view uses the same answer, so
  * neither asks again, however many rounds are hovered.
  */
 export function useStatsState(gameId: string, active: boolean): StatsState {

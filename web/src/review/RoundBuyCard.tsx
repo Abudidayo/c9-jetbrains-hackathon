@@ -59,7 +59,7 @@ function TeamBuyBlock({ team, buy, round, colours }: { team: Team; buy: TeamBuy 
 
 /**
  * What both teams took into a round at barrier drop, shown over a round's chip while it is hovered or focused, or after
- * a tap on a touch screen (D-052). It reads the economy answer the review already holds, so hovering one round after
+ * a tap on a touch screen (D-057). It reads the economy answer the review already holds, so hovering one round after
  * another asks the service for nothing. It says nothing about who won the round (D-032), and the pointer passes
  * through it, so the next chip can still be hovered.
  */

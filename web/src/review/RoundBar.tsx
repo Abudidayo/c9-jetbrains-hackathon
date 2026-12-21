@@ -174,7 +174,7 @@ function PlaybackGlyph({ kind }: { kind: "play" | "pause" }) {
 export function RoundBar({ detail, colours, playback, selectRoundNumber, tab, showResult = true, pick, economy }: {
   detail: GameDetail; colours: TeamColours; playback: RoundPlayback; selectRoundNumber: (number: number) => void;
   tab: ReviewTab; showResult?: boolean;
-  /** Each team's buy in every round, for the round chips' glow and hover card (D-052). */
+  /** Each team's buy in every round, for the round chips' glow and hover card (D-057). */
   economy: ApiResult<Economy>;
   /** The Heatmap's Pick rounds: the round cells pick rounds for the heat, and the clock is set aside. */
   pick?: RoundPicks & { pickable: number[]; setPicks: (rounds: number[]) => void };

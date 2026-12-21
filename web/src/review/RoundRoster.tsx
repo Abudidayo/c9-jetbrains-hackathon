@@ -193,7 +193,9 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
       <div className="review-side-head review-roster-heading">
         <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
         {duration !== null && <span>{clockLabel(seconds)} of {clockLabel(duration)}</span>}
-        {spike.kind === "planted" && <span className="review-roster-plant"><SpikeIcon planted />Spike planted</span>}
+        {spike.kind === "planted" && <span className="review-roster-plant" title={spike.site ? undefined : spike.siteReason ?? "The plant site could not be named."}>
+          <SpikeIcon planted />{spike.site ? `Planted, ${spike.site}` : "Planted, site unknown"}
+        </span>}
       </div>
       {round && orderedTeams.map(team => (
         <RosterTeam key={team.id} team={team} round={round} roster={byTeam.get(team.id) ?? []} colours={colours}

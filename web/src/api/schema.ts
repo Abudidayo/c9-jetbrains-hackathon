@@ -1639,6 +1639,8 @@ export interface components {
             /** Use Count */
             use_count: number;
         };
+        /** @enum {string} */
+        PlantSiteStatus: "named" | "no_position" | "no_named_places" | "far_from_a_site" | "between_sites" | "not_a_plant";
         /**
          * PlayerLoadout
          * @description Equipment held at the end of the buy phase, including anything saved or received.
@@ -1991,6 +1993,13 @@ export interface components {
              * @description No player was identified for this spike event.
              */
             player_id: string | null;
+            /**
+             * Site
+             * @description The plant site could not be named.
+             */
+            site?: string | null;
+            /** @default not_a_plant */
+            site_status: components["schemas"]["PlantSiteStatus"];
             /**
              * Time Recorded
              * @description Whether the feed recorded a readable time for this event.

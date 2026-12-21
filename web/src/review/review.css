@@ -450,7 +450,7 @@
 }
 .review-round input:focus-visible + span { outline: var(--focus-ring); outline-offset: 2px; }
 /*
- * A round's buys glow softly around its chip, in the coach's team's kind of round (D-052), with the Economy chart's
+ * A round's buys glow softly around its chip, in the coach's team's kind of round (D-057), with the Economy chart's
  * level colours: eco amber, half buy slate, full buy green. A pistol round and a kind the data couldn't name have none.
  */
 .review-round[data-buy="eco"] { --buy: var(--color-buy-eco); }

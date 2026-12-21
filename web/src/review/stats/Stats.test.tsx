@@ -523,7 +523,7 @@ it("explains a failed request", async () => {
 it("chooses a round on the round bar from the Economy chart, and follows the round bar", async () => {
   const { user, economyRequests } = await openStatsTab();
   await screen.findByRole("table");
-  // The buys are read once when the game opens, for the round bar's glow and hover card (D-052).
+  // The buys are read once when the game opens, for the round bar's glow and hover card (D-057).
   expect(economyRequests()).toBe(1);
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });

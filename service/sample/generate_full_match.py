@@ -545,6 +545,18 @@ def player_ref(player: Player, position: Point | None = None) -> dict:
     return {"type": "player", "id": player.id, "state": {"game": {"position": {"x": position[0], "y": position[1]}}}}
 
 
+SPIKE = {"type": "item", "id": "spike", "state": {}}
+
+
+def spike_holder(player: Player, position: Point | None = None, *, holds: bool) -> dict:
+    """A player picking up or dropping the spike. As in the real feed, the record lists only the spike, not their
+    guns."""
+    record = player_ref(player, position)
+    game = record.setdefault("state", {}).setdefault("game", {})
+    game["inventory"] = {"items": [{"id": "spike", "name": "Spike"}] if holds else []}
+    return record
+
+
 def changes(players: list[tuple[Player, dict]]) -> dict:
     """A report of the players that changed, by team."""
     teams: dict[str, list[dict]] = {}
@@ -705,7 +717,7 @@ def play_round(feed: Feed, rng: random.Random, plan: RoundPlan, players: dict[st
         seriesState=full_report(buy_done=False),
     )
     carrier = rng.choice(attackers)
-    feed.add(start + 1, 1, "player-pickedUp-bomb", player_ref(carrier), {"type": "bomb", "id": "spike", "state": {}})
+    feed.add(start + 1, 1, "player-pickedUp-item", spike_holder(carrier, holds=True), SPIKE)
     buy(attackers, plan.number, rng)
     buy(defenders, plan.number, rng)
     drop = start + BUY_SECONDS
@@ -852,7 +864,7 @@ def play_round(feed: Feed, rng: random.Random, plan: RoundPlan, players: dict[st
             moment,
             4,
             "player-killed-player",
-            player_ref(killer),
+            player_ref(killer) | {"stateDelta": {"round": {"weaponKills": {killer.main or killer.sidearm: 1}}}},
             player_ref(victim),
             seriesState=changes(
                 [
@@ -862,13 +874,7 @@ def play_round(feed: Feed, rng: random.Random, plan: RoundPlan, players: dict[st
             ),
         )
         if victim is carrier and planted_at is None:
-            feed.add(
-                moment,
-                5,
-                "player-dropped-bomb",
-                player_ref(victim, place),
-                {"type": "bomb", "id": "spike", "state": {}},
-            )
+            feed.add(moment, 5, "player-dropped-item", spike_holder(victim, place, holds=False), SPIKE)
 
     planted_at = None
     plant_place = None

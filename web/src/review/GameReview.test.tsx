@@ -925,12 +925,12 @@ it("updates the map and roster together while scrubbing and labels the events in
       { ...fern, at: at("04.123456"), alive: false },
     ],
     events: [
-      { kind: "spike", time_recorded: true, at: at("00.123456"), action: "player-completed-pickupBomb", player_id: "lark", missing: {} },
+      { kind: "spike", time_recorded: true, at: at("00.123456"), action: "player-completed-pickupBomb", player_id: "lark", site_status: "not_a_plant", missing: {} },
       { kind: "kill", time_recorded: true, at: at("04.123456"), killer_id: "lark", victim_id: "fern" },
-      { kind: "spike", time_recorded: true, at: at("05.123456"), action: "Player-completed-PlantBomb", player_id: "lark", missing: {} },
+      { kind: "spike", time_recorded: true, at: at("05.123456"), action: "Player-completed-PlantBomb", player_id: "lark", site: "A Site", site_status: "named", missing: {} },
       { kind: "kill", time_recorded: true, at: at("06.123455"), killer_id: "fern", victim_id: "absent" },
-      { kind: "spike", time_recorded: true, at: at("07.123456"), action: "player-started-defuseBomb", player_id: "fern", missing: {} },
-      { kind: "spike", time_recorded: true, at: at("08.123456"), action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
+      { kind: "spike", time_recorded: true, at: at("07.123456"), action: "player-started-defuseBomb", player_id: "fern", site_status: "not_a_plant", missing: {} },
+      { kind: "spike", time_recorded: true, at: at("08.123456"), action: "player-completed-defuseBomb", player_id: "fern", site_status: "not_a_plant", missing: {} },
     ],
   } satisfies components["schemas"]["Timeline"]));
   openReview(Response.json({ ...detail, rounds: [round] }), Response.json({ team_id: "b" }), load);
@@ -969,7 +969,7 @@ it("updates the map and roster together while scrubbing and labels the events in
   fireEvent.pointerUp(window, { pointerId: 1 });
   expect(slider).toHaveAttribute("aria-valuetext", "0:05 of 0:10");
   expect(roster.getByText("0:05 of 0:10")).toBeVisible();
-  expect(roster.getByText("Spike planted")).toBeVisible();
+  expect(roster.getByText("Planted, A Site")).toBeVisible();
   expect(larkRow.queryByRole("img", { name: "Has the spike" })).not.toBeInTheDocument();
   expect(larkRow.getByText("Slow Orb, 1 left")).toBeVisible();
   expect(larkRow.queryByText("Operator")).not.toBeInTheDocument();
@@ -1059,7 +1059,7 @@ it.each([
       at: round.started_at, previous_event_at: null, alive: true, weapon: null, abilities: [], missing: {},
     }],
     events: hasPlant ? [{
-      kind: "spike", time_recorded: true, at: "2030-01-01T12:00:05Z", action: "player-completed-plantBomb", player_id: "lark", missing: {},
+      kind: "spike", time_recorded: true, at: "2030-01-01T12:00:05Z", action: "player-completed-plantBomb", player_id: "lark", site: null, site_status: "no_position", missing: { site: "The planter's position was not recorded." },
     }] : [],
   } satisfies components["schemas"]["Timeline"]));
   await screen.findByRole("button", { name: /^Lark/ });
@@ -1068,10 +1068,14 @@ it.each([
   const slider = scrubber();
 
   fireEvent.change(slider, { target: { value: 89 } });
-  if (hasPlant) expect(roster.getByText("Spike planted")).toBeVisible();
+  if (hasPlant) {
+    const heading = roster.getByText("Planted, site unknown");
+    expect(heading).toBeVisible();
+    expect(heading).toHaveAttribute("title", "The planter's position was not recorded.");
+  }
   expect(map.getByText(hasPlant ? "Spike planted - spot unknown" : "Spike carrier unknown")).toBeVisible();
   fireEvent.change(slider, { target: { value: 90 } });
-  expect(roster.queryByText("Spike planted")).not.toBeInTheDocument();
+  expect(roster.queryByText("Planted, site unknown")).not.toBeInTheDocument();
   expect(map.queryByText(label)).toBeInTheDocument();
 });
 
@@ -1180,7 +1184,9 @@ it("hides a defuse from the event list in Economy and keeps the plant", async ()
   // Invented round with a defuse at its end.
   const round = { ...detail.rounds[0], end_reason: "defuse" };
   const spike = (at: string, action: string) => (
-    { kind: "spike" as const, time_recorded: true, at, action, player_id: "fern", missing: {} });
+    { kind: "spike" as const, time_recorded: true, at, action, player_id: "fern",
+      site_status: action === "player-completed-plantBomb" ? "no_position" as const : "not_a_plant" as const,
+      missing: {} });
   const user = openReview(Response.json({ ...detail, rounds: [round] }), undefined, number => Response.json({
     game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [],
     events: [spike("2030-01-01T12:00:30Z", "player-completed-plantBomb"), spike(round.ended_at, "player-completed-defuseBomb")],
@@ -1331,8 +1337,8 @@ it("places marks with unrecorded times at their feed position and labels the mis
     game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [],
     events: [
       { kind: "kill", time_recorded: false, at, killer_id: "lark", victim_id: "wren" },
-      { kind: "spike", time_recorded: false, at, action: "player-completed-plantBomb", player_id: "lark", missing: {} },
-      { kind: "spike", time_recorded: false, at, action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
+      { kind: "spike", time_recorded: false, at, action: "player-completed-plantBomb", player_id: "lark", site_status: "no_position", missing: { site: "The planter's position was not recorded." } },
+      { kind: "spike", time_recorded: false, at, action: "player-completed-defuseBomb", player_id: "fern", site_status: "not_a_plant", missing: {} },
     ],
   } satisfies components["schemas"]["Timeline"]));
   for (const label of ["Unknown player killed Unknown player", "Spike planted", "Spike defused"]) {
@@ -1376,7 +1382,7 @@ it("groups nearby marks with the defuse and round end in one time-ordered tip", 
     game_id: inventedGame.id, round_number: number, missing: {}, alive: [], players: [],
     events: [
       { kind: "kill", time_recorded: true, at: "2030-01-01T12:01:29.500Z", killer_id: "lark", victim_id: "wren" },
-      { kind: "spike", time_recorded: true, at: round.ended_at, action: "player-completed-defuseBomb", player_id: "fern", missing: {} },
+      { kind: "spike", time_recorded: true, at: round.ended_at, action: "player-completed-defuseBomb", player_id: "fern", site_status: "not_a_plant", missing: {} },
     ],
   } satisfies components["schemas"]["Timeline"]));
   const mark = await screen.findByTitle("1:30 Spike defused");
@@ -1440,7 +1446,7 @@ it.each([
   if (reason === "roundVoided") {
     expect(result).toHaveAttribute("title", "The record's wording for how the round ended wasn't recognised.");
   }
-  // The round chip says the same to a screen reader. Its hover card shows the buys and never the result (D-052).
+  // The round chip says the same to a screen reader. Its hover card shows the buys and never the result (D-057).
   const chip = screen.getByRole("radio");
   expect(chip.parentElement).not.toHaveAttribute("title");
   expect(chip).toHaveAccessibleDescription(how);

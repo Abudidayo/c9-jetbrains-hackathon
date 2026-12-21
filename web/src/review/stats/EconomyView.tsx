@@ -293,7 +293,7 @@ function Gun({ name }: { name: string }) {
 const valueWords = "Value: what the player took into the round at barrier drop, saved and gifted gear included, and the credits left after the buy phase";
 
 /**
- * The player's ultimate at barrier drop, in the words Abudi asked for (D-052): "Ult ready", or the points held out of
+ * The player's ultimate at barrier drop, in the words Abudi asked for (D-057): "Ult ready", or the points held out of
  * the points it needs, "Ult 5/7". The feed has no field for the points needed; the service reads them from the same
  * game, and when it couldn't, only the points held are shown, with the reason on hover. Unknown points are a dash,
  * never a 0.
@@ -380,7 +380,7 @@ function LoadoutRow({ player, teamId, round, summary }: { player: PlayerLoadout;
 export function Loadouts({ team, round, players, summary = false }: {
   team: Team; round: number; players: PlayerLoadout[];
   /**
-   * A passing summary, such as the round bar's hover card (D-052): a snapshot can't take its rows, and it leaves out
+   * A passing summary, such as the round bar's hover card (D-057): a snapshot can't take its rows, and it leaves out
    * each player's value, as the team's value is in its heading, so the abilities keep their room in a small card.
    */
   summary?: boolean;
