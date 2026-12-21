@@ -2168,8 +2168,14 @@ it("loads more game cards as the coach scrolls, while the full roster is still l
   expect(screen.getByText("Loading more games…")).toBeInTheDocument();
   const requests = () => fetchApi.mock.calls.filter(([path]) => String(path).startsWith(`/api${page}`)).map(([path]) => path);
   expect(requests()).toEqual([`/api${page}12`]);
-  finish(Response.json({ games: cards.slice(12, 24), matching_games: 26, total_games: 26 }));
-  await waitFor(() => expect(list.children).toHaveLength(24));
+  await act(async () => {
+    finish(Response.json({ games: cards.slice(12, 24), matching_games: 26, total_games: 26 }));
+  });
+  // The new cards can be painted before the effect reconnects the end-of-list observer.
+  await waitFor(() => {
+    expect(list.children).toHaveLength(24);
+    expect(scrolling.watching()).toBe(1);
+  });
   expect(screen.queryByText("Loading more games…")).not.toBeInTheDocument();
 
   // A page that can't load says so, and trying again picks up where the list stopped.
@@ -2190,7 +2196,9 @@ it("loads more game cards as the coach scrolls, while the full roster is still l
     { games: cards.slice(0, 12), matching_games: 13, total_games: 26 });
   await user.click(screen.getByRole("button", { name: "Sort and filter" }));
   await user.click(screen.getByRole("button", { name: "Wins" }));
-  await waitFor(async () => expect((await screen.findByRole("list", { name: "Games" })).children).toHaveLength(12));
+  await waitFor(() => {
+    expect(screen.getByRole("list", { name: "Games" }).children).toHaveLength(12);
+    expect(scrolling.watching()).toBe(1);
+  });
   expect(screen.queryByText("All 26 games shown")).not.toBeInTheDocument();
-  expect(scrolling.watching()).toBe(1);
 });

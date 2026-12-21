@@ -32,7 +32,7 @@ from .places import places_for_map, plant_site
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
 from .round_clock import round_clock
 from .score import running_score
-from .weapons import GUNS_BY_KEY, SIDEARMS, carried_gun, carried_guns
+from .weapons import GUNS_BY_KEY, SIDEARMS, carried_gun, carried_guns, has_unidentified_item, held_items
 
 
 def records(path: Path):
@@ -495,13 +495,10 @@ def held_abilities(abilities) -> list[Ability] | None:
     return held
 
 
-def names_every_item(items: list) -> bool:
-    """Whether each entry of an inventory names its item. One that doesn't could be a gun."""
-    return all(
-        isinstance(item, dict)
-        and any(isinstance(text, str) and text.strip() for text in (item.get("name"), item.get("id")))
-        for item in items
-    )
+# Why a player's gun at barrier drop is unknown when the match data does list their inventory.
+NOTHING_LISTED = "The match data listed nothing this player carried at barrier drop, so their gun is unknown."
+GUNS_UNLISTED = "The match data listed this player's gear at barrier drop without a gun, so their gun is unknown."
+ITEM_UNKNOWN = "An item at barrier drop could not be identified."
 
 
 def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
@@ -526,15 +523,17 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
             player_id=player_id,
             name=player["name"] if isinstance(player.get("name"), str) else None,
             agent=agent_name(agent) if isinstance(agent, str) else None,
-            # An inventory with no recognised gun holds none. As for abilities, one with an entry that can't be read
-            # can't say what the player holds, so it counts as not recorded.
-            guns=known_guns if items is not None and names_every_item(items) else None,
+            guns=known_guns or None,
             known_guns=known_guns,
             armor=charge_count(player.get("currentArmor")),
             credits=charge_count(player.get("money")),
             loadout_value=charge_count(player.get("loadoutValue")),
             abilities=held_abilities(abilities),
         )
+        if items is not None and has_unidentified_item(items):
+            loadout = loadout.with_guns_unknown(ITEM_UNKNOWN)
+        elif items is not None and not known_guns:
+            loadout = loadout.with_guns_unknown(GUNS_UNLISTED if held_items(items) else NOTHING_LISTED)
         result.setdefault(team_id, []).append(loadout)
     return result
 

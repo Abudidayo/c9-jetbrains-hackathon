@@ -5,6 +5,18 @@
     "highlighted": [
       "B Site"
     ],
+    "view": {
+      "kind": "replay_map",
+      "round_number": 7,
+      "seconds": 52,
+      "region": {
+        "x_min": -3244.1,
+        "y_min": -8448.5,
+        "x_max": -1444.1,
+        "y_max": -6648.5
+      },
+      "drawings": []
+    },
     "expected_calls": [
       {
         "tool": "agent_abilities",
@@ -76,6 +88,40 @@
         "Raze",
         "Breach"
       ]
+    }
+  },
+  {
+    "id": "attack-highlight",
+    "question": "How do Sentinels play here in rounds like this?",
+    "highlighted": [
+      "B Main"
+    ],
+    "view": {
+      "kind": "replay_map",
+      "round_number": 14,
+      "seconds": 76,
+      "region": {
+        "x_min": -2883.7,
+        "y_min": -6740.8,
+        "x_max": -1083.7,
+        "y_max": -4940.8
+      },
+      "drawings": []
+    },
+    "expected_calls": [],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Sentinels were recorded in B Main before the plant in 6 of 10 attack rounds."
+      ],
+      "option_agents": []
     }
   },
   {

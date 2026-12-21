@@ -13,6 +13,7 @@ import type { MapLayer } from "../map";
 import { AppearanceContext, useStoredAppearance } from "../map/appearance";
 import type { Appearance } from "../map/appearance";
 import { MAP_SIZE } from "../map/projection";
+import { useMapFloor } from "../map/useMapFloor";
 import { AppearanceMenu } from "./AppearanceMenu";
 import { AskPanel } from "./ask/AskPanel";
 import { AskPencil } from "./ask/AskPencil";
@@ -22,6 +23,7 @@ import { HighlightComposer } from "./ask/HighlightComposer";
 import { suggestionsFor } from "./ask/suggestions";
 import { useQuestions } from "./ask/useQuestions";
 import { CoachDrawings } from "./draw/CoachDrawings";
+import { EraseArea } from "./draw/EraseArea";
 import { DrawingTools } from "./draw/DrawingTools";
 import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
 import { EvaluationPage } from "./evaluation/EvaluationPage";
@@ -184,6 +186,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const playback = useRoundPlayback(detail.game.id, detail.rounds);
   const { round, index, seconds, duration, request, start, pause } = playback;
   const drawingSurface = useRef<SVGRectElement>(null);
+  const eraseArea = useRef<HTMLDivElement>(null);
   const returnToMap = useCallback(() => drawingSurface.current?.focus(), []);
   // What the coach highlighted with little homie's pencil: the one in the question box, or else the one the next
   // question is about. An area of the map stays marked on the map, as on the board.
@@ -191,12 +194,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const marked = highlightStep.step === "asking" ? highlightStep.picked : highlight;
   const markedRegion = marked && isMapView(marked.view) ? marked.view.region : null;
+  const floor = useMapFloor(detail.game.map);
   const drawingLayer = useCallback<MapLayer>(view => (
     <>
-      <StableCoachDrawings view={view} editor={editor} surface={drawingSurface} />
+      <StableCoachDrawings view={view} editor={editor} floor={floor} surface={drawingSurface} eraseArea={eraseArea} />
       {markedRegion && <HighlightBox region={markedRegion} view={view} />}
     </>
-  ), [editor, markedRegion]);
+  ), [editor, markedRegion, floor]);
   const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
   const [snapshot, setSnapshot] = useState<SnapshotStep>({ step: "idle" });
   // The camera's step as last drawn, so a note that is saving is never closed.
@@ -396,7 +400,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     } else return null;
     const square = mapSquare(mapArea.current);
     const unit = square ? MAP_SIZE / square.size : 1;
-    return { mapName: detail.game.map, viewFrom, unit, drawings: editor.drawings, shows };
+    return { mapName: detail.game.map, viewFrom, unit, floor, drawings: editor.drawings, shows };
   }
 
   function reviewNow() {
@@ -627,6 +631,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             </ReplayMap>
           )}
           {appearanceMenu}
+          <EraseArea editor={editor} area={eraseArea} />
           <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}>
             {cameraButton}
             {pencilButton}

@@ -4,7 +4,13 @@ import json
 
 from pydantic import BaseModel, Field
 
+from ..store import SnapshotView
+from .game_state import ReviewContext
 from .results import GameRow
+from .scope import asks_about_the_open_round
+
+# The ready round sets for the sides played in the open round: theirs, then ours, by the other team's side in it.
+OPEN_ROUND_SETS = {"attacker": ("R2", "R4"), "defender": ("R1", "R5")}
 
 RULES = """You help a Valorant coach review one game. Answer their question with counts from that game.
 
@@ -43,10 +49,16 @@ Take it from agent_abilities. Use no numbers and promise nothing.
 class Asked(BaseModel):
     question: str = Field(min_length=1, max_length=500)
     highlighted: list[str] = Field(default_factory=list)
+    view: SnapshotView | None = None
 
 
 def first_messages(
-    asked: Asked, game: GameRow, teams: dict[str, str | None], coach_team_id: str, opening: list[str]
+    asked: Asked,
+    game: GameRow,
+    teams: dict[str, str | None],
+    coach_team_id: str,
+    opening: list[str],
+    review: ReviewContext | None = None,
 ) -> list[dict]:
     def side(ours: bool) -> dict:
         return {
@@ -64,9 +76,20 @@ def first_messages(
         "we": side(True),
         "they": side(False),
     }
-    rules = RULES.format(we=context["we"]["team"] or "our team", they=context["they"]["team"] or "the other team")
-    facts = ["Open game: " + json.dumps(context, ensure_ascii=False), *opening]
+    we, they = context["we"]["team"] or "our team", context["they"]["team"] or "the other team"
+    rules = RULES.format(we=we, they=they)
+    facts = ["Open game: " + json.dumps(context, ensure_ascii=False)]
+    if review is not None:
+        rules += "\nUse the game state to choose counts. Only count rows can be answer facts.\n"
+        if review.opponent_side in OPEN_ROUND_SETS and asks_about_the_open_round(asked.question):
+            theirs, ours = OPEN_ROUND_SETS[review.opponent_side]
+            rules += (
+                f"The question is about the open round, so count {they} on {theirs} and {we} on {ours}, the sides "
+                "they play in it, in place of the round sets named above.\n"
+            )
+        facts.append(review.text)
+    facts.extend(opening)
     return [
         {"role": "system", "content": "\n\n".join([rules, *facts])},
-        {"role": "user", "content": asked.model_dump_json()},
+        {"role": "user", "content": asked.model_dump_json(exclude={"view"})},
     ]
