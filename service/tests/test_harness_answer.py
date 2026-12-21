@@ -423,10 +423,12 @@ def test_unknown_row_gets_a_hint(row, feedback):
         ("find_rounds", "{", "valid JSON object"),
         ("find_rounds", "[]", "valid JSON object"),
         ("find_rounds", '{"team":"Sentinels","game_set":"G2"}', "Remove the unknown argument 'game_set'."),
-        ("find_rounds", '{"team":"Sentinels","plant_site":"B"}', "Remove the unknown argument 'plant_site'."),
+        ("find_rounds", '{"team":"Sentinels","end_reason":"Defuse"}', "Remove the unknown argument 'end_reason'."),
+        ("find_rounds", '{"team":"Sentinels","plant_site":"B"}', "Give 'plant_site' one of: 'A Site' or 'B Site'."),
+        ("find_rounds", '{"team":"Sentinels","pistol":[1]}', "Give 'pistol' a value allowed by the tool."),
         ("find_rounds", "{}", "Add the required argument 'team'."),
-        ("find_rounds", '{"team":10}', "Give 'team' a value allowed by the tool."),
-        ("find_rounds", '{"team":"Team Liquid"}', "Give 'team' a value allowed by the tool."),
+        ("find_rounds", '{"team":10}', "Give 'team' one of: 'Cloud9' or 'Sentinels'."),
+        ("find_rounds", '{"team":"Team Liquid"}', "Give 'team' one of: 'Cloud9' or 'Sentinels'."),
         ("economy", '{"round_set":"R1 Sentinels"}', "Give only the name in 'round_set', such as R1."),
         ("write_answer", '{"rows":["C1.1 Sentinels"]}', "Give only the name in 'rows.0', such as C1.3."),
         ("write_answer", '{"rows":["C1.1","C1.2","C1.3","C1.4","C1.5","C1.6"]}', "Give at most 5 rows."),
@@ -616,8 +618,11 @@ def test_compact_schemas_and_compare_rejects_filters_for_a_different_count():
     game = runner.run("find_games", game_id=GAME).games[0]
     tools = ToolList(game, "blue", {"blue": "Cloud9", "sentinels": "Sentinels"})
     schemas = json.dumps(tools.schemas(), separators=(",", ":"))
-    for snippet in ('"title":', '"default":null', '"type":"null"', '"map_areas"', '"find_games"', "plant_site"):
+    for snippet in ('"title":', '"default":null', '"type":"null"', '"map_areas"', '"find_games"', "end_reason"):
         assert snippet not in schemas
+    parameters = {entry["function"]["name"]: entry["function"]["parameters"] for entry in tools.schemas()}
+    find_rounds = parameters["find_rounds"]
+    assert find_rounds["properties"]["plant_site"]["enum"] == ["A Site", "B Site"]
     assert tools.parse("ability_use", '{"round_set":"R1","team":null}')["team"] is None
     with pytest.raises(ValueError, match="unknown argument 'filters.player'"):
         tools.parse("compare", '{"tool":"economy","first":"R1","second":"R2","filters":{"player":"Kite"}}')
@@ -633,7 +638,7 @@ def test_weapon_tool_offers_gun_names_and_action_descriptions():
     assert schemas["weapon_use"]["$defs"]["WeaponAction"]["enum"] == ["had", "kill"]
     assert weapon["action"]["description"] == "Count guns held at the end of the buy phase, or kills made with them."
     assert schemas["spike"]["properties"]["action"]["description"] == "Count plants or defuses."
-    with pytest.raises(ValueError, match="'gun' a value allowed"):
+    with pytest.raises(ValueError, match=r"Give 'gun' one of: 'Ares', 'Bucky', .* or 'Shorty'\.$"):
         tools.parse("weapon_use", '{"round_set":"R1","action":"had","gun":"not a gun"}')
 
 
