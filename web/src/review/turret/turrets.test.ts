@@ -91,6 +91,15 @@ describe("estimateFacing", () => {
     expect(facing?.x).toBeGreaterThan(.99);
   });
 
+  it("does not point between two equally open passages at the far corners of a room", () => {
+    const floor = picture((column, row) => {
+      const across = Math.abs((column + .5) / 5 - 50);
+      const ahead = (row + .5) / 5 - 50;
+      return ahead >= 0 && across < 8 && (ahead < 7 || (across >= 5 && ahead < 12));
+    }, 500);
+    expect(estimateFacing({ x: 5000, y: 5000 }, map, floor)).toBeNull();
+  });
+
   it("does not aim at the far wall of a corridor with equally open ends", () => {
     // The spot sits a metre from one wall and six from the other. Both ends are open for the full 25 metres.
     expect(estimateFacing({ x: 5000, y: 5000 }, map, picture((_, row) => row >= 63 && row < 72))).toBeNull();
