@@ -109,6 +109,24 @@ def test_a_report_that_omits_stars_does_not_hide_a_missing_placement():
     assert counts(players) == [(1, 0, 0, 0, 0), (3, None, 0, 0, 0)]
 
 
+def test_a_pre_cast_reading_can_precede_the_drop_even_at_the_same_instant_as_the_cast():
+    players = [sample(1, stars=4), sample(3, stars=4), sample(4, stars=3)]
+    assert counts(players, [use(3, "stars")])[-1] == (3, 1, 0, 0, 0)
+    # A placement that already explained a drop cannot explain the next one as well.
+    players = [sample(1, stars=4), sample(3, stars=3), sample(4, stars=2)]
+    assert counts(players, [use(3, "stars")])[-1] == (4, None, 0, 0, 0)
+    # Of two simultaneous casts, only one is still to be accounted for at the next reading.
+    assert counts(players, [use(3, "stars"), use(3, "stars")])[-1] == (3, 2, 0, 0, 0)
+
+
+def test_an_earlier_use_can_only_explain_the_first_reading_at_an_instant():
+    players = [sample(1, stars=4), sample(3, stars=4), sample(3, stars=3)]
+    assert counts(players, [use(2, "stars")])[-1] == (3, None, 0, 0, 0)
+    # The earlier use can explain a drop to the first reading, and a simultaneous use the next one.
+    players = [sample(1, stars=4), sample(3, stars=3), sample(3, stars=2)]
+    assert counts(players, [use(2, "stars"), use(3, "stars")])[-1] == (3, 2, 0, 0, 0)
+
+
 def test_uses_explain_all_drops_at_the_same_timestamp_even_after_an_unchanged_report():
     players = [sample(1, stars=4), sample(3, stars=4), sample(3, stars=3)]
     assert counts(players, [use(3, "stars")])[-1] == (3, 1, 0, 0, 0)

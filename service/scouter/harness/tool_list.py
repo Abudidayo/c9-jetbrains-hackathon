@@ -43,6 +43,7 @@ ARGUMENTS = {
     "round_set": "Round set name, such as R1.",
     "buy_level": "The named team's buy level.",
     "pistol": "True for pistol rounds, false for other rounds.",
+    "plant_site": "Site where the spike was planted on the open map.",
     "winner": "Which team won the round.",
     "player": "Player name.",
     "against": "Name of the opposing player.",
@@ -63,9 +64,8 @@ ARGUMENTS = {
     "filters": "Arguments for the chosen count, excluding round_set.",
 }
 TOOL_ARGUMENTS = {"weapon_use": {"action": "Count guns held at the end of the buy phase, or kills made with them."}}
-# The app fills in the game set. No record names the plant site, so filtering by it would always leave no rounds. An end
-# reason is free text in the records, which a model can only guess at.
-HIDDEN_ARGUMENTS = {"game_set", "plant_site", "end_reason"}
+# The app fills in the game set. An end reason is free text in the records.
+HIDDEN_ARGUMENTS = {"game_set", "end_reason"}
 STRICT = ConfigDict(extra="forbid", strict=True)
 RoundSetName = Annotated[str, Field(pattern=r"^R[0-9]+$")]
 RowName = Annotated[str, Field(pattern=r"^C[0-9]+\.[0-9]+$")]
@@ -147,6 +147,8 @@ def _argument_error(error: ValidationError, *, prefix: str = "") -> ValueError:
         return ValueError(f"Give only the name in '{field}', such as {'C1.3' if 'rows' in field else 'R1'}.")
     if kind == "extra_forbidden":
         return ValueError(f"Remove the unknown argument '{field}'.")
+    if kind == "literal_error" and field:
+        return ValueError(f"Give '{field}' one of: {first['ctx']['expected']}.")
     return ValueError(f"Give '{field or 'arguments'}' a value allowed by the tool.")
 
 
@@ -159,7 +161,8 @@ class ToolList:
         agents = _choices([player.agent for player in players], shared=True)
         our_agents = _choices([player.agent for player in players if player.team_id == coach_team_id], shared=True)
         player_names = _choices([player.player_name for player in players])
-        places = _choices(list(dict.fromkeys(place.name for place in places_for_map(game.label.map))))
+        map_places = places_for_map(game.label.map)
+        places = _choices(list(dict.fromkeys(place.name for place in map_places)))
         enums = dict(
             team=_choices(names),
             player=player_names,
@@ -169,6 +172,7 @@ class ToolList:
             agents=our_agents,
             area=places,
             facing=places,
+            plant_site=_choices([place.name for place in map_places if place.region == "Site"], shared=True),
             gun=_choices(list(GUNS_BY_KEY.values())),
         )
         functions = {

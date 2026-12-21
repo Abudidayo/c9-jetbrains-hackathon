@@ -72,13 +72,21 @@ def star_uses_over_time(players: Sequence[PlayerSample], events: Sequence[RoundE
                     now = ability.charges
                     if key not in COUNTED or now is None:
                         continue
-                    drops[key] += max(0, charges.get(key, now) - now)
+                    drop = max(0, charges.get(key, now) - now)
+                    if key not in drops:
+                        # Samples precede casts in each time group. Earlier uses only explain the change
+                        # up to this first reading. Only simultaneous casts can explain subsequent drops.
+                        drop = max(0, drop - since[key])
+                        since[key] = 0
+                    drops[key] += drop
                     charges[key] = now
             # A missing charge reading leaves both the prior balance and unaccounted uses intact.
             for key, drop in drops.items():
                 if drop > since[key]:
                     counts[COUNTED[key]] = None
-                since[key] = 0
+                # A report at the cast time may precede the cast. Carry only unused casts
+                # at this instant forward to the next reading, never a cast already matched.
+                since[key] = max(0, since[key] - drop)
             entry = StarUses(at=at, player_id=player_id, **counts)
             if shown is None or entry.model_dump(exclude={"at"}) != shown.model_dump(exclude={"at"}):
                 entries.append(entry)
