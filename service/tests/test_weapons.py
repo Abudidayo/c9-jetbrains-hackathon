@@ -97,6 +97,16 @@ def test_items_that_are_not_a_list_count_as_no_list(inventory):
     ]
 
 
+@pytest.mark.parametrize("quantity", [False, None, -1, "1"])
+def test_a_sidearm_does_not_replace_a_main_gun_with_an_unreadable_quantity(quantity):
+    inventory = carrying("Ghost", "Vandal")
+    inventory["items"][1]["quantity"] = quantity
+    assert guns(full_report(alive=True, inventory=RIFLE), full_report(alive=True, inventory=inventory)) == [
+        "Vandal",
+        None,
+    ]
+
+
 def test_only_a_report_that_lists_everything_a_player_carries_gives_their_gun():
     start = full_report(alive=True, inventory=RIFLE)
     assert guns(start) == ["Vandal"]

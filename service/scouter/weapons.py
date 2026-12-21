@@ -9,7 +9,17 @@ MAIN_GUNS = (
     *("Spectre", "Stinger", "Vandal", "Warden"),
 )
 SIDEARMS = ("Bandit", "Classic", "Frenzy", "Ghost", "Sheriff", "Shorty")
-GEAR = ("Melee", "Knife", "Spike", "Light Shield", "Heavy Shield", "Regen Shield")
+GEAR = (
+    "Melee",
+    "Knife",
+    "Spike",
+    "Light Shield",
+    "Heavy Shield",
+    "Regen Shield",
+    "Light Armor",
+    "Heavy Armor",
+    "Regen Armor",
+)
 
 
 GUNS_BY_KEY = {name_key(gun): gun for gun in MAIN_GUNS + SIDEARMS}
@@ -17,7 +27,11 @@ GUNS_BY_KEY = {name_key(gun): gun for gun in MAIN_GUNS + SIDEARMS}
 
 def carried_gun(items: list) -> str | None:
     """Prefer a main gun to a sidearm on replay."""
-    return next(iter(carried_guns(items)), None)
+    gun = next(iter(carried_guns(items)), None)
+    # An incomplete inventory cannot establish that the sidearm is the only gun.
+    if gun in SIDEARMS and has_unidentified_item(items):
+        return None
+    return gun
 
 
 def item_quantity(item: dict) -> int | None:
