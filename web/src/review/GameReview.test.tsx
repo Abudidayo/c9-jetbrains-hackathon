@@ -1936,6 +1936,108 @@ it("erases the line under the pointer, not a newer line close beside it", async 
   expect(left[0]).toHaveAttribute("points", newerPoints);
 });
 
+/** What the erase area tells screen readers. */
+const erasedNote = () => document.querySelector<HTMLElement>(".draw-erased")!;
+
+/** An editor with a text note on the map, and the erase area laid out in the map's bottom-left corner. */
+async function openEditorWithNote() {
+  const editor = await openEditor();
+  const area = document.querySelector<HTMLElement>(".draw-erase")!;
+  vi.spyOn(area, "getBoundingClientRect").mockReturnValue(new DOMRect(36, 350, 150, 50));
+  await editor.choose("Text");
+  drag(editor.surface, [125, 100]);
+  await editor.user.type(screen.getByRole("textbox", { name: "Map text" }), "smoke here{Enter}");
+  await editor.choose("Move");
+  await waitFor(() => expect(lastSave(editor.work)?.content).toHaveLength(1));
+  const pointer = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
+  return { ...editor, area, pointer, note: () => within(editor.layer).queryByText("smoke here") };
+}
+
+it("shows the erase area only while a note is carried, and lights it up over the area", async () => {
+  const { surface, area, pointer, note } = await openEditorWithNote();
+  expect(area).toHaveTextContent("Drop to erase");
+  expect(area).toHaveAttribute("data-shown", "false");
+
+  fireEvent.pointerDown(surface, pointer([125, 100]));
+  // Picked up, but not moved yet: a click on a note shows nothing.
+  expect(area).toHaveAttribute("data-shown", "false");
+  fireEvent.pointerMove(surface, pointer([160, 140]));
+  expect(area).toHaveAttribute("data-shown", "true");
+  expect(area).toHaveAttribute("data-over", "false");
+  fireEvent.pointerMove(surface, pointer([100, 370]));
+  expect(area).toHaveAttribute("data-over", "true");
+  fireEvent.pointerMove(surface, pointer([300, 200]));
+  expect(area).toHaveAttribute("data-over", "false");
+
+  fireEvent.pointerMove(surface, pointer([125, 100]));
+  expect(area).toHaveAttribute("data-shown", "true");
+
+  // The area goes when the drag is cancelled, and the note stays.
+  fireEvent.pointerCancel(surface, pointer([300, 200]));
+  expect(area).toHaveAttribute("data-shown", "false");
+  expect(note()).toBeInTheDocument();
+});
+
+it("erases a note dropped on the erase area, tells screen readers, and Undo brings it back", async () => {
+  const { surface, area, pointer, note, work, user } = await openEditorWithNote();
+  fireEvent.pointerDown(surface, pointer([125, 100]));
+  fireEvent.pointerMove(surface, pointer([100, 370]));
+  fireEvent.pointerUp(surface, pointer([100, 370]));
+  expect(note()).not.toBeInTheDocument();
+  expect(area).toHaveAttribute("data-shown", "false");
+  expect(erasedNote()).toHaveTextContent('Erased the note "smoke here". Undo brings it back.');
+  await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(note()).toBeInTheDocument();
+  await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  expect(erasedNote()).toBeEmptyDOMElement();
+  fireEvent.pointerDown(surface, pointer([125, 100]));
+  fireEvent.pointerMove(surface, pointer([100, 370]));
+  fireEvent.pointerUp(surface, pointer([100, 370]));
+  expect(erasedNote()).toHaveTextContent('Erased the note "smoke here". Undo brings it back.');
+});
+
+it("does not repeat a previous erase when another note is carried back to its starting point", async () => {
+  const { surface, pointer, user, choose, layer } = await openEditorWithNote();
+  await choose("Text");
+  drag(surface, [300, 200]);
+  await user.type(screen.getByRole("textbox", { name: "Map text" }), "hold here{Enter}");
+  await choose("Move");
+  fireEvent.pointerDown(surface, pointer([125, 100]));
+  fireEvent.pointerMove(surface, pointer([100, 370]));
+  fireEvent.pointerUp(surface, pointer([100, 370]));
+  expect(erasedNote()).toHaveTextContent('Erased the note "smoke here".');
+  fireEvent.pointerDown(surface, pointer([300, 200]));
+  fireEvent.pointerMove(surface, pointer([250, 180]));
+  expect(erasedNote()).toBeEmptyDOMElement();
+  fireEvent.pointerMove(surface, pointer([300, 200]));
+  fireEvent.pointerUp(surface, pointer([300, 200]));
+  expect(within(layer).getByText("hold here")).toBeVisible();
+  expect(erasedNote()).toBeEmptyDOMElement();
+});
+
+it("moves a note dropped anywhere else, and takes any drawing to the erase area, not only notes", async () => {
+  const { surface, layer, pointer, note, work, choose } = await openEditorWithNote();
+  fireEvent.pointerDown(surface, pointer([125, 100]));
+  fireEvent.pointerMove(surface, pointer([300, 200]));
+  fireEvent.pointerUp(surface, pointer([300, 200]));
+  expect(note()).toBeInTheDocument();
+  await waitFor(() => expect(lastSave(work)?.content).toMatchObject([{ kind: "Text", label: "smoke here" }]));
+  expect(erasedNote()).toBeEmptyDOMElement();
+
+  await choose("Arrow");
+  drag(surface, [100, 300], [200, 300]);
+  await choose("Move");
+  expect(layer.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(1);
+  fireEvent.pointerDown(surface, pointer([150, 300]));
+  fireEvent.pointerMove(surface, pointer([100, 370]));
+  fireEvent.pointerUp(surface, pointer([100, 370]));
+  expect(layer.querySelector('[data-drawing="Arrow"]')).not.toBeInTheDocument();
+  expect(note()).toBeInTheDocument();
+  expect(erasedNote()).toHaveTextContent("Erased the arrow.");
+});
+
 it("keeps a marker on the map when it is dragged by its label past the edge", async () => {
   const resize = observeResize();
   const { choose, layer, surface, work } = await openEditor();
