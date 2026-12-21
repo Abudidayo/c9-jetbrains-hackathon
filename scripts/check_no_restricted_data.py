@@ -19,12 +19,14 @@ import os
 import re
 import subprocess
 import sys
+from itertools import chain
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 BLOCKED_SUFFIXES = {".zst", ".jsonl", ".parquet", ".sqlite", ".sqlite3", ".db", ".duckdb", ".wal", ".arrow",
                     ".feather", ".pkl", ".npz", ".npy"}
-BLOCKED_PREFIXES = ("stl-hackathon-2026-grid-starter/", "frontend/public/data/", "public-build/")
+STARTER = "stl-hackathon-2026-grid-starter"
+BLOCKED_PREFIXES = (f"{STARTER}/", "frontend/public/data/", "public-build/")
 ALLOWED_IN_DATA = {"data/README.md"}
 MAX_BYTES = 512 * 1024
 # Invented data only. The full sample match is written by service/sample/generate_full_match.py, which reads no match
@@ -56,32 +58,54 @@ def path_problems(files: list[str]) -> list[str]:
     return bad
 
 
+def separate_checkout(common: Path) -> Path:
+    """Git stores no path back to the main checkout for an unconfigured --separate-git-dir."""
+    # Check only the metadata's own folder and adjacent project folders containing a starter.
+    # A nearby index alone isn't enough: its neighbour must point back to this exact Git directory.
+    adjacent = common.parent.parent.glob(f"*/{STARTER}")
+    for starter in chain([common.parent / STARTER], adjacent):
+        if starter.parent.is_symlink() or not starter.is_dir():
+            continue
+        for marker in starter.parent.glob("*/.git"):
+            if marker.parent.is_symlink() or marker.is_symlink() or not marker.is_file():
+                continue
+            with marker.open("rb") as handle:
+                pointer = handle.read(4096).rstrip(b"\r\n")
+            if pointer.startswith(b"gitdir: "):
+                git_dir = os.fsdecode(pointer.removeprefix(b"gitdir: "))
+                if (marker.parent / git_dir).resolve() == common:
+                    return marker.parent
+    raise FileNotFoundError("Cannot locate the main checkout for separate Git metadata. Set STL_DATA_DIR.")
+
+
 def main_checkout(repo: Path) -> Path:
-    """Ask Git for its first worktree, even when the shared metadata isn't named .git."""
+    """Find the main worktree, resolving core.worktree relative to the shared Git directory."""
     if not (repo / ".git").is_file():
         return repo
-    listing = subprocess.run(
-        ["git", "worktree", "list", "--porcelain", "-z"], cwd=repo, capture_output=True, check=True,
+    paths = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir"],
+        cwd=repo, capture_output=True, check=True,
     ).stdout
-    first = Path(os.fsdecode(listing.split(b"\0", 1)[0].removeprefix(b"worktree ")))
-    # For --separate-git-dir Git can list the metadata itself. A configured worktree
-    # takes precedence, otherwise look beside that directory (or set STL_DATA_DIR).
+    common, current = (Path(os.fsdecode(path)).resolve() for path in paths.splitlines())
+    if current == common:
+        return repo
     configured = subprocess.run(
         ["git", "config", "--local", "--path", "--get", "core.worktree"], cwd=repo, capture_output=True,
     )
     if configured.returncode == 0:
-        path = Path(os.fsdecode(configured.stdout.rstrip(b"\n")))
-        return path if path.is_absolute() else (first / path).resolve()
-    return first
+        return (common / os.fsdecode(configured.stdout.rstrip(b"\n"))).resolve()
+    if configured.returncode != 1:  # Git exits 1 when this setting is absent.
+        configured.check_returncode()
+    return common.parent if common.name == ".git" else separate_checkout(common)
 
 
 def default_data_dir(repo: Path) -> Path:
     """The data repo beside this checkout, else beside the main checkout, so a worktree checks against the same data
     the service reads."""
-    own = repo.parent / "stl-hackathon-2026-grid-starter"
+    own = repo.parent / STARTER
     if own.is_dir():
         return own
-    return main_checkout(repo).parent / "stl-hackathon-2026-grid-starter"
+    return main_checkout(repo).parent / STARTER
 
 
 def real_series_ids() -> set[str]:
