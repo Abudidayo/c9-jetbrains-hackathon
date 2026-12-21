@@ -278,6 +278,26 @@ body {
   color: var(--color-muted);
 }
 
+/* In the page's flow under the header, so it pushes the page down and scrolls with it, never covering a control. */
+.sample-waiting-slot {
+  flex: none;
+  display: flex;
+  justify-content: center;
+}
+
+.sample-waiting-notice {
+  max-width: calc(100% - 2 * var(--shell-gutter));
+  margin-block-start: 8px;
+  padding: 6px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-header);
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+
 .page-title {
   font: 600 46px/1 var(--font-display);
   letter-spacing: .05em;
