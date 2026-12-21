@@ -7,9 +7,10 @@
   --axis-h: 24px;
   --edge: 58px;
   --round-w: 16px; /* A regulation game plus overtime fits the desktop pane without scrolling. */
-  --band-full: #5bd69a;
-  --band-half: #8d989f;
-  --band-eco: #e9c46a;
+  /* The buy levels' colours, shared with the round bar's glow (D-057). */
+  --band-full: var(--color-buy-full);
+  --band-half: var(--color-buy-half);
+  --band-eco: var(--color-buy-eco);
   min-width: 0;
 }
 
@@ -359,6 +360,9 @@ p.economy-counted { margin-top: 10px; }
 .economy-charges span { display: inline-flex; flex: none; align-items: center; gap: 2px; }
 .economy-charges .utility-icon { width: 20px; height: 20px; object-fit: contain; opacity: .85; }
 .economy-charges .utility-icon-letters { font-size: 11px; }
+/* The ultimate in words after the other abilities: "Ult 5/7", and "Ult ready" in the row's ink. */
+.economy-charges .economy-ult { margin-left: 4px; color: var(--color-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.economy-charges .economy-ult[data-ready] { color: var(--color-ink); font-weight: 600; }
 /* A narrower pane, such as the review's side panel on a laptop, draws the guns and abilities a little smaller and
    tightens the fixed columns, so four abilities still share a line. */
 @container (max-width: 440px) {

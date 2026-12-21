@@ -3181,6 +3181,42 @@
           "player_id": {
             "title": "Player Id",
             "type": "string"
+          },
+          "ultimate_points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's ultimate points were not recorded.",
+            "title": "Ultimate Points"
+          },
+          "ultimate_points_needed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No ready ultimate with a recorded point total was seen at barrier drop in this game.",
+            "title": "Ultimate Points Needed"
+          },
+          "ultimate_ready": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's ultimate was not in the recorded abilities.",
+            "title": "Ultimate Ready"
           }
         },
         "required": [
@@ -3192,6 +3228,9 @@
           "abilities",
           "credits",
           "loadout_value",
+          "ultimate_points",
+          "ultimate_ready",
+          "ultimate_points_needed",
           "missing"
         ],
         "title": "PlayerLoadout",

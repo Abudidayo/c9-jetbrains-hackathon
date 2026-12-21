@@ -140,12 +140,28 @@ class PlayerLoadout(Observation):
     abilities: list[Ability] | None = Field(description="The player's ability inventory was not recorded.")
     credits: int | None = Field(description="The player's remaining credits were not recorded.")
     loadout_value: int | None = Field(description="The player's loadout value was not recorded.")
+    ultimate_points: int | None = Field(description="The player's ultimate points were not recorded.")
+    ultimate_ready: bool | None = Field(description="The player's ultimate was not in the recorded abilities.")
+    # The feed has no field for the points an ultimate needs. They are the points the player held whenever the feed
+    # said the ultimate was ready, at barrier drop in the same game (D-057), so `economy` fills them in for the game.
+    ultimate_points_needed: int | None = Field(
+        description="No ready ultimate with a recorded point total was seen at barrier drop in this game.",
+    )
     _guns_unknown: str | None = PrivateAttr(default=None)
+    _ultimate_conflict: bool = PrivateAttr(default=False)
+
+    def with_ultimate_requirement(self, needed: dict[tuple[str, str | None], int | None]):
+        key = (self.player_id, self.agent)
+        loadout = self.model_copy(update={"ultimate_points_needed": needed.get(key)})
+        loadout._ultimate_conflict = key in needed and needed[key] is None
+        return loadout
 
     @computed_field
     @property
     def missing(self) -> dict[str, str]:
         missing = super().missing
+        if self._ultimate_conflict:
+            missing["ultimate_points_needed"] = "The ultimate point readings at barrier drop disagree in this game."
         if self.guns is None and self._guns_unknown is not None:
             missing["guns"] = self._guns_unknown
         return missing

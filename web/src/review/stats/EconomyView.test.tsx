@@ -414,14 +414,19 @@ it("gives each team one heading line for the chosen round with its side, kind an
 it("keeps a row per player with what each column was counted over, and tells unknown from none", () => {
   open(economy([
     buy(2, "a", 21000, "full buy", { players: [
+      // Invented ultimates: Kite holds 5 of 7 points, Bang's is ready, and Wren's points are not recorded.
       { player_id: "kite", name: "Kite", agent: "Jett", guns: ["Vandal"], armor: 50, loadout_value: 3800, credits: 900,
-        missing: { abilities: "No ability report for this player." }, abilities: null },
+        missing: { abilities: "No ability report for this player." }, abilities: null,
+        ultimate_points: 5, ultimate_points_needed: 7, ultimate_ready: false },
       { player_id: "bang", name: "Bang", agent: "Omen", guns: null, armor: null, loadout_value: null, credits: 400,
-        missing: { guns: "No gun list.", armor: "No armor points.", loadout_value: "No value." }, abilities: [] },
-      // Invented: the inventory was listed without a gun, so the gun is unknown. Armor and abilities were recorded as
-      // none.
+        missing: { guns: "No gun list.", armor: "No armor points.", loadout_value: "No value." }, abilities: [],
+        ultimate_points: 7, ultimate_points_needed: 7, ultimate_ready: true },
+      // The inventory lists no gun. Armor and abilities are recorded as none.
       { player_id: "wren", name: "Wren", agent: "Sage", guns: null, armor: 0, loadout_value: 0, credits: 800,
-        missing: { guns: "Listed without a gun." }, abilities: [] },
+        missing: { guns: "Listed without a gun.", ultimate_points: "Invented: no ultimate points.",
+          ultimate_points_needed: "Invented: never ready.",
+          ultimate_ready: "Invented: no ultimate." }, abilities: [],
+        ultimate_points: null, ultimate_points_needed: null, ultimate_ready: null },
     ] }),
   ]), { selectedRound: 2, roundNumbers: [2] });
   const table = screen.getByRole("table", { name: "North bought at barrier drop, round 2" });
@@ -451,6 +456,26 @@ it("keeps a row per player with what each column was counted over, and tells unk
   expect(wren.getByTitle("No armor at barrier drop")).toHaveTextContent("none");
   expect(within(within(table).getByRole("row", { name: /Kite/ })).getByTitle("No ability report for this player."))
     .toHaveTextContent("not recorded");
+  // The ultimate in words: the points out of those it needs, ready, or a dash with the reason, never a 0.
+  expect(kite.getByText("Ult 5/7")).toHaveAttribute("title", "Ultimate: 5 of 7 points");
+  expect(bang.getByText("Ult ready")).toBeVisible();
+  expect(wren.getByTitle("Invented: no ultimate points.")).toHaveTextContent("Ult -");
+});
+
+it("says the ultimate's points alone when the points it needs were never seen", () => {
+  open(economy([
+    buy(2, "a", 21000, "full buy", { players: [{
+      player_id: "kite", name: "Kite", agent: "Jett", guns: ["Vandal"], armor: 50, loadout_value: 3800, credits: 900,
+      missing: { ultimate_points_needed: "Invented: never ready this game." },
+      abilities: [{ id: "cloudburst", charges: 2, missing: {} }, { id: "blade-storm", charges: 0, missing: {} }],
+      ultimate_points: 3, ultimate_points_needed: null, ultimate_ready: false,
+    }] }),
+  ]), { selectedRound: 2, roundNumbers: [2] });
+  const kite = within(screen.getByRole("row", { name: /Kite/ }));
+  expect(kite.getByText("Ult 3")).toHaveAttribute("title", "3 ultimate points. Invented: never ready this game.");
+  // The ultimate's own charge is not listed again among the abilities.
+  expect(kite.queryByRole("img", { name: /Blade Storm/ })).not.toBeInTheDocument();
+  expect(kite.getByRole("img", { name: "Cloudburst: 2" })).toBeVisible();
 });
 
 it("never says a player had no gun, even for an empty gun list", () => {
@@ -458,9 +483,9 @@ it("never says a player had no gun, even for an empty gun list", () => {
     buy(2, "a", 21000, "full buy", { players: [
       // Invented: an old payload with an empty gun list, and a gun the app has no picture or price for.
       { player_id: "wren", name: "Wren", agent: "Sage", guns: [], armor: 0, loadout_value: 0, credits: 800,
-        missing: {}, abilities: [] },
+        missing: {}, abilities: [], ultimate_points: 3, ultimate_points_needed: 7, ultimate_ready: false },
       { player_id: "moth", name: "Moth", agent: "Omen", guns: ["Invented Blaster", "Constructor"], armor: 25, loadout_value: 900,
-        credits: 100, missing: {}, abilities: [] },
+        credits: 100, missing: {}, abilities: [], ultimate_points: 3, ultimate_points_needed: 7, ultimate_ready: false },
     ] }),
   ]), { selectedRound: 2, roundNumbers: [2] });
   const table = screen.getByRole("table", { name: "North bought at barrier drop, round 2" });
@@ -479,6 +504,7 @@ it("shows the selected round's equipment by player and distinguishes zero from u
       player_id: "kite", name: "Kite", agent: "Jett", guns: ["Vandal", "Classic"],
       armor: null, loadout_value: 3800, credits: 0, missing: { armor: "Armor unknown" },
       abilities: [{ id: "cloudburst", charges: 2, missing: {} }],
+      ultimate_points: 2, ultimate_points_needed: 8, ultimate_ready: false,
     }] }),
   ]), { selectedRound: 2 });
   const row = within(screen.getByRole("row", { name: /Kite/ }));

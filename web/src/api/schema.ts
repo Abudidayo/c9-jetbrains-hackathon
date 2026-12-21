@@ -1693,6 +1693,21 @@ export interface components {
             name: string | null;
             /** Player Id */
             player_id: string;
+            /**
+             * Ultimate Points
+             * @description The player's ultimate points were not recorded.
+             */
+            ultimate_points: number | null;
+            /**
+             * Ultimate Points Needed
+             * @description No ready ultimate with a recorded point total was seen at barrier drop in this game.
+             */
+            ultimate_points_needed: number | null;
+            /**
+             * Ultimate Ready
+             * @description The player's ultimate was not in the recorded abilities.
+             */
+            ultimate_ready: boolean | null;
         };
         /** PlayerRatio */
         PlayerRatio: {

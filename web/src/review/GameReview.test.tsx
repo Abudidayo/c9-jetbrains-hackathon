@@ -1580,16 +1580,17 @@ it.each([
   if (reason === "roundVoided") {
     expect(result).toHaveAttribute("title", "The record's wording for how the round ended wasn't recognised.");
   }
-  // The round chip's styled tooltip says the same, on hover and on focus from the keyboard.
+  // The round chip says the same to a screen reader. Its hover card shows the buys and never the result (D-057).
   const chip = screen.getByRole("radio");
   expect(chip.parentElement).not.toHaveAttribute("title");
   expect(chip).toHaveAccessibleDescription(how);
   await user.hover(chip.parentElement!);
-  expect(document.querySelector(".review-round-tip")).toHaveTextContent(`Round 12: ${label}`);
+  expect(document.querySelector(".round-buy-card")).toHaveTextContent(/^Round 12/);
+  expect(document.querySelector(".round-buy-card")).not.toHaveTextContent(how);
   await user.unhover(chip.parentElement!);
-  expect(document.querySelector(".review-round-tip")).toBeNull();
+  await waitFor(() => expect(document.querySelector(".round-buy-card")).toBeNull());
   act(() => chip.focus());
-  expect(document.querySelector(".review-round-tip")).toHaveTextContent(`Round 12: ${label}`);
+  expect(document.querySelector(".round-buy-card")).toHaveTextContent(/^Round 12/);
   expect(screen.getByTitle(`1:30 Round over, ${how}`)).toBeInTheDocument();
 });
 

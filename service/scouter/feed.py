@@ -10,6 +10,7 @@ from typing import get_args
 import orjson
 from pydantic import ValidationError
 
+from .abilities import is_ultimate
 from .agents import agent_name, name_key
 from .catalog import Entry
 from .models import (
@@ -519,6 +520,13 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
         abilities = player.get("abilities")
         items = listed_items(player)
         known_guns = carried_guns(items or [])
+        recorded_agent = agent if isinstance(agent, str) else None
+        ultimates = [
+            item
+            for item in (abilities if isinstance(abilities, list) else [])
+            if isinstance(item, dict) and text_id(item) and is_ultimate(recorded_agent, item["id"])
+        ]
+        ready = ultimates[0].get("ready") if len(ultimates) == 1 else None
         loadout = PlayerLoadout(
             player_id=player_id,
             name=player["name"] if isinstance(player.get("name"), str) else None,
@@ -529,6 +537,10 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
             credits=charge_count(player.get("money")),
             loadout_value=charge_count(player.get("loadoutValue")),
             abilities=held_abilities(abilities),
+            ultimate_points=charge_count(player.get("ultimatePoints")),
+            ultimate_ready=ready if isinstance(ready, bool) else None,
+            # Read across the whole game's rounds, in `economy.ultimate_points_needed`.
+            ultimate_points_needed=None,
         )
         if items is not None and has_unidentified_item(items):
             loadout = loadout.with_guns_unknown(ITEM_UNKNOWN)

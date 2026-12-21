@@ -383,6 +383,10 @@ class Player:
     def ult(self) -> AbilitySpec:
         return self.abilities[-1]
 
+    def gain_ult_point(self) -> None:
+        """One ultimate point, up to what the ultimate needs: points stop there until it is used, as in the game."""
+        self.ult_points = min(self.ult_points + 1, self.ult.most)
+
     def loadout_value(self) -> int:
         value = GUNS[self.sidearm][1] + ARMOR[self.armor]
         return value + (GUNS[self.main][1] if self.main else 0)
@@ -395,7 +399,8 @@ class Player:
         listed = []
         for spec in self.abilities:
             if spec.slot == "X":
-                listed.append({"id": spec.id, "charges": 1 if self.ult_points >= spec.most else 0})
+                ready = self.ult_points >= spec.most
+                listed.append({"id": spec.id, "charges": 1 if ready else 0, "ready": ready})
             else:
                 listed.append({"id": spec.id, "charges": self.charges.get(spec.id, 0)})
         return listed
@@ -410,6 +415,7 @@ class Player:
                 "money": self.money,
                 "loadoutValue": self.loadout_value(),
                 "currentArmor": self.armor,
+                "ultimatePoints": self.ult_points,
                 "currentHealth": self.health,
                 "abilities": self.ability_list(),
                 "inventory": {"items": self.items()},
@@ -858,8 +864,8 @@ def play_round(feed: Feed, rng: random.Random, plan: RoundPlan, players: dict[st
         place = tracks[victim.id].die(moment)
         kills.append((moment, victim, killer))
         killer.money += 200
-        killer.ult_points += 1
-        victim.ult_points += 1
+        killer.gain_ult_point()
+        victim.gain_ult_point()
         # The winner of a fight is hurt too, by an invented amount that never kills them.
         killer.health = max(1, killer.health - FIGHT_DAMAGE[len(kills) % len(FIGHT_DAMAGE)])
         victim.health = 0
@@ -904,7 +910,7 @@ def play_round(feed: Feed, rng: random.Random, plan: RoundPlan, players: dict[st
             player_ref(planter, plant_place),
             {"type": "plantBomb", "id": "plant", "state": {}},
         )
-        planter.ult_points += 1
+        planter.gain_ult_point()
         # Attackers spread out to hold the planted spike, and the rotating defenders come back for it.
         spots = [spot for spot in SPOTS[hit] if spot != plant_place]
         for player in alive(attackers, planted_at):
@@ -956,7 +962,7 @@ def play_round(feed: Feed, rng: random.Random, plan: RoundPlan, players: dict[st
             player_ref(defuser, plant_place),
             {"type": "defuseBomb", "id": "defuse", "state": {}},
         )
-        defuser.ult_points += 1
+        defuser.gain_ult_point()
     elif plan.ending == "timeExpired":
         end = drop + ROUND_SECONDS
         if last_kill >= end:

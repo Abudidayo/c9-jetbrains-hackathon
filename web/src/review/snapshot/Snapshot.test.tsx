@@ -1424,6 +1424,7 @@ it("takes the whole Duels table, outlining only the smallest part under the poin
 
 const loadout = (player_id: string, name: string, agent: string): components["schemas"]["PlayerLoadout"] => ({
   player_id, name, agent, guns: ["Vandal"], abilities: null, armor: 50, credits: 900, loadout_value: 3700,
+  ultimate_points: 4, ultimate_points_needed: 8, ultimate_ready: false,
   missing: { abilities: "Invented: not recorded." },
 });
 

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -268,7 +268,7 @@ it("picks rounds in the round bar, only on the side shown", async () => {
   const bar = within(screen.getByRole("region", { name: "Pick rounds for the heat map" }));
   expect(bar.getByRole("slider", { name: "Time in round" })).toBeDisabled();
   // North attacks in round 13, so only round 12 can be picked for North on defense.
-  expect(bar.getByRole("checkbox", { name: "Round 13: not on the side shown" })).toBeDisabled();
+  expect(bar.getByRole("checkbox", { name: "Round 13: not on the side shown" })).toHaveAttribute("aria-disabled", "true");
   await user.click(bar.getByRole("checkbox", { name: "Round 12, North" }));
   await waitFor(() => expect(asked).toHaveLength(2));
   expect(params(asked[1])).toEqual({ side: "defender", round: "12" });
@@ -280,6 +280,29 @@ it("picks rounds in the round bar, only on the side shown", async () => {
   expect(screen.getByRole("region", { name: "Round selection" })).toBeVisible();
   // Off the Replay the time slider stays still, with or without Pick rounds.
   expect(screen.getByRole("slider", { name: "Time in round" })).toBeDisabled();
+});
+
+it("lets the keyboard inspect a blocked round without picking it", async () => {
+  const { user, asked } = openHeatmap();
+  const panel = await heatmapTab(user);
+  await screen.findByText(/14 moments/, { selector: ".heat-key" });
+  await user.click(panel.getByRole("button", { name: "Pick rounds" }));
+  const blocked = screen.getByRole("checkbox", { name: "Round 13: not on the side shown" });
+  act(() => screen.getByRole("checkbox", { name: "Round 12, North" }).focus());
+  await user.tab();
+  expect(blocked).toHaveFocus();
+  const card = screen.getByRole("region", { name: "Round 13 player loadouts" });
+  expect(card).toHaveTextContent("Can't be picked: not on the side shown");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(card).toHaveFocus());
+  await user.keyboard("{Escape}");
+  expect(blocked).toHaveFocus();
+  expect(card).not.toBeInTheDocument();
+  await user.keyboard(" ");
+  expect(blocked).not.toBeChecked();
+  await user.click(blocked);
+  expect(blocked).not.toBeChecked();
+  expect(asked).toHaveLength(1);
 });
 
 it("adds other games on this map only, and turns Pick rounds off for them", async () => {
@@ -475,8 +498,8 @@ it("offers only rounds whose side is recorded in the service's words", async () 
   await user.click(panel.getByRole("button", { name: "Pick rounds" }));
   const bar = within(screen.getByRole("region", { name: "Pick rounds for the heat map" }));
   expect(bar.getByRole("checkbox", { name: "Round 12, North" })).toBeEnabled();
-  expect(bar.getByRole("checkbox", { name: "Round 14: side not recorded" })).toBeDisabled();
-  expect(bar.getByRole("checkbox", { name: "Round 15: side not recorded" })).toBeDisabled();
+  expect(bar.getByRole("checkbox", { name: "Round 14: side not recorded" })).toHaveAttribute("aria-disabled", "true");
+  expect(bar.getByRole("checkbox", { name: "Round 15: side not recorded" })).toHaveAttribute("aria-disabled", "true");
   await user.click(bar.getByRole("button", { name: "All" }));
   expect(bar.getByText("of 1 picked")).toBeVisible();
 });

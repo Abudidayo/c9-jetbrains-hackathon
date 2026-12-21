@@ -96,6 +96,11 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   recognised gun. If no gun is listed or a held item cannot be identified, `guns` is null and `missing.guns` explains
   why. Weapon counts still include recognised guns and flag incomplete coverage. Item IDs are never gun names.
   Zero armor points means none. Missing armor points mean unknown.
+- Each player also has `ultimate_points` (held at barrier drop) and `ultimate_ready` (the feed's own flag on the
+  agent's ultimate). The feed has no field for the points an ultimate needs, so `ultimate_points_needed` is read from
+  the same game: the points the player held whenever their ultimate was ready at barrier drop, on the same agent. It is
+  null with a reason when the ultimate was never ready at barrier drop in the game, when those readings disagree, or
+  when the player held as many points while it was not ready (DECISIONS D-057). Unknown points are null, never 0.
 
 - `kind` is `pistol`, `full buy`, `half buy` or `eco`, named by one rule (DECISIONS D-032) that `rule` repeats in
   every response: rounds listed in `pistol_rounds` (1 and 13) are pistol rounds. Any other round is a full buy at a

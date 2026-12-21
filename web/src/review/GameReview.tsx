@@ -660,7 +660,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       </SnapshotContext.Provider>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
       <RoundBar detail={detail} colours={colours} playback={playback} selectRoundNumber={selectRound} tab={tab}
-        showResult={showWinner} pick={picking ? heat : undefined} />
+        showResult={showWinner} pick={picking ? heat : undefined} economy={stats.economy} />
       </div>
       {covered && (
         <EvaluationPage editor={evaluation} matchTitle={publicMatch.title} match={publicMatch}

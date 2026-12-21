@@ -308,14 +308,42 @@ function Gun({ name }: { name: string }) {
 /** What a player's value is, said on hover, as the board has no heading row over it. */
 const valueWords = "Value: what the player took into the round at barrier drop, saved and gifted gear included, and the credits left after the buy phase";
 
-function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: string; round: number }) {
+/**
+ * The player's ultimate at barrier drop, in the words Abudi asked for (D-057): "Ult ready", or the points held out of
+ * the points it needs, "Ult 5/7". The feed has no field for the points needed; the service reads them from the same
+ * game, and when it couldn't, only the points held are shown, with the reason on hover. Unknown points are a dash,
+ * never a 0.
+ */
+function Ultimate({ player }: { player: PlayerLoadout }) {
+  const { ultimate_points: points, ultimate_points_needed: needed, ultimate_ready: ready, missing } = player;
+  if (ready) return <span className="economy-ult" data-ready title="Ultimate ready at barrier drop">Ult ready</span>;
+  if (points === null) {
+    return (
+      <span className="economy-ult" title={missing.ultimate_points ?? "Ultimate points not recorded"}>
+        Ult <span aria-label="not recorded">-</span>
+      </span>
+    );
+  }
+  if (needed === null) {
+    return (
+      <span className="economy-ult" title={`${points} ultimate ${points === 1 ? "point" : "points"}. ${missing.ultimate_points_needed ?? "The points needed are unknown."}`}>
+        Ult {points}
+      </span>
+    );
+  }
+  return <span className="economy-ult" title={`Ultimate: ${points} of ${needed} points`}>Ult {points}/{needed}</span>;
+}
+
+function LoadoutRow({ player, teamId, round, summary }: { player: PlayerLoadout; teamId: string; round: number; summary: boolean }) {
   const name = playerName(player.name);
   const part = { part: "economy_player" as const, teamId, playerId: player.player_id, round, name };
   const portrait = agentPortraitUrl(player.agent);
+  // The ultimate has its own words after the other abilities, so its charge isn't shown twice.
   const abilities = player.abilities?.map(({ id, charges }) => ({ info: abilityInfo(player.agent, id), charges }))
+    .filter(({ info }) => info.slot !== "Ultimate")
     .sort((a, b) => abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
   return (
-    <tr {...snapshotPart(part, `Economy: ${name}'s loadout, round ${round}`)}>
+    <tr {...(summary ? {} : snapshotPart(part, `Economy: ${name}'s loadout, round ${round}`))}>
       <th scope="row">
         <div className="economy-player">
           {portrait ? <img src={portrait} alt="" /> : <i aria-hidden="true" />}
@@ -345,14 +373,15 @@ function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: 
             );
           }) : abilities ? <NoneRecorded what="No ability was recorded" />
             : <NotRecorded reason={player.missing.abilities} />}
+          <Ultimate player={player} />
         </div>
       </td>
       {/* The value, with what the player had left after the buy phase under it, so a row keeps the board's five
           columns and every ability has room. With no heading row on screen, the hover says what the number is. */}
-      <td className="economy-value" title={valueWords}>
+      {!summary && <td className="economy-value" title={valueWords}>
         <Amount value={player.loadout_value} missing={player.missing.loadout_value} />
         <small title="Credits left after the buy phase"><Amount value={player.credits} missing={player.missing.credits} /> left</small>
-      </td>
+      </td>}
     </tr>
   );
 }
@@ -363,21 +392,28 @@ function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: 
  * The widths are on the columns, so they hold with the heading row out of sight. A snapshot of one player's row shows
  * the same table with that row only.
  */
-export function Loadouts({ team, round, players }: { team: Team; round: number; players: PlayerLoadout[] }) {
+export function Loadouts({ team, round, players, summary = false }: {
+  team: Team; round: number; players: PlayerLoadout[];
+  /**
+   * A passing summary, such as the round bar's hover card (D-057): a snapshot can't take its rows, and it leaves out
+   * each player's value, as the team's value is in its heading, so the abilities keep their room in a small card.
+   */
+  summary?: boolean;
+}) {
   return (
     <table className="economy-loadouts" aria-label={`${teamName(team)} bought at barrier drop, round ${round}`}>
       <colgroup>
         <col className="economy-col-player" /><col className="economy-col-guns" /><col className="economy-col-armor" />
-        <col /><col className="economy-col-value" />
+        <col />{!summary && <col className="economy-col-value" />}
       </colgroup>
       <thead className="economy-loadouts-head">
         <tr>
           <th><span className="sr-only">Player</span></th><th><span className="sr-only">Guns</span></th>
           <th><span className="sr-only">Armor</span></th><th><span className="sr-only">Abilities</span></th>
-          <th><span className="sr-only">Value</span></th>
+          {!summary && <th><span className="sr-only">Value</span></th>}
         </tr>
       </thead>
-      <tbody>{players.map(player => <LoadoutRow key={player.player_id} player={player} teamId={team.id} round={round} />)}</tbody>
+      <tbody>{players.map(player => <LoadoutRow key={player.player_id} player={player} teamId={team.id} round={round} summary={summary} />)}</tbody>
     </table>
   );
 }

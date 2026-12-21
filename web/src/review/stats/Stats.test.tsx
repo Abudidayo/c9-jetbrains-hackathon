@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -97,9 +97,10 @@ interface Options {
   statsResponse?: () => Response | Promise<Response>;
   timeline?: components["schemas"]["Timeline"];
   savedTeam?: string;
+  economyResponse?: () => Response | Promise<Response>;
 }
 
-async function openStatsTab({ detail: shown = detail, stats = duels, statsResponse, timeline, savedTeam }: Options = {}) {
+async function openStatsTab({ detail: shown = detail, stats = duels, statsResponse, timeline, savedTeam, economyResponse }: Options = {}) {
   const user = userEvent.setup();
   const path = `/games/${encodeURIComponent(gameId)}`;
   const fetchApi = vi.fn(async (url: string) => {
@@ -110,7 +111,7 @@ async function openStatsTab({ detail: shown = detail, stats = duels, statsRespon
         : Response.json({ detail: "No saved work here yet." }, { status: 404 });
     }
     if (url === `/api${path}/stats/duels`) return (statsResponse ?? (() => Response.json(stats)))();
-    if (url === `/api${path}/stats/economy`) return Response.json(economy);
+    if (url === `/api${path}/stats/economy`) return (economyResponse ?? (() => Response.json(economy)))();
     // Stats shows the map with the coach's drawings, as the Replay does. This game has none saved.
     if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url.startsWith(`/api${path}/rounds/`)) {
@@ -568,7 +569,8 @@ it("explains a failed request", async () => {
 it("chooses a round on the round bar from the Economy chart, and follows the round bar", async () => {
   const { user, economyRequests } = await openStatsTab();
   await screen.findByRole("table");
-  expect(economyRequests()).toBe(0);
+  // The buys are read once when the game opens, for the round bar's glow and hover card (D-057).
+  expect(economyRequests()).toBe(1);
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });
   expect(economyRequests()).toBe(1);
@@ -733,30 +735,117 @@ it("combines the time tags of Economy kills that share a midpoint, so each stays
   expect(map.getAllByRole("img")).toHaveLength(2);
 });
 
-it("omits the round result from the Economy tooltip and restores it on Replay", async () => {
-  // Give the invented rounds a known ending so the Replay tooltip can show it.
-  const { user } = await openStatsTab({
+it("shows both teams' buys over a hovered round, coach's team first, and never the round's result", async () => {
+  // Give the invented rounds a known ending, so a result in the card would show.
+  const { user, economyRequests } = await openStatsTab({
     detail: { ...detail, rounds: detail.rounds?.map(round => ({ ...round, end_reason: "explosion" })) ?? null },
   });
+  const card = () => document.querySelector<HTMLElement>(".round-buy-card");
+  const chip = (number: number) => screen.getByRole("radio", { name: `Round ${number}, North` });
+  // Each chip glows in the coach's team's kind: North's full buy in round 12. A pistol round has no glow.
+  await waitFor(() => expect(chip(12).parentElement).toHaveAttribute("data-buy", "full"));
+  expect(chip(13).parentElement).not.toHaveAttribute("data-buy");
+  expect(chip(12)).toHaveAccessibleDescription("spike exploded. North full buy, South eco");
 
+  await user.hover(chip(12).parentElement!);
+  expect(card()).toHaveTextContent(/^Round 12/);
+  const teams = [...card()!.querySelectorAll(".round-buy-team-block")];
+  expect(teams.map((team) => team.getAttribute("data-team"))).toEqual(["coach", "opponent"]);
+  expect(teams[0]).toHaveTextContent("NorthAttackFull buy21,000");
+  expect(teams[1]).toHaveTextContent("SouthDefenseEco9,000");
+  expect(teams[0].querySelector(".round-buy-kind")).toHaveAttribute("data-buy", "full");
+  expect(card()).toHaveTextContent("The round's glow is North's buy.");
+  expect(card()).not.toHaveTextContent(/won|exploded/);
+  await user.hover(chip(13).parentElement!);
+  expect(card()).toHaveTextContent(/^Round 13/);
+  expect(card()!.querySelector(".round-buy-team-block")).toHaveTextContent("Pistol round");
+  await user.unhover(chip(13).parentElement!);
+  await waitFor(() => expect(card()).toBeNull());
+  // From the keyboard too. Hovering any number of rounds asks the service nothing more.
+  act(() => chip(12).focus());
+  expect(card()).toHaveTextContent(/^Round 12/);
+  expect(economyRequests()).toBe(1);
+});
+
+it("keeps the focused buy card and its return chip when the pointer crosses another round", async () => {
+  const { user } = await openStatsTab();
+  const chip = screen.getByRole("radio", { name: "Round 12, North" });
+  const other = screen.getByRole("radio", { name: "Round 13, North" });
+  act(() => chip.focus());
+  await user.keyboard("{Enter}");
+  const card = screen.getByRole("region", { name: "Round 12 player loadouts" });
+  await waitFor(() => expect(card).toHaveFocus());
+  await user.hover(other.parentElement!);
+  expect(card).toHaveFocus();
+  expect(chip).toHaveAttribute("aria-details", card.id);
+  await user.keyboard("{Escape}");
+  expect(chip).toHaveFocus();
+  expect(document.querySelector(".round-buy-card")).toBeNull();
+});
+
+it("does not open a buy card when swiping the round bar", async () => {
+  await openStatsTab();
+  const chip = screen.getByRole("radio", { name: "Round 12, North" }).parentElement!;
+  fireEvent.pointerEnter(chip, { pointerType: "touch" });
+  fireEvent.pointerDown(chip, { pointerType: "touch", clientX: 180 });
+  expect(document.querySelector(".round-buy-card")).toBeNull();
+  fireEvent.pointerMove(chip, { pointerType: "touch", clientX: 145 });
+  fireEvent.pointerCancel(chip, { pointerType: "touch" });
+  fireEvent.pointerLeave(chip, { pointerType: "touch" });
+  expect(document.querySelector(".round-buy-card")).toBeNull();
+});
+
+it("keeps a tapped round's buy card until the next tap elsewhere", async () => {
+  await openStatsTab();
+  const chip = () => screen.getByRole("radio", { name: "Round 12, North" }).parentElement!;
+  const card = () => document.querySelector(".round-buy-card");
+  fireEvent.pointerEnter(chip(), { pointerType: "touch" });
+  fireEvent.pointerDown(chip(), { pointerType: "touch" });
+  fireEvent.pointerUp(chip(), { pointerType: "touch" });
+  fireEvent.pointerLeave(chip(), { pointerType: "touch" });
+  fireEvent.click(chip().querySelector("input")!, { detail: 1 });
+  expect(card()).toHaveTextContent(/^Round 12/);
+  fireEvent.pointerDown(document.body, { pointerType: "touch" });
+  expect(card()).toBeNull();
+});
+
+it("says in the card when the buys could not be loaded, and never guesses a glow", async () => {
+  const { user } = await openStatsTab({
+    economyResponse: () => Response.json({ detail: "The buys could not be read." }, { status: 503 }),
+  });
+  const chip = screen.getByRole("radio", { name: "Round 12, North" });
+  await user.hover(chip.parentElement!);
+  await waitFor(() => expect(document.querySelector(".round-buy-card")).toHaveTextContent("The buys could not be loaded. The buys could not be read."));
+  expect(chip.parentElement).not.toHaveAttribute("data-buy");
+});
+
+it("retries once if Economy opened while the round bar's request was pending", async () => {
+  let fail!: () => void;
+  const pending = new Promise<Response>(resolve => {
+    fail = () => resolve(Response.json({ detail: "The buys could not be read." }, { status: 503 }));
+  });
+  const respond = vi.fn().mockReturnValueOnce(pending).mockImplementation(() => Response.json(economy));
+  const { user, economyRequests } = await openStatsTab({ economyResponse: respond });
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  const roundChoice = () => screen.getByRole("radio", { name: "Round 12, North" }).parentElement!;
-  const tip = () => document.querySelector(".review-round-tip");
-  await user.hover(roundChoice());
-  expect(tip()).toHaveTextContent(/^Round 12: North$/);
-  await user.unhover(roundChoice());
-
-  await user.click(screen.getByRole("tab", { name: "Replay" }));
-  await user.hover(roundChoice());
-  expect(tip()).toHaveTextContent("Round 12: North won, spike exploded");
+  expect(economyRequests()).toBe(1);
+  await act(async () => fail());
+  expect(await screen.findByRole("region", { name: "North bought, round 12" })).toBeVisible();
+  expect(economyRequests()).toBe(2);
+  await user.click(screen.getByRole("tab", { name: "Duels" }));
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  expect(economyRequests()).toBe(2);
 });
 
 it("explains a failed Economy request", async () => {
-  const { user } = await openStatsTab();
+  const { user, economyRequests } = await openStatsTab({
+    economyResponse: () => Response.json({ detail: "The buys could not be read." }, { status: 503 }),
+  });
   await screen.findByRole("table");
-  vi.mocked(fetch).mockImplementation(async () => Response.json({ detail: "The buys could not be read." }, { status: 503 }));
+  await waitFor(() => expect(economyRequests()).toBe(1));
+  // Opening the Economy view after the failure asks once more, not in a loop.
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the economy. The buys could not be read.");
+  expect(economyRequests()).toBe(2);
 });
 
 /** The centre of each face of a kill on the map, the killer's first, in the map's board units. */
