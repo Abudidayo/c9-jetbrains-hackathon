@@ -12,8 +12,10 @@ from scouter.feed import record_roster, records
 from scouter.harness.results import Coverage, GameSet, RoundMention, RoundSet, Sample
 from scouter.harness.runner import ToolRunner
 from scouter.harness.source import CatalogGameSource, read_entry, sample_source
+from scouter.harness.tool_list import ToolList
 from scouter.library import ABILITIES_UNREADABLE, ROUNDS_UNREADABLE, UNFINISHED, library_choice
-from scouter.models import Cast, Kill, ReplayPlayer, RoundRef, Spike, UnreadableGame
+from scouter.models import Cast, Kill, Position, ReplayPlayer, RoundRef, Spike, UnreadableGame
+from scouter.places import places_for_map
 from scouter.utility import collect_utility_evidence
 
 GAME_ID = "practice.1.ascent"
@@ -315,7 +317,7 @@ def test_find_games_by_side_reports_missing_round_records():
     ]
 
 
-def test_round_winner_end_reason_and_missing_plant_site(runner):
+def test_round_winner_and_end_reason(runner):
     games = runner.run("find_games")
     opponent_win = runner.run(
         "find_rounds", game_set=games.name, team="blue", winner="opponent", end_reason="Elimination"
@@ -323,18 +325,64 @@ def test_round_winner_end_reason_and_missing_plant_site(runner):
     assert [r.round_number for r in opponent_win.rounds] == [2]
     team_win = runner.run("find_rounds", game_set=games.name, team="blue", winner="team", end_reason="explosion")
     assert [r.round_number for r in team_win.rounds] == [1]
-    plant = runner.run("find_rounds", game_set=games.name, team="blue", plant_site="B")
-    assert plant.rounds == []
-    assert [(r.round_number, r.reason) for r in plant.excluded_rounds] == [
-        (1, "plant site not recorded"),
-        (2, "plant site not recorded"),
-    ]
-    # A filter that rules a round out gives its reason before one that can't be checked.
-    lost = runner.run("find_rounds", game_set=games.name, team="blue", plant_site="B", winner="opponent")
-    assert [(r.round_number, r.reason) for r in lost.excluded_rounds] == [
-        (1, "different winner"),
-        (2, "plant site not recorded"),
-    ]
+
+
+@pytest.mark.parametrize(
+    "place,end_reason,ended,reason",
+    [
+        ("A Tree", "explosion", True, None),
+        ("B Site", "explosion", True, "different plant site"),
+        (False, "elimination", True, "no plant"),
+        (None, "explosion", True, "no position was recorded for the player who planted"),
+        (False, "explosion", True, "spike plant not recorded"),
+        (False, None, False, "round end not recorded"),
+    ],
+)
+def test_round_filter_reads_the_plant_site(place, end_reason, ended, reason):
+    detail, data = sample_source().read_game(GAME_ID)
+    detail.rounds[0] = detail.rounds[0].model_copy(update={"end_reason": end_reason})
+    info = replace(data[1], ended=ended)
+    position = None
+    if place:
+        callout = next(callout for callout in places_for_map("Ascent") if callout.name == place)
+        position = Position(x=callout.x, y=callout.y)
+    events = (
+        []
+        if place is False
+        else [
+            Spike(
+                action="player-completed-plantBomb",
+                at=info.started_at,
+                time_recorded=True,
+                player_id="kite",
+                actor_position=position,
+            )
+        ]
+    )
+    data = {**data, 1: EditedRound(info, lambda timeline: timeline.model_copy(update={"events": events}))}
+    runner = variant_runner(detail, data)
+    games = runner.run("find_games")
+    filters = dict(game_set=games.name, team="blue", plant_site="A Site")
+    result = runner.run("find_rounds", **filters)
+    if reason is None:
+        assert [ref.round_number for ref in result.rounds] == [1]
+    else:
+        assert result.rounds == []
+        assert result.excluded_rounds[0].reason == reason
+    if place is None:
+        # A filter that rules the round out takes precedence over an unknown site.
+        lost = runner.run("find_rounds", **filters, winner="opponent")
+        assert lost.excluded_rounds[0].reason == "different winner"
+
+
+def test_plant_site_filter_offers_only_the_open_maps_sites(runner):
+    games = runner.run("find_games")
+    with pytest.raises(ValueError, match=r"Choose a plant site on Ascent: A Site, B Site\."):
+        runner.run("find_rounds", game_set=games.name, team="blue", plant_site="A Tree")
+    tools = ToolList(games.games[0], "blue", {"blue": "Cloud9"})
+    find_rounds = next(schema["function"] for schema in tools.schemas() if schema["function"]["name"] == "find_rounds")
+    assert find_rounds["parameters"]["properties"]["plant_site"]["enum"] == ["A Site", "B Site"]
+    assert tools.parse("find_rounds", '{"team":"Cloud9","plant_site":"B Site"}')["plant_site"] == "B Site"
 
 
 @pytest.mark.parametrize(

@@ -9,11 +9,11 @@ from pydantic import Field
 from ..duels import names_a_player
 from ..feed import RoundData
 from ..models import RoundRef, Spike, UsualTime
-from ..places import nearest_place
+from ..places import nearest_place, plant_site
 from ..teams import nonblank_text
 from ..utility import PLANT_ACTION, GameEvidence, seconds_since, shown, usual_time
 from .ability_count import UNKNOWN_PLAYER, time_text
-from .find import exclude, given_reasons, round_ending, spike_was_planted, unsure_end
+from .find import exclude, given_reasons, round_ending, site_reason, spike_was_planted, unsure_end
 from .results import CountResult, CountRow, DuelCountPlayer, ExcludedRound, RoundMention, Sample
 
 type SpikeAction = Literal["plant", "defuse"]
@@ -56,13 +56,13 @@ class SpikeUse:
     player_id: str | None
     player_unknown: str | None
     area: str | None
-    no_position: bool
+    area_unknown: str | None
     seconds: float | None
     after_barriers: float | None
 
     def misses(self, player_id: str | None, area: str | None) -> bool:
         return (None not in (player_id, self.player_id) and player_id != self.player_id) or (
-            area is not None and not self.no_position and area != self.area
+            area is not None and self.area_unknown is None and area != self.area
         )
 
 
@@ -96,7 +96,7 @@ def add_listed_players(game: GameEvidence, team_ids: set[str], rounds: dict[int,
             game.roster[team_id, player_id, None] = names.get(player_id)
 
 
-def spike_rounds(available, replays, evidence, selected, action, places, check_time):
+def spike_rounds(available, replays, evidence, selected, action, places, by_site, check_time):
     records = {}
     excluded = []
     rounds_by_game = {
@@ -145,14 +145,23 @@ def spike_rounds(available, replays, evidence, selected, action, places, check_t
                 unknown = f"the records put the player who {verb} on more than one team"
             elif actor_team is None:
                 unknown = f"the team of the player who {verb} was not recorded"
-            place, status = nearest_place(places, event.actor_position)
+            area_unknown = None
+            if by_site:
+                # The defuser stands at the planted spike, so the same site rule applies to their position.
+                place, status = plant_site(places, event.actor_position)
+                if status != "named":
+                    area_unknown = site_reason(status, verb)
+            else:
+                place, status = nearest_place(places, event.actor_position)
+                if status == "no_position":
+                    area_unknown = no_position(verb)
             seconds = shown(seconds_since(info.started_at, event.at)) if event.time_recorded else None
             after_barriers = (
                 seconds_since(info.barriers_dropped_at, event.at)
                 if action == "plant" and event.time_recorded and info.barriers_dropped_at is not None
                 else None
             )
-            use = SpikeUse(pid, unknown, place, status == "no_position", seconds, after_barriers)
+            use = SpikeUse(pid, unknown, place, area_unknown, seconds, after_barriers)
         records[ref] = SpikeRound(team_id, use)
     return records, excluded
 
@@ -162,15 +171,14 @@ def no_position(who: str) -> str:
 
 
 def unplaced_rounds(
-    records: dict[RoundRef, SpikeRound], player_id: str | None, game_ids: set[str], action: SpikeAction
+    records: dict[RoundRef, SpikeRound], player_id: str | None, game_ids: set[str]
 ) -> list[ExcludedRound]:
-    who = "planted" if action == "plant" else "defused"
     return [
-        exclude(ref, no_position(who) if use.no_position else f"the player who {who} was not near a named place")
+        exclude(ref, use.area_unknown)
         for ref, record in records.items()
         if ref.game_id in game_ids
         and (use := record.use) is not None
-        and use.area is None
+        and use.area_unknown is not None
         and not use.misses(player_id, None)
     ]
 
@@ -209,12 +217,12 @@ def spike_rows(sample, records, labels, roster, player, player_id, area, split_b
                     places.add(use.area)
             if split_by == "player" and not possible:
                 continue
+            # Without a named site, keep the overall count and report its unplaced actions separately.
             areas = sorted(places) if split_by == "area" and places else [area]
             for place in areas:
                 groups[team_id, pid, place] = subject, games
 
     verb = SPIKE_VERBS[action]
-    who = "planted" if action == "plant" else "defused"
 
     def rows_for(game_ids: list[str], scope: Sample) -> list[CountRow]:
         rows = []
@@ -236,8 +244,8 @@ def spike_rows(sample, records, labels, roster, player, player_id, area, split_b
                 elif player is not None and pid is None or pid is not None and ref.game_id not in games:
                     reason = "the player was not recorded on this team in this game"
                 elif use is not None and not use.misses(pid, place):
-                    if place is not None and use.no_position:
-                        reason = no_position(who)
+                    if place is not None and use.area_unknown:
+                        reason = use.area_unknown
                     elif pid is not None and use.player_unknown:
                         reason = use.player_unknown
                     else:

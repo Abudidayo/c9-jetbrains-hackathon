@@ -644,3 +644,5 @@ Decided by Jessica on 2026-12-18 (C9-47).
   be within 30 m of where the planter stood, and every other site's named point must be at least 1.5 times as far.
   The round panel says "Planted, A Site" for A, or the equivalent for that site. Otherwise it says
   "Planted, site unknown" and gives the reason.
+- Little homie's counts by site and plant-site round filters use the same site rule. A smaller spot uses the nearest
+  callout (decided by Jessica, 2026-12-21).

@@ -25,10 +25,12 @@ from ..library import (
     failed_records,
 )
 from ..models import (
+    PLANT_SITE_REASONS,
     BuyKind,
     Cast,
     Game,
     Kill,
+    PlantSiteStatus,
     PlayerSample,
     Round,
     RoundEvent,
@@ -39,6 +41,8 @@ from ..models import (
     Team,
     UnreadableGame,
 )
+from ..places import MapPlace, places_for_map
+from ..places import plant_site as site_at_position
 from ..teams import game_date_key, map_key, named_teams, nonblank_text, plain_text, read_game_players, start_date
 from ..utility import PLANT_ACTION, recorded_side
 from .results import (
@@ -279,6 +283,35 @@ def unsure_end(data: RoundData) -> str | None:
     if not data.ended:
         return "round end not recorded"
     return "round end recorded more than once" if data.ended_again else None
+
+
+def site_reason(status: PlantSiteStatus, verb: str = "planted") -> str:
+    """Why a spike action's site can't be named, in Replay's words (D-055), worded as the reason a round is left out."""
+    if status == "no_position":
+        return f"no position was recorded for the player who {verb}"
+    text = PLANT_SITE_REASONS[status].rstrip(".").replace("The planter", f"the player who {verb}")
+    return text[0].lower() + text[1:]
+
+
+def match_plant_site(
+    round_: Round, data: RoundData | None, game_id: str, places: list[MapPlace], asked: str
+) -> tuple[bool | None, str | None]:
+    if data is None:
+        return None, "round records not available"
+    events = data.timeline(game_id).events
+    if events is None:
+        return None, "round start not recorded"
+    plant = next((event for event in events if isinstance(event, Spike) and event.action.lower() == PLANT_ACTION), None)
+    if plant is None:
+        if spike_was_planted(round_, data, events):
+            return None, "spike plant not recorded"
+        if reason := unsure_end(data):
+            return None, reason
+        return False, "no plant"
+    site, status = site_at_position(places, plant.actor_position)
+    if status != "named":
+        return None, site_reason(status)
+    return (True, None) if site == asked else (False, "different plant site")
 
 
 @dataclass
@@ -641,6 +674,15 @@ class FindTools:
         chosen_side = side_value(side)
         matches_team = self.team_matcher(team)
         definition = team.strip()
+        if plant_site is not None:
+            open_game = self.source.entries.get(self.open_game_id)
+            map_name = open_game.game.map if open_game else None
+            sites = {name_key(place.name): place.name for place in places_for_map(map_name) if place.region == "Site"}
+            if not sites:
+                raise ValueError("No spike sites are known for the open map.")
+            if name_key(plant_site) not in sites:
+                raise ValueError(f"Choose a plant site on {map_name}: {', '.join(sorted(sites.values()))}.")
+            plant_site = sites[name_key(plant_site)]
         filters = [
             f"buy level {buy_level}" if buy_level else None,
             "pistol rounds" if pistol else "non-pistol rounds" if pistol is False else None,
@@ -679,9 +721,8 @@ class FindTools:
             if problem:
                 problems.append(ExcludedGame(label=row.label, reason=problem))
             records = {record.number: record for record in replay[0].rounds or []} if replay is not None else {}
-            # The round set holds the game set's rounds. Every filter reads the round's own record, so a round whose
-            # timeline can't be used still counts here, as it does in Economy. The Count tools leave such rounds out
-            # where their panels do.
+            # Only the plant-site filter needs the timeline. Other filters can still read the round's own record.
+            places = places_for_map(game.map) if plant_site is not None else []
             for ref in row.rounds or []:
                 self.check_time()
                 round_ = records.get(ref.round_number)
@@ -689,8 +730,11 @@ class FindTools:
                     # The game's records no longer have the round, as when its file changed since the game set.
                     excluded.append(exclude(ref, problem or "round records not available"))
                     continue
+                plant_match = (True, None)
+                if plant_site is not None:
+                    plant_match = match_plant_site(round_, replay[1].get(ref.round_number), game_id, places, plant_site)
                 reason = round_filter_problem(
-                    round_, selected, opponents, chosen_side, buy_level, pistol, plant_site, winner, end_reason
+                    round_, selected, opponents, chosen_side, buy_level, pistol, plant_match, winner, end_reason
                 )
                 if reason:
                     excluded.append(exclude(ref, reason))
@@ -913,17 +957,16 @@ def round_filter_problem(
     side: Side | None,
     buy_level: BuyKind | None,
     pistol: bool | None,
-    plant_site: str | None,
+    plant_match: tuple[bool | None, str | None],
     winner: Winner | None,
     end_reason: str | None,
 ) -> str | None:
     """Why the round is left out, or None when it matches. A filter that rules the round out gives its reason before
     one that can't be checked, as the round is left out whatever that one would find."""
     different, unknown = [], []
-    # Replay names a plant's site from where the planter stood (D-055), but this filter doesn't read it yet, so a
-    # round can't be matched by its plant site. The argument is hidden from the model (tool_list.HIDDEN_ARGUMENTS).
-    if plant_site is not None:
-        unknown.append("plant site not recorded")
+    site_matches, site_reason = plant_match
+    if site_reason is not None:
+        (unknown if site_matches is None else different).append(site_reason)
     reading = round_team(round_, team)
     if side is not None:
         side_found = recorded_side(reading.side) if reading else None
