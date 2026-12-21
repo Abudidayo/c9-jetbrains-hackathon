@@ -80,6 +80,13 @@ OPEN_ROUND = re.compile(
     r"\b(?:right\s+now|now|this\s+round|like\s+this|at\s+this\s+(?:point|moment|time)|currently)\b", re.IGNORECASE
 )
 LEADING_NOW = re.compile(r"^\W*now\b", re.IGNORECASE)
+# "Why did we lose?", "how come they won B?", "what made us lose that round?". The counts say what happened, never why
+# a round or the game was won or lost, so these get no answer before the model is asked.
+WHY_WON_OR_LOST = re.compile(
+    r"\b(?:why|how\s+come|what\s+made|reasons?)\b(?:\W+\w+){0,6}?\W+"
+    r"(?:win|wins|winning|won|lose|loses|losing|lost|beat|beats|beaten|beating)\b",
+    re.IGNORECASE,
+)
 
 
 def asks_about_the_open_round(question: str) -> bool:

@@ -5,7 +5,15 @@ import pytest
 from scouter.catalog import sample_catalog
 from scouter.harness.results import RoundSet
 from scouter.harness.runner import ToolRunner
-from scouter.harness.scope import AskedRounds, asks_about_the_open_round, buys_in, doer_in, sides_in, winner_in
+from scouter.harness.scope import (
+    WHY_WON_OR_LOST,
+    AskedRounds,
+    asks_about_the_open_round,
+    buys_in,
+    doer_in,
+    sides_in,
+    winner_in,
+)
 from scouter.harness.source import CatalogGameSource
 
 GAME = "showmatch.1.ascent"
@@ -185,3 +193,22 @@ def test_who_won_the_rounds_in_a_question(question, winner):
 )
 def test_words_that_point_at_the_open_round(question, about_it):
     assert asks_about_the_open_round(question) is about_it
+
+
+@pytest.mark.parametrize(
+    "question, asks_why",
+    [
+        ("Why did we lose?", True),
+        ("How come they won B so often?", True),
+        ("What made us lose that round?", True),
+        ("Why do we keep losing pistol rounds?", True),
+        ("Why'd they beat us on B?", True),
+        ("What's the reason we lost the game?", True),
+        ("Where did we get kills in the rounds we won on attack?", False),
+        ("Who won more fights between Kite and Juno in this game?", False),
+        ("Why does Killjoy put the Turret on B?", False),
+        ("How do we win B?", False),
+    ],
+)
+def test_questions_that_ask_why_a_round_was_won_or_lost(question, asks_why):
+    assert bool(WHY_WON_OR_LOST.search(question)) is asks_why

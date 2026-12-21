@@ -66,3 +66,23 @@ full run includes about 1,150 missing-input variants (two minutes); `pytest -m "
 checks for missing and bad data are described in [docs/TESTING.md](../docs/TESTING.md#service-checks-for-missing-and-bad-data). A test compares
 the committed schema with the live API schema. The export command writes only the type definitions and route
 metadata to `openapi.json`.
+
+## Little homie's model
+
+Install the model server with `brew install llama.cpp`. Download
+[gpt-oss-20b-MXFP4.gguf](https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-MXFP4.gguf)
+(12,109,566,624 bytes) into `~/Library/Application Support/Team Scouter/models/`. Run
+`shasum -a 256 "$HOME/Library/Application Support/Team Scouter/models/gpt-oss-20b-MXFP4.gguf"` and check that
+it prints `27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901` beside the file name.
+
+Set `SCOUTER_LLAMA_SERVER` to use a different server executable or `SCOUTER_MODEL_FILE` to point to the file
+in another folder. The model uses about 14 GB of memory while it runs. It starts at the first question, which waits for
+it to load (3 to 12 seconds on a 24 GB MacBook Pro), and stops after 5 minutes without a question. It runs only on
+`127.0.0.1` and works offline.
+
+From the repository root, time it on the invented sample with:
+
+```sh
+uv run --locked --directory service python time_little_homie.py
+uv run --locked --directory service python time_little_homie.py --all
+```

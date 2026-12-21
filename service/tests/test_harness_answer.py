@@ -67,11 +67,15 @@ def test_scripted_questions(case):
     wanted = [call(entry["tool"], **with_team_ids(entry["arguments"])) for entry in case["expected_calls"]]
     assert calls[len(calls) - len(wanted) :] == wanted
     assert len(model.turns) == len(case["expected_calls"]) + len(case["drafts"])
-    if answer.status == "not_in_data":
-        assert model.turns == []
-        assert answer.item and answer.ask_instead and answer.ask_instead.endswith("?")
+    if not case["drafts"]:
+        # Plain code answers these before the model is asked: the data doesn't have it, or it asks why a round or the
+        # game was won or lost.
+        assert calls == [call("find_games", game_id=GAME)]
+        assert answer.ask_instead and answer.ask_instead.endswith("?")
     else:
         assert [entry.tool for entry in answer.calls[: len(READY)]] == READY
+    if answer.status == "not_in_data":
+        assert answer.item
 
 
 def test_open_round_side_decides_which_highlight_counts_run_first():
@@ -83,7 +87,10 @@ def test_open_round_side_decides_which_highlight_counts_run_first():
     assert "Sentinels: attack, Eco." in system
     # The question is about the open round, so the prompt names its sides' round sets in place of the usual ones.
     assert "Count Sentinels on R1" in system
-    assert "The question is about the open round, so count Sentinels on R2 and Cloud9 on R4" in system
+    assert (
+        "The question is about the open round, where Sentinels attack. Where the counts above say R1, count Sentinels "
+        "on R2. Count Cloud9 only if the question needs it, on R4." in system
+    )
     defense, model = scripted(CASES["example-1"])
     assert defense.calls[len(READY)].arguments["round_set"] == "R1"
     system = model.turns[0].messages[0]["content"]
@@ -93,7 +100,11 @@ def test_open_round_side_decides_which_highlight_counts_run_first():
     assert "Game state at round 7, 0:52:" in system
     assert "Sentinels: defense, Full buy." in system
     assert system.index("Open game:") < system.index("Looking at:") < system.index("Round sets ready to use:")
-    assert "The question is about the open round, so count Sentinels on R1 and Cloud9 on R5" in system
+    # Their side in the open round is the usual one, so only ours is named.
+    assert (
+        "The question is about the open round, where Sentinels defend. Count Cloud9 only if the question needs it, on "
+        "R5." in system
+    )
 
 
 @pytest.mark.parametrize(
@@ -122,6 +133,26 @@ def test_no_view_keeps_the_original_prompt_and_default_highlight_order():
     assert "Use the game state" not in system["content"]
     assert "Count Sentinels on R1" in system["content"]
     assert json.loads(user["content"]) == {"question": case["question"], "highlighted": ["B Site"]}
+
+
+def test_why_a_round_was_won_or_lost_gets_no_answer_before_the_model():
+    # The counts say what happened, never why a round or the game was won or lost.
+    model = ScriptedModel()
+    answer = ask(model, question="How come they won B so often?", highlighted=["B Site"])
+    assert answer.status == "no_answer" and not answer.claims
+    assert model.turns == []
+    assert answer.ask_instead == "In which rounds were Sentinels recorded in B Site before the plant?"
+
+
+def test_our_agents_abilities_are_ready_for_a_highlighted_place():
+    # Example 1's options come from these, without the model looking them up.
+    answer, model = scripted(CASES["example-1"])
+    prepared = [entry.arguments for entry in answer.calls if entry.tool == "agent_abilities"]
+    assert prepared == [{"agents": ["Cypher", "Fade", "Viper", "Raze", "Breach"]}]
+    assert "Our agents' abilities, for options:" in model.turns[0].messages[0]["content"]
+    answer, model = scripted(CASES["kills-by-place"])
+    assert all(entry.tool != "agent_abilities" for entry in answer.calls)
+    assert "Our agents' abilities, for options:" not in model.turns[0].messages[0]["content"]
 
 
 def last_reply(model):
