@@ -65,11 +65,11 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     };
   }, [data]);
   // Killjoy's Turrets stay where she stood until her next one or the round's end (D-050).
-  const turrets = useMemo(() => data && blueTeamId ? turretPlacements(data, blueTeamId) : [], [data, blueTeamId]);
-  const turretsMissing = showPlayers
-    ? turretsAt(turrets, start + Math.round(seconds * 1_000_000)).filter(turret => !turret.cast.cast_position)
-      .map(turret => `No position for ${turret.name}'s Turret`)
-    : [];
+  const turrets = useMemo(() => data && blueTeamId && hasStart ? turretPlacements(data, blueTeamId, round?.ended_at) : [],
+    [data, blueTeamId, hasStart, round?.ended_at]);
+  const now = start + Math.round(seconds * 1_000_000);
+  const turretsMissing = turretsAt(turrets, now).filter(turret => !turret.cast.cast_position)
+    .map(turret => `No position for ${turret.name}'s Turret`);
   const key = [
     `Teal: ${teamName(game.teams.find(team => team.id === blueTeamId))}. `
       + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}.`,
@@ -88,13 +88,13 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
       {map && <MapView mapName={game.map} frame={shown} hasSamples={Boolean(data?.players?.length)}
         coachTeamId={blueTeamId ?? ""} showPlayers={showPlayers} glide={glide} region={region}
         notices={showPlayers && !keySlot && <span className="review-map-key">{key.join(" ")}</span>}
-        explanations={showPlayers ? keySlot ? [...key, ...explanations] : explanations : undefined} keySlot={keySlot}
+        explanations={showPlayers && keySlot ? [...key, ...explanations] : explanations} keySlot={keySlot}
         missing={turretsMissing}
-        belowPlayers={(view, icons) => showPlayers && data && frameAt && blueTeamId && <>
-          <TurretMarks timeline={data} mapName={game.map} start={start} seconds={seconds} coachTeamId={blueTeamId}
-            view={view} />
-          <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
-            view={view} icons={icons} />
+        belowPlayers={(view, icons) => <>
+          {turrets.length > 0 && <TurretMarks placements={turrets} mapName={game.map} now={now} view={view} />}
+          {showPlayers && data && frameAt && blueTeamId &&
+            <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
+              view={view} icons={icons} />}
         </>}>
           {view => <>
             {hasStart && blueTeamId && data &&

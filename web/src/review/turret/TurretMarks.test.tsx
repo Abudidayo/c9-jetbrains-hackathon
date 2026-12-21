@@ -1,14 +1,27 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { timestampMicros } from "../../api/timestamps";
 import { getMapByName } from "../../map";
 import { emptyFrame, type Timeline } from "../../map/frame";
+import { normalizedToGame } from "../../map/coordinates";
+import { readFloor } from "../../map/floor";
+import { abilityIconUrl } from "../../map/mapImages";
+import { useMapImage } from "../../map/useMapImage";
 import { mapProjection } from "../../map/projection";
 import { ReplayMap } from "../ReplayMap";
 import { TurretMarks } from "./TurretMarks";
-import { TURRET_NOTE } from "./turrets";
+import { TURRET_NOTE, turretPlacements } from "./turrets";
+
+// The local game art installation must not determine which rendering paths are tested.
+vi.mock("../../map/mapImages", async importOriginal => ({
+  ...await importOriginal<typeof import("../../map/mapImages")>(), abilityIconUrl: vi.fn(),
+}));
+vi.mock("../../map/useMapImage", () => ({ useMapImage: vi.fn(() => ({ image: null, status: "failed" })) }));
+vi.mock("../../map/floor", async importOriginal => ({
+  ...await importOriginal<typeof import("../../map/floor")>(), readFloor: vi.fn(),
+}));
 
 // Invented: Juno (coach team) puts down a Turret with her aim recorded, then another with no aim; Pike's (opponent)
 // has no recorded position.
@@ -32,8 +45,9 @@ const timeline: Timeline = {
 
 const map = getMapByName("Ascent")!;
 function marks(seconds: number, view = mapProjection(map, "attacker"), events = timeline.events) {
-  return <svg><TurretMarks timeline={{ ...timeline, events }} mapName="Ascent" start={start} seconds={seconds}
-    coachTeamId="blue" view={view} /></svg>;
+  const placements = turretPlacements({ ...timeline, events }, "blue");
+  return <svg><TurretMarks placements={placements} mapName="Ascent" now={start + seconds * 1_000_000}
+    view={view} /></svg>;
 }
 afterEach(cleanup);
 
@@ -60,6 +74,22 @@ it("keeps a Turret where Killjoy stood from its use until her next one, also whe
   expect(screen.getAllByRole("img")).toHaveLength(1);
   rerender(marks(39));
   expect(screen.getByRole("img")).toHaveAttribute("data-facing", "aimed");
+});
+
+it("uses installed art and gives the wall estimate its dashed cone when aim is missing", () => {
+  const size = 128;
+  const alpha = new Uint8ClampedArray(size * size);
+  // An invented straight wall immediately left of the picture's centre.
+  for (let index = 0; index < alpha.length; index++) if (index % size >= 62) alpha[index] = 255;
+  vi.mocked(useMapImage).mockReturnValueOnce({ image: new Image(), status: "loaded" });
+  vi.mocked(readFloor).mockReturnValueOnce({ size, alpha });
+  vi.mocked(abilityIconUrl).mockReturnValueOnce("/invented/turret.png");
+  const centred = { ...second, cast_position: normalizedToGame(map, { nx: .5, ny: .5 }) };
+  render(marks(45, undefined, [centred]));
+  const mark = screen.getByRole("img", { name: /Juno's Turret, facing estimated from the walls/ });
+  expect(mark).toHaveAttribute("data-facing", "estimated");
+  expect(mark.querySelector(".turret-cone")).toBeInTheDocument();
+  expect(mark.querySelector(".cast-chip img")).toHaveAttribute("src", "/invented/turret.png");
 });
 
 it("turns the cone of her aim with the board, from the same map spot", () => {
@@ -91,4 +121,25 @@ it("lists a standing Turret with no recorded position as missing, and explains t
   rerender(replay(30));
   expect(screen.getByText("No position for Pike's Turret")).toBeInTheDocument();
   expect(screen.getByText(TURRET_NOTE)).toBeInTheDocument();
+});
+
+it("shows a single mark and missing notice without player positions, up to the exact round end", () => {
+  const game = { map: "Ascent", teams: [{ id: "blue", name: "Blue" }, { id: "red", name: "Red" }] } as
+    components["schemas"]["Game"];
+  const round = { number: 1, ended_at: "2030-01-01T12:00:30Z" } as components["schemas"]["Round"];
+  const data = { ...timeline, players: [], roster: timeline.players!.map(({ player_id, team_id, name, missing }) =>
+    ({ player_id, team_id, name, missing })) };
+  const replay = (seconds: number) => <ReplayMap game={game} round={round}
+    frame={emptyFrame} frameAt={null} start={start} seconds={seconds} glide={false} blueTeamId="blue"
+    request={{ data, loading: false, error: null }} />;
+  const { container, rerender } = render(replay(5));
+  expect(screen.getByText("No player positions for this round.")).toBeInTheDocument();
+  expect(container.querySelectorAll(".cast-chip")).toHaveLength(1);
+  expect(container.querySelector(".recent-casts .cast-pin")).toBeNull();
+  rerender(replay(29.999));
+  expect(screen.getByRole("img", { name: /Juno's Turret/ })).toBeInTheDocument();
+  expect(screen.getByText("No position for Pike's Turret")).toBeInTheDocument();
+  rerender(replay(30));
+  expect(container.querySelector(".turret-mark")).toBeNull();
+  expect(screen.queryByText("No position for Pike's Turret")).toBeNull();
 });

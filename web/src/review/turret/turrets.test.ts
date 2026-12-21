@@ -45,6 +45,13 @@ describe("turretPlacements", () => {
     expect(turretsAt(placements, timestampMicros(at(45))).map(({ cast }) => cast)).toEqual([lost]);
   });
 
+  it("uses the roster when a player sample leaves out their name or team", () => {
+    const data = timeline([turret(5)]);
+    data.players = [sample("juno", "", "  ")];
+    data.roster = [{ player_id: "juno", team_id: "blue", name: "Juno", missing: {} }];
+    expect(turretPlacements(data, "blue")[0]).toMatchObject({ name: "Juno", team: "coach", agent: "Killjoy" });
+  });
+
   it("ignores every other ability", () => {
     expect(turretPlacements(timeline([turret(5, "juno", { ability_id: "alarmbot" })]), "blue")).toEqual([]);
   });
@@ -72,6 +79,11 @@ describe("estimateFacing", () => {
   it("faces out of a corner, between its two walls", () => {
     const facing = estimateFacing({ x: 1500, y: 1500 }, map, picture((column, row) => column >= 11 && row >= 11));
     expect(Math.atan2(facing!.y, facing!.x) * 180 / Math.PI).toBeCloseTo(45, 0);
+  });
+
+  it("does not aim at the far wall of a corridor with equally open ends", () => {
+    // The spot sits a metre from one wall and six from the other. Both ends are open for the full 25 metres.
+    expect(estimateFacing({ x: 5000, y: 5000 }, map, picture((_, row) => row >= 63 && row < 72))).toBeNull();
   });
 
   it("gives no facing in the open, off the floor, or where no way is clearly the most open", () => {

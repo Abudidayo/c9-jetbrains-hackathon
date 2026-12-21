@@ -1,11 +1,10 @@
 import { useMemo } from "react";
 import { abilityInfo, getMapByName, mapImageUrl } from "../../map";
 import { readFloor } from "../../map/floor";
-import type { Timeline } from "../../map/frame";
 import type { MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { AbilityIcon } from "../utility/AbilityIcon";
-import { facingWords, TURRET_NOTE, turretFacing, turretPlacements, turretsAt } from "./turrets";
+import { facingWords, TURRET_NOTE, turretFacing, type TurretPlacement, turretsAt } from "./turrets";
 import "./turret.css";
 
 // The mark is the size of a kept cast tag. The facing is a short cone: a way, never a reach.
@@ -14,11 +13,9 @@ const CONE_LENGTH = 92;
 const CONE_HALF_ANGLE = 26 * Math.PI / 180;
 
 interface TurretMarksProps {
-  timeline: Timeline;
+  placements: readonly TurretPlacement[];
   mapName: string | null;
-  start: number;
-  seconds: number;
-  coachTeamId: string;
+  now: number;
   view: MapProjection;
 }
 
@@ -33,19 +30,18 @@ const cone = (() => {
  * until her next Turret or the round's end. Its cone is her recorded aim, solid, or the most open way from that spot,
  * dashed. A Turret with no recorded position is not drawn; the replay lists it as missing.
  */
-export function TurretMarks({ timeline, mapName, start, seconds, coachTeamId, view }: TurretMarksProps) {
+export function TurretMarks({ placements, mapName, now, view }: TurretMarksProps) {
   const map = getMapByName(mapName);
   const art = useMapImage(mapImageUrl(mapName));
   const floor = useMemo(() => art.image ? readFloor(art.image) : null, [art.image]);
-  const placements = useMemo(() => turretPlacements(timeline, coachTeamId).map(placement => ({
+  const marks = useMemo(() => placements.map(placement => ({
     ...placement, facing: turretFacing(placement.cast, map, floor),
     info: abilityInfo(placement.agent, placement.cast.ability_id),
-  })), [timeline, coachTeamId, map, floor]);
+  })), [placements, map, floor]);
 
-  const now = start + Math.round(seconds * 1_000_000);
   return (
     <g className="turret-marks">
-      {turretsAt(placements, now).map(({ cast, name, team, facing, info }) => {
+      {turretsAt(marks, now).map(({ cast, name, team, facing, info }) => {
         if (!cast.cast_position) return null;
         const point = view.project(cast.cast_position);
         let angle: number | null = null;
