@@ -304,6 +304,69 @@
     }
   },
   {
+    "id": "gun-held-on-attack",
+    "question": "How many attack rounds did Cloud9 have a Vandal at the end of the buy phase?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "weapon_use",
+        "arguments": {
+          "round_set": "R5",
+          "action": "had",
+          "gun": "Vandal"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Cloud9 had a Vandal at the end of the buy phase in 7 of 12 attack rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "gun-kills-by-player",
+    "question": "Which Cloud9 players got kills with the Vandal in this game?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "weapon_use",
+        "arguments": {
+          "round_set": "R6",
+          "action": "kill",
+          "gun": "Vandal",
+          "split_by": "player"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1",
+          "C1.2",
+          "C1.3"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Quill got a kill with a Vandal in 8 of 22 rounds.",
+        "Orrin got a kill with a Vandal in 7 of 22 rounds.",
+        "Kite got a kill with a Vandal in 5 of 22 rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
     "id": "ability-order",
     "question": "Did they use ZERO/point before Recon Bolt on defense?",
     "highlighted": [],

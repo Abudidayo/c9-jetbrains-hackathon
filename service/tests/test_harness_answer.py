@@ -18,6 +18,7 @@ from scouter.harness.prompt import Asked
 from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, ToolRunner
 from scouter.harness.source import CatalogGameSource, read_entry
 from scouter.harness.tool_list import ToolList
+from scouter.weapons import GUNS_BY_KEY
 
 GAME = "showmatch.1.ascent"
 TEAM_IDS = {"Cloud9": "blue", "Sentinels": "sentinels"}
@@ -500,3 +501,33 @@ def test_compact_schemas_and_compare_rejects_filters_for_a_different_count():
     assert tools.parse("ability_use", '{"round_set":"R1","team":null}')["team"] is None
     with pytest.raises(ValueError, match="unknown argument 'filters.player'"):
         tools.parse("compare", '{"tool":"economy","first":"R1","second":"R2","filters":{"player":"Kite"}}')
+
+
+def test_weapon_tool_offers_gun_names_and_action_descriptions():
+    runner = ToolRunner(CatalogGameSource(sample_catalog()), GAME, "blue")
+    game = runner.run("find_games", game_id=GAME).games[0]
+    tools = ToolList(game, "blue", {key: name for name, key in TEAM_IDS.items()})
+    schemas = {entry["function"]["name"]: entry["function"]["parameters"] for entry in tools.schemas()}
+    weapon = schemas["weapon_use"]["properties"]
+    assert weapon["gun"]["enum"] == list(GUNS_BY_KEY.values())
+    assert schemas["weapon_use"]["$defs"]["WeaponAction"]["enum"] == ["had", "kill"]
+    assert weapon["action"]["description"] == "Count guns held at the end of the buy phase, or kills made with them."
+    assert schemas["spike"]["properties"]["action"]["description"] == "Count plants or defuses."
+    with pytest.raises(ValueError, match="'gun' a value allowed"):
+        tools.parse("weapon_use", '{"round_set":"R1","action":"had","gun":"not a gun"}')
+
+
+@pytest.mark.parametrize(
+    "tool,filters",
+    [
+        ("weapon_use", {"action": "kill", "gun": "Operator", "split_by": "player"}),
+        ("spike", {"action": "plant", "split_by": "area"}),
+        ("position_heat", {"area": "B Site", "part": "before_plant"}),
+    ],
+)
+def test_compare_parses_filters_for_the_chosen_count(tool, filters):
+    runner = ToolRunner(CatalogGameSource(sample_catalog()), GAME, "blue")
+    game = runner.run("find_games", game_id=GAME).games[0]
+    tools = ToolList(game, "blue", {key: name for name, key in TEAM_IDS.items()})
+    args = {"tool": tool, "first": "R1", "second": "R2", "filters": filters}
+    assert tools.parse("compare", json.dumps(args)) == args

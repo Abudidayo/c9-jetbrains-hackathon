@@ -26,6 +26,8 @@ counts, or their rows below if already counted. Then agent_abilities for our age
 - How often does a team save, force or full buy? economy on that team's round set.
 - Which of two abilities came first? ability_order with both.
 - Where does a team plant? spike with action plant and split_by area, on that team's attack rounds.
+- Which guns does a team or player have, or get kills with? weapon_use with action had or kill, on that team's \
+round set.
 - Do two kinds of rounds differ? compare, with one round set for each.
 
 The answer:

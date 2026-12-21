@@ -11,6 +11,7 @@ from pydantic import ConfigDict, Field, ValidationError, create_model
 
 from ..agents import name_key
 from ..places import places_for_map
+from ..weapons import GUNS_BY_KEY
 from .count import CountTools
 from .find import FindTools
 from .reference import agent_abilities
@@ -21,6 +22,7 @@ COUNTS = {
     "economy": "How often a team bought at each level.",
     "duels": "Who won the fights between players on opposite teams.",
     "count_kills": "Where a team or player got kills or died.",
+    "weapon_use": "Which guns a team or player had after the buy phase, or got kills with.",
     "position_heat": "Where a team or player was standing, from the recorded positions.",
     "ability_use": "Which abilities a team used, and where the player stood and faced.",
     "spike": "Where and by whom the spike was planted or defused.",
@@ -52,6 +54,7 @@ ARGUMENTS = {
     "split_by": "Give a separate row for each of these.",
     "part": "Part of the round to count. Leave out for the whole round.",
     "kind": "Count kills or deaths.",
+    "gun": "Gun name. Leave out to count every gun.",
     "action": "Count plants or defuses.",
     "within_seconds": "Most seconds allowed between uses.",
     "tool": "The count to run on both round sets.",
@@ -59,6 +62,7 @@ ARGUMENTS = {
     "second": "Second round set name.",
     "filters": "Arguments for the chosen count, excluding round_set.",
 }
+TOOL_ARGUMENTS = {"weapon_use": {"action": "Count guns held at the end of the buy phase, or kills made with them."}}
 # The app fills in the game set. No record names the plant site, so filtering by it would always leave no rounds. An end
 # reason is free text in the records, which a model can only guess at.
 HIDDEN_ARGUMENTS = {"game_set", "plant_site", "end_reason"}
@@ -91,8 +95,9 @@ def _narrow(annotation, choices):
     return annotation
 
 
-def _fields(function, enums: dict) -> dict:
+def _fields(tool: str, function, enums: dict) -> dict:
     fields = {}
+    descriptions = ARGUMENTS | TOOL_ARGUMENTS.get(tool, {})
     for name, parameter in signature(unwrap(function)).parameters.items():
         if parameter.kind is Parameter.POSITIONAL_ONLY and name != "round_set":
             continue
@@ -102,7 +107,7 @@ def _fields(function, enums: dict) -> dict:
         if name in enums:
             annotation = _narrow(annotation, enums[name])
         default = ... if parameter.default is Parameter.empty else parameter.default
-        fields[name] = (annotation, Field(default, description=ARGUMENTS[name]))
+        fields[name] = (annotation, Field(default, description=descriptions[name]))
     return fields
 
 
@@ -164,6 +169,7 @@ class ToolList:
             agents=our_agents,
             area=places,
             facing=places,
+            gun=_choices(list(GUNS_BY_KEY.values())),
         )
         functions = {
             "find_rounds": FindTools.find_rounds,
@@ -175,7 +181,7 @@ class ToolList:
         self.models = {}
         self.compare_filters = {}
         for tool, function in functions.items():
-            fields = _fields(function, enums)
+            fields = _fields(tool, function, enums)
             if tool in COUNTS:
                 self.compare_filters[tool] = create_model(
                     f"{tool}_filters", __config__=STRICT, **{k: v for k, v in fields.items() if k != "round_set"}

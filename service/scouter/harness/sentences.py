@@ -7,6 +7,7 @@ from .count import HEAT_PART_LABELS, DuelRow, EconomyRow, HeatCount, HeatRow
 from .find import side_label
 from .results import CountResult, CountRow, RoundMention, RoundSet
 from .spike_count import SPIKE_VERBS, SpikeCount, SpikeRow
+from .weapon_count import WeaponRow
 
 
 def _round_words(row: CountRow, round_set: RoundSet) -> str:
@@ -67,6 +68,8 @@ def sentence(row: CountRow, result: CountResult, round_set: RoundSet) -> str | N
         line = f"{who} {verb} in {row.names[1]}{when} {tail}"
     elif isinstance(result, AbilityOrderCount):
         line = f"{who} used {row.names[1]}{when} {tail}"
+    elif isinstance(row, WeaponRow):
+        line = f"{who} {row.names[1]} {tail}"
     elif isinstance(result, SpikeCount) and isinstance(row, SpikeRow):
         where = f" at {row.area}" if row.area else ""
         planted = " with a plant" if result.action == "defuse" else ""

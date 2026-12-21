@@ -12,6 +12,7 @@ from scouter.catalog import sample_catalog
 from scouter.feed import player_loadouts, reported_event
 from scouter.harness.runner import ToolRunner
 from scouter.harness.source import CatalogGameSource, sample_source
+from scouter.harness.tables import table
 from scouter.models import Kill, ReplayPlayer
 
 
@@ -268,10 +269,14 @@ def test_a_round_where_a_gun_may_have_no_row_is_listed_with_the_reason(action, f
             data[1] = loadouts(info, {"kite": ["Ghost"] if known else None})
         else:
             data[1] = edit_kills(info, kill(info, "Ghost") if known else kill(info, None, unknown="weapon missing"))
-        result = count(variant_runner(detail, data), action, **filters)
+        runner = variant_runner(detail, data)
+        result = count(runner, action, **filters)
         assert [(row.gun, row.count, row.out_of) for row in result.rows] == ([("Ghost", 1, 1)] if known else [])
         reason = "a player's gun inventory was not recorded" if action == "had" else "weapon missing"
         assert [ref.reason for ref in result.unlisted] == ([] if known else [reason])
+        reply = table(result, runner.results, question="What happened?", open_game_id=GAME_ID, coach_team_id="blue")
+        line = f"Unlisted guns may count in round 1: {reason}."
+        assert (line in reply) is not known
 
 
 @pytest.mark.parametrize("pid", [" ", "nobody"])
