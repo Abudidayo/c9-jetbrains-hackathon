@@ -1969,6 +1969,9 @@ it("shows the erase area only while a note is carried, and lights it up over the
   fireEvent.pointerMove(surface, pointer([300, 200]));
   expect(area).toHaveAttribute("data-over", "false");
 
+  fireEvent.pointerMove(surface, pointer([125, 100]));
+  expect(area).toHaveAttribute("data-shown", "true");
+
   // The area goes when the drag is cancelled, and the note stays.
   fireEvent.pointerCancel(surface, pointer([300, 200]));
   expect(area).toHaveAttribute("data-shown", "false");
@@ -1988,6 +1991,11 @@ it("erases a note dropped on the erase area, tells screen readers, and Undo brin
   await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(note()).toBeInTheDocument();
   await waitFor(() => expect(lastSave(work)?.content).toHaveLength(1));
+  expect(erasedNote()).toBeEmptyDOMElement();
+  fireEvent.pointerDown(surface, pointer([125, 100]));
+  fireEvent.pointerMove(surface, pointer([100, 370]));
+  fireEvent.pointerUp(surface, pointer([100, 370]));
+  expect(erasedNote()).toHaveTextContent('Erased the note "smoke here". Undo brings it back.');
 });
 
 it("moves a note dropped anywhere else, and takes any drawing to the erase area, not only notes", async () => {

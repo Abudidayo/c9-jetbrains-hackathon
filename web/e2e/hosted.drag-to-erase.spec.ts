@@ -33,7 +33,17 @@ for (const width of [1280, 1640]) {
     await tools.getByRole("button", { name: "Move" }).click();
     await expect(area).toBeHidden();
 
-    // Carried: the area shows, clear of the settings button and little homie.
+    const dock = page.locator(".ask-dock");
+    if (width === 1280) {
+      const opener = (await page.locator(".ask-opener").boundingBox())!;
+      const map = (await page.locator(".review-map").boundingBox())!;
+      await page.mouse.move(opener.x + 20, opener.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(map.x + 5, map.y + map.height - 5, { steps: 6 });
+      await page.mouse.up();
+    }
+
+    // The movable dock cannot cover the erase area during a drag.
     const label = (await note.boundingBox())!;
     await page.mouse.move(label.x + label.width / 2, label.y + label.height / 2);
     await page.mouse.down();
@@ -44,13 +54,12 @@ for (const width of [1280, 1640]) {
     const frame = (await page.locator(".review-map").boundingBox())!;
     expect(zone.x).toBeLessThan(frame.x + frame.width / 4);
     expect(zone.y).toBeGreaterThan(frame.y + frame.height / 2);
-    for (const other of [".appearance", ".ask-dock"]) {
-      const blocked = await page.locator(other).first().boundingBox();
-      if (blocked) {
-        const apart = zone.x + zone.width <= blocked.x || blocked.x + blocked.width <= zone.x
-          || zone.y + zone.height <= blocked.y || blocked.y + blocked.height <= zone.y;
-        expect(apart, `${other} is clear of the erase area`).toBe(true);
-      }
+    await expect(dock).toBeHidden();
+    const blocked = await page.locator(".appearance").first().boundingBox();
+    if (blocked) {
+      const apart = zone.x + zone.width <= blocked.x || blocked.x + blocked.width <= zone.x
+        || zone.y + zone.height <= blocked.y || blocked.y + blocked.height <= zone.y;
+      expect(apart, "Appearance is clear of the erase area").toBe(true);
     }
     if (shots) await page.screenshot({ path: `${shots}/carry-${width}.png` });
 
@@ -62,6 +71,7 @@ for (const width of [1280, 1640]) {
     }
     await page.mouse.up();
     await expect(note).toHaveCount(0);
+    await expect(dock).toBeVisible();
     await expect(area).toBeHidden();
     await expect(page.locator(".draw-erased")).toHaveText('Erased the note "smoke here". Undo brings it back.');
 

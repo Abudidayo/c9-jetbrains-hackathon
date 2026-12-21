@@ -112,7 +112,7 @@ type Gesture = {
   last: GamePoint;
   tool: Tool;
 } & (
-  | { kind: "edit"; index: number }
+  | { kind: "edit"; index: number; moved: boolean }
   | { kind: "aim"; index: number }
   | { kind: "erase"; erased: Set<number>; plates: Map<Drawing, Box | undefined> }
   | { kind: "add"; drawing: Drawing }
@@ -239,7 +239,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
       const aim = handleAt(drawings, start);
       const index = aim >= 0 ? aim : hit(drawings, start);
       if (index < 0) return;
-      next = { ...base, kind: aim >= 0 ? "aim" : "edit", index };
+      next = aim >= 0 ? { ...base, kind: "aim", index } : { ...base, kind: "edit", index, moved: false };
     } else if (tool === "Text") {
       event.preventDefault();
       editor.setTextPoint(point);
@@ -344,7 +344,8 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     setPreview({ before: active.before, tool, drawings: moved });
     // The area shows once the drawing has been picked up, not for a click on it.
     if (active.kind === "edit") {
-      setCarry(distance(next, active.start) === 0 ? null : { id: active.before[active.index].id, over: overEraseArea(event) });
+      active.moved ||= distance(next, active.start) > 0;
+      if (active.moved) setCarry({ id: active.before[active.index].id, over: overEraseArea(event) });
     }
   }
 
@@ -359,7 +360,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId) return;
     const next = gesturePoint(active, event);
-    const dropped = active.kind === "edit" && distance(next ?? active.start, active.start) > 0 && overEraseArea(event);
+    const dropped = active.kind === "edit" && active.moved && overEraseArea(event);
     cancel(event);
     if (!next || active.tool !== tool) return;
     if (dropped) {
