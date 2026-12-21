@@ -228,6 +228,7 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   }, [gameId, data]);
 
   function update(next: History) {
+    setErasedNote("");
     setHistory(next);
     queueSave(gameId, next.present);
   }
@@ -291,7 +292,7 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   return {
     drawings: current.present, enabled, tool, select, colour, setColour, size, setSize, markerLabel, setMarkerLabel,
     textPoint, setTextPoint, submitText, onKeyDown, commit, undo,
-    carry, setCarry, erasedNote,
+    carry, setCarry, erasedNote: carry ? "" : erasedNote,
     // A drawing dropped on the erase area is a normal change, so Undo brings it back.
     eraseCarried: (drawings: Drawing[], from: Drawing[], erased: Drawing) => {
       commit(drawings, from);
