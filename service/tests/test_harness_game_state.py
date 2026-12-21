@@ -75,6 +75,18 @@ def test_the_buy_waits_for_the_end_of_the_buy_phase(game_and_replay):
     assert "Sentinels: defense, Full buy." in describe(game_and_replay, replay_view(7, 31))
 
 
+def test_a_missing_buy_stays_missing_during_the_buy_phase(game_and_replay):
+    game, (detail, rounds) = game_and_replay
+    summaries = list(detail.rounds)
+    record = summaries[6]
+    sentinels = record.teams[1].model_copy(update={"loadout_value": None})
+    summaries[6] = record.model_copy(update={"teams": [record.teams[0], sentinels]})
+    replay = detail.model_copy(update={"rounds": summaries}), rounds
+    text = describe((game, replay), replay_view(7, 10))
+    assert "Cloud9: attack, buy not final until the buy phase ends." in text
+    assert "Sentinels: defense, buy not recorded." in text
+
+
 def test_spike_pickups_are_events_and_name_the_carrier(game_and_replay):
     text = describe(game_and_replay, replay_view(7, 10))
     assert "0:01 Orrin picked up the spike." in text.split("So far this round:\n")[1]
