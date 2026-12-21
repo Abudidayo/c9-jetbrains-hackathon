@@ -941,7 +941,20 @@ class RoundData:
         """
         teams = {player.player_id: player.team_id for player in self.roster if player.team_id} if every_player else {}
         states, alive, guns = {}, {}, {}
+        screens_seen = set()
         for frame in self.frames:
+            action = None if frame.reversed_action else frame.action
+            if isinstance(action, Cast) and name_key(action.ability_id) == "toxicscreen":
+                # A switch-on and a deployment look alike. Inspect the inventory *before* this frame:
+                # an earlier frame can share its time, and the cast's own update can spend the screen.
+                pid = action.player_id
+                abilities = states.get(pid, {}).get("abilities") or {}
+                spent = any(name_key(key) == "toxicscreen" and count == 0 for key, count in abilities.items())
+                deploy = (
+                    pid not in screens_seen and action.time_recorded and action.cast_position is not None and not spent
+                )
+                action = action.model_copy(update={"screen_deploy": deploy})
+                screens_seen.add(pid)
             samples = []
             for change in frame.players:
                 state = change.apply(states, frame.undone(change.player_id))
@@ -960,7 +973,7 @@ class RoundData:
                         sample.weapon = known
                     guns[sample.player_id] = sample.weapon
                     samples.append(sample)
-            yield samples, frame.action if frame.action and not frame.reversed_action else None
+            yield samples, action
 
     def timeline(self, game_id, *, every_player=False):
         samples = []

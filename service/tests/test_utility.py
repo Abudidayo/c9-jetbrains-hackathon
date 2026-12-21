@@ -1032,3 +1032,41 @@ def test_a_screen_already_spent_before_the_first_recorded_use_has_no_deployment(
     write_feed(root, envelopes)
     (use,) = ability_of(get_stats(signed_in_client(root)), "kite", "toxic-screen")["uses"]
     assert not use["screen_deploy"]
+
+
+@pytest.mark.parametrize(
+    "order, expected",
+    [
+        (["spent", "cast"], False),
+        (["ready", "cast", "spent"], True),
+        (["cast", "spent"], True),
+        (["cast", "undo", "cast"], True),
+        (["cast", "undo", "spent", "cast"], False),
+    ],
+)
+def test_replay_and_utility_read_screen_inventory_in_feed_order_at_one_timestamp(starter, order, expected):
+    root, envelopes = starter
+    at = "2026-01-01T12:00:16Z"
+    events = []
+    for index, kind in enumerate(order):
+        if kind in ("ready", "spent"):
+            state = {"abilities": [{"id": "toxic-screen", "charges": int(kind == "ready")}]}
+            events.append(event(observation(at, "player-updated-player", state=state)))
+        elif kind == "undo":
+            events.append(
+                {
+                    "type": "player-!used-ability",
+                    "actor": {"id": "kite", "type": "player"},
+                    "target": {"id": "toxic-screen", "type": "ability"},
+                }
+            )
+        else:
+            events.append(event(cast(at, f"use-{index}", ability="toxic-screen", at_point={"x": 31, "y": 42})))
+    insert_before(envelopes, "player-completed-plantBomb", [{"occurredAt": at, "events": events}])
+    write_feed(root, envelopes)
+    client = signed_in_client(root)
+    (use,) = ability_of(get_stats(client), "kite", "toxic-screen")["uses"]
+    assert use["screen_deploy"] is expected
+    timeline = client.get(f"/games/{GAME}/rounds/1").json()
+    (screen,) = [e for e in timeline["events"] if e.get("ability_id") == "toxic-screen"]
+    assert screen["screen_deploy"] is expected

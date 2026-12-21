@@ -1,5 +1,4 @@
 import type { components } from "../api/schema";
-import { timestampMicros } from "../api/timestamps";
 import { getAgentByName } from "./catalog";
 import snapshot from "./data/map-metadata.json";
 import { installedCatalog } from "./installedAssets";
@@ -140,31 +139,10 @@ export const isPlacedAway = (id: string) => placedFromAfar.has(key(id)) || place
  * stays is placed or lands somewhere the feed does not record, so a mark at the caster for the round would read as the
  * utility being there.
  *
- * The feed records sending the screen out and switching it on again alike, as a use of the ability, and a switch-on is
- * recorded wherever she is then. She has one screen a round, so her first recorded use in the round sends it out,
- * unless her inventory before that use already showed it spent: then the use that sent it out was not recorded. Only
- * that use, with its own recorded position and time, gives a mark; a later switch-on is never taken for it.
+ * Replay and Utility use the service's decision because only the original frame order tells us whether
+ * a zero charge at the cast time came from an earlier update or the cast itself.
  */
 export function screenDeploys(timeline: Timeline): ReadonlySet<Cast> {
-  const deploys = new Set<Cast>();
-  const handled = new Set<string>();
-  const uses = (timeline.events ?? []).filter((event): event is Cast => event.kind === "cast"
-    && isToxicScreen(event.ability_id)).sort((a, b) => timestampMicros(a.at) - timestampMicros(b.at));
-  for (const use of uses) {
-    if (handled.has(use.player_id)) continue;
-    handled.add(use.player_id);
-    if (use.cast_position && use.time_recorded && !spentBefore(timeline, use)) deploys.add(use);
-  }
-  return deploys;
-}
-
-/** The player's last recorded inventory before the use showed no Toxic Screen left. */
-function spentBefore(timeline: Timeline, cast: Cast) {
-  const time = timestampMicros(cast.at);
-  let charges: number | null | undefined;
-  for (const sample of timeline.players ?? []) {
-    if (sample.player_id !== cast.player_id || timestampMicros(sample.at) >= time) continue;
-    charges = sample.abilities?.find(ability => isToxicScreen(ability.id))?.charges;
-  }
-  return charges === 0;
+  return new Set((timeline.events ?? []).filter((event): event is Cast => event.kind === "cast"
+    && event.screen_deploy && isToxicScreen(event.ability_id) && event.time_recorded && Boolean(event.cast_position)));
 }

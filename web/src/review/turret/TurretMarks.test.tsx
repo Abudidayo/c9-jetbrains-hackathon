@@ -29,7 +29,7 @@ const at = "2030-01-01T12:00:00Z";
 const start = timestampMicros(at);
 const first: components["schemas"]["Cast"] = {
   at: "2030-01-01T12:00:05Z", kind: "cast", time_recorded: true, player_id: "juno", ability_id: "turret",
-  charges_left: 0, cast_position: { x: 1200, y: -4200 }, cast_direction: { x: 0, y: 1 },
+  screen_deploy: false, charges_left: 0, cast_position: { x: 1200, y: -4200 }, cast_direction: { x: 0, y: 1 },
   position_source: "supplement", missing: {},
 };
 const second = { ...first, at: "2030-01-01T12:00:40Z", cast_position: { x: 900, y: -3000 }, cast_direction: null };

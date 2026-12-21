@@ -234,6 +234,9 @@ class Cast(Observation):
     player_id: str
     ability_id: str
     charges_left: int | None
+    screen_deploy: bool = Field(
+        default=False, description="Whether this cast is the inferred deployment of a Toxic Screen."
+    )
     cast_position: Position | None
     cast_direction: Position | None = Field(default=None, description="No reliable horizontal cast direction.")
     position_source: Literal["supplement", "feed"] | None = Field(description="No caster position was recorded.")

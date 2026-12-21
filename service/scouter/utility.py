@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import get_args
 
-from .agents import name_key
 from .feed import RoundData
 from .models import (
     AbilityUse,
@@ -27,7 +26,6 @@ from .models import (
     Side,
     SideUsage,
     Spike,
-    Timeline,
     UsualTime,
     UtilityAbility,
     UtilityCount,
@@ -127,26 +125,6 @@ def actors(event) -> tuple[str | None, ...]:
 def sort_key(key: tuple) -> tuple:
     """Order keys by team, player, agent, then ability. A player with no recorded agent comes first."""
     return (key[0], key[1], key[2] or "", *key[3:])
-
-
-def screen_deployments(timeline: Timeline) -> dict[str, Cast]:
-    """Match Replay's screenDeploys before part or place filters can hide the first use of the round."""
-    seen = set()
-    deployments = {}
-    # The timeline orders casts and player reports by time. A later switch-on cannot replace an unlocated deployment.
-    for event in timeline.events or []:
-        if not isinstance(event, Cast) or event.player_id in seen or name_key(event.ability_id) != "toxicscreen":
-            continue
-        seen.add(event.player_id)
-        if not event.time_recorded or not event.cast_position:
-            continue
-        earlier = next(
-            (p for p in reversed(timeline.players or []) if p.player_id == event.player_id and p.at < event.at), None
-        )
-        if earlier and any(name_key(a.id) == "toxicscreen" and a.charges == 0 for a in earlier.abilities or []):
-            continue
-        deployments[event.player_id] = event
-    return deployments
 
 
 def collect_utility_evidence(
@@ -258,7 +236,6 @@ def collect_utility_evidence(
                     UtilityExcludedRound(game_id=game.id, round_number=number, reason="no_side", team_id=team_id)
                 )
 
-        deployments = screen_deployments(timeline)
         for event in timeline.events:
             if not isinstance(event, Cast):
                 continue
@@ -280,7 +257,7 @@ def collect_utility_evidence(
                 part=round_part(seconds, planted),
                 cast_position=event.cast_position,
                 cast_direction=event.cast_direction,
-                screen_deploy=deployments.get(event.player_id) is event,
+                screen_deploy=event.screen_deploy,
                 position_source=event.position_source,
                 place=place,
                 place_status=place_status,

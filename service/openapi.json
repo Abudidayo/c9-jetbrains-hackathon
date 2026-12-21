@@ -346,6 +346,12 @@
             "description": "No caster position was recorded.",
             "title": "Position Source"
           },
+          "screen_deploy": {
+            "default": false,
+            "description": "Whether this cast is the inferred deployment of a Toxic Screen.",
+            "title": "Screen Deploy",
+            "type": "boolean"
+          },
           "time_recorded": {
             "description": "Whether the feed recorded a readable time for this event.",
             "title": "Time Recorded",

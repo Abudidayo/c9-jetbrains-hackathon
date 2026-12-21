@@ -269,6 +269,9 @@ hosted team choice lives in tab memory.
   supplement supplies the interpolated position when available, otherwise the service uses the feed's caster position,
   or returns null when the feed has none or it can't be read. A cast whose own event ID isn't text matches no
   supplement. Only casts linked to round events are included. There is no landing field.
+  `screen_deploy` marks a Toxic Screen deployment inferred by the service, with the same rule as Utility below.
+  Earlier reports in the same instant count, even in the same feed envelope. The cast's own report and later
+  reports do not count as prior inventory. An undone cast does not take the first use.
   `cast_direction` is the horizontal x/y component of the supplement's interpolated aim vector at the cast. It
   requires a matching position and a usable view with quality `ok`. Otherwise it is null. It gives an estimated
   direction only, never a distance or a landing point. Player movement is not a substitute for aim.

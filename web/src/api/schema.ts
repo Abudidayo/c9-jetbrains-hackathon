@@ -669,6 +669,12 @@ export interface components {
              */
             position_source: ("supplement" | "feed") | null;
             /**
+             * Screen Deploy
+             * @description Whether this cast is the inferred deployment of a Toxic Screen.
+             * @default false
+             */
+            screen_deploy: boolean;
+            /**
              * Time Recorded
              * @description Whether the feed recorded a readable time for this event.
              */

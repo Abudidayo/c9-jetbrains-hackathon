@@ -105,7 +105,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
     casts.kept && { id: "kept", sample: keySamples.sentFrom, label: "Toxic Screen sent from here",
       title: "Where a Toxic Screen was sent out from, kept for the round whether or not it is still up." },
     hasTurretPosition && { id: "turret", sample: keySamples.turret, label: "Turret cast and facing", title: TURRET_NOTE },
-    casts.aimed && { id: "aimed", sample: keySamples.aim, label: "Estimated cast direction",
+    casts.aimed && { id: "aimed", sample: keySamples.aim, label: "Screen 60 m max, endpoint unknown",
       title: "Estimated Toxic Screen direction and maximum reach (60 m), clipped at the map edge. Actual endpoint unknown." },
   ]);
   return (
