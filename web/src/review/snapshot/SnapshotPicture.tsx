@@ -32,7 +32,7 @@ import type { StatsState } from "../stats/useStatsState";
 import type { TeamColours } from "../useCoachTeam";
 import { UtilityMap } from "../utility/UtilityMap";
 import { UtilityChoice as UtilityChoicePanel, UtilityPlaces } from "../utility/UtilityPanel";
-import { placeKey, placeOfUse, sideForPlace, utilitySide, type Side, type UtilityState, type UtilityStats } from "../utility/useUtilityState";
+import { placeKey, placeOfUse, savedPlaceProblem, utilitySide, type Side, type UtilityState, type UtilityStats } from "../utility/useUtilityState";
 import {
   filtersText, placeCountLabel, placeLabel, playerName as utilityPlayerName, plural, usedText, utilityNotes,
 } from "../utility/utilityText";
@@ -191,17 +191,16 @@ function useUtilityPicture(choice: UtilityChoice, game: PictureGame) {
   const gameId = detail.game.id;
   const coachTeam = detail.game.teams.find((team) => team.id === game.coachTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== game.coachTeamId);
-  const first = utilitySide(choice.side, detail.rounds, choice.team_id ?? opponentTeam?.id ?? coachTeam?.id);
-  const key = (side: Side) => `utility|${gameId}|${side}|${part ?? ""}`;
-  // Both reads share the cached request unless the old snapshot's place requires the other side.
-  const preferred = usePictureData(game.cache, key(first), (signal) => getGameUtility(gameId, { side: first, part }, signal));
-  const side = sideForPlace(first, choice, preferred.data);
-  const answer = usePictureData(game.cache, key(side), (signal) => getGameUtility(gameId, { side, part }, signal));
+  const firstTeamId = opponentTeam?.id ?? coachTeam?.id;
+  const side = utilitySide(choice.side, detail.rounds, choice.team_id ?? firstTeamId);
+  const key = `utility|${gameId}|${side}|${part ?? ""}`;
+  const answer = usePictureData(game.cache, key, (signal) => getGameUtility(gameId, { side, part }, signal));
   const state = answer.data ? readOnlyUtility(choice, side, answer.data) : null;
-  const shown = state && answer.data ? utilityView(answer.data, state, opponentTeam?.id ?? coachTeam?.id) : null;
+  const shown = state && answer.data ? utilityView(answer.data, state, firstTeamId) : null;
   // A player or ability no longer in the record is said, never swapped for another one.
-  const gone = shown && (shown.playerNotFound || shown.abilityNotFound || (choice.ability_id && !shown.ability))
-    ? GONE_ABILITY : shown && choice.place && !shown.keptPlace ? "This ability has no recorded uses at the saved place." : null;
+  const problem = answer.data && savedPlaceProblem(choice, answer.data, firstTeamId);
+  const gone = problem ?? (shown && (shown.playerNotFound || shown.abilityNotFound || (choice.ability_id && !shown.ability))
+    ? GONE_ABILITY : null);
   return { answer, state, shown, gone, coachTeam, opponentTeam };
 }
 

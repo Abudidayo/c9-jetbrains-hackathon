@@ -76,6 +76,22 @@ it("keeps a Turret where Killjoy stood from its use until her next one, also whe
   expect(screen.getByRole("img")).toHaveAttribute("data-facing", "aimed");
 });
 
+it("keeps a single visible Turret tag when a portrait covers the cast and aim is unknown", () => {
+  const view = mapProjection(map, "attacker");
+  const point = view.project(first.cast_position!);
+  const placements = turretPlacements({ ...timeline, events: [{ ...first, cast_direction: null }] }, "blue");
+  const { container } = render(<svg><TurretMarks placements={placements} mapName="Ascent" now={start + 6_000_000}
+    view={view} icons={[{ player: timeline.players![0], ...point }]} /></svg>);
+  expect(container.querySelectorAll(".cast-chip")).toHaveLength(1);
+  expect(container.querySelector(".turret-cone")).toBeNull();
+  const line = container.querySelector(".turret-leader");
+  expect(line).toHaveAttribute("x1", String(point.x));
+  expect(line).toHaveAttribute("y1", String(point.y));
+  const tag = container.querySelector("foreignObject")!;
+  expect(Math.hypot(Number(tag.getAttribute("x")) + 18 - point.x, Number(tag.getAttribute("y")) + 18 - point.y))
+    .toBeGreaterThan(36);
+});
+
 it("uses installed art and gives the wall estimate its dashed cone when aim is missing", () => {
   const size = 128;
   const alpha = new Uint8ClampedArray(size * size);
@@ -135,14 +151,20 @@ it("shows a single mark and missing notice without player positions, up to the e
   const game = { map: "Ascent", teams: [{ id: "blue", name: "Blue" }, { id: "red", name: "Red" }] } as
     components["schemas"]["Game"];
   const round = { number: 1, ended_at: "2030-01-01T12:00:30Z" } as components["schemas"]["Round"];
-  const data = { ...timeline, players: [], roster: timeline.players!.map(({ player_id, team_id, name, missing }) =>
+  const key = document.createElement("ul");
+  const kill = { at: first.at, kind: "kill" as const, time_recorded: true, killer_id: "juno", victim_id: "pike" };
+  const data = { ...timeline, events: [...timeline.events!, kill], players: [], roster: timeline.players!.map(({ player_id, team_id, name, missing }) =>
     ({ player_id, team_id, name, missing })) };
-  const replay = (seconds: number) => <ReplayMap game={game} round={round}
+  const replay = (seconds: number) => <ReplayMap game={game} round={round} keySlot={{ element: key }}
     frame={emptyFrame} frameAt={null} start={start} seconds={seconds} glide={false} blueTeamId="blue"
     request={{ data, loading: false, error: null }} />;
+  vi.mocked(abilityIconUrl).mockReturnValueOnce("/invented/turret.png");
   const { container, rerender } = render(replay(5));
+  expect(container.querySelector(".turret-mark .cast-chip img")).toHaveAttribute("src", "/invented/turret.png");
   expect(screen.getByText("No player positions for this round.")).toBeInTheDocument();
   expect(container.querySelectorAll(".cast-chip")).toHaveLength(1);
+  expect(key).toHaveTextContent("Turret cast and facing");
+  expect(key).not.toHaveTextContent("Death");
   expect(container.querySelector(".recent-casts .cast-pin")).toBeNull();
   rerender(replay(29.999));
   expect(screen.getByRole("img", { name: /Juno's Turret/ })).toBeInTheDocument();
