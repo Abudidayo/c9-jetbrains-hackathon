@@ -125,6 +125,18 @@ describe("estimateFacing", () => {
     expect(estimateFacing({ x: 5000, y: 5000 }, map, floor)).toBeNull();
   });
 
+  it.each([
+    { depth: 24, inner: 9, outer: 13 },
+    { depth: 23.5, inner: 10, outer: 15 },
+  ])("checks both passages beyond the 25 m ray limit at depth $depth", ({ depth, inner, outer }) => {
+    const floor = picture((column, row) => {
+      const across = Math.abs((column + .5) / 5 - 50);
+      const ahead = (row + .5) / 5 - 50;
+      return ahead >= 0 && across < 15 && (ahead < depth || (across >= inner && across < outer && ahead < depth + 10));
+    }, 500);
+    expect(estimateFacing({ x: 5000, y: 5000 }, map, floor)).toBeNull();
+  });
+
   it("does not point between two equally open passages at the far corners of a room", () => {
     const floor = picture((column, row) => {
       const across = Math.abs((column + .5) / 5 - 50);

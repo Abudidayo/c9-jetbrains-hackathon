@@ -164,3 +164,38 @@ def test_reversed_damage_restores_the_target_once(report, delta, refund):
     at = at.replace(second=20)
     data.observe_event({"type": "player-!damaged-player", **action}, at, [], team(refund), {}, recorded_at=at)
     assert health_over_time(data) == [("00", 100, None)]
+
+
+@pytest.mark.parametrize(
+    "refund, reading, after_first_undo, after_both",
+    [
+        (30, None, 80, 100),  # The entire refund is accounted for by removing the second hit.
+        (25, None, 75, 95),  # An extra loss in the same frame survives both reversals.
+        (None, None, 80, 100),
+        (30, 80, 80, 80),  # A fresh reading is authoritative even when it matches the calculated value.
+        ("unknown", None, None, None),
+    ],
+)
+def test_undoing_two_hits_keeps_only_the_remaining_change(refund, reading, after_first_undo, after_both):
+    data = RoundData(1, started_at=START)
+    observe(data, START, post={"currentHealth": 100}, full=True)
+
+    def team(value):
+        return [{"id": "north", "players": [{"id": "wren", "currentHealth": value}]}] if value is not None else []
+
+    def hit(second, change, *, undo=False, report=None):
+        at = datetime.fromisoformat(START).replace(second=second)
+        event = {
+            "type": "player-!damaged-player" if undo else "player-damaged-player",
+            "actor": {"type": "player", "id": "kite"},
+            "target": {"type": "player", "id": "wren"},
+        }
+        data.observe_event(event, at, team(report), team(change), {}, recorded_at=at)
+
+    hit(5, -20)
+    hit(10, -30)
+    hit(15, refund, undo=True, report=reading)
+    assert data.timeline("invented-test").players[-1].health == after_first_undo
+    hit(20, None, undo=True)
+    assert data.timeline("invented-test").players[-1].health == after_both
+    assert data.states["wren"].get("health") == after_both
