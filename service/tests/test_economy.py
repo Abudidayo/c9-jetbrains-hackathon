@@ -157,7 +157,7 @@ def test_an_unidentified_item_could_hide_a_gun_but_is_not_displayed_as_one(item,
 
 
 def test_known_gear_and_items_not_held_do_not_hide_a_gun():
-    items = [{"name": "Regen Shield"}, {"id": "weapon_1234", "quantity": 0}, {"id": "ghost"}]
+    items = [{"name": "Regen Shield"}, {"id": "weapon_1234", "quantity": 0}, {"quantity": 0}, {"id": "ghost"}]
     (loadout,) = player_loadouts([{"id": "blue", "players": [{"id": "wren", "inventory": {"items": items}}]}])["blue"]
     assert loadout.guns == ["Ghost"]
     assert "guns" not in loadout.missing
@@ -165,11 +165,11 @@ def test_known_gear_and_items_not_held_do_not_hide_a_gun():
 
 @pytest.mark.parametrize("unreadable", [{"quantity": 1}, {"id": 7}, {"id": " "}, "operator", None])
 @pytest.mark.parametrize("readable", [[], [{"id": "ghost"}]])
-def test_an_inventory_with_an_item_that_cannot_be_read_is_not_recorded(unreadable, readable):
+def test_an_unreadable_item_leaves_the_inventory_incomplete(unreadable, readable):
     quill = {"id": "quill", "inventory": {"items": [*readable, unreadable]}}
     (loadout,) = player_loadouts([{"id": "blue", "players": [quill]}])["blue"]
     assert loadout.guns is None
-    assert loadout.missing["guns"] == "The player's inventory was not recorded."
+    assert "could not be identified" in loadout.model_dump()["missing"]["guns"]
     # The counts still know the gun that can be read. The API doesn't give it.
     assert loadout.known_guns == (["Ghost"] if readable else [])
     assert "known_guns" not in loadout.model_dump()

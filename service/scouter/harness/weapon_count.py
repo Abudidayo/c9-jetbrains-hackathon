@@ -82,8 +82,8 @@ def had_rounds(replays, selected, roster, excluded, check_time):
             for pid in sorted(absent):
                 record.gaps.append((pid, None, "a player's loadout was not recorded at the end of the buy phase"))
             for player in players:
-                if player.guns is None:
-                    record.gaps.append((player.player_id, None, "a player's gun inventory was not recorded"))
+                if reason := player.gun_gap:
+                    record.gaps.append((player.player_id, None, reason))
                 record.hits.extend((player.player_id, gun, None) for gun in player.known_guns)
     return records
 

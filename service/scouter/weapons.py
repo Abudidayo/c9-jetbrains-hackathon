@@ -41,4 +41,7 @@ KNOWN = {name_key(name) for name in MAIN_GUNS + SIDEARMS + GEAR}
 
 def has_unidentified_item(items: list) -> bool:
     """An unrecognised item might be a gun or other gear. Its label alone cannot establish which."""
-    return any(not item_keys(item) & KNOWN for item in held_items(items))
+    # Malformed entries are unknown too. A zero-quantity item is not held, even when unnamed.
+    return any(not isinstance(item, dict) for item in items) or any(
+        not item_keys(item) & KNOWN for item in held_items(items)
+    )
