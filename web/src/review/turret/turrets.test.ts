@@ -60,8 +60,7 @@ describe("turretPlacements", () => {
 // An invented map whose game y runs left to right over the picture and game x top to bottom, 10 000 units a side.
 const map: MapInfo = { id: "invented", name: "Invented", xMultiplier: 1e-4, yMultiplier: 1e-4, xScalarToAdd: 0,
   yScalarToAdd: 0, callouts: [] };
-function picture(isFloor: (column: number, row: number) => boolean): Floor {
-  const size = 128;
+function picture(isFloor: (column: number, row: number) => boolean, size = 128): Floor {
   const alpha = new Uint8ClampedArray(size * size);
   for (let row = 0; row < size; row++) for (let column = 0; column < size; column++)
     alpha[row * size + column] = isFloor(column, row) ? 255 : 0;
@@ -79,6 +78,26 @@ describe("estimateFacing", () => {
   it("faces out of a corner, between its two walls", () => {
     const facing = estimateFacing({ x: 1500, y: 1500 }, map, picture((column, row) => column >= 11 && row >= 11));
     expect(Math.atan2(facing!.y, facing!.x) * 180 / Math.PI).toBeCloseTo(45, 0);
+  });
+
+  it("favours the room at a T-junction over longer but narrow sightlines on either side", () => {
+    // The floor spans 100 metres. At the junction a 2 m corridor opens into a 30 m wide room, 20 m deep.
+    const floor = picture((column, row) => {
+      const across = (column + .5) / 5 - 50;
+      const ahead = (row + .5) / 5 - 50;
+      return Math.abs(ahead) < 1 || (ahead >= 0 && ahead < 20 && Math.abs(across) < 15);
+    }, 500);
+    const facing = estimateFacing({ x: 5000, y: 5000 }, map, floor);
+    expect(facing?.x).toBeGreaterThan(.99);
+  });
+
+  it("does not point between two equally open passages at the far corners of a room", () => {
+    const floor = picture((column, row) => {
+      const across = Math.abs((column + .5) / 5 - 50);
+      const ahead = (row + .5) / 5 - 50;
+      return ahead >= 0 && across < 8 && (ahead < 7 || (across >= 5 && ahead < 12));
+    }, 500);
+    expect(estimateFacing({ x: 5000, y: 5000 }, map, floor)).toBeNull();
   });
 
   it("does not aim at the far wall of a corridor with equally open ends", () => {

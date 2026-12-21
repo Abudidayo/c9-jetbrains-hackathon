@@ -90,7 +90,8 @@ export function estimateFacing(point: GamePoint, map: MapInfo, floor: Floor): Ga
       && onFloor({ x: origin.x + dx * (length + step), y: origin.y + dy * (length + step) }, floor, 0)) length += step;
     return length;
   }
-  let longest = 0;
+  const ends: GamePoint[] = [];
+  let squaredLengths = 0;
   let pullX = 0;
   let pullY = 0;
   let total = 0;
@@ -99,16 +100,30 @@ export function estimateFacing(point: GamePoint, map: MapInfo, floor: Floor): Ga
     const dx = Math.cos(angle);
     const dy = Math.sin(angle);
     const length = clearDistance(dx, dy);
-    longest = Math.max(longest, length);
+    ends.push({ x: dx * length, y: dy * length });
+    squaredLengths += length * length;
     pullX += dx * length;
     pullY += dy * length;
     total += length;
   }
   const pull = Math.hypot(pullX, pullY);
   if (total === 0 || pull < CLEAR_PULL * total) return null;
-  // Equally open ends of a corridor can cancel out and leave a pull straight across it. Only keep a direction
-  // that is itself as open as the longest ray, allowing one floor pixel for sampling.
-  if (clearDistance(pullX / pull, pullY / pull) + step < longest) return null;
+  // Opposite corridor ends can cancel and leave a pull into the side wall. Compare the space straight
+  // ahead with the average visible floor per angular slice (area grows with squared distance), so one
+  // long ray cannot veto a much wider opening.
+  const aheadDistance = clearDistance(pullX / pull, pullY / pull);
+  if (aheadDistance === 0 || (aheadDistance + step) ** 2 < squaredLengths / RAYS) return null;
+  // When passages on both sides continue past the wall straight ahead, their average points
+  // between them. Compare forward progress, so long sideways rays in a T-junction don't count.
+  let left = false;
+  let right = false;
+  for (const end of ends) {
+    const forward = (end.x * pullX + end.y * pullY) / pull;
+    if (forward <= aheadDistance + step) continue;
+    if (end.x * pullY < end.y * pullX) left = true;
+    else right = true;
+  }
+  if (left && right) return null;
   const from = normalizedToGame(map, { nx, ny });
   const ahead = normalizedToGame(map, { nx: nx + pullX / pull / MAP_SIZE,
     ny: ny + pullY / pull / MAP_SIZE });

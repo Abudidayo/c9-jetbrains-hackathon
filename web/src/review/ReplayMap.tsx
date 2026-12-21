@@ -96,7 +96,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
       title: "Your team" },
     { id: "opponent", sample: keySamples.team("opponent"), label: teamName(game.teams.find(team => team.id !== blueTeamId)),
       title: "The other team" },
-    casts.died && { id: "death", sample: keySamples.death, label: "Death" },
+    showPlayers && casts.died && { id: "death", sample: keySamples.death, label: "Death" },
     casts.any && { id: "cast", sample: keySamples.tag(false), label: "Cast from here, not landing",
       title: "A tag marks where the player cast the ability, not where it landed." },
     casts.afar && { id: "afar", sample: keySamples.tag(true), label: "Placed from afar, spot unknown",
@@ -117,7 +117,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
         keyEntries={showPlayers || hasTurretPosition || casts.any ? keyEntries : undefined}
         missing={turretsMissing}
         belowPlayers={(view, icons) => <>
-          {turrets.length > 0 && <TurretMarks placements={turrets} mapName={game.map} now={now} view={view} />}
+          {turrets.length > 0 && <TurretMarks placements={turrets} mapName={game.map} now={now} view={view} icons={icons} />}
           {showPlayers && data && frameAt && blueTeamId &&
             <KillLines timeline={data} frameAt={frameAt} start={start} seconds={seconds} coachTeamId={blueTeamId}
               view={view} icons={icons} />}
