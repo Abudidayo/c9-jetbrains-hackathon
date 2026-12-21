@@ -33,7 +33,7 @@ from .places import places_for_map, plant_site
 from .replay import MISSING, Edit, PlayerUpdate, edits_for_player, position, without
 from .round_clock import round_clock
 from .score import running_score
-from .weapons import GUNS_BY_KEY, SIDEARMS, carried_gun, carried_guns
+from .weapons import GUNS_BY_KEY, SIDEARMS, carried_gun, carried_guns, has_unidentified_item, held_items
 
 
 def records(path: Path):
@@ -496,6 +496,12 @@ def held_abilities(abilities) -> list[Ability] | None:
     return held
 
 
+# Why a player's gun at barrier drop is unknown when the match data does list their inventory.
+NOTHING_LISTED = "The match data listed nothing this player carried at barrier drop, so their gun is unknown."
+GUNS_UNLISTED = "The match data listed this player's gear at barrier drop without a gun, so their gun is unknown."
+ITEM_UNKNOWN = "An item at barrier drop could not be identified, so the gun list may be incomplete."
+
+
 def names_every_item(items: list) -> bool:
     """Whether each entry of an inventory names its item. One that doesn't could be a gun."""
     return all(
@@ -522,6 +528,8 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
         agent = character.get("name") or character.get("id")
         abilities = player.get("abilities")
         items = listed_items(player)
+        known_guns = carried_guns(items or [])
+        readable = items is not None and names_every_item(items)
         recorded_agent = agent if isinstance(agent, str) else None
         ultimates = [
             item
@@ -529,14 +537,11 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
             if isinstance(item, dict) and text_id(item) and is_ultimate(recorded_agent, item["id"])
         ]
         ready = ultimates[0].get("ready") if len(ultimates) == 1 else None
-        known_guns = carried_guns(items or [])
         loadout = PlayerLoadout(
             player_id=player_id,
             name=player["name"] if isinstance(player.get("name"), str) else None,
             agent=agent_name(agent) if isinstance(agent, str) else None,
-            # An inventory with no recognised gun holds none. As for abilities, one with an entry that can't be read
-            # can't say what the player holds, so it counts as not recorded.
-            guns=known_guns if items is not None and names_every_item(items) else None,
+            guns=known_guns if readable and known_guns else None,
             known_guns=known_guns,
             armor=charge_count(player.get("currentArmor")),
             credits=charge_count(player.get("money")),
@@ -547,6 +552,10 @@ def player_loadouts(teams) -> dict[str, list[PlayerLoadout]]:
             # Read across the whole game's rounds, in `economy.ultimate_points_needed`.
             ultimate_points_needed=None,
         )
+        if readable and has_unidentified_item(items):
+            loadout = loadout.with_guns_unknown(ITEM_UNKNOWN)
+        elif readable and not known_guns:
+            loadout = loadout.with_guns_unknown(GUNS_UNLISTED if held_items(items) else NOTHING_LISTED)
         result.setdefault(team_id, []).append(loadout)
     return result
 

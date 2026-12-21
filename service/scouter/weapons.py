@@ -9,6 +9,7 @@ MAIN_GUNS = (
     *("Spectre", "Stinger", "Vandal", "Warden"),
 )
 SIDEARMS = ("Bandit", "Classic", "Frenzy", "Ghost", "Sheriff", "Shorty")
+GEAR = ("Melee", "Knife", "Spike", "Light Shield", "Heavy Shield", "Regen Shield")
 
 
 GUNS_BY_KEY = {name_key(gun): gun for gun in MAIN_GUNS + SIDEARMS}
@@ -19,16 +20,25 @@ def carried_gun(items: list) -> str | None:
     return next(iter(carried_guns(items)), None)
 
 
-def carried_guns(items: list) -> list[str]:
-    """All recognised guns, with the main gun first.
+def held_items(items: list) -> list[dict]:
+    """The items a list says the player holds. The match data can give a quantity with each item. At 0, the player has
+    none of it."""
+    return [item for item in items if isinstance(item, dict) and item.get("quantity") != 0]
 
-    The match data can give a quantity with each item. At 0, the player has none of it.
-    """
-    names = {
-        name_key(text)
-        for item in items
-        if isinstance(item, dict) and item.get("quantity") != 0
-        for text in (item.get("name"), item.get("id"))
-        if isinstance(text, str)
-    }
+
+def item_keys(item: dict) -> set[str]:
+    return {name_key(text) for text in (item.get("name"), item.get("id")) if isinstance(text, str)}
+
+
+def carried_guns(items: list) -> list[str]:
+    """All recognised guns, with the main gun first."""
+    names = {key for item in held_items(items) for key in item_keys(item)}
     return [gun for gun in MAIN_GUNS + SIDEARMS if name_key(gun) in names]
+
+
+KNOWN = {name_key(name) for name in MAIN_GUNS + SIDEARMS + GEAR}
+
+
+def has_unidentified_item(items: list) -> bool:
+    """An unrecognised item might be a gun or other gear. Its label alone cannot establish which."""
+    return any(not item_keys(item) & KNOWN for item in held_items(items))

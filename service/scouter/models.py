@@ -132,8 +132,7 @@ class PlayerLoadout(Observation):
     player_id: str
     name: str | None
     agent: str | None
-    # The description is the reason given when a field is null. An empty list is recorded: no recognised gun, or no
-    # ability, which the app shows as none.
+    # A gun list is either complete and non-empty or unknown. An empty ability list is a recorded absence.
     guns: list[str] | None = Field(description="The player's inventory was not recorded.")
     # For the counts only: the guns the inventory names, also when `guns` is null because another entry can't be read.
     known_guns: list[str] = Field([], exclude=True)
@@ -146,8 +145,32 @@ class PlayerLoadout(Observation):
     # The feed has no field for the points an ultimate needs. They are the points the player held whenever the feed
     # said the ultimate was ready, at barrier drop in the same game (D-057), so `economy` fills them in for the game.
     ultimate_points_needed: int | None = Field(
-        description="The points this ultimate needs were not seen: it was never ready at barrier drop in this game.",
+        description="No ready ultimate with a recorded point total was seen at barrier drop in this game.",
     )
+    _guns_unknown: str | None = PrivateAttr(default=None)
+    _ultimate_conflict: bool = PrivateAttr(default=False)
+
+    def with_ultimate_requirement(self, needed: dict[tuple[str, str | None], int | None]):
+        key = (self.player_id, self.agent)
+        loadout = self.model_copy(update={"ultimate_points_needed": needed.get(key)})
+        loadout._ultimate_conflict = key in needed and needed[key] is None
+        return loadout
+
+    @computed_field
+    @property
+    def missing(self) -> dict[str, str]:
+        missing = super().missing
+        if self._ultimate_conflict:
+            missing["ultimate_points_needed"] = "The ultimate point readings at barrier drop disagree in this game."
+        if self.guns is None and self._guns_unknown is not None:
+            missing["guns"] = self._guns_unknown
+        return missing
+
+    def with_guns_unknown(self, reason: str):
+        """The loadout with no gun and the reason its inventory, though recorded, doesn't say which gun."""
+        loadout = self.model_copy(update={"guns": None})
+        loadout._guns_unknown = reason
+        return loadout
 
 
 class TeamBuy(RoundTeam):

@@ -1688,7 +1688,7 @@ export interface components {
             ultimate_points: number | null;
             /**
              * Ultimate Points Needed
-             * @description The points this ultimate needs were not seen: it was never ready at barrier drop in this game.
+             * @description No ready ultimate with a recorded point total was seen at barrier drop in this game.
              */
             ultimate_points_needed: number | null;
             /**

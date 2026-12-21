@@ -37,7 +37,7 @@ def buy_kind(round_number: int, loadout_value: int | None) -> BuyKind | None:
     return "eco"
 
 
-def ultimate_points_needed(rounds: dict[int, RoundData]) -> dict[tuple[str, str | None], int]:
+def ultimate_points_needed(rounds: dict[int, RoundData]) -> dict[tuple[str, str | None], int | None]:
     """The points each player's ultimate needs, by player and agent, read from the same game (D-057).
 
     The feed records a player's ultimate points and whether the ultimate is ready, but not the points it needs. Those
@@ -53,15 +53,20 @@ def ultimate_points_needed(rounds: dict[int, RoundData]) -> dict[tuple[str, str 
                     continue
                 readings = ready if player.ultimate_ready else building
                 readings.setdefault((player.player_id, player.agent), set()).add(player.ultimate_points)
-    return {
-        key: points
-        for key, held in ready.items()
-        if len(held) == 1 and all(lower < (points := next(iter(held))) for lower in building.get(key, ()))
-    }
+    # A present key with no value distinguishes conflicting reports from no ready reading.
+    needed: dict[tuple[str, str | None], int | None] = {}
+    for key, held in ready.items():
+        points = next(iter(held))
+        consistent = len(held) == 1 and all(lower < points for lower in building.get(key, ()))
+        needed[key] = points if consistent else None
+    return needed
 
 
 def _players(
-    rounds: dict[int, RoundData] | None, round_number: int, team_id: str, needed: dict[tuple[str, str | None], int]
+    rounds: dict[int, RoundData] | None,
+    round_number: int,
+    team_id: str,
+    needed: dict[tuple[str, str | None], int | None],
 ) -> list[PlayerLoadout] | None:
     """Each player's loadout in a round. Without the round records it is unknown (None), never an empty list."""
     if rounds is None:
@@ -69,10 +74,7 @@ def _players(
     players = rounds[round_number].economy.get(team_id, {}).get("players")
     if players is None:
         return None
-    return [
-        player.model_copy(update={"ultimate_points_needed": needed.get((player.player_id, player.agent))})
-        for player in players
-    ]
+    return [player.with_ultimate_requirement(needed) for player in players]
 
 
 def economy(

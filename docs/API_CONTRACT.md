@@ -92,8 +92,10 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   `agent`, `guns` (recognised main gun and sidearm), `armor` (points), `abilities` (ID and charges), `loadout_value`
   and `credits` remaining. This includes saved and gifted items. It does not say who paid for them.
   Ambiguous player IDs are omitted. Missing loadouts and missing fields are null with a reason in `missing`. An empty
-  `guns` or `abilities` list was recorded empty: an inventory with no recognised gun, or no abilities. The app shows it
-  as none, never as not recorded. An inventory with an entry that names no item counts as not recorded.
+  `abilities` list was recorded empty, and the app shows it as none. A complete `guns` list contains at least one
+  recognised gun. If no gun is listed or a held item cannot be identified, `guns` is null and `missing.guns` explains
+  why. Weapon counts still include recognised guns and flag incomplete coverage. Item IDs are never gun names.
+  Zero armor points means none. Missing armor points mean unknown.
 - Each player also has `ultimate_points` (held at barrier drop) and `ultimate_ready` (the feed's own flag on the
   agent's ultimate). The feed has no field for the points an ultimate needs, so `ultimate_points_needed` is read from
   the same game: the points the player held whenever their ultimate was ready at barrier drop, on the same agent. It is

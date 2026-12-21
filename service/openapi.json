@@ -3191,7 +3191,7 @@
                 "type": "null"
               }
             ],
-            "description": "The points this ultimate needs were not seen: it was never ready at barrier drop in this game.",
+            "description": "No ready ultimate with a recorded point total was seen at barrier drop in this game.",
             "title": "Ultimate Points Needed"
           },
           "ultimate_ready": {

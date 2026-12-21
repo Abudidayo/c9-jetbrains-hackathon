@@ -7,7 +7,7 @@ from auth_helpers import signed_in_client
 
 from scouter.catalog import SAMPLE
 from scouter.economy import buy_kind, economy, ultimate_points_needed
-from scouter.feed import RoundData, player_loadouts
+from scouter.feed import GUNS_UNLISTED, NOTHING_LISTED, RoundData, player_loadouts
 from scouter.models import GameDetail
 
 ECONOMY = "/games/practice.1.ascent/stats/economy"
@@ -113,15 +113,63 @@ def test_loadouts_keep_the_main_gun_and_sidearm_and_distinguish_zero_from_missin
 
 
 def test_loadouts_tell_an_empty_record_from_a_missing_one():
-    # Invented: Wren's inventory and abilities were recorded and hold nothing; Moth has neither recorded.
-    wren = {"id": "wren", "inventory": {"items": [{"id": "spike"}]}, "abilities": []}
+    # Invented: Wren's abilities were recorded and hold nothing; Moth has neither inventory nor abilities recorded.
+    wren = {"id": "wren", "inventory": {"items": [{"id": "classic"}]}, "abilities": []}
     blue = {"id": "blue", "players": [wren, {"id": "moth"}]}
     recorded, missing = player_loadouts([blue])["blue"]
-    assert (recorded.guns, recorded.abilities) == ([], [])
+    assert (recorded.guns, recorded.abilities) == (["Classic"], [])
     assert "guns" not in recorded.missing and "abilities" not in recorded.missing
     assert missing.guns is missing.abilities is None
     assert missing.missing["guns"] == "The player's inventory was not recorded."
     assert missing.missing["abilities"] == "The player's ability inventory was not recorded."
+
+
+@pytest.mark.parametrize(
+    "items,reason",
+    [
+        ([], NOTHING_LISTED),
+        ([{"id": "classic", "name": "Classic", "quantity": 0}], NOTHING_LISTED),
+        ([{"id": "heavyshield", "name": "heavyShield"}], GUNS_UNLISTED),
+        ([{"id": "lightshield", "name": "lightShield"}, {"id": "spike", "name": "Spike"}], GUNS_UNLISTED),
+        ([{"id": "melee", "name": "Melee"}], GUNS_UNLISTED),
+        ([{"name": "Regen Shield"}], GUNS_UNLISTED),
+    ],
+)
+def test_an_inventory_without_a_gun_leaves_the_gun_unknown_never_none(items, reason):
+    wren = {
+        "id": "wren",
+        "name": "Wren",
+        "character": {"name": "Sage"},
+        "inventory": {"items": items},
+        "currentArmor": 0,
+        "money": 800,
+        "loadoutValue": 0,
+        "abilities": [],
+    }
+    (loadout,) = player_loadouts([{"id": "blue", "players": [wren]}])["blue"]
+    assert loadout.guns is None
+    assert loadout.missing["guns"] == reason
+    # The armor is its own field in the report, so a recorded 0 stays a recorded 0.
+    assert loadout.armor == 0
+    assert loadout.model_dump()["missing"]["guns"] == reason
+
+
+@pytest.mark.parametrize("item", [{"id": "weapon_1234"}, {"name": "Invented Blaster"}, {"name": "Constructor"}])
+@pytest.mark.parametrize("known", [[], [{"id": "ghost"}]])
+def test_an_unidentified_item_could_hide_a_gun_but_is_not_displayed_as_one(item, known):
+    player = {"id": "wren", "inventory": {"items": [item, *known]}}
+    (loadout,) = player_loadouts([{"id": "blue", "players": [player]}])["blue"]
+    assert loadout.guns is None
+    assert "could not be identified" in loadout.missing["guns"]
+    assert loadout.known_guns == (["Ghost"] if known else [])
+    assert next(iter(item.values())) not in loadout.model_dump_json()
+
+
+def test_known_gear_and_items_not_held_do_not_hide_a_gun():
+    items = [{"name": "Regen Shield"}, {"id": "weapon_1234", "quantity": 0}, {"id": "ghost"}]
+    (loadout,) = player_loadouts([{"id": "blue", "players": [{"id": "wren", "inventory": {"items": items}}]}])["blue"]
+    assert loadout.guns == ["Ghost"]
+    assert "guns" not in loadout.missing
 
 
 @pytest.mark.parametrize("unreadable", [{"quantity": 1}, {"id": 7}, {"id": " "}, "operator", None])
@@ -301,7 +349,16 @@ def test_the_points_an_ultimate_needs_are_read_from_the_same_game_and_never_gues
         # Unknown readings are left out, not counted as 0.
         ("jay", "Raze", None, True),
     )
-    assert ultimate_points_needed(rounds) == {("kite", "Jett"): 8}
+    needed = ultimate_points_needed(rounds)
+    assert needed == {("kite", "Jett"): 8, ("wren", "Sage"): None, ("moth", "Sova"): None}
+    wren = rounds[5].economy["blue"]["players"][0].with_ultimate_requirement(needed)
+    assert wren.ultimate_points_needed is None
+    assert "disagree" in wren.missing["ultimate_points_needed"]
+
+
+def test_a_ready_reading_alone_is_enough_without_an_earlier_building_round():
+    rounds = _rounds_with(("kite", "Jett", 8, True), ("wren", "Sage", 7, True))
+    assert ultimate_points_needed(rounds) == {("kite", "Jett"): 8, ("wren", "Sage"): 7}
 
 
 def test_the_economy_gives_each_player_the_points_their_ultimate_needs(tmp_path):
@@ -314,4 +371,4 @@ def test_the_economy_gives_each_player_the_points_their_ultimate_needs(tmp_path)
     unseen = [player for player in players if player["ultimate_points_needed"] is None]
     # An ultimate never ready at barrier drop in the game keeps its points needed unknown, with the reason.
     assert unseen and all(player["ultimate_ready"] is False for player in unseen)
-    assert unseen[0]["missing"]["ultimate_points_needed"].startswith("The points this ultimate needs were not seen")
+    assert unseen[0]["missing"]["ultimate_points_needed"].startswith("No ready ultimate with a recorded point total")

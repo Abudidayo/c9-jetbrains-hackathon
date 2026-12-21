@@ -348,6 +348,8 @@ p.economy-counted { margin-top: 10px; }
 .economy-armor { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .economy-shield { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--color-ink); stroke-width: 1.6; stroke-linejoin: round; opacity: .85; }
 .economy-armor[data-none] { font-size: 12px; }
+.economy-loadouts:has(.economy-armor[data-unknown]) .economy-col-armor { width: 58px; }
+.economy-armor[data-unknown] { flex-direction: column; gap: 0; font-size: 11px; line-height: 1.1; }
 .economy-armor[data-none] .economy-shield { opacity: .35; }
 .economy-unknown { color: var(--color-muted); font-size: 12px; }
 .economy-player { display: flex; align-items: center; gap: 8px; min-width: 0; }
