@@ -798,6 +798,36 @@ describe("a snapshot's title", () => {
     expect(input).not.toBeInTheDocument();
   });
 
+  it("keeps a second snapshot's Open button in place until release", async () => {
+    const first = everyKind[2];
+    if (first.kind !== "snapshot") throw new Error("Expected a snapshot");
+    const { user, page } = await openEvaluation({ saved: savedEvaluation([
+      { ...first, title: "A long title ".repeat(18) }, { ...first, id: "second", title: "Second" },
+    ]) });
+    await user.click(await within(page).findByRole("button", { name: /^Edit title of A long/ }));
+    const input = within(page).getByRole("textbox", { name: /^Title of A long/ });
+    await user.clear(input);
+    const open = within(page).getByRole("button", { name: "Open in review: Second" });
+    await user.pointer({ target: open, keys: "[MouseLeft>]" });
+    expect(input).toHaveFocus();
+    await user.pointer({ target: open, keys: "[/MouseLeft]" });
+    await waitFor(() => expect(page).not.toBeInTheDocument());
+  });
+
+  it("lets Escape cancel an edit to an oversized legacy title without a picture", async () => {
+    const title = "A".repeat(20_001);
+    const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{
+      id: "legacy", kind: "snapshot", title, note: "", note_by_little_homie: false, view: null,
+    }]) });
+    await user.click(await within(page).findByRole("button", { name: /^Edit title of A/ }));
+    const input = within(page).getByRole("textbox", { name: /^Title of A/ });
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(input, { target: { value: "Shorter" } });
+    await user.keyboard("{Escape}");
+    expect(within(page).getByRole("button", { name: /^Edit title of A/ })).toHaveTextContent(title);
+    expect(service.saves).toHaveLength(0);
+  });
+
   it("edits a legacy title inline, preserves spacing on Tab and cancels on Escape", async () => {
     const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{
       id: "older", kind: "snapshot", title: "Two  spaces", note: "", note_by_little_homie: false, view: null,

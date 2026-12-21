@@ -212,7 +212,6 @@
 .evaluation-text.is-heading { font: 600 23px/1.2 var(--font-display); letter-spacing: .03em; }
 .evaluation-text.is-text, .evaluation-text.is-little_homie { color: #d5d9dc; font: 400 15px/1.55 var(--font-sans); }
 .evaluation-text.is-snapshot { color: #d5d9dc; font: 400 14.5px/1.5 var(--font-sans); }
-.evaluation-text.is-snapshot-title { margin-bottom: 6px; font: 600 18px/1.2 var(--font-display); letter-spacing: .03em; }
 .evaluation-text[aria-invalid="true"], .evaluation-text[aria-invalid="true"]:hover { border-color: #ff8a93; }
 
 /* Text the service could not save, and how far over the limit it is. */
