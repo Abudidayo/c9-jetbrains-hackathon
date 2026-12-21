@@ -269,7 +269,7 @@ class _Question:
                 notes.append(f"{subject} {action} in the rounds counted. Ask about a gun by name to see its rounds.")
         return list(dict.fromkeys(notes))
 
-    def open(self, they: str, we: str, game_set: str, places: list[str]) -> list[str]:
+    def open(self, they: str, we: str, game_set: str) -> list[str]:
         """Take the steps every question needs, so the model starts from named rounds and only has to count."""
         question = self.context["question"]
         filters = [
@@ -295,15 +295,16 @@ class _Question:
             f"{self.show(self.prepare('find_rounds', {'game_set': game_set, **item}))} {who} these."
             for who, item in filters
         ]
-        return [self.show(coverage), "Round sets ready to use:\n" + "\n".join(lines), *self._highlights(places)]
+        return [self.show(coverage), "Round sets ready to use:\n" + "\n".join(lines)]
 
-    def _highlights(self, places: list[str]) -> list[str]:
+    def highlights(self, places: list[str], *, attack_first: bool) -> list[str]:
         """Count what the other team does in the highlighted places, which is what most questions about a place need.
-        Their defense comes first, then their attack for a place they don't defend from."""
+        Their side in the selected round comes first, with defense as the default."""
         counts = []
+        priority = ("R2", "R1") if attack_first else ("R1", "R2")
         for place in places[:MAX_HIGHLIGHTS]:
             for tool, split in (("position_heat", {}), ("ability_use", {"split_by": "facing"})):
-                for rounds in ("R1", "R2"):
+                for rounds in priority:
                     try:
                         args = {"round_set": rounds, "area": place, "part": "before_plant", **split}
                         result = self.prepare(tool, args)
@@ -456,9 +457,12 @@ def answer_question(
     drafts = 0
     limit_announced = False
     try:
-        messages = first_messages(
-            asked, game, teams, coach_team_id, question.open(other_id, coach_team_id, games.name, highlighted)
+        opening = question.open(other_id, coach_team_id, games.name)
+        review = runner.review_context(asked.view, highlighted, game, other_id) if asked.view is not None else None
+        opening.extend(
+            question.highlights(highlighted, attack_first=review is not None and review.opponent_side == "attacker")
         )
+        messages = first_messages(asked, game, teams, coach_team_id, opening, review)
         for _ in range(MAX_TURNS):
             remaining = runner.remaining_seconds
             if not remaining:
