@@ -7,6 +7,10 @@ from pydantic import BaseModel, Field
 from ..store import SnapshotView
 from .game_state import ReviewContext
 from .results import GameRow
+from .scope import asks_about_the_open_round
+
+# The ready round sets for the sides played in the open round: theirs, then ours, by the other team's side in it.
+OPEN_ROUND_SETS = {"attacker": ("R2", "R4"), "defender": ("R1", "R5")}
 
 RULES = """You help a Valorant coach review one game. Answer their question with counts from that game.
 
@@ -72,14 +76,17 @@ def first_messages(
         "we": side(True),
         "they": side(False),
     }
-    rules = RULES.format(we=context["we"]["team"] or "our team", they=context["they"]["team"] or "the other team")
+    we, they = context["we"]["team"] or "our team", context["they"]["team"] or "the other team"
+    rules = RULES.format(we=we, they=they)
     facts = ["Open game: " + json.dumps(context, ensure_ascii=False)]
     if review is not None:
-        rules += (
-            '\n"Now", "this round" and "like this" mean the open round at that moment. '
-            "Use its sides to choose round sets: a team on defense now is counted on its defense rounds. "
-            "Use the game state to choose counts. Only count rows can be answer facts.\n"
-        )
+        rules += "\nUse the game state to choose counts. Only count rows can be answer facts.\n"
+        if review.opponent_side in OPEN_ROUND_SETS and asks_about_the_open_round(asked.question):
+            theirs, ours = OPEN_ROUND_SETS[review.opponent_side]
+            rules += (
+                f"The question is about the open round, so count {they} on {theirs} and {we} on {ours}, the sides "
+                "they play in it, in place of the round sets named above.\n"
+            )
         facts.append(review.text)
     facts.extend(opening)
     return [

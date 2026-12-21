@@ -1,14 +1,17 @@
 """Describe moments from the full invented match, including gaps in its record."""
 
 from dataclasses import replace
+from datetime import timedelta
 
 import pytest
+from test_harness_find import EditedRound
 
 from scouter.catalog import sample_catalog
 from scouter.harness import game_state
 from scouter.harness.find import FindTools
 from scouter.harness.game_state import build_review_context
 from scouter.harness.source import CatalogGameSource
+from scouter.models import Spike
 from scouter.round_clock import NO_BARRIER_DROP, round_clock
 from scouter.store import DuelsTableView, ReplayMapView, SnapshotView, UtilityPlacesView
 
@@ -85,6 +88,50 @@ def test_a_missing_buy_stays_missing_during_the_buy_phase(game_and_replay):
     text = describe((game, replay), replay_view(7, 10))
     assert "Cloud9: attack, buy not final until the buy phase ends." in text
     assert "Sentinels: defense, buy not recorded." in text
+
+
+def test_without_the_barrier_drop_the_buy_waits_for_a_later_stretch(game_and_replay):
+    game, (detail, rounds) = game_and_replay
+    summaries = list(detail.rounds)
+    record = summaries[4]
+    events = rounds[5].timeline(GAME, every_player=True).events
+    summaries[4] = record.model_copy(update={"clock": round_clock(record.started_at, None, record.ended_at, events)})
+    replay = detail.model_copy(update={"rounds": summaries}), rounds
+    early = describe((game, replay), replay_view(5, 10))
+    assert "Cloud9: attack, buy left out, as the record can't show whether the buy phase was over." in early
+    # A moment after the plant is past the buy phase.
+    planted = describe((game, replay), replay_view(5, 97))
+    assert "Spike planted" in planted and "buy left out" not in planted
+
+
+def test_a_dropped_spike_has_no_carrier_until_it_is_picked_up(game_and_replay):
+    game, (detail, rounds) = game_and_replay
+    record = rounds[7]
+    start = detail.rounds[6].started_at
+    ids = {player.name: player.player_id for player in record.roster}
+    moves = [
+        Spike(
+            action="player-completed-dropBomb",
+            at=start + timedelta(seconds=5),
+            time_recorded=True,
+            player_id=ids["Orrin"],
+        ),
+        Spike(
+            action="player-completed-pickupBomb",
+            at=start + timedelta(seconds=7),
+            time_recorded=True,
+            player_id=ids["Kite"],
+        ),
+    ]
+
+    def edit(timeline):
+        return timeline.model_copy(update={"events": sorted([*timeline.events, *moves], key=lambda event: event.at)})
+
+    replay = detail, rounds | {7: EditedRound(record, edit)}
+    dropped = describe((game, replay), replay_view(7, 6))
+    assert "0:05 Orrin dropped the spike." in dropped.split("So far this round:\n")[1]
+    assert "Spike carrier:" not in dropped
+    assert "Spike carrier: Kite." in describe((game, replay), replay_view(7, 8))
 
 
 def test_spike_pickups_are_events_and_name_the_carrier(game_and_replay):

@@ -85,12 +85,15 @@ What the model is given each time.
 
 The question carries the highlighted part's view, or the open tab's view when nothing is highlighted, in the service's
 `SnapshotView` shape (D-037). Python reads the open game's record to describe the round and moment in that view.
-Little homie uses this context to choose counts. Answer facts still come from count rows (D-054). Only a question
-about the open round ("now", "this round", "like this") takes that round's sides to choose its round set:
+Little homie uses this context to choose counts. Answer facts still come from count rows (D-054). Plain code decides
+whether the question is about the open round ("this round", "like this", or "now", but not a "Now" that leads into
+the question). Only then does the prompt name the round sets for that round's sides, in place of the usual ones. The
+context:
 
 - The game's details (teams, map, date), which round, and how far into the round the replay is (minutes and
   seconds).
-- The in-game clock, the score before this round, the sides, and each team's buy once the buy phase is over.
+- The in-game clock, the score before this round, the sides, and each team's buy once the moment is known to be
+  past the buy phase.
 - Who is alive, each player's last recorded place and how long ago it was recorded, gun and abilities left, and the
   spike carrier when the record names one.
 - The latest recorded kills, ability uses and spike actions up to this moment. An ability use gives where the caster

@@ -81,8 +81,9 @@ def test_open_round_side_decides_which_highlight_counts_run_first():
     system = model.turns[0].messages[0]["content"]
     assert "Game state at round 14, 1:16:" in system
     assert "Sentinels: attack, Eco." in system
-    # The common questions keep their own side; only the counts already made follow "like this".
+    # The question is about the open round, so the prompt names its sides' round sets in place of the usual ones.
     assert "Count Sentinels on R1" in system
+    assert "The question is about the open round, so count Sentinels on R2 and Cloud9 on R4" in system
     defense, model = scripted(CASES["example-1"])
     assert defense.calls[len(READY)].arguments["round_set"] == "R1"
     system = model.turns[0].messages[0]["content"]
@@ -92,17 +93,22 @@ def test_open_round_side_decides_which_highlight_counts_run_first():
     assert "Game state at round 7, 0:52:" in system
     assert "Sentinels: defense, Full buy." in system
     assert system.index("Open game:") < system.index("Looking at:") < system.index("Round sets ready to use:")
-    assert '"Now", "this round" and "like this"' in system
+    assert "The question is about the open round, so count Sentinels on R1 and Cloud9 on R5" in system
 
 
-def test_a_question_not_about_the_open_round_keeps_their_defense_first():
-    # Getting onto B is about their defense, even while the open round has them on attack.
-    case = {**CASES["panel-get-onto-b"], "view": CASES["attack-highlight"]["view"]}
+@pytest.mark.parametrize(
+    "question", ["How do we get onto B against their setup?", "Now, how do we get onto B against their setup?"]
+)
+def test_a_question_not_about_the_open_round_keeps_their_defense_first(question):
+    # Getting onto B is about their defense, even while the open round has them on attack. A leading "Now" only leads
+    # into the question.
+    case = {**CASES["panel-get-onto-b"], "view": CASES["attack-highlight"]["view"], "question": question}
     answer, model = scripted(case)
     assert answer.calls[len(READY)].arguments["round_set"] == "R1"
     assert [claim.text for claim in answer.claims] == case["expected_answer"]["facts"]
     system = model.turns[0].messages[0]["content"]
     assert "Sentinels: attack" in system and "Count Sentinels on R1" in system
+    assert "The question is about the open round" not in system
 
 
 def test_no_view_keeps_the_original_prompt_and_default_highlight_order():
@@ -113,7 +119,7 @@ def test_no_view_keeps_the_original_prompt_and_default_highlight_order():
     system, user = model.turns[0].messages[:2]
     assert "Looking at:" not in system["content"]
     assert "Game state" not in system["content"]
-    assert '"like this" mean the open round' not in system["content"]
+    assert "Use the game state" not in system["content"]
     assert "Count Sentinels on R1" in system["content"]
     assert json.loads(user["content"]) == {"question": case["question"], "highlighted": ["B Site"]}
 

@@ -74,14 +74,16 @@ COMPARES = re.compile(
     r"\b(?:than|compared?|versus|vs|differen(?:t|tly|ce)(?:\s+\w+){0,2}\s+(?:from|between))\b", re.IGNORECASE
 )
 NOT = re.compile(r"\b(?:not|never)\b|n['\u2019]t\b", re.IGNORECASE)
-# Words that point at the round open in the review, at the moment the coach asks.
+# Words that point at the round open in the review, at the moment the coach asks. A "Now" that starts the question
+# only leads into it, as in "Now, how do we get onto B?".
 OPEN_ROUND = re.compile(
     r"\b(?:right\s+now|now|this\s+round|like\s+this|at\s+this\s+(?:point|moment|time)|currently)\b", re.IGNORECASE
 )
+LEADING_NOW = re.compile(r"^\W*now\b", re.IGNORECASE)
 
 
 def asks_about_the_open_round(question: str) -> bool:
-    return bool(OPEN_ROUND.search(question))
+    return bool(OPEN_ROUND.search(LEADING_NOW.sub("", question, count=1)))
 
 
 def sides_in(question: str) -> list[Side]:

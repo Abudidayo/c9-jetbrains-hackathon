@@ -354,16 +354,20 @@ def build_review_context(
     lines.append(f"Score before the round: {score or 'unknown (earlier round results missing)'}.")
     round_teams = {t.team_id: t for t in record.teams}
     stretch = _stretch_at(record.clock, seconds) if seconds is not None else None
-    # The buy is the loadout at the end of the buy phase, which hasn't happened yet during it. A buy missing from
-    # the record is still said to be missing.
+    # The buy is the loadout at the end of the buy phase, so it is told once the moment is known to be past it.
+    # Without the barrier drop, a moment before the plant or the round's end may still be in the buy phase. A buy
+    # missing from the record is still said to be missing.
     buying = stretch is not None and stretch.shows == "buy_phase"
+    unsure = seconds is not None and (stretch is None or stretch.shows == "round" and stretch.unknown is not None)
     for id_, name in teams.items():
         team = round_teams.get(id_)
         team_side = SIDE_WORDS.get(recorded_side(team.side), "side unknown") if team else "side unknown"
         kind = buy_kind(number, team.loadout_value) if team else None
         buy = kind.capitalize() if kind else "buy not recorded"
-        if buying and kind not in (None, "pistol"):
+        if kind not in (None, "pistol") and buying:
             buy = "buy not final until the buy phase ends"
+        elif kind not in (None, "pistol") and unsure:
+            buy = "buy left out, as the record can't show whether the buy phase was over"
         if kind == "pistol":
             buy = "Pistol round"
             if team.loadout_value is None:
