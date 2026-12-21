@@ -4,6 +4,8 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+from scripted_model import ScriptedModel, call
+from test_harness_answer import ask
 from test_harness_count import find_rounds, two_game_runner
 from test_harness_find import GAME_ID, EditedRound, variant_runner
 from test_harness_spike import drill
@@ -14,6 +16,66 @@ from scouter.harness.runner import ToolRunner
 from scouter.harness.source import CatalogGameSource, sample_source
 from scouter.harness.tables import table
 from scouter.models import Kill, ReplayPlayer
+from scouter.weapons import GUNS_BY_KEY
+
+
+@pytest.mark.parametrize("action", ["had", "kill"])
+def test_weapon_answer_warns_once_about_missing_gun_records(action):
+    detail, data = drill()
+    info = data[1]
+    if action == "had":
+        items = [{"id": "operator"}, {"id": "classic"}, None]
+        team = {"id": "blue", "players": [{"id": "kite", "inventory": {"items": items}}]}
+        data[1] = replace(info, economy=info.economy | {"blue": {"players": player_loadouts([team])["blue"]}})
+        question = "Which guns did Cloud9 have on attack?"
+        note = "Other guns may be missing from the list in round 1: a player's gun inventory was not recorded."
+    else:
+        data[1] = edit_kills(
+            info, kill(info), kill(info, "Classic"), kill(info, None, unknown="a kill did not record its weapon")
+        )
+        question = "Which guns did Cloud9 get kills with on attack?"
+        note = "Kills with other guns may be missing from the list in round 1: a kill did not record its weapon."
+    model = ScriptedModel(
+        [call("weapon_use", round_set="R5", action=action), call("write_answer", rows=["C1.1", "C1.2"])]
+    )
+    answer = ask(model, game=GAME_ID, source=variant_runner(detail, data).source, question=question)
+    assert answer.status == "answered"
+    assert len(answer.claims) == 2
+    assert answer.notes.count(note) == 1
+
+
+@pytest.mark.parametrize(
+    "action, player, gun_count, cite_count",
+    [
+        ("had", None, 6, 5),
+        ("kill", "Kite", 20, 5),
+        ("kill", "Kite", 5, 5),
+    ],
+)
+def test_weapon_answer_says_if_recorded_guns_are_omitted(action, player, gun_count, cite_count):
+    detail, data = drill()
+    info = data[1]
+    guns = list(GUNS_BY_KEY.values())[:gun_count]
+    if action == "had":
+        data[1] = loadouts(info, {"kite": guns})
+        question = "Which guns did Cloud9 have on attack?"
+        note = (
+            "Cloud9 also had other guns at the end of the buy phase in the rounds counted. Ask about a gun by name to "
+            "see its rounds."
+        )
+    else:
+        data[1] = edit_kills(info, *(kill(info, gun, seconds=1 + i) for i, gun in enumerate(guns)))
+        question = "Which guns did Kite get kills with on attack?"
+        note = "Kite also got kills with other guns in the rounds counted. Ask about a gun by name to see its rounds."
+    filters = {"player": player} if player else {}
+    cites = [f"C1.{i}" for i in range(1, cite_count + 1)]
+    model = ScriptedModel(
+        [call("weapon_use", round_set="R5", action=action, **filters), call("write_answer", rows=cites)]
+    )
+    answer = ask(model, game=GAME_ID, source=variant_runner(detail, data).source, question=question)
+    assert answer.status == "answered"
+    assert len(answer.claims) == cite_count
+    assert answer.notes.count(note) == int(gun_count > cite_count)
 
 
 def count(runner, action="had", *, side="attack", **filters):

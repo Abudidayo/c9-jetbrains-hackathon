@@ -1,6 +1,7 @@
 """Exercise the entire answer flow without a real model."""
 
 import json
+import re
 from dataclasses import replace
 from functools import wraps
 from pathlib import Path
@@ -94,6 +95,53 @@ def test_answer_about_other_rounds_than_the_question_names_goes_back():
     stubborn = ScriptedModel([case["expected_calls"][0], *[call("write_answer", rows=["C1.1"])] * MAX_DRAFTS])
     answer = ask(stubborn, question=case["question"])
     assert (answer.status, answer.claims) == ("no_answer", [])
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "a kill with the Classic pistol",
+        "a kill with a pistol",
+        "a kill with pistols",
+        "pistol kills",
+        "a kill with the Sheriff pistol",
+    ],
+)
+def test_pistol_as_a_gun_does_not_limit_weapon_answer_to_pistol_rounds(phrase):
+    question = f"How many attack rounds did Cloud9 get {phrase}?"
+    gun = "Sheriff" if "Sheriff" in phrase else "Classic"
+    count = call("weapon_use", round_set="R5", action="kill", gun=gun)
+    model = ScriptedModel([count, *[call("write_answer", rows=["C1.1"])] * MAX_DRAFTS])
+    answer = ask(model, question=question)
+    assert answer.status == "answered"
+    assert answer.claims[0].counted_over == "Cloud9 on attack"
+    assert len(model.turns) == 2
+
+
+def test_weapon_answer_rejects_a_pistol_round_count_when_pistol_names_the_gun():
+    def replies():
+        yield call("find_rounds", team="Cloud9", side="attack", pistol=True)
+        result = last_reply(model)
+        pistol_set = re.match(r"R\d+", result)[0]
+        yield call("weapon_use", round_set=pistol_set, action="kill", gun="Classic")
+        yield call("write_answer", rows=["C1.1"])
+        yield call("weapon_use", round_set="R5", action="kill", gun="Classic")
+        yield call("write_answer", rows=["C2.1"])
+
+    model = ScriptedModel(replies())
+    answer = ask(model, question="How many attack rounds did Cloud9 get a kill with the Classic pistol?")
+    assert answer.status == "answered"
+    assert answer.claims[0].counted_over == "Cloud9 on attack"
+    assert "these rows don't cover them" in model.turns[3].messages[-1]["content"]
+
+
+@pytest.mark.parametrize("buy", ["pistol", "non-pistol"])
+def test_weapon_answer_keeps_an_explicit_pistol_filter_beside_a_gun_description(buy):
+    count = call("weapon_use", round_set="R8", action="kill", gun="Classic")
+    model = ScriptedModel([count, call("write_answer", rows=["C1.1"])])
+    answer = ask(model, question=f"How many {buy} rounds did Cloud9 get a kill with the Classic pistol on attack?")
+    assert answer.status == "answered"
+    assert answer.claims[0].counted_over == f"Cloud9 on attack, {buy} rounds"
 
 
 def test_claims_carry_their_rounds_and_what_they_were_counted_over():
@@ -200,6 +248,16 @@ def test_a_team_without_a_name_is_never_shown_by_its_id(team, words, name):
         ("What do they do?", []),
         ("What do they do on ecos?", ["Sentinels on defense, buy level eco", "Sentinels on attack, buy level eco"]),
         ("Where are they on the defense pistol?", ["Sentinels on defense, pistol rounds"]),
+        (
+            "Where are they on the pistols?",
+            ["Sentinels on defense, pistol rounds", "Sentinels on attack, pistol rounds"],
+        ),
+        (
+            "Where are they in both pistols?",
+            ["Sentinels on defense, pistol rounds", "Sentinels on attack, pistol rounds"],
+        ),
+        ("Where are they after a pistol?", []),
+        ("Where are they on defense except for the pistol?", ["Sentinels on defense, non-pistol rounds"]),
         ("What changes when they're saving on defense?", ["Sentinels on defense, buy level eco"]),
         ("Did they force on attack?", ["Sentinels on attack, buy level half buy"]),
         ("Where are they on defense in non-pistol rounds?", ["Sentinels on defense, non-pistol rounds"]),

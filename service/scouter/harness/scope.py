@@ -6,10 +6,12 @@ from dataclasses import dataclass
 from typing import Self
 
 from ..models import Side
+from ..weapons import SIDEARMS
 from .checker import BUY_LEVEL_WORDS, SIDE_WORDS
 from .count import DuelRow, EconomyRow
 from .find import side_label
 from .results import CountRow, RoundSet
+from .weapon_count import WeaponRow
 
 # Not "me", as "show me" says nothing about a team.
 WE = re.compile(r"\b(?:we|us|ours?|i|my|mine)\b", re.IGNORECASE)
@@ -25,6 +27,14 @@ NOT_PISTOL = re.compile(
     r"(?:(?:for|on|in)\s+)?(?:the\s+)?)pistols?\b",
     re.IGNORECASE,
 )
+# "With a pistol" and "Classic pistol" name a gun, as do "pistol kills" and "bought pistols".
+SIDEARM_NAMES = "|".join(map(re.escape, SIDEARMS))
+PISTOL_AS_GUN = re.compile(
+    rf"\b(?:(?:(?:with|using|use|used|buy|bought|have|had)\s+(?:(?:a|the|any)\s+)?|"
+    rf"(?:{SIDEARM_NAMES})\s+)pistols?\b(?!\s+rounds?\b)|(?<!non-)(?<!non\s)pistol\s+(?=kills?\b))",
+    re.IGNORECASE,
+)
+PISTOL_WORD = re.compile(r"\bpistols?\b", re.IGNORECASE)
 # "When they're saving", "did they force?". The words have other uses too, as in "force them off the site".
 LOOSE_BUY_WORDS = {
     "eco": re.compile(r"\bsav(?:e|es|ed|ing)\b", re.IGNORECASE),
@@ -71,6 +81,7 @@ def sides_in(question: str) -> list[Side]:
 
 def buys_in(question: str, *, loosely: bool = False) -> list[str]:
     """The buy levels a question names. Loosely is enough to get their rounds ready, not to refuse an answer."""
+    question = PISTOL_AS_GUN.sub(" ", question)
     question = NEXT_TO_A_BUY.sub(" ", question)
     rest = NOT_PISTOL.sub(" ", question)
     levels = [
@@ -78,7 +89,7 @@ def buys_in(question: str, *, loosely: bool = False) -> list[str]:
         for level, words in BUY_LEVEL_WORDS.items()
         # "The defense pistol" doesn't say "pistol rounds" the way a claim has to, but the coach means them.
         if words.search(rest)
-        or (level == "pistol" and "pistol" in rest.casefold())
+        or (level == "pistol" and PISTOL_WORD.search(rest))
         or (loosely and level in LOOSE_BUY_WORDS and LOOSE_BUY_WORDS[level].search(rest))
     ]
     return [*levels, "non-pistol"] if rest != question else levels
@@ -134,6 +145,7 @@ class AskedRounds:
     winner_name: str | None
     doer: str | None
     doer_name: str | None
+    pistol_as_gun: bool = False
 
     @classmethod
     def of(cls, question: str, teams: dict[str, str | None], coach_team_id: str) -> Self:
@@ -142,7 +154,15 @@ class AskedRounds:
         winner = winner_in(question, teams, coach_team_id)
         doer = doer_in(question, teams, coach_team_id)
         return cls(
-            sides_in(question), buys_in(question), team_ids, names, winner, teams.get(winner), doer, teams.get(doer)
+            sides_in(question),
+            buys_in(question),
+            team_ids,
+            names,
+            winner,
+            teams.get(winner),
+            doer,
+            teams.get(doer),
+            bool(PISTOL_AS_GUN.search(question)),
         )
 
     def by_the_doer(self, row: CountRow) -> bool:
@@ -160,6 +180,9 @@ class AskedRounds:
         so "what waits for Cloud9 on defense" also fits a count of what Sentinels did in those rounds."""
         if not self.by_the_doer(row):
             return False
+        if isinstance(row, WeaponRow) and self.pistol_as_gun and rounds.pistol is not None:
+            if ("pistol" if rounds.pistol else "non-pistol") not in self.buys:
+                return False
         if self.winner and (rounds.winner is None or (rounds.winner == "team") != (rounds.team_id == self.winner)):
             return False
         counted = getattr(row, "team_id", None) or rounds.team_id
