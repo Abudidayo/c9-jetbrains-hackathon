@@ -36,7 +36,8 @@ export function TurretMarks({ placements, mapName, now, view }: TurretMarksProps
   const floor = useMemo(() => art.image ? readFloor(art.image) : null, [art.image]);
   const marks = useMemo(() => placements.map(placement => ({
     ...placement, facing: turretFacing(placement.cast, map, floor),
-    info: abilityInfo(placement.agent, placement.cast.ability_id),
+    // A Turret cast identifies the icon even when the round has no player samples.
+    info: abilityInfo(placement.agent?.trim() || "Killjoy", placement.cast.ability_id),
   })), [placements, map, floor]);
 
   return (
