@@ -27,11 +27,13 @@ NOT_PISTOL = re.compile(
     r"(?:(?:for|on|in)\s+)?(?:the\s+)?)pistols?\b",
     re.IGNORECASE,
 )
-# "With a pistol" and "Classic pistol" name a gun, as do "pistol kills" and "bought pistols".
+# Gun descriptions such as "the default pistol", "with their pistols", "their sidearm" or "pistol kills". Not "their
+# pistol" alone: "they won their pistol" means the pistol round.
 SIDEARM_NAMES = "|".join(map(re.escape, SIDEARMS))
 PISTOL_AS_GUN = re.compile(
-    rf"\b(?:(?:(?:with|using|use|used|buy|bought|have|had)\s+(?:(?:a|the|any)\s+)?|"
-    rf"(?:{SIDEARM_NAMES})\s+)pistols?\b(?!\s+rounds?\b)|(?<!non-)(?<!non\s)pistol\s+(?=kills?\b))",
+    rf"\b(?:sidearms?\b|(?:(?:with|using|use|used|buy|bought|have|had)\s+"
+    rf"(?:(?:a|the|any|their|our|my|your|his|her)\s+)?|(?:{SIDEARM_NAMES}|default|starting|starter|standard|stock|spawn)\s+)"
+    r"pistols?\b(?!\s+rounds?\b)|(?<!non-)(?<!non\s)pistol\s+(?=kills?\b))",
     re.IGNORECASE,
 )
 PISTOL_WORD = re.compile(r"\bpistols?\b", re.IGNORECASE)

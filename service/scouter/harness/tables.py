@@ -180,7 +180,8 @@ def table(
         if isinstance(result, AbilityOrderCount):
             lines.extend(_exclusions(result.unlisted, "Unlisted ability pairs may occur in"))
         if isinstance(result, WeaponCount):
-            lines.extend(_exclusions(result.unlisted, "Unlisted guns may count in"))
+            label = "Unlisted players" if result.filters.get("gun") else "Unlisted guns"
+            lines.extend(_exclusions(result.unlisted, f"{label} may count in"))
         return "\n".join(lines)
     if isinstance(result, RoundSet):
         return "\n".join(

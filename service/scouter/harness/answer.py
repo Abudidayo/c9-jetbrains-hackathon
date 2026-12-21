@@ -26,7 +26,7 @@ from .sentences import claim_rounds, sentence
 from .source import GameSource
 from .tables import not_counted, round_ranges, round_set_for, shown_rows, table
 from .tool_list import ToolList
-from .weapon_count import WeaponCount, WeaponRow
+from .weapon_count import WeaponAction, WeaponCount, WeaponRow
 
 MAX_DRAFTS = 3
 MAX_HIGHLIGHTS = 2
@@ -220,25 +220,35 @@ class _Question:
     def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
         notes = list(verdict.notes)
         counts: dict[str, WeaponCount] = {}
-        cited: dict[str, set[int]] = defaultdict(set)
+        shown: dict[tuple[WeaponAction, str], set[tuple[str, str | None, str]]] = defaultdict(set)
         for item in claims:
-            if isinstance(item.result, WeaponCount):
-                counts[item.result.name] = item.result
-                cited[item.result.name].add(id(item.row))
+            result, row = item.result, item.row
+            if isinstance(result, WeaponCount) and isinstance(row, WeaponRow):
+                counts[result.name] = result
+                shown[result.action, result.round_set].add((row.team_id, row.player_id, row.gun))
+                # A player's gun shown is the team's gun shown too.
+                shown[result.action, result.round_set].add((row.team_id, None, row.gun))
 
         missing: dict[tuple[str, str], list[ExcludedRound]] = defaultdict(list)
         for result in counts.values():
-            what = "Other guns" if result.action == "had" else "Kills with other guns"
+            if result.filters.get("gun"):
+                what = "Other players"
+            else:
+                what = "Other guns" if result.action == "had" else "Kills with other guns"
             for ref in result.unlisted:
                 missing[what, ref.reason].append(ref)
         for (what, reason), refs in missing.items():
             notes.append(f"{what} may be missing from the list in {round_ranges(refs)}: {reason}.")
 
-        for name, result in counts.items():
+        for result in counts.values():
+            shown_guns = shown[result.action, result.round_set]
             omitted = [
                 row
                 for row in result.rows
-                if isinstance(row, WeaponRow) and row.count is not None and row.count > 0 and id(row) not in cited[name]
+                if isinstance(row, WeaponRow)
+                and row.count is not None
+                and row.count > 0
+                and (row.team_id, row.player_id, row.gun) not in shown_guns
             ]
             if not omitted:
                 continue

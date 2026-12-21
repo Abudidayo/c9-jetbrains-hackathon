@@ -105,6 +105,11 @@ def test_answer_about_other_rounds_than_the_question_names_goes_back():
         "a kill with pistols",
         "pistol kills",
         "a kill with the Sheriff pistol",
+        "a kill with the default pistol",
+        "a kill with the starting pistol",
+        "a kill with their sidearm",
+        "a kill with their sidearms",
+        "a kill with their pistols",
     ],
 )
 def test_pistol_as_a_gun_does_not_limit_weapon_answer_to_pistol_rounds(phrase):
@@ -118,7 +123,8 @@ def test_pistol_as_a_gun_does_not_limit_weapon_answer_to_pistol_rounds(phrase):
     assert len(model.turns) == 2
 
 
-def test_weapon_answer_rejects_a_pistol_round_count_when_pistol_names_the_gun():
+@pytest.mark.parametrize("gun", ["the Classic pistol", "the default pistol", "their sidearm"])
+def test_weapon_answer_rejects_a_pistol_round_count_when_pistol_names_the_gun(gun):
     def replies():
         yield call("find_rounds", team="Cloud9", side="attack", pistol=True)
         result = last_reply(model)
@@ -129,7 +135,7 @@ def test_weapon_answer_rejects_a_pistol_round_count_when_pistol_names_the_gun():
         yield call("write_answer", rows=["C2.1"])
 
     model = ScriptedModel(replies())
-    answer = ask(model, question="How many attack rounds did Cloud9 get a kill with the Classic pistol?")
+    answer = ask(model, question=f"How many attack rounds did Cloud9 get a kill with {gun}?")
     assert answer.status == "answered"
     assert answer.claims[0].counted_over == "Cloud9 on attack"
     assert "these rows don't cover them" in model.turns[3].messages[-1]["content"]
@@ -248,6 +254,11 @@ def test_a_team_without_a_name_is_never_shown_by_its_id(team, words, name):
         ("What do they do?", []),
         ("What do they do on ecos?", ["Sentinels on defense, buy level eco", "Sentinels on attack, buy level eco"]),
         ("Where are they on the defense pistol?", ["Sentinels on defense, pistol rounds"]),
+        ("Where are they on the attack pistol?", ["Sentinels on attack, pistol rounds"]),
+        ("Where are they on attack in the first pistol?", ["Sentinels on attack, pistol rounds"]),
+        ("Where are they on attack in the second pistol?", ["Sentinels on attack, pistol rounds"]),
+        ("Where are they on attack on the pistol?", ["Sentinels on attack, pistol rounds"]),
+        ("Where are they on attack in the pistol round?", ["Sentinels on attack, pistol rounds"]),
         (
             "Where are they on the pistols?",
             ["Sentinels on defense, pistol rounds", "Sentinels on attack, pistol rounds"],
@@ -257,6 +268,7 @@ def test_a_team_without_a_name_is_never_shown_by_its_id(team, words, name):
             ["Sentinels on defense, pistol rounds", "Sentinels on attack, pistol rounds"],
         ),
         ("Where are they after a pistol?", []),
+        ("How do they play their pistol on attack?", ["Sentinels on attack, pistol rounds"]),
         ("Where are they on defense except for the pistol?", ["Sentinels on defense, non-pistol rounds"]),
         ("What changes when they're saving on defense?", ["Sentinels on defense, buy level eco"]),
         ("Did they force on attack?", ["Sentinels on attack, buy level half buy"]),
