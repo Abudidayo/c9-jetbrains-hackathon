@@ -78,6 +78,19 @@ export interface UtilityState {
 
 type UtilityChoice = components["schemas"]["UtilityChoice"];
 
+/**
+ * Older snapshots could save a place across both sides. Try the team's first side, then the other if the saved
+ * player and ability have no use there. Never combine the answers or silently widen the saved place to the whole map.
+ */
+export function sideForPlace(first: Side, choice: UtilityChoice | undefined, answer: UtilityStats | null | undefined): Side {
+  if (!answer || choice?.side || !choice?.place) return first;
+  const found = answer.abilities.some((row) => (!choice.team_id || row.team_id === choice.team_id)
+    && (!choice.player_id || (row.player_id === choice.player_id && row.agent === choice.agent))
+    && (!choice.ability_id || row.ability_id === choice.ability_id)
+    && row.overall.places.some((place) => placeKey(place) === choice.place));
+  return found ? first : first === "attacker" ? "defender" : "attacker";
+}
+
 const loading = { loading: true, error: null, data: null } as const;
 const failure = "The ability uses could not be loaded.";
 
@@ -85,12 +98,14 @@ const failure = "The ability uses could not be loaded.";
  * Asks the service for each side and part the coach picks, once the tab is opened, and keeps every answer for this
  * game. Leaving before an answer arrives drops the request; coming back asks again, also after an error.
  */
-function useUtilityStats(gameId: string, wanted: boolean, side: Side, part: Part | null) {
-  const key = `${gameId}|${side}|${part ?? ""}`;
+function useUtilityStats(gameId: string, wanted: boolean, first: Side, part: Part | null, legacy?: UtilityChoice) {
+  const keyFor = (side: Side) => `${gameId}|${side}|${part ?? ""}`;
   const [kept, setKept] = useState<{
     gameId: string; results: Map<string, ApiResult<UtilityStats>>; last?: UtilityStats;
   }>(() => ({ gameId, results: new Map() }));
   const results = kept.gameId === gameId ? kept.results : undefined;
+  const side = sideForPlace(first, legacy, results?.get(keyFor(first))?.data);
+  const key = keyFor(side);
   const settled = results?.get(key);
   const last = kept.gameId === gameId ? kept.last : undefined;
   const loaded = settled?.data != null;
@@ -115,8 +130,12 @@ function useUtilityStats(gameId: string, wanted: boolean, side: Side, part: Part
   }, [wanted, loaded, gameId, key, side, part]);
 
   const stats = settled ?? loading;
-  const shown = stats.data ?? (stats.loading ? last ?? null : null);
-  return { stats, shown, stale: !stats.data && shown !== null };
+  if (legacy && stats.data && sideForPlace(side, legacy, stats.data) !== side) {
+    return { side, stats: { loading: false, error: new Error("This ability has no recorded uses at the saved place."), data: null } as const,
+      shown: null, stale: false };
+  }
+  const shown = stats.data ?? (stats.loading && !legacy ? last ?? null : null);
+  return { side, stats, shown, stale: !stats.data && shown !== null };
 }
 
 /**
@@ -132,22 +151,33 @@ export function useUtilityState(gameId: string, active: boolean, rounds: Round[]
   const [abilityId, setAbility] = useState<string>();
   const [keptPlace, setKeptPlace] = useState<string>();
   const [pointedPlace, setPointedPlace] = useState<string>();
-  const side = utilitySide(pickedSide, rounds, teamId ?? firstTeamId);
-  const { stats, shown, stale } = useUtilityStats(gameId, active, side, part);
+  const [legacy, setLegacy] = useState<UtilityChoice>();
+  const first = utilitySide(pickedSide, rounds, teamId ?? firstTeamId);
+  const { side, stats, shown, stale } = useUtilityStats(gameId, active, first, part, legacy);
+
+  function keepSide() {
+    if (legacy) {
+      setSide(side);
+      setLegacy(undefined);
+    }
+  }
 
   // A new choice above starts the choices below it afresh, and a kept place belongs to one ability.
   function setTeamId(next: string) {
+    keepSide();
     setTeam(next);
     setChosenPlayer(undefined);
     setAbility(undefined);
     setKeptPlace(undefined);
   }
   function setPlayer(next: PlayerChoice) {
+    keepSide();
     setChosenPlayer(next);
     setAbility(undefined);
     setKeptPlace(undefined);
   }
   function setAbilityId(next: string) {
+    keepSide();
     setAbility(next);
     setKeptPlace(undefined);
   }
@@ -158,7 +188,7 @@ export function useUtilityState(gameId: string, active: boolean, rounds: Round[]
   }
 
   function restore(choice: UtilityChoice) {
-    // A snapshot from before the tab dropped its both-sides choice has no side: it opens on the team's first side.
+    setLegacy(!choice.side && choice.place ? choice : undefined);
     setSide(choice.side ?? undefined);
     setPart(choice.part);
     setTeam(choice.team_id ?? undefined);
@@ -169,7 +199,10 @@ export function useUtilityState(gameId: string, active: boolean, rounds: Round[]
   }
 
   return {
-    side, setSide, part, setPart, teamId, setTeamId, player, setPlayer, abilityId, setAbilityId, keepChoices,
-    keptPlace, setKeptPlace, pointedPlace, setPointedPlace, stats, shown, stale, restore,
+    side, setSide: (next) => { setLegacy(undefined); setSide(next); },
+    part, setPart: (next) => { keepSide(); setPart(next); },
+    teamId, setTeamId, player, setPlayer, abilityId, setAbilityId, keepChoices,
+    keptPlace, setKeptPlace: (next) => { keepSide(); setKeptPlace(next); },
+    pointedPlace, setPointedPlace, stats, shown, stale, restore,
   };
 }

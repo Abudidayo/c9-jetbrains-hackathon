@@ -289,6 +289,21 @@ it("opens the Replay 3 seconds before a use when its mark is clicked", async () 
   expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("17");
 });
 
+it("treats a cast with no recorded side as unknown rather than zero attack rounds", async () => {
+  const row = stats().abilities[2];
+  const answer = stats({
+    counted_over: { games: [{ game_id: gameId, round_numbers: [12] }] },
+    players: [{ ...stats().players[2], rounds_without_inventory: [] }],
+    abilities: [{ ...row, uses: [], overall: { ...row.overall, rounds_played: [], rounds_used: [], use_count: 0,
+      parts: [], places: [], usual_time: null } }],
+    excluded_rounds: [{ game_id: gameId, round_number: 12, reason: "no_side", team_id: "b" }],
+  });
+  await openUtilityTab(() => Response.json(answer), { ...detail, rounds: detail.rounds!.slice(0, 1) });
+  expect(await screen.findByText(/unknown whether Cy played any attack rounds/)).toBeVisible();
+  expect(within(panel()).getByRole("button", { name: "Dark Cover, not known: side not recorded" })).toBeVisible();
+  expect(panel()).not.toHaveTextContent(/played no|No rounds/);
+});
+
 it("always asks for one side, never both, and keeps each answer", async () => {
   const { user, utilityRequests } = await openUtilityTab();
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
@@ -382,12 +397,15 @@ it("keeps the last numbers in their own words, dimmed and labelled, while the ne
   expect(screen.getByText(/^Cy used it in/)).toHaveTextContent("Cy used it in 2 of 2 attack rounds, between 0:05 and 0:40");
   expect(panel().querySelector(".utility-shown")).toHaveAttribute("data-stale", "true");
   expect(marks()[0].closest(".utility-marks")).toHaveAttribute("data-stale", "true");
+  const map = screen.getByRole("region", { name: "Utility map" });
+  expect(map).toHaveTextContent("Marks for attack rounds, the whole round.");
 
   answerDefense(Response.json(onDefense));
   expect(await screen.findByText(/Cy used it in 1 of 1 defense round,/)).toBeVisible();
   expect(within(panel()).queryByRole("status")).toBeNull();
   expect(panel().querySelector(".utility-shown")).not.toHaveAttribute("data-stale");
   expect(marks()[0].closest(".utility-marks")).not.toHaveAttribute("data-stale");
+  expect(map).toHaveTextContent("Marks for defense rounds, the whole round.");
 });
 
 it("says one round as one round", async () => {

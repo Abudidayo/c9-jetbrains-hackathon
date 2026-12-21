@@ -1088,6 +1088,23 @@ it("draws a Utility snapshot saved with both sides on the team's first side, and
   expect(asked.every((url) => url.includes("side=defender"))).toBe(true);
 });
 
+it("keeps an older snapshot's place when only the team's second side has uses there", async () => {
+  // South played defense first. The extra smoke without a position is on attack only.
+  const title = "Map - Ascent, Cy's Dark Cover";
+  const { user } = openReview(savedWith(snapshotBlock("s-utility", title, {
+    kind: "utility_map", region: null, drawings: [], moment: null,
+    utility: { side: null, part: null, team_id: "b", player_id: "cy", agent: "Omen", ability_id: "dark-cover", place: "no_position:" },
+  })));
+  const page = await evaluationPage(user);
+  expect(await within(page).findByText("Cy used it in 1 of 2 attack rounds.")).toBeVisible();
+  expect(page.querySelector(".utility-mark")).toBeNull();
+  await user.click(within(page).getByRole("button", { name: `Open in review: ${title}` }));
+  const place = await screen.findByRole("button", { name: /^Place unknown/ });
+  expect(place).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Attack" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("region", { name: "Utility map" }).querySelector(".utility-mark")).toBeNull();
+});
+
 it("hides Ask while picking, so the side panel under it can be picked, and brings it back as it was", async () => {
   const { user } = openReview();
   await user.click(await screen.findByRole("tab", { name: "Stats" }));

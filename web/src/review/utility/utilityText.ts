@@ -67,9 +67,10 @@ const theseRounds = (played: number, side: Side | null, part: Part | null) =>
  * "Kite used it in 11 of 12 defense rounds": who, how often and over which rounds. Rounds that are not known are left
  * out of the count and named: "in 1 of 2 known rounds (round 3 not known)".
  */
-export function usedText(player: string, count: Count, side: Side | null, part: Part | null) {
+export function usedText(player: string, count: Count, side: Side | null, part: Part | null, sideUnknown = false) {
   const played = count.rounds_played.length;
   if (!played) {
+    if (sideUnknown) return `It is unknown whether ${player} played any ${roundsWord(2, side, part)} on this agent`;
     return `${player} played no ${roundsWord(2, side, part)} on this agent, so there is nothing to count`;
   }
   const when = part ? ` ${partWord[part]}` : "";
@@ -84,9 +85,9 @@ export function usedText(player: string, count: Count, side: Side | null, part: 
  * "Not used in this defense round.": an ability with a row and no use, over the rounds it was counted over. A round
  * whose inventory was not recorded is not known, never not used.
  */
-export function notUsedText(count: Count, side: Side | null, part: Part | null) {
+export function notUsedText(count: Count, side: Side | null, part: Part | null, sideUnknown = false) {
   const played = count.rounds_played.length;
-  if (!played) return "No rounds to count over.";
+  if (!played) return sideUnknown ? "Side not recorded. Uses on this side are unknown." : "No rounds to count over.";
   const when = part ? ` ${partWord[part]}` : "";
   const unknown = count.rounds_unknown;
   if (!unknown.length) return `Not used${when} in ${theseRounds(played, side, part)}.`;
@@ -117,15 +118,15 @@ function knownCountLabel(used: number, count: Count) {
 }
 
 /** "11 of 12" on an ability tile, "2 of 3 known" when some rounds are not known, or why there is no count. */
-export function countedOverText(count: Count) {
-  if (!count.rounds_played.length) return "No rounds";
+export function countedOverText(count: Count, sideUnknown = false) {
+  if (!count.rounds_played.length) return sideUnknown ? "Not known" : "No rounds";
   return knownRounds(count) ? knownCountText(count.rounds_used.length, count) : "Not known";
 }
 
 /** What an ability tile's count says, for a screen reader. */
-export function countedOverLabel(count: Count) {
+export function countedOverLabel(count: Count, sideUnknown = false) {
   const played = count.rounds_played.length;
-  if (!played) return "no rounds to count over";
+  if (!played) return sideUnknown ? "not known: side not recorded" : "no rounds to count over";
   if (!knownRounds(count)) return `not known in ${plural(played, "round")}: the inventory was not recorded`;
   const unknown = count.rounds_unknown.length;
   return `used in ${knownCountLabel(count.rounds_used.length, count)}${unknown ? `, ${plural(unknown, "round")} not known` : ""}`;

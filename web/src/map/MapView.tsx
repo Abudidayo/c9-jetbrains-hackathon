@@ -153,6 +153,13 @@ function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broke
   );
 }
 
+/** Both the moving mark and the map key use the same visibility threshold. */
+function coneOpacity(player: Player, motion: PlayerMotion | undefined) {
+  if (!motion || motion.uncertain || motion.heading === null || player.alive !== true || !player.position) return 0;
+  const opacity = CONE_OPACITY * Math.min(1, motion.speed / CONE_FULL_SPEED);
+  return opacity > .005 ? opacity : 0;
+}
+
 /** Smooth: a travel cone while they move. Recorded spots: a fading trail of their last
  *  few places. Routes: their way this round, and a ring that grows while their last recorded place gets older. */
 function PlayerMovement({ movement, motion, player, team, x, y, size, view, floor }: {
@@ -161,9 +168,8 @@ function PlayerMovement({ movement, motion, player, team, x, y, size, view, floo
 }) {
   const colour = `var(--color-team-${team})`;
   if (movement === "smooth") {
-    if (!floor || motion.uncertain || motion.heading === null || player.alive !== true || !player.position) return null;
-    const cone = CONE_OPACITY * Math.min(1, motion.speed / CONE_FULL_SPEED);
-    if (cone <= .005) return null;
+    const cone = coneOpacity(player, motion);
+    if (!floor || !cone || motion.heading === null || !player.position) return null;
     const angle = boardAngle(view.project, player.position, motion.heading);
     return <polygon className="map-motion" fill={colour} aria-hidden="true"
       points={travelCone({ x, y }, angle, floor, view.rotation)} opacity={cone} />;
@@ -379,6 +385,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   // explained there. The key is a short list of drawn marks, with the way the map moves its players and the spike's
   // state; each says in a few words what a mark means, and its hover title says the rest.
   const playersShown = showPlayers && players.length > 0;
+  const spikeKey = carrier?.position ? `${playerName(carrier.name)} has the spike` : spikeLabel;
   const ownKey = !keySlot ? [] : keyList([
     playersShown && movement === "smooth" && { id: "estimated", sample: keySamples.estimated, label: "Estimated movement",
       title: movementNotices.smooth },
@@ -386,11 +393,12 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
       title: movementNotices.recorded },
     playersShown && movement === "routes" && { id: "routes", sample: keySamples.ring, label: "Older spot, bigger ring",
       title: movementNotices.routes },
-    playersShown && movement === "smooth" && { id: "facing", sample: keySamples.movingThisWay, label: "Moving this way",
+    shown.some(({ player }) => facingOf(player)) && { id: "facing", sample: keySamples.movingThisWay, label: "Moving this way",
       title: "The way the player is moving, not where they look" },
-    showPlayers && Boolean(floor) && { id: "travel", sample: keySamples.travel, label: "Way of travel",
+    Boolean(floor) && shown.some(({ player }) => coneOpacity(player, motion?.get(player.player_id)))
+      && { id: "travel", sample: keySamples.travel, label: "Way of travel",
       title: "Cones show the way of travel, not aim" },
-    showPlayers && spikeLabel !== undefined && { id: "spike", label: spikeLabel,
+    showPlayers && spikeKey !== undefined && { id: "spike", label: spikeKey,
       sample: <g color={spike.kind === "planted" ? "var(--color-sample)" : "var(--color-ink)"}>
         <SpikeGlyph planted={spike.kind === "planted"} />
       </g> },

@@ -1022,7 +1022,7 @@ it("draws a kill over the area names and under the players, and says in the Map 
   expect(above.filter(note => !note?.endsWith("not installed yet."))).toEqual([]);
   const key = openMapKey();
   expect(key.getAllByRole("listitem").map(item => item.textContent)).toEqual([
-    "Team unknown", "North", "Death", "Estimated movement", "Moving this way", "Spike carrier unknown",
+    "Team unknown", "North", "Death", "Estimated movement", "Spike carrier unknown",
   ]);
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(within(map).queryByRole("img")).not.toBeInTheDocument();
@@ -1063,7 +1063,7 @@ it("keeps the Map key to a drawn mark and a few words each, and only for the mar
   const items = key.getAllByRole("listitem");
   expect(items.map(item => item.textContent)).toEqual([
     "South", "North", "Cast from here, not landing", "Placed from afar, spot unknown", "Toxic Screen sent from here",
-    "Estimated cast direction", "Estimated movement", "Moving this way", "Spike carrier unknown",
+    "Estimated cast direction", "Estimated movement", "Spike carrier unknown",
   ]);
   // No death in this round, so no entry for one; each mark is drawn, and the longer fact is on hover.
   expect(key.queryByText("Death")).not.toBeInTheDocument();
