@@ -116,7 +116,8 @@ function useTimelines(gameId: string, wanted: readonly number[], known: { round:
       pending.add(id);
       reader.current(round, controller.signal).then(
         (data): Loaded => ({ data }),
-        (cause: unknown): Loaded => ({ error: cause instanceof Error ? cause.message : "The round could not be loaded." }),
+        // A cause that isn't an error has no reason to give, so the map only says which round it could not load.
+        (cause: unknown): Loaded => ({ error: cause instanceof Error ? cause.message : "" }),
       ).then((answer) => {
         if (controller.signal.aborted) return;
         pending.delete(id);
@@ -323,6 +324,11 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
     const answer = timelineOf(number);
     return answer && "error" in answer;
   });
+  // Why, once for each reason, as the other panels say it: a reason such as "Reload the page" is never dropped.
+  const reasons = [...new Set(failed.map((number) => {
+    const answer = timelineOf(number);
+    return answer && "error" in answer ? answer.error : "";
+  }))].filter(Boolean);
 
   // Where both players were when each kill happened. A kill without both places is not drawn, and the map says so.
   const located: Located[] = [];
@@ -357,7 +363,7 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
     <>
       {!noKills && !killsUnavailable && <span className="review-map-key">{hint}</span>}
       {loading.length > 0 && <LoadingPlaceholder variant="line" label={`Loading ${roundList(loading)}...`} />}
-      {failed.length > 0 && <span role="alert">Could not load {roundList(failed)}.</span>}
+      {failed.length > 0 && <span role="alert">Could not load {roundList(failed)}. {reasons.join(" ")}</span>}
       {killsUnavailable && <span>The kills of round {round?.number} are unavailable.</span>}
       {noKills && <span>No kill was recorded in round {round?.number}.</span>}
       {unplaced > 0 && (

@@ -75,9 +75,9 @@ it("shows a killer and a spike carrier from their event until their own samples 
     ],
     events: [
       kill(1, "fern", "wren"),
-      { kind: "spike", at: at(2), time_recorded: true, action: "player-completed-pickupBomb", player_id: "kite", missing: {} },
+      { kind: "spike", at: at(2), time_recorded: true, action: "player-completed-pickupBomb", player_id: "kite", site_status: "not_a_plant", missing: {} },
       kill(3, "moth", "fern"),
-      { kind: "spike", at: at(4), time_recorded: true, action: "player-completed-plantBomb", player_id: "kite", missing: {} },
+      { kind: "spike", at: at(4), time_recorded: true, action: "player-completed-plantBomb", player_id: "kite", site_status: "no_position", missing: { site: "The planter's position was not recorded." } },
     ],
   });
   const status = (s: number) => frame(at(s)).players.map(p => [p.name, p.team_id, p.alive]).sort();
@@ -86,6 +86,39 @@ it("shows a killer and a spike carrier from their event until their own samples 
   expect(status(2)).toEqual([["Fern", "south", null], ["Kite", "north", null], ["Wren", "north", false]]);
   expect(frame(at(2)).spike).toEqual({ kind: "carried", playerId: "kite" });
   expect(status(3)).toEqual([["Fern", "south", false], ["Kite", "north", null], ["Wren", "north", false]]);
+});
+
+it("follows the spike from player to player as the feed records it being picked up and dropped", () => {
+  const at = (s: number) => `2030-01-01T12:00:0${s}Z`;
+  const moved = (s: number, action: string, player_id: string, actor_position?: { x: number; y: number }) => ({
+    kind: "spike" as const, at: at(s), time_recorded: true, action, player_id, actor_position, site_status: "not_a_plant" as const, missing: {},
+  });
+  const kill = (s: number, victim_id: string) => ({
+    kind: "kill" as const, at: at(s), time_recorded: true, killer_id: "moth", victim_id,
+  });
+  const frame = indexRound({ game_id: "invented-test", round_number: 1, missing: {}, alive: [], players: [], roster: [],
+    events: [
+      moved(1, "player-pickedUp-item", "wren"),
+      moved(2, "player-dropped-item", "wren", { x: 30, y: 10 }),
+      moved(3, "player-pickedUp-item", "kite"),
+      // Killed while carrying it: the drop can be recorded after the kill, with the place, or not at all.
+      kill(4, "kite"),
+      moved(5, "player-dropped-item", "kite", { x: 10, y: 20 }),
+      moved(6, "player-pickedUp-item", "fern"),
+      kill(7, "wren"),
+      kill(8, "fern"),
+    ] });
+  expect([0, 1, 2, 3, 4, 5, 6, 7, 8].map(second => frame(at(second)).spike)).toEqual([
+    { kind: "unknown" },
+    { kind: "carried", playerId: "wren" },
+    { kind: "dropped", actorPosition: { x: 30, y: 10 } },
+    { kind: "carried", playerId: "kite" },
+    { kind: "dropped" },
+    { kind: "dropped", actorPosition: { x: 10, y: 20 } },
+    { kind: "carried", playerId: "fern" },
+    { kind: "carried", playerId: "fern" },
+    { kind: "dropped" },
+  ]);
 });
 
 it("shows a killer until their first sample takes over, including at its exact time", () => {

@@ -1,4 +1,4 @@
-"""What Astra has done with her stars so far in a round, as the Replay's roster shows it (DECISIONS D-051).
+"""What Astra has done with her stars so far in a round, as the Replay's roster shows it (DECISIONS D-056).
 
 The match data counts her stars as an ability of their own, `stars`, whose charges are the stars she has left to place.
 Placing one is a use of `stars`. Turning one into a Gravity Well, a Nova Pulse or a Nebula is a use of that ability.

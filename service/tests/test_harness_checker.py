@@ -5,11 +5,12 @@ from time import process_time
 import pytest
 from pydantic import BaseModel, Field
 from test_harness_ability_order import PAIR, drill, edited_casts
-from test_harness_count import find_rounds
+from test_harness_count import find_rounds, two_game_runner
 from test_harness_find import EditedRound, variant_runner
 from test_harness_spike import DEFUSE, spike
 from test_harness_spike import drill as spike_drill
 from test_harness_spike import edit as edit_spikes
+from test_harness_weapon import edit_kills, kill, loadouts
 
 from scouter.agents import AGENT_NAMES
 from scouter.harness.checker import NOT_IN_DATA, check_draft, data_gap
@@ -344,6 +345,8 @@ def test_claims_reject_cause_and_promises(runner, text):
         "Haunt beats this setup.",
         "Cloudburst blocks 2 angles.",
         "Cloudburst blocks two angles.",
+        "Cloudburst blocks \u00bd of the site.",
+        "Cloudburst blocks \u2461 angles.",
         "Cloudburst blocks most angles.",
         "Cloudburst hides the approach at 0:34.",
         "Cloudburst hides the approach on 1 Jan.",
@@ -2357,6 +2360,32 @@ def test_options_cannot_promise_results_for_either_team(runner, phrase):
     assert "words of cause or promise" in verdict.problems[0].reason
 
 
+@pytest.mark.parametrize(
+    "text, passes",
+    [
+        ("Jett used Cloudburst from B Site before the plant.", False),
+        ("Cloudburst the corner they usually hold.", False),
+        ("Cloud9 held B Site, so smoke it.", False),
+        ("Smoke B Main, where defenders were standing.", False),
+        ("Jett cast Cloudburst from B Site before the plant.", False),
+        ("Jett dropped Cloudburst on B Site.", False),
+        ("Jett also hit B Main with it.", False),
+        ("Smoke where they dropped the spike.", False),
+        ("Have Jett cast Cloudburst over the wall.", True),
+        ("Let our Jett hit the corner with Cloudburst.", True),
+        ("Hide from enemies revealed on site.", True),
+        ("Jett can cast Cloudburst over the wall.", True),
+        ("Use Cloudburst if they need to be slowed.", True),
+        ("Cloudburst used over the wall hides the entrance.", True),
+        ("Have Jett smoke the corner defenders can hold.", True),
+    ],
+)
+def test_options_say_nothing_about_what_happened(runner, text, passes):
+    verdict = check_option(text, runner.results)
+    assert verdict.passed is passes
+    assert passes or any("not what a team or player did" in problem.reason for problem in verdict.problems)
+
+
 @pytest.mark.parametrize("phrase", ["blocks vision of B Main", "slows anyone in the area"])
 def test_options_can_say_what_an_ability_does(runner, phrase):
     assert check_option(f"Cloudburst {phrase}.", runner.results).passed
@@ -3414,3 +3443,94 @@ def test_no_claim_can_use_the_count_of_a_player_with_no_recorded_name(tool, filt
     for name in ("Unknown player", "Kite", "kite", "Cloud9"):
         verdict = check_claim(f"{said.format(name)} Only a few rounds.", runner.results, result.name)
         assert 1 in rules(verdict), name
+
+
+@pytest.fixture
+def weapon_claims():
+    detail, data = spike_drill()
+    one = loadouts(data[1], {"kite": ["Operator"]})
+    data[1] = edit_kills(one, kill(one))
+    runner = variant_runner(detail, data)
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="attack")
+    had = runner.run("weapon_use", round_set=selected.name, action="had", gun="Operator")
+    killed = runner.run("weapon_use", round_set=selected.name, action="kill", player="Kite", gun="Operator")
+    return runner, had, killed
+
+
+@pytest.mark.parametrize(
+    "idx,sentence",
+    [
+        (1, "Cloud9 had an Operator at the end of the buy phase in 1 of 1 attack round."),
+        (2, "Kite got a kill with an Operator in 1 of 1 attack round."),
+    ],
+)
+def test_weapon_claim_accepts_the_cited_weapon_action_and_count(weapon_claims, idx, sentence):
+    runner, *_ = weapon_claims
+    verdict = check_claim(f"{sentence} Only a few rounds.", runner.results, weapon_claims[idx].name)
+    assert verdict.passed, [(problem.rule, problem.reason) for problem in verdict.problems]
+
+
+@pytest.mark.parametrize(
+    "idx,sentence",
+    [
+        (1, "Cloud9 bought an Operator in 1 of 1 attack round."),
+        (2, "Kite got a kill with a Vandal in 1 of 1 attack round."),
+        (2, "Kite got a kill with a Operator in 1 of 1 attack round."),
+        (2, "Kite (Sova) got a kill with an Operator in 1 of 1 attack round."),
+        (2, "Kite got a kill with an Operator in 0 of 1 attack round."),
+        (2, "Kite got a kill with an Operator in 1 of 1 defense round."),
+        (2, "Kite got a kill with an Operator at B Site in 1 of 1 attack round."),
+        (2, "Kite got a kill with an Operator at 0:20 in 1 of 1 attack round."),
+        (2, "Kite got a kill with an Operator in 1 of 1 attack round with a plant."),
+    ],
+)
+def test_weapon_claim_rejects_changed_details(weapon_claims, idx, sentence):
+    runner, *_ = weapon_claims
+    verdict = check_claim(f"{sentence} Only a few rounds.", runner.results, weapon_claims[idx].name)
+    assert not verdict.passed
+    assert all("spike" not in problem.reason for problem in verdict.problems)
+
+
+def test_economy_claim_cannot_add_a_named_gun(weapon_claims):
+    runner, had, _ = weapon_claims
+    result = runner.run("economy", round_set=had.round_set)
+    allowed = "Cloud9 had a pistol round in 1 of 1 attack round. Only a few rounds."
+    verdict = check_claim(allowed, runner.results, result.name)
+    assert verdict.passed
+    verdict = check_claim(allowed.replace("pistol round", "pistol round with an Operator"), runner.results, result.name)
+    assert not verdict.passed
+    assert any("Use weapon_use" in problem.reason for problem in verdict.problems)
+
+
+@pytest.mark.parametrize(
+    "gun", ["Vandals", "Ops", "an Operator-equipped player", "a saved-Vandal loadout", "a Vandal's help"]
+)
+def test_economy_claim_cannot_add_a_gun_in_another_form(weapon_claims, gun):
+    runner, had, _ = weapon_claims
+    result = runner.run("economy", round_set=had.round_set)
+    sentence = f"Cloud9 had a pistol round with {gun} in 1 of 1 attack round. Only a few rounds."
+    verdict = check_claim(sentence, runner.results, result.name)
+    assert any("Use weapon_use" in problem.reason for problem in verdict.problems)
+
+
+def test_weapon_claim_is_corrected_with_the_gun_it_names():
+    detail, data = spike_drill()
+    data[1] = loadouts(data[1], {"kite": ["Ghost", "Operator"]})
+    runner = variant_runner(detail, data)
+    result = runner.run("weapon_use", round_set=find_rounds(runner, side="attack").name, action="had")
+    for gun in ("a Ghost", "an Operator"):
+        verdict = check_claim(f"Cloud9 had {gun} in 1 of 1 attack round.", runner.results, result.name)
+        assert any(f"'Cloud9 had {gun} at the end of" in problem.reason for problem in verdict.problems)
+
+
+def test_weapon_claim_names_a_renamed_team_and_its_side_as_the_open_game_does():
+    runner = two_game_runner(new_opponent=False, second_names=("Cloud9 Old", "Team Liquid"))
+    runner.run("check_coverage", team="blue")
+    selected = find_rounds(runner, side="attack", pistol=True)
+    result = runner.run("weapon_use", round_set=selected.name, action="had", gun="Operator")
+    sample = [{"game_id": ref.game_id, "round_number": ref.round_number} for ref in result.sample.rounds]
+    said = "{} had an Operator at the end of the buy phase in 0 of 2 {} rounds across 2 games. Only a few rounds."
+    for name, side in (("Cloud9", "attack"), ("Cloud9", "defense"), ("Cloud9 Old", "defense")):
+        verdict = check_claim(said.format(name, side), runner.results, result.name, rounds=sample)
+        assert verdict.passed == ((name, side) == ("Cloud9", "attack")), (name, side)

@@ -107,6 +107,7 @@ class RoundSet(BaseModel):
     side: Side | None = Field(None, description="Rounds of either side.")
     buy_level: BuyKind | None = Field(None, description="Rounds of every buy level.")
     pistol: bool | None = Field(None, description="Pistol and other rounds alike.")
+    winner: Literal["team", "opponent"] | None = Field(None, description="Won and lost rounds alike.")
     rounds: list[RoundRef]
     excluded_rounds: list[ExcludedRound]
     unavailable_games: list[ExcludedGame] = Field(

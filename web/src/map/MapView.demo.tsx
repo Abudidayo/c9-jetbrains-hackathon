@@ -27,9 +27,9 @@ const timeline: Timeline = {
     player("Ember", "Omen", "sky", 6100, -6150, 8),
   ],
   events: [
-    { kind: "spike", time_recorded: true, action: "player-started-plantBomb", player_id: "Ember", at: at(8), missing: {} },
-    { kind: "spike", time_recorded: true, action: "player-completed-plantBomb", player_id: "Ember", at: at(12), missing: {} },
-    { kind: "spike", time_recorded: true, action: "player-completed-defuseBomb", player_id: "Echo", at: at(20), missing: {} },
+    { kind: "spike", time_recorded: true, action: "player-started-plantBomb", player_id: "Ember", at: at(8), site_status: "not_a_plant", missing: {} },
+    { kind: "spike", time_recorded: true, action: "player-completed-plantBomb", player_id: "Ember", at: at(12), site_status: "no_position", missing: { site: "The planter's position was not recorded." } },
+    { kind: "spike", time_recorded: true, action: "player-completed-defuseBomb", player_id: "Echo", at: at(20), site_status: "not_a_plant", missing: {} },
   ],
 };
 

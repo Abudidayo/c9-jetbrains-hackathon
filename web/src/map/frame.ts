@@ -11,7 +11,8 @@ export type Timeline = components["schemas"]["Timeline"];
 type Point = NonNullable<Player["position"]>;
 type SpikeState =
   | { kind: "unknown" | "defused" | "exploded" }
-  | { kind: "planted" | "dropped"; actorPosition?: Point }
+  | { kind: "dropped"; actorPosition?: Point }
+  | { kind: "planted"; actorPosition?: Point; site: string | null; siteReason?: string }
   | { kind: "carried"; playerId: string | null };
 
 type Entry<T> = { time: number; value: T };
@@ -69,12 +70,17 @@ export function spikeChange(event: Spike): SpikeState | undefined {
     case "player-started-plantbomb":
     case "player-completed-pickupbomb":
     case "player-pickedup-bomb":
+    case "player-pickedup-item": // A spike event only ever names the spike as its item.
       return { kind: "carried", playerId: event.player_id };
     case "player-completed-dropbomb":
     case "player-dropped-bomb":
+    case "player-dropped-item":
       return event.actor_position ? { kind: "dropped", actorPosition: event.actor_position } : { kind: "dropped" };
     case "player-completed-plantbomb":
-      return event.actor_position ? { kind: "planted", actorPosition: event.actor_position } : { kind: "planted" };
+      return {
+        kind: "planted", actorPosition: event.actor_position ?? undefined,
+        site: event.site ?? null, siteReason: event.missing.site,
+      };
     case "player-completed-defusebomb":
       return { kind: "defused" };
     case "player-completed-explodebomb":

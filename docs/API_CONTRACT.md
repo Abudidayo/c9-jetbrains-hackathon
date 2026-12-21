@@ -91,7 +91,7 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   and `credits` remaining. This includes saved and gifted items. It does not say who paid for them.
   Ambiguous player IDs are omitted. Missing loadouts and missing fields are null with a reason in `missing`. An empty
   `guns` or `abilities` list was recorded empty: an inventory with no recognised gun, or no abilities. The app shows it
-  as none, never as not recorded.
+  as none, never as not recorded. An inventory with an entry that names no item counts as not recorded.
 
 - `kind` is `pistol`, `full buy`, `half buy` or `eco`, named by one rule (DECISIONS D-032) that `rule` repeats in
   every response: rounds listed in `pistol_rounds` (1 and 13) are pistol rounds. Any other round is a full buy at a
@@ -207,7 +207,7 @@ hosted team choice lives in tab memory.
   `missing`, while any of those players has no recorded status, including a player shown early. It is never counted
   as zero then. The Replay roster shows it as "3 alive" in the team's heading.
 - `star_uses` lists each change in what a player did with Astra's stars this round, in time order, as
-  `scouter/stars.py` counts them from this round's `players` and `events` (DECISIONS D-051). A player has an entry
+  `scouter/stars.py` counts them from this round's `players` and `events` (DECISIONS D-056). A player has an entry
   once a sample lists the `stars` ability or a recorded use is of it. Each entry has `at`, `player_id` and four counts
   of the recorded uses from the round's start to `at` (`counted_over`): `placed` (uses of `stars`), `gravity_well`,
   `nova_pulse` and `nebula_or_dissipate` (the match data gives Nebula and Dissipate one ID). It holds until that
@@ -244,6 +244,8 @@ hosted team choice lives in tab memory.
   with the reason in `missing`, before the first such list, when the list names no gun, when a full report covers the
   player but neither it nor the event's own record holds such a list, and after the player buys, picks up or drops
   something without a new one. Undoing one of those follows the same rule, so without a new list the gun is unknown.
+  Picking up or dropping the spike changes no gun, and the event's own record then lists only the spike, so `weapon`
+  stays as it was.
   From a player's death until they are alive again, `weapon` is the gun they had when they died. A dead player can't
   pick anything up, so a list from their death or later can still name it: `weapon` becomes the main gun in that list.
   A list with only a sidearm counts only when the gun known before it was a sidearm too, because the player can have
@@ -280,8 +282,15 @@ hosted team choice lives in tab memory.
   `cast_direction` is the horizontal x/y component of the supplement's interpolated aim vector at the cast. It
   requires a matching position and a usable view with quality `ok`. Otherwise it is null. It gives an estimated
   direction only, never a distance or a landing point. Player movement is not a substitute for aim.
-- A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known.
+- A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known. The
+  feed records the spike being picked up or dropped as it does any other item (`player-pickedUp-item`,
+  `player-dropped-item`), and only those of the item with the id `spike` are spike actions.
   `actor_position` is the player's position at the action, never an inferred landing spot for a dropped Spike.
+  On a completed plant, `site` names the nearest Site callout if it is within 30 m of the planter and every other
+  site's Site callout is at least 1.5 times as far. `site_status` is `named` when there is a site. Otherwise
+  `site` is null and `missing.site` gives the reason. The other statuses are `no_position` (no planter position),
+  `no_named_places` (unknown map or no Site callouts), `far_from_a_site` (nearest Site callout is over 30 m away),
+  `between_sites` (another site's Site callout is less than 1.5 times as far), and `not_a_plant` (any other spike action).
   A reversed kill removes the death. The replay rebuilds affected players from their ordered observations,
   skipping the reversed action's own effect. Independent spends, gains and positions remain in feed order. An action
   that isn't a kill, respawn, cast or spike action can change the status and charges of its actor and target. What it
@@ -305,6 +314,9 @@ hosted team choice lives in tab memory.
   A borrowed time, an event skipped before the first readable time, or an event moved earlier or later excludes
   the whole round with `times_unusable`. This includes player updates, round boundaries, the barrier drop and
   their undos. Two timestamps for the same instant count as equal. Replay and Economy keep the round.
+  One kind of event doesn't exclude the round, however many it has: an ultimate orb
+  (`player-completed-captureUltimateOrb`) stamped up to 5 seconds before the event ahead of it (D-052). Replay still
+  places it at that event's time.
   Round start, round end and barrier-drop times stay null when their own timestamp is missing or unreadable.
   Each event belongs to the map its own record names (a map or round start or end, or an undo of one), else to
   the last map in its changes, else to the only map in its report, else to the map in progress. The first named
@@ -526,9 +538,9 @@ timeline, with the same round clock and the same positions.
   and never dropped. `excluded_use_rounds` lists the rounds those uses were in, each once, so a screen can say
   "3 uses left out (rounds 4, 7)" without counting. As in Duels, the team is decided per
   game: a player with one known team in the game played a round when they were observed in it or took an action in
-  it (a cast, a kill, being killed, or a spike action such as a plant or defuse), even with no observation of them
-  there. Such a round has no inventory recorded. When a round's observations do not name a player's agent or name, the one they were seen
-  with in that game is used, if it is the only one.
+  it (a cast, a kill, being killed, or a spike action such as a pickup, plant or defuse), even with no observation of
+  them there. Such a round has no inventory recorded. When a round's observations do not name a player's agent or
+  name, the one they were seen with in that game is used, if it is the only one.
 - **Each use has a place.** `place` is the nearest named place on the map (the map's own named points, the ones
   the map labels show) to where the player stood, if one is within `place_rule.radius` (1500 game units, 15
   metres), with `place_status: "named"`. A use farther than that from every named point has `place: null` and
