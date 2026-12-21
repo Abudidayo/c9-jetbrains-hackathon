@@ -58,14 +58,16 @@ def path_problems(files: list[str]) -> list[str]:
     return bad
 
 
-def separate_checkout(common: Path) -> Path:
+def separate_checkout(common: Path) -> Path | None:
     """Git stores no path back to the main checkout for an unconfigured --separate-git-dir."""
     # Check only the metadata's own folder and adjacent project folders containing a starter.
     # A nearby index alone isn't enough: its neighbour must point back to this exact Git directory.
     adjacent = common.parent.parent.glob(f"*/{STARTER}")
+    found_starter = False
     for starter in chain([common.parent / STARTER], adjacent):
         if starter.parent.is_symlink() or not starter.is_dir():
             continue
+        found_starter = True
         for marker in starter.parent.glob("*/.git"):
             if marker.parent.is_symlink() or marker.is_symlink() or not marker.is_file():
                 continue
@@ -75,10 +77,16 @@ def separate_checkout(common: Path) -> Path:
                 git_dir = os.fsdecode(pointer.removeprefix(b"gitdir: "))
                 if (marker.parent / git_dir).resolve() == common:
                     return marker.parent
-    raise FileNotFoundError("Cannot locate the main checkout for separate Git metadata. Set STL_DATA_DIR.")
+    # A regular .git directory and a separate one named .git look alike in a linked
+    # checkout. Prefer a verified pointer above before trying the conventional layout.
+    if common.name == ".git":
+        return common.parent
+    if found_starter:
+        raise FileNotFoundError("Cannot locate the main checkout for separate Git metadata. Set STL_DATA_DIR.")
+    return None
 
 
-def main_checkout(repo: Path) -> Path:
+def main_checkout(repo: Path) -> Path | None:
     """Find the main worktree, resolving core.worktree relative to the shared Git directory."""
     if not (repo / ".git").is_file():
         return repo
@@ -96,7 +104,7 @@ def main_checkout(repo: Path) -> Path:
         return (common / os.fsdecode(configured.stdout.rstrip(b"\n"))).resolve()
     if configured.returncode != 1:  # Git exits 1 when this setting is absent.
         configured.check_returncode()
-    return common.parent if common.name == ".git" else separate_checkout(common)
+    return separate_checkout(common)
 
 
 def default_data_dir(repo: Path) -> Path:
@@ -105,7 +113,8 @@ def default_data_dir(repo: Path) -> Path:
     own = repo.parent / STARTER
     if own.is_dir():
         return own
-    return main_checkout(repo).parent / STARTER
+    main = main_checkout(repo)
+    return main.parent / STARTER if main is not None else own
 
 
 def real_series_ids() -> set[str]:
