@@ -2002,6 +2002,25 @@ it("erases a note dropped on the erase area, tells screen readers, and Undo brin
   expect(erasedNote()).toHaveTextContent('Erased the note "smoke here". Undo brings it back.');
 });
 
+it("does not repeat a previous erase when another note is carried back to its starting point", async () => {
+  const { surface, pointer, user, choose, layer } = await openEditorWithNote();
+  await choose("Text");
+  drag(surface, [300, 200]);
+  await user.type(screen.getByRole("textbox", { name: "Map text" }), "hold here{Enter}");
+  await choose("Move");
+  fireEvent.pointerDown(surface, pointer([125, 100]));
+  fireEvent.pointerMove(surface, pointer([100, 370]));
+  fireEvent.pointerUp(surface, pointer([100, 370]));
+  expect(erasedNote()).toHaveTextContent('Erased the note "smoke here".');
+  fireEvent.pointerDown(surface, pointer([300, 200]));
+  fireEvent.pointerMove(surface, pointer([250, 180]));
+  expect(erasedNote()).toBeEmptyDOMElement();
+  fireEvent.pointerMove(surface, pointer([300, 200]));
+  fireEvent.pointerUp(surface, pointer([300, 200]));
+  expect(within(layer).getByText("hold here")).toBeVisible();
+  expect(erasedNote()).toBeEmptyDOMElement();
+});
+
 it("moves a note dropped anywhere else, and takes any drawing to the erase area, not only notes", async () => {
   const { surface, layer, pointer, note, work, choose } = await openEditorWithNote();
   fireEvent.pointerDown(surface, pointer([125, 100]));
