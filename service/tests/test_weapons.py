@@ -123,6 +123,22 @@ def test_an_item_event_gives_the_gun_after_it_or_leaves_it_unknown(kind):
     assert guns(item_event(kind)) == []  # It says nothing about a player with no record yet in this round.
 
 
+@pytest.mark.parametrize("kind,listed", [("player-pickedUp-item", ["Spike"]), ("player-dropped-item", [])])
+def test_moving_the_spike_keeps_the_gun(kind, listed):
+    start = full_report(alive=True, inventory=RIFLE)
+    target = {"type": "item", "id": "spike", "state": {}}
+    # The event's own record lists only the spike after a pickup, and nothing after a drop. Neither names the guns.
+    event = {"type": kind, "actor": own_record(carrying(*listed)), "target": target}
+    undo = event | {"type": kind.replace("-", "-!", 1)}
+    here, there = kite(position={"x": 1, "y": 2}), kite(position={"x": 3, "y": 4})
+    assert guns(start, (event, here), (undo, there)) == ["Vandal"] * 3
+    # A full report with the event still lists everything.
+    assert guns(start, (event | {"includesFullState": True}, kite(inventory=carrying("Operator", "Spike")))) == [
+        "Vandal",
+        "Operator",
+    ]
+
+
 def test_undoing_an_item_event_takes_the_gun_from_the_undo():
     start, pickup = full_report(inventory=RIFLE), item_event("player-pickedUp-item", carrying("Operator"))
     assert guns(start, pickup, item_event("player-!pickedUp-item", RIFLE)) == ["Vandal", "Operator", "Vandal"]
