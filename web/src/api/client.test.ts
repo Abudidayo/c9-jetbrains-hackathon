@@ -329,6 +329,23 @@ describe("hosted sample requests", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("retries a connection lost while reading an error answer", async () => {
+    const cutOff = new Response('{"detail": "Internal', { status: 500 });
+    Object.defineProperty(cutOff, "text", { value: () => Promise.reject(new TypeError("network error")) });
+    fetchMock.mockResolvedValueOnce(cutOff).mockResolvedValueOnce(Response.json(inventedGameList));
+
+    const result = listGames();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(result).resolves.toEqual(inventedGameList);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry an error answer it could read in full", async () => {
+    fetchMock.mockResolvedValue(new Response("Internal Server Error", { status: 500 }));
+    await expect(listGames()).rejects.toMatchObject({ message: "The sample game could not be loaded. Reload the page in a minute to try again.", status: 500, fromService: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("does not retry an answer that isn't JSON", async () => {
     fetchMock.mockResolvedValue(new Response("not json", { status: 200 }));
     await expect(listGames()).rejects.toMatchObject({

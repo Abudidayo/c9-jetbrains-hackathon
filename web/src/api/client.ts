@@ -201,7 +201,7 @@ async function fetchResponse(path: string, options: RequestInit, hosted: boolean
   if (!response.ok) {
     signal?.throwIfAborted();
     if (response.status === 401) window.dispatchEvent(new Event(signedOutEvent));
-    const error: { detail?: unknown } | null = await response.json().catch(() => null);
+    const error = await readError(response, signal, hosted);
     signal?.throwIfAborted();
     const detail = error?.detail;
     let message = hosted ? sampleUnavailable : "The local match service could not answer. Check that it is running, then try again.";
@@ -217,6 +217,26 @@ async function fetchResponse(path: string, options: RequestInit, hosted: boolean
   }
 
   return response;
+}
+
+/**
+ * An error answer's JSON, or null when it isn't JSON. On the hosted site a connection lost while it is read is tried
+ * again like one lost before any answer came, as the service may still be waking.
+ */
+async function readError(response: Response, signal: AbortSignal | null | undefined, hosted: boolean) {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    signal?.throwIfAborted();
+    if (hosted) throw new ApiError(sampleUnavailable);
+    return null;
+  }
+  try {
+    return JSON.parse(text) as { detail?: unknown } | null;
+  } catch {
+    return null;
+  }
 }
 
 async function readJson(response: Response, signal?: AbortSignal | null) {
