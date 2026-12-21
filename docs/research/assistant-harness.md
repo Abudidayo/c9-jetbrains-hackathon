@@ -87,8 +87,8 @@ The question carries the highlighted part's view, or the open tab's view when no
 `SnapshotView` shape (D-037). Python reads the open game's record to describe the round and moment in that view.
 Little homie uses this context to choose counts. Answer facts still come from count rows (D-054). Plain code decides
 whether the question is about the open round ("this round", "like this", or "now", but not a "Now" that leads into
-the question). Only then does the prompt name the round sets for that round's sides, in place of the usual ones. The
-context:
+the question). A question that names a side keeps it. Only for a question about the open round does the prompt name
+the round sets for that round's sides, in place of the usual ones. The context:
 
 - The game's details (teams, map, date), which round, and how far into the round the replay is (minutes and
   seconds).

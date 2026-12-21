@@ -176,6 +176,9 @@ def test_who_won_the_rounds_in_a_question(question, winner):
         ("Now how do they hold B?", False),
         ("How do we get onto B now?", True),
         ("Right now, where are they?", True),
+        # A side the question names is the one it asks about.
+        ("Do they hold B Main like this on defense too?", False),
+        ("Where do they set up on attack this round?", False),
         ("Where do they usually hold on defense?", False),
         ("How did they play this map?", False),
     ],

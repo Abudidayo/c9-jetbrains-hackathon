@@ -83,7 +83,9 @@ LEADING_NOW = re.compile(r"^\W*now\b", re.IGNORECASE)
 
 
 def asks_about_the_open_round(question: str) -> bool:
-    return bool(OPEN_ROUND.search(LEADING_NOW.sub("", question, count=1)))
+    """Whether the question points at the round open in the review. A question that names a side asks about that side,
+    as in "Do they hold B like this on defense too?", so it keeps it."""
+    return not sides_in(question) and bool(OPEN_ROUND.search(LEADING_NOW.sub("", question, count=1)))
 
 
 def sides_in(question: str) -> list[Side]:
