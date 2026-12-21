@@ -94,9 +94,10 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, ab
   const displayAgent = agentDisplayName(agent);
   const portrait = agentPortraitUrl(agent);
   const [failedPortrait, setFailedPortrait] = useState<string>();
-  const shown = abilities?.length || stars ? rosterAbilities(agent, abilities ?? []) : [];
+  const showStars = Boolean(stars) || displayAgent?.toLowerCase() === "astra";
+  const shown = abilities?.length || showStars ? rosterAbilities(agent, abilities ?? []) : [];
   // Placements are counted separately from the inventory, which can omit Stars entirely.
-  if (stars && !shown.some(({ id }) => isStars(id))) {
+  if (showStars && !shown.some(({ id }) => isStars(id))) {
     shown.push({ id: "stars", info: abilityInfo("Astra", "stars"), left: null });
   }
   return (

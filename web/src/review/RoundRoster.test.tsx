@@ -174,6 +174,14 @@ it("shows Astra's star counts it doesn't know as unknown, never as 0", () => {
   expect(none.title).toContain("What Astra did with her stars this round isn't recorded yet.");
 });
 
+it("shows unknown Stars for Astra when neither an inventory count nor a placement was reported", () => {
+  const abilities = astra(1).abilities.filter(({ id }) => id !== "stars");
+  showWith({}, { agent: "Astra", abilities });
+  const item = screen.getByText("? placed").closest("li")!;
+  expect(item.querySelector("b")).toHaveTextContent("?");
+  expect(item.title).toContain("Stars: how many are left to place isn't recorded.");
+});
+
 it("keeps the recorded placements when the latest inventory leaves out the Stars entry", () => {
   const abilities = astra(1).abilities.filter(({ id }) => id !== "stars");
   showWith({ stars: new Map([["player-0", starUses({ placed: 1 })]]) }, { agent: "Astra", abilities });
