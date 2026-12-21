@@ -21,7 +21,7 @@ from .model import Model, ModelReply, ModelTimeout
 from .prompt import Asked, first_messages
 from .results import CountResult, CountRow, ExcludedRound, RoundMention, RoundSet
 from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
-from .scope import AskedRounds, buy_filter, buys_in, sides_in
+from .scope import AskedRounds, asks_about_the_open_round, buy_filter, buys_in, sides_in
 from .sentences import claim_rounds, sentence
 from .source import GameSource
 from .tables import not_counted, round_ranges, round_set_for, shown_rows, table
@@ -299,7 +299,8 @@ class _Question:
 
     def highlights(self, places: list[str], *, attack_first: bool) -> list[str]:
         """Count what the other team does in the highlighted places, which is what most questions about a place need.
-        Their side in the selected round comes first, with defense as the default."""
+        Their defense comes first, then their attack for a place they don't defend from. A question about the open
+        round, where they attack, takes their attack first."""
         counts = []
         priority = ("R2", "R1") if attack_first else ("R1", "R2")
         for place in places[:MAX_HIGHLIGHTS]:
@@ -459,9 +460,11 @@ def answer_question(
     try:
         opening = question.open(other_id, coach_team_id, games.name)
         review = runner.review_context(asked.view, highlighted, game, other_id) if asked.view is not None else None
-        opening.extend(
-            question.highlights(highlighted, attack_first=review is not None and review.opponent_side == "attacker")
+        # The open round's sides only decide the order for a question about that round, such as "like this".
+        attack_first = (
+            review is not None and review.opponent_side == "attacker" and asks_about_the_open_round(asked.question)
         )
+        opening.extend(question.highlights(highlighted, attack_first=attack_first))
         messages = first_messages(asked, game, teams, coach_team_id, opening, review)
         for _ in range(MAX_TURNS):
             remaining = runner.remaining_seconds

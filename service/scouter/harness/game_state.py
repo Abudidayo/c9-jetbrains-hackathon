@@ -7,7 +7,7 @@ from math import ceil, floor
 from ..abilities import ability_name
 from ..economy import buy_kind
 from ..feed import RoundData
-from ..models import Cast, Kill, PlayerSample, Position, RoundClock, RoundEvent, Side, Spike
+from ..models import Cast, ClockStretch, Kill, PlayerSample, Position, RoundClock, RoundEvent, Side, Spike
 from ..places import MapPlace, nearest_place, places_for_map
 from ..round_clock import PLANT
 from ..score import running_score
@@ -36,7 +36,9 @@ PARTS = {
 }
 SIDE_WORDS = {"attacker": "attack", "defender": "defense"}
 PART_WORDS = {None: "whole round", "before_plant": "before the plant", "after_plant": "after the plant"}
-PICKUPS = {"player-started-plantbomb", "player-completed-pickupbomb", "player-pickedup-bomb", "player-pickedup-item"}
+PICKUPS = {"player-completed-pickupbomb", "player-pickedup-bomb", "player-pickedup-item"}
+# Only the player holding the spike can start a plant, so a plant start names the carrier too.
+PLANT_START = "player-started-plantbomb"
 DROPS = {"player-completed-dropbomb", "player-dropped-bomb", "player-dropped-item"}
 DEFUSE = "player-completed-defusebomb"
 EXPLODE = "player-completed-explodebomb"
@@ -53,10 +55,16 @@ def _time_label(seconds: float) -> str:
     return f"{minutes}:{seconds:02}"
 
 
-def _clock_words(clock: RoundClock | None, seconds: float) -> str:
+def _stretch_at(clock: RoundClock | None, seconds: float) -> ClockStretch | None:
     if clock is None or not clock.stretches:
+        return None
+    return next((item for item in reversed(clock.stretches) if item.starts <= seconds), clock.stretches[0])
+
+
+def _clock_words(clock: RoundClock | None, seconds: float) -> str:
+    stretch = _stretch_at(clock, seconds)
+    if clock is None or stretch is None:
         return "Time left unknown. The round's clock was not recorded."
-    stretch = next((item for item in reversed(clock.stretches) if item.starts <= seconds), clock.stretches[0])
     match stretch.shows:
         case "spike_defused":
             return "Spike defused"
@@ -210,6 +218,12 @@ def _event_words(
         ability = ability_name(agents.get(event.player_id), event.ability_id) or "an unknown ability"
         return f"{when} {player} used {ability}. Where the player stood: {_place(places, event.cast_position)}."
     match event.action.lower():
+        case action if action in PICKUPS:
+            return f"{when} {player} picked up the spike."
+        case action if action in DROPS:
+            return f"{when} {player} dropped the spike."
+        case action if action == PLANT_START:
+            return f"{when} {player} started planting the spike."
         case action if action == PLANT:
             site = event.site or f"site unknown ({event.missing.get('site', 'the plant site was not recorded')})"
             return f"{when} {player} planted the spike - {site}."
@@ -258,7 +272,7 @@ def _timeline_words(
             sample = next(samples, None)
         if isinstance(event, Spike):
             action = event.action.lower()
-            if action in PICKUPS:
+            if action in PICKUPS or action == PLANT_START:
                 carrier = event.player_id
             elif action in DROPS or action in (PLANT, DEFUSE, EXPLODE):
                 carrier = None
@@ -295,7 +309,7 @@ def _timeline_words(
         lines.append(
             "Round events not recorded."
             if timeline.events is None
-            else "No timed kills, ability uses, plants, defuses or explosions recorded yet."
+            else "No timed kills, ability uses or spike actions recorded yet."
         )
     return lines
 
@@ -339,11 +353,16 @@ def build_review_context(
         score = ", ".join(f"{teams[item.team_id]} {item.rounds_won}" for item in before) if before else ""
     lines.append(f"Score before the round: {score or 'unknown (earlier round results missing)'}.")
     round_teams = {t.team_id: t for t in record.teams}
+    stretch = _stretch_at(record.clock, seconds) if seconds is not None else None
+    # The buy is the loadout at the end of the buy phase, which hasn't happened yet during it.
+    buying = stretch is not None and stretch.shows == "buy_phase"
     for id_, name in teams.items():
         team = round_teams.get(id_)
         team_side = SIDE_WORDS.get(recorded_side(team.side), "side unknown") if team else "side unknown"
         kind = buy_kind(number, team.loadout_value) if team else None
         buy = kind.capitalize() if kind else "buy not recorded"
+        if buying and kind != "pistol":
+            buy = "buy not final until the buy phase ends"
         if kind == "pistol":
             buy = "Pistol round"
             if team.loadout_value is None:

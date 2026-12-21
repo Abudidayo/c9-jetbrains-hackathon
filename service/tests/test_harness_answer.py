@@ -81,7 +81,8 @@ def test_open_round_side_decides_which_highlight_counts_run_first():
     system = model.turns[0].messages[0]["content"]
     assert "Game state at round 14, 1:16:" in system
     assert "Sentinels: attack, Eco." in system
-    assert "Count Sentinels on R2" in system
+    # The common questions keep their own side; only the counts already made follow "like this".
+    assert "Count Sentinels on R1" in system
     defense, model = scripted(CASES["example-1"])
     assert defense.calls[len(READY)].arguments["round_set"] == "R1"
     system = model.turns[0].messages[0]["content"]
@@ -92,6 +93,16 @@ def test_open_round_side_decides_which_highlight_counts_run_first():
     assert "Sentinels: defense, Full buy." in system
     assert system.index("Open game:") < system.index("Looking at:") < system.index("Round sets ready to use:")
     assert '"Now", "this round" and "like this"' in system
+
+
+def test_a_question_not_about_the_open_round_keeps_their_defense_first():
+    # Getting onto B is about their defense, even while the open round has them on attack.
+    case = {**CASES["panel-get-onto-b"], "view": CASES["attack-highlight"]["view"]}
+    answer, model = scripted(case)
+    assert answer.calls[len(READY)].arguments["round_set"] == "R1"
+    assert [claim.text for claim in answer.claims] == case["expected_answer"]["facts"]
+    system = model.turns[0].messages[0]["content"]
+    assert "Sentinels: attack" in system and "Count Sentinels on R1" in system
 
 
 def test_no_view_keeps_the_original_prompt_and_default_highlight_order():

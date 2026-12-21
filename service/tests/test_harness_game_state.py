@@ -62,7 +62,23 @@ def test_buy_phase_has_a_clock_but_no_later_events(game_and_replay):
     assert "Buy phase: 0:05 left" in text
     assert "Score before the round: Cloud9 0, Sentinels 0." in text
     assert "Cloud9: attack, Pistol round." in text
-    assert "No timed kills, ability uses, plants, defuses or explosions recorded yet." in text
+    events = text.split("So far this round:\n")[1]
+    assert events == "0:01 Kite picked up the spike."
+    assert "No timed kills, ability uses or spike actions recorded yet." in describe(game_and_replay, replay_view(1, 0))
+
+
+def test_the_buy_waits_for_the_end_of_the_buy_phase(game_and_replay):
+    text = describe(game_and_replay, replay_view(7, 10))
+    assert "Buy phase: 0:20 left" in text
+    assert "Cloud9: attack, buy not final until the buy phase ends." in text
+    assert "Sentinels: defense, buy not final until the buy phase ends." in text
+    assert "Sentinels: defense, Full buy." in describe(game_and_replay, replay_view(7, 31))
+
+
+def test_spike_pickups_are_events_and_name_the_carrier(game_and_replay):
+    text = describe(game_and_replay, replay_view(7, 10))
+    assert "0:01 Orrin picked up the spike." in text.split("So far this round:\n")[1]
+    assert "Spike carrier: Orrin." in text
 
 
 def test_round_with_no_timeline(game_and_replay):
@@ -142,7 +158,7 @@ def test_event_cap_keeps_the_latest_events_in_order(game_and_replay, monkeypatch
     text = describe(game_and_replay, replay_view(7, 73))
     events = text.split("So far this round:\n")[1].splitlines()
     assert len(events) == 4
-    assert events[0] == "20 earlier events left out."
+    assert events[0] == "21 earlier events left out."
     assert "Viper's Pit." in events[1]
     assert "Neural Theft." in events[2]
     assert "Quill killed Pell" in events[3]

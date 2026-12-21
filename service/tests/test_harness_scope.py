@@ -5,7 +5,7 @@ import pytest
 from scouter.catalog import sample_catalog
 from scouter.harness.results import RoundSet
 from scouter.harness.runner import ToolRunner
-from scouter.harness.scope import AskedRounds, buys_in, doer_in, sides_in, winner_in
+from scouter.harness.scope import AskedRounds, asks_about_the_open_round, buys_in, doer_in, sides_in, winner_in
 from scouter.harness.source import CatalogGameSource
 
 GAME = "showmatch.1.ascent"
@@ -162,3 +162,19 @@ def test_sides_in_a_question(question, sides):
 )
 def test_who_won_the_rounds_in_a_question(question, winner):
     assert winner_in(question, TEAMS, "blue") == winner
+
+
+@pytest.mark.parametrize(
+    "question, about_it",
+    [
+        ("How do Sentinels play here in rounds like this?", True),
+        ("Where are they now?", True),
+        ("What did they buy this round?", True),
+        ("What are they doing at this point?", True),
+        ("How do we get onto B against their setup?", False),
+        ("Where do they usually hold on defense?", False),
+        ("How did they play this map?", False),
+    ],
+)
+def test_words_that_point_at_the_open_round(question, about_it):
+    assert asks_about_the_open_round(question) is about_it
