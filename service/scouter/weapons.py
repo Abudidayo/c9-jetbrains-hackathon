@@ -11,6 +11,9 @@ MAIN_GUNS = (
 SIDEARMS = ("Bandit", "Classic", "Frenzy", "Ghost", "Sheriff", "Shorty")
 
 
+GUNS_BY_KEY = {name_key(gun): gun for gun in MAIN_GUNS + SIDEARMS}
+
+
 def carried_gun(items: list) -> str | None:
     """Prefer a main gun to a sidearm on replay."""
     return next(iter(carried_guns(items)), None)

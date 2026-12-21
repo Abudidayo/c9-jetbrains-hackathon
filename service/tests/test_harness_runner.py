@@ -71,6 +71,19 @@ def test_calls_that_overlap_run_one_at_a_time_and_get_their_own_names(monkeypatc
     assert not runner.run("find_rounds", game_set="G2", team="blue").rounds
 
 
+def test_steps_the_app_takes_itself_leave_the_call_limit_but_not_the_time_limit():
+    clock = Clock()
+    runner = ToolRunner(source.sample_source(), GAME_ID, "blue", clock=clock)
+    for _ in range(MAX_TOOL_CALLS + 1):
+        runner.prepare("map_areas", map="Ascent")
+    assert runner.remaining_calls == MAX_TOOL_CALLS
+    assert runner.run("find_games").name == "G1"
+    assert runner.remaining_calls == MAX_TOOL_CALLS - 1
+    clock.now += QUESTION_SECONDS
+    with pytest.raises(LimitReached, match="time"):
+        runner.prepare("map_areas", map="Ascent")
+
+
 def test_call_limit_carries_completed_results():
     runner = ToolRunner(source.sample_source(), GAME_ID, "blue", clock=Clock())
     results = tuple(runner.run("map_areas", map="Ascent") for _ in range(MAX_TOOL_CALLS))

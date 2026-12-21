@@ -45,7 +45,7 @@ import { SnapshotNote } from "./snapshot/SnapshotNote";
 import { SnapshotPicker } from "./snapshot/SnapshotPicker";
 import { SnapshotClock } from "./snapshot/SnapshotClock";
 import { SnapshotPicture, type PictureGame } from "./snapshot/SnapshotPicture";
-import { newPictureCache } from "./snapshot/pictureData";
+import { endPictureVisit, newPictureCache } from "./snapshot/pictureData";
 import { mapSquare, pickedNow, SnapshotContext, type SnapshotControls } from "./snapshot/snapshotParts";
 import { isMapView, type PartTarget, type Rect, type SnapshotView, type Taken } from "./snapshot/snapshotView";
 import "./snapshot/snapshot.css";
@@ -224,6 +224,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // The match data behind snapshot pictures, asked for once per visit to the review. A game read again (a re-import)
   // is asked for afresh on the next visit.
   const [pictureCache] = useState(newPictureCache);
+  useEffect(() => () => endPictureVisit(pictureCache), [pictureCache]);
   const { flush: flushEvaluation } = evaluation;
   const evaluationButton = useRef<HTMLButtonElement>(null);
   const closingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
