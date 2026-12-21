@@ -900,9 +900,16 @@ class RoundData:
             # The abilities whose count the player's report gives, not only a change. A full report gives every count it
             # has, so there an ability without one is reported as unknown.
             reported = {a["id"] for a in post.get("abilities") or [] if full_player or "charges" in a}
-            edits_by_player.setdefault(player_id, []).extend(
-                edits_for_player(old, state, increments, fields, charges, mixed, changes, reported)
-            )
+            edits = list(edits_for_player(old, state, increments, fields, charges, mixed, changes, reported))
+            # An undo can change the preceding health. Keep independent readings even if unchanged,
+            # including the absence of health in a full report. Partial reports can omit it freely.
+            if (full_player or "currentHealth" in post or "currentHealth" in delta) and not any(
+                edit.field == "health" for edit in edits
+            ):
+                owner = "action" if "health" in fields else "observation"
+                operation = "set" if "health" in state else "remove"
+                edits.append(Edit("health", None, state.get("health"), operation, owner))
+            edits_by_player.setdefault(player_id, []).extend(edits)
         for player_id, gun in guns.items():  # The event names these players without a report of them.
             if gun != self.states.get(player_id, {}).get("weapon"):
                 edits_by_player.setdefault(player_id, []).append(Edit("weapon", None, gun))
