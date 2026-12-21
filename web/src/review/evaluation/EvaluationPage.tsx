@@ -230,7 +230,8 @@ function SaveNote({ editor }: { editor: EvaluationEditor }) {
  */
 function InlineTitle({ title, onSave }: { title: string; onSave: (title: string) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
-  const shown = title.trim() || "Snapshot";
+  const trimmed = title.trim();
+  const shown = trimmed || "Snapshot";
   const tooLong = characters(title) > textLimit;
   const button = useRef<HTMLButtonElement>(null);
   // The key that ended the edit, so the focus goes back to the title for it and not for leaving it with the mouse.
@@ -243,7 +244,7 @@ function InlineTitle({ title, onSave }: { title: string; onSave: (title: string)
     button.current?.focus();
   }, [draft]);
 
-  const changed = draft !== null && draft !== title.trim();
+  const changed = draft !== null && draft !== trimmed;
   useEffect(() => {
     if (!changed) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -255,8 +256,10 @@ function InlineTitle({ title, onSave }: { title: string; onSave: (title: string)
     if (finished.current || draft === null) return;
     finished.current = true;
     finishedByKey.current = byKey;
-    const next = draft.replace(/\s+/g, " ").trim();
-    if (save && changed && next && next !== title.trim()) onSave(next);
+    // Trimming alone can repair a legacy title. Preserve internal spacing on an untouched edit.
+    const next = changed ? draft.replace(/\s+/g, " ").trim() : trimmed;
+    const repaired = tooLong && characters(next) <= textLimit;
+    if (save && next && (next !== trimmed || repaired)) onSave(next);
     setDraft(null);
   }
 
@@ -264,7 +267,7 @@ function InlineTitle({ title, onSave }: { title: string; onSave: (title: string)
     return (
       <button ref={button} type="button" className="evaluation-snapshot-title is-editable"
         aria-label={`Edit title of ${shown}`} aria-invalid={tooLong || undefined}
-        onClick={() => { finished.current = false; setDraft(title.trim()); }}>
+        onClick={() => { finished.current = false; setDraft(trimmed); }}>
         {shown}
         {tooLong && <span className="evaluation-limit"> Shorten this title to save.</span>}
         <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true">
@@ -274,8 +277,9 @@ function InlineTitle({ title, onSave }: { title: string; onSave: (title: string)
       </button>
     );
   }
+  // LimitedText and the save guard count Unicode code points like the service. HTML maxLength counts UTF-16 units.
   return (
-    <LimitedText className="evaluation-snapshot-title is-editing" value={draft} autoFocus maxLength={textLimit}
+    <LimitedText className="evaluation-snapshot-title is-editing" value={draft} autoFocus
       placeholder="Snapshot"
       aria-label={`Title of ${shown}`} onFocus={event => event.currentTarget.select()}
       onChange={event => setDraft(event.target.value)} onBlur={() => finish(true, false)}

@@ -814,6 +814,48 @@ describe("a snapshot's title", () => {
     await waitFor(() => expect(page).not.toBeInTheDocument());
   });
 
+  it("repairs an oversized title when trimming the outside spaces is enough", async () => {
+    const trimmed = "A".repeat(19_997) + "  B";
+    const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{
+      id: "legacy", kind: "snapshot", title: trimmed + " ", note: "", note_by_little_homie: false, view: null,
+    }]) });
+    await user.click(await within(page).findByRole("button", { name: /^Edit title of A/ }));
+    expect(within(page).getByRole("textbox", { name: /^Title of A/ })).toHaveValue(trimmed);
+    await user.keyboard("{Enter}");
+    expect(within(page).getByRole("button", { name: /^Edit title of A/ })).not.toHaveAttribute("aria-invalid");
+    await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ title: trimmed }));
+  });
+
+  it("lets a replacement character fit beside an emoji in a legacy title", async () => {
+    const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{
+      id: "legacy", kind: "snapshot", title: "A".repeat(20_000) + "🎯", note: "", note_by_little_homie: false, view: null,
+    }]) });
+    await user.click(await within(page).findByRole("button", { name: /^Edit title of A/ }));
+    const input = within(page).getByRole<HTMLTextAreaElement>("textbox", { name: /^Title of A/ });
+    input.setSelectionRange(0, 2);
+    await user.keyboard("{Backspace}B");
+    const expected = "B" + "A".repeat(19_998) + "🎯";
+    expect(input.value.startsWith("B")).toBe(true);
+    expect(input).toHaveValue(expected);
+    expect(input).not.toHaveAttribute("aria-invalid");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ title: expected }));
+  });
+
+  it("keeps an over-limit paste intact so the coach can shorten it before saving", async () => {
+    const { user, service, snapshot } = await openSnapshot();
+    await user.click(within(snapshot).getByRole("button", { name: /^Edit title/ }));
+    const input = within(snapshot).getByRole("textbox", { name: /^Title of/ });
+    const fits = "A".repeat(19_999) + "🎯";
+    await user.paste(fits + "B");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription(/1 character over/);
+    expect(input).toHaveValue(fits + "B");
+    expect(service.saves).toHaveLength(0);
+    await user.keyboard("{Backspace}{Enter}");
+    await waitFor(() => expect(lastSave(service)?.content.blocks[2]).toMatchObject({ title: fits }));
+  });
+
   it("lets Escape cancel an edit to an oversized legacy title without a picture", async () => {
     const title = "A".repeat(20_001);
     const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{
