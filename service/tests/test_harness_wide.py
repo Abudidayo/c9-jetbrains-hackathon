@@ -1,0 +1,268 @@
+"""Questions that look beyond the open game (docs/research/assistant-harness.md, section 7), on an invented library."""
+
+import json
+from dataclasses import replace
+from datetime import UTC, datetime
+from functools import cache
+
+import pytest
+from invented_library import OPEN, write_library
+from scripted_model import ScriptedModel, call
+
+from scouter.catalog import Catalog, catalog
+from scouter.harness.answer import NO_ANSWER, ONE_GAME, answer_question
+from scouter.harness.prompt import Asked
+from scouter.harness.reach import MAX_OTHER_GAMES, read_reach
+from scouter.harness.source import CatalogGameSource, read_entry
+
+THIEVES, PAPER_1, PAPER_2 = "ex2-thieves.1.ascent", "ex2-paper-1.1.ascent", "ex2-paper-2.1.ascent"
+HAVEN, OTHERS = "ex2-haven.1.haven", "ex2-others.1.ascent"
+EXAMPLE_2 = "What does Sentinels usually do during eco rounds?"
+IN_B_SITE = call("position_heat", round_set="R1", area="B Site", part="before_plant")
+ABILITIES = call("ability_use", round_set="R1")
+
+
+@pytest.fixture(scope="module")
+def library(tmp_path_factory):
+    return CatalogGameSource(catalog(write_library(tmp_path_factory.mktemp("library"))), cache(read_entry))
+
+
+def ask(library, question, *calls, rows=("C1.1",), team="100-thieves", game=OPEN, **options):
+    model = ScriptedModel([*calls, *[call("write_answer", rows=list(rows))] * 3])
+    asked = Asked(question=question, **options)
+    return answer_question(asked, model, library, game, team, seconds=300), model
+
+
+def looked(answer):
+    return [(item.game.game_id, item.round_count) for item in answer.looked_at]
+
+
+def left(answer):
+    return [(item.kind, item.game_ids, item.look) for item in answer.not_looked_at]
+
+
+def test_example_2_counts_this_game_and_each_opponent_on_their_own(library):
+    answer, model = ask(library, EXAMPLE_2, IN_B_SITE)
+    line = "Sentinels were recorded in B Site before the plant in"
+    assert answer.status == "answered"
+    assert [claim.text for claim in answer.claims] == [
+        f"{line} 2 of 2 defense eco rounds in this game. Only a few rounds.",
+        f"{line} 2 of 2 defense eco rounds against 100 Thieves. Only a few rounds.",
+        f"{line} 4 of 4 defense eco rounds across 2 games against 100 Thieves.",
+        f"{line} 5 of 5 defense eco rounds across 2 games against Paper Rex.",
+    ]
+    assert [(claim.scope.this_game, claim.scope.with_this_game, claim.scope.opponent) for claim in answer.claims] == [
+        (True, False, "100 Thieves"),
+        (False, False, "100 Thieves"),
+        (False, True, "100 Thieves"),
+        (False, False, "Paper Rex"),
+    ]
+    # Every claim names its games and the rounds in each, which the coach can open.
+    assert [(ref.game_id, ref.round_number) for ref in answer.claims[3].rounds] == [
+        *((PAPER_1, number) for number in (5, 7, 9)),
+        *((PAPER_2, number) for number in (2, 4)),
+    ]
+    for claim in answer.claims:
+        assert {ref.game_id for ref in claim.rounds} <= {game.game_id for game in claim.scope.games}
+        assert claim.counted_over == "Sentinels on defense, buy level eco"
+    assert looked(answer) == [(OPEN, 2), (PAPER_1, 3), (THIEVES, 2), (PAPER_2, 2)]
+    assert left(answer) == [("other_maps", [HAVEN], "other_maps")]
+    assert answer.not_looked_at[0].text == "Sentinels on other maps"
+    assert answer.notes[0] == "Small sample: 9 rounds in 4 games."
+    # The model never sees the coach's choices or another game's raw rounds, only the counts.
+    assert json.loads(model.turns[0].messages[1]["content"]) == {"question": EXAMPLE_2, "highlighted": []}
+    offered = {tool["function"]["name"] for tool in model.turns[0].tools}
+    assert "position_heat" in offered and not offered & {"find_rounds", "compare"}
+
+
+def test_a_removed_game_is_left_out_of_every_count(library):
+    answer, _ = ask(library, EXAMPLE_2, IN_B_SITE, leave_out=[PAPER_1])
+    assert answer.claims[-1].text.endswith("2 of 2 defense eco rounds against Paper Rex. Only a few rounds.")
+    assert PAPER_1 not in dict(looked(answer))
+    assert ("removed", [PAPER_1], None) in left(answer)
+    assert all(ref.game_id != PAPER_1 for claim in answer.claims for ref in claim.rounds)
+
+
+def test_this_game_only_says_that_one_game_shows_no_habit(library):
+    economy = call("economy", round_set="R1")
+    answer, _ = ask(library, "How often do Sentinels usually save?", economy, rows=["C1.2"], look="this_game")
+    assert [claim.text for claim in answer.claims] == ["Sentinels played an eco in 2 of 12 defense rounds."]
+    assert (answer.looked_at, ONE_GAME in answer.notes) == ([], True)
+    assert left(answer) == [("same_map", [PAPER_1, THIEVES, PAPER_2], "same_map")]
+
+
+@pytest.mark.parametrize("others", [(), (HAVEN,)])
+def test_no_other_game_on_the_map_says_so_and_names_what_to_load(library, others):
+    kept = {game_id: library.entries[game_id] for game_id in (OPEN, *others)}
+    answer, _ = ask(CatalogGameSource(Catalog(kept, []), library._reader), EXAMPLE_2, ABILITIES)
+    assert "No other Sentinels games on Ascent here. Load one to compare." in answer.notes
+    assert answer.claims[0].text.endswith("in this game. Only a few rounds.")
+    # With nothing more on this map, other maps are read and marked as weaker.
+    assert [claim.scope.weaker for claim in answer.claims] == [False, *[True for _ in others]]
+    assert (ONE_GAME in answer.notes) == (not others)
+
+
+def test_other_maps_are_read_only_when_asked_and_are_marked_weaker(library):
+    question = "Which abilities do Sentinels usually use on ecos on other maps?"
+    answer, _ = ask(library, question, ABILITIES)
+    last = answer.claims[-1]
+    assert last.scope.weaker
+    # It wasn't used in the one eco round there, which is a count of 0 and not a gap.
+    assert last.text == "Jett used Updraft in 0 of 1 defense eco round on Haven against Paper Rex. Only a few rounds."
+    assert [item.game.game_id for item in answer.looked_at if item.weaker] == [HAVEN]
+    # A place on this map isn't a place on that one, so it stays out and says why.
+    answer, _ = ask(library, EXAMPLE_2, IN_B_SITE, look="other_maps")
+    assert not any(claim.scope.weaker for claim in answer.claims)
+    assert any(note.startswith("Other maps have other places") for note in answer.notes)
+
+
+def test_a_place_nobody_was_in_is_counted_as_none_of_that_games_rounds(library):
+    kills = call("count_kills", round_set="R1", kind="kills")
+    answer, _ = ask(library, "Where do Sentinels usually get kills on ecos?", kills, rows=["C1.2"])
+    assert answer.claims[0].text == "Sentinels got a kill in A Tree in 0 of 2 defense eco rounds in this game. " + (
+        "Only a few rounds."
+    )
+
+
+def test_another_team_is_answered_from_its_own_games(library):
+    question = "How would Paper Rex play defense on this part of the map?"
+    answer, model = ask(library, question, call("ability_use", round_set="R1"), highlighted=["B Site"])
+    assert dict(looked(answer)).keys() == {PAPER_1, PAPER_2, OTHERS}
+    assert not any(claim.scope.this_game for claim in answer.claims)
+    assert "Already counted in the highlighted places" in model.turns[0].messages[0]["content"]
+    assert any("names no buy level, so these are full buy rounds" in note for note in answer.notes)
+
+
+@pytest.mark.parametrize(
+    "question, count, row, ending",
+    [
+        ("How often do they usually save?", call("economy", round_set="R2"), "C1.2", "defense rounds in this game."),
+        ("Who usually wins the fights?", call("duels", round_set="R1"), "C1.2", "in this game."),
+        (
+            "Where do they usually defuse?",
+            call("spike", round_set="R1", action="defuse", split_by="area"),
+            "C1.1",
+            "with a plant in this game. Only a few rounds.",
+        ),
+        (
+            "Which guns do they usually have on ecos?",
+            call("weapon_use", round_set="R1", action="had"),
+            "C1.2",
+            "eco rounds in this game. Only a few rounds.",
+        ),
+        (
+            "Which abilities do they usually use together on ecos?",
+            call("ability_order", round_set="R1"),
+            "C1.1",
+            "eco rounds in this game. Only a few rounds.",
+        ),
+    ],
+)
+def test_every_count_can_be_split_by_game(library, question, count, row, ending):
+    answer, model = ask(library, question, count, rows=[row])
+    assert answer.status == "answered", model.turns[-1].messages[-1]
+    assert answer.claims[0].text.endswith(ending)
+    assert len(answer.claims) > 1
+
+
+def test_a_question_that_only_points_here_names_a_wider_look(library):
+    economy = call("economy", round_set="R1")
+    answer, _ = ask(library, "How often do Sentinels save on defense?", economy, rows=["C1.2"])
+    assert (answer.looked_at, left(answer)) == ([], [("same_map", [PAPER_1, THIEVES, PAPER_2], "same_map")])
+    answer, _ = ask(library, "How often do Sentinels save like this?", economy, rows=["C1.2"])
+    assert answer.not_looked_at == []
+
+
+def test_no_round_that_fits_says_what_it_looked_for(library):
+    # Round 1 alone is left in the open game, so there is no eco to count.
+    def reader(entry):
+        detail, rounds = library.read_game(entry.game.id)
+        first = [record for record in detail.rounds if record.number == 1]
+        return detail.model_copy(update={"rounds": first}), {1: rounds[1]}
+
+    only = Catalog({OPEN: library.entries[OPEN]}, [])
+    answer, _ = ask(CatalogGameSource(only, reader), EXAMPLE_2, rows=[])
+    assert answer.status == "no_answer"
+    assert answer.message == "I found no rounds of Sentinels on defense, buy level eco in the games I looked at."
+
+
+def test_removing_every_game_says_so(library):
+    question = "How would Paper Rex play defense?"
+    answer, model = ask(library, question, leave_out=[PAPER_1, PAPER_2, OTHERS, HAVEN])
+    assert (answer.status, answer.message) == ("no_answer", "Every game I could look at was removed.")
+    assert model.turns == []
+
+
+def test_running_out_of_time_still_says_which_games_were_looked_at(library):
+    ticks = iter(range(0, 100000))
+    model = ScriptedModel([IN_B_SITE, call("write_answer", rows=["C1.1"])])
+    answer = answer_question(
+        Asked(question=EXAMPLE_2), model, library, OPEN, "100-thieves", clock=lambda: next(ticks) / 1000, seconds=0.5
+    )
+    assert answer.status == "ran_out" and answer.message != NO_ANSWER
+
+
+def test_invented_games_and_the_coachs_own_are_never_read_together(library):
+    entries = dict(library.entries)
+    entries[THIEVES] = replace(entries[THIEVES], game=entries[THIEVES].game.model_copy(update={"source": "local"}))
+    answer, _ = ask(CatalogGameSource(Catalog(entries, []), library._reader), EXAMPLE_2, IN_B_SITE)
+    assert THIEVES not in dict(looked(answer))
+
+
+def test_only_the_newest_games_are_read_and_the_rest_are_named(library):
+    entries = dict(library.entries)
+    for number in range(MAX_OTHER_GAMES):
+        started = datetime(2026, 1, number + 1, tzinfo=UTC)
+        game = entries[THIEVES].game.model_copy(update={"id": f"old-{number}", "started_at": started})
+        entries[game.id] = replace(entries[THIEVES], game=game)
+
+    def reader(entry):
+        detail, rounds = library.read_game(THIEVES if entry.game.id.startswith("old-") else entry.game.id)
+        return detail.model_copy(update={"game": entry.game}), rounds
+
+    answer, _ = ask(CatalogGameSource(Catalog(entries, []), reader), EXAMPLE_2, ABILITIES)
+    assert len(answer.looked_at) == MAX_OTHER_GAMES + 1
+    assert ("older", ["old-2", "old-1", "old-0"], None) in left(answer)
+
+
+def reach(library, question, look=None, their_side=None, coach="100-thieves"):
+    return read_reach(question, look, library.entries, OPEN, coach, their_side)
+
+
+@pytest.mark.parametrize(
+    "question, team, opponent",
+    [
+        (EXAMPLE_2, "sentinels", None),
+        ("Do they always stack B?", "sentinels", None),
+        ("What do we usually do on ecos?", "100-thieves", None),
+        ("What do they usually do against us?", "sentinels", "100-thieves"),
+        ("What do we tend to do against them?", "100-thieves", "sentinels"),
+        ("How did Sentinels play against Paper Rex?", "sentinels", "paper-rex"),
+        ("How would Paper Rex play defense here?", "paper-rex", None),
+        ("What do they usually do against other teams?", "sentinels", None),
+    ],
+)
+def test_the_question_says_whose_games_are_read(library, question, team, opponent):
+    found = reach(library, question)
+    assert (found.team_id, found.opponent_id) == (team, opponent)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How do they hold B?",
+        "What do they do like this?",
+        "What do they do every round?",
+        "What do they usually do in this game?",
+        "How do we get onto B against Sentinels?",
+    ],
+)
+def test_other_questions_stay_in_the_open_game(library, question):
+    assert reach(library, question) is None
+
+
+def test_the_open_round_gives_the_side_the_question_leaves_out(library):
+    assert reach(library, EXAMPLE_2, their_side="attacker").side == "attacker"
+    assert reach(library, "What do we usually do on ecos?", their_side="attacker").side == "defender"
+    named = reach(library, "What do Sentinels usually do on defense ecos?", their_side="attacker")
+    assert (named.side, named.buy, named.side_note, named.buy_note) == ("defender", "eco", None, None)

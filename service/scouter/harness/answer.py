@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from time import monotonic
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from ..models import Observation
 from ..places import places_for_map
@@ -19,7 +19,8 @@ from .draft import Claim, Draft, NotInData, Option
 from .find import DOES_NOT_HAVE, side_label
 from .model import Model, ModelReply, ModelTimeout
 from .prompt import Asked, first_messages
-from .results import CountResult, CountRow, ExcludedRound, RoundMention, RoundSet
+from .reach import Look, asks_beyond_the_game, other_games, read_reach
+from .results import CountResult, CountRow, ExcludedRound, GameLabel, RoundMention, RoundSet
 from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
 from .scope import AskedRounds, asks_about_the_open_round, buy_filter, buys_in, sides_in
 from .sentences import claim_rounds, sentence
@@ -33,6 +34,7 @@ MAX_HIGHLIGHTS = 2
 MAX_TURNS = MAX_TOOL_CALLS + MAX_DRAFTS
 NO_ANSWER = "I couldn't find an answer in this game."
 RAN_OUT = "I ran out of time or steps before I could finish the answer."
+ONE_GAME = "This is one game only, so it can't say what a team usually does."
 UNREADABLE = "I couldn't read the open game."
 NO_FACT = (
     "Add at least one row. An option is shown beside the facts it follows from, so run a count first if none fits."
@@ -51,6 +53,36 @@ GAP_QUESTIONS = dict(zip(DOES_NOT_HAVE, SUGGESTIONS, strict=True))
 IN_A_PLACE = "In which rounds were {they} recorded in {place} before the plant?"
 
 
+class ClaimScope(BaseModel):
+    """Which of the games looked at a claim is about, in an answer that looks beyond the open game."""
+
+    games: list[GameLabel]
+    opponent: str | None
+    this_game: bool = Field(description="The claim is about the open game alone.")
+    with_this_game: bool = Field(description="The claim adds the open game to the other games against this opponent.")
+    weaker: bool = Field(description="The games are on another map, and habits are map specific.")
+
+
+class LookedAt(BaseModel):
+    """A game an answer read, with how many of its rounds were the ones asked about."""
+
+    game: GameLabel
+    opponent: str | None
+    this_game: bool
+    weaker: bool
+    round_count: int
+    problem: str | None = None
+
+
+class NotLookedAt(BaseModel):
+    """Games an answer did not read. `look` is what to ask with to include them, when they can be."""
+
+    kind: Literal["same_map", "other_maps", "older", "removed"]
+    text: str
+    game_ids: list[str]
+    look: Look | None = None
+
+
 class AnswerClaim(Observation):
     text: str
     rounds: list[RoundMention]
@@ -67,6 +99,13 @@ class AnswerClaim(Observation):
     )
     count: int | None = Field(description="No round was available to count.")
     out_of: int
+    scope: ClaimScope | None = Field(None, description="The answer is about the open game alone.")
+
+    @computed_field
+    @property
+    def missing(self) -> dict[str, str]:
+        # No scope means the answer is about one game, not that something wasn't recorded.
+        return {key: reason for key, reason in super().missing.items() if key != "scope"}
 
 
 class RanTool(BaseModel):
@@ -83,6 +122,8 @@ class Answer(BaseModel):
     ask_instead: str | None = None
     item: str | None = None
     left_out: bool = False
+    looked_at: list[LookedAt] = Field(default_factory=list)
+    not_looked_at: list[NotLookedAt] = Field(default_factory=list)
     calls: list[RanTool] = Field(default_factory=list)
 
 
@@ -91,6 +132,7 @@ class CitedClaim:
     claim: Claim
     result: CountResult
     row: CountRow
+    scope: ClaimScope | None = None
 
 
 def _assistant_message(reply: ModelReply) -> dict:
@@ -126,6 +168,8 @@ class _Question:
         self.places: list[str] = []
         self.good_claims: list[CitedClaim] = []
         self.good_options: list[Option] = []
+        self.not_looked_at: list[NotLookedAt] = []
+        self.one_game_only = False
 
     def run(self, tool: str, args: dict) -> ToolResult:
         if name := self.counted.get(key := json.dumps([tool, args], sort_keys=True)):
@@ -143,6 +187,24 @@ class _Question:
     def check(self, claims=(), options=(), *, gap: NotInData | None = None) -> Verdict:
         draft = Draft(claims=[item.claim for item in claims], options=list(options), not_in_data=gap)
         return check_draft(draft, self.runner.results, **self.context)
+
+    def name_wider_look(self, asked: Asked, source: GameSource, team_id: str):
+        """Name the other games a wider look would read, unless the question is about the open game or round."""
+        self.one_game_only = asks_beyond_the_game(asked.question)
+        if asked.look != "this_game" and asks_about_the_open_round(asked.question):
+            return
+        open_game = source.entries[self.runner.open_game_id].game
+        found = other_games(source.entries, open_game.id, team_id, open_game.map).same_map
+        team = next((nonblank_text(team.name) for team in open_game.teams if team.id == team_id), None)
+        if found and team and open_game.map:
+            self.not_looked_at = [
+                NotLookedAt(
+                    kind="same_map",
+                    text=f"{team} in other games on {open_game.map}",
+                    game_ids=[entry.game.id for entry in found],
+                    look="same_map",
+                )
+            ]
 
     def suggestion(self, first: str | None = None) -> str | None:
         """A question this game can answer, proven by running its count. None when there is none, or no time to look.
@@ -180,6 +242,7 @@ class _Question:
             status="no_answer",
             message=UNREADABLE if unreadable else NO_ANSWER,
             ask_instead=self.suggestion(),
+            not_looked_at=self.not_looked_at,
             calls=self.calls,
         )
 
@@ -204,6 +267,7 @@ class _Question:
             not_counted=not_counted(row, result, rounds),
             count=row.count,
             out_of=row.out_of,
+            scope=item.scope,
         )
 
     def answered(self, verdict: Verdict, *, left_out: bool = False, ran_out: bool = False) -> Answer:
@@ -214,11 +278,17 @@ class _Question:
             options=self.good_options,
             notes=self._answer_notes(verdict, self.good_claims),
             left_out=left_out,
+            not_looked_at=self.not_looked_at,
             calls=self.calls,
         )
 
+    def ranges(self, refs: list[ExcludedRound]) -> str:
+        return round_ranges(refs)
+
     def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
         notes = list(verdict.notes)
+        if self.one_game_only:
+            notes.append(ONE_GAME)
         counts: dict[str, WeaponCount] = {}
         shown: dict[tuple[WeaponAction, str], set[tuple[str, str | None, str]]] = defaultdict(set)
         for item in claims:
@@ -238,7 +308,7 @@ class _Question:
             for ref in result.unlisted:
                 missing[what, ref.reason].append(ref)
         for (what, reason), refs in missing.items():
-            notes.append(f"{what} may be missing from the list in {round_ranges(refs)}: {reason}.")
+            notes.append(f"{what} may be missing from the list in {self.ranges(refs)}: {reason}.")
 
         for result in counts.values():
             shown_guns = shown[result.action, result.round_set]
@@ -320,7 +390,11 @@ class _Question:
     def show(self, result: ToolResult) -> str:
         return table(result, self.runner.results, **self.context)
 
-    def _cite(self, key: str, counts: dict[str, CountResult]) -> CitedClaim:
+    def spread(self, item: CitedClaim) -> list[CitedClaim]:
+        """The claims a row gives: one here, or one for each part of a wider look."""
+        return [item]
+
+    def _cite(self, key: str, counts: dict[str, CountResult]) -> list[CitedClaim]:
         count_name, _, index = key.partition(".")
         result = counts.get(count_name)
         if result is None:
@@ -337,7 +411,7 @@ class _Question:
         text = sentence(row, result, round_set_for(result, self.runner.results))
         if text is None:
             raise ValueError("This row has no sentence to show. Pick another row.")
-        return CitedClaim(Claim(text=text, result=result.name, rounds=claim_rounds(row)), result, row)
+        return self.spread(CitedClaim(Claim(text=text, result=result.name, rounds=claim_rounds(row)), result, row))
 
     def _rounds_not_covered(self, claims: list[CitedClaim]) -> str | None:
         return self.asked_rounds.not_covered(
@@ -349,8 +423,9 @@ class _Question:
         claims, keys, problems = [], [], []
         for key in dict.fromkeys(args.get("rows", [])):
             try:
-                claims.append(self._cite(key, counts))
-                keys.append(key)
+                cited = self._cite(key, counts)
+                claims += cited
+                keys += [key] * len(cited)
             except ValueError as error:
                 problems.append(Problem(part=key, rule=1, reason=str(error)))
         if args.get("options") and not args.get("rows"):
@@ -400,15 +475,16 @@ class _Question:
             rounds = round_set_for(result, self.runner.results)
             for shown in shown_rows(result, self.runner.results, **self.context):
                 if shown.claim is not None and self.asked_rounds.fits(shown.row, rounds):
-                    found.append(CitedClaim(shown.claim, result, shown.row))
+                    found += self.spread(CitedClaim(shown.claim, result, shown.row))
                     break
-            if len(found) == 3:
+            if len(found) >= 3:
                 break
         verdict = self.check(found) if found else None
         return Answer(
             status="ran_out",
             message=RAN_OUT,
             ask_instead=self.suggestion(),
+            not_looked_at=self.not_looked_at,
             calls=self.calls,
             claims=[self.fact(item) for item in found] if verdict and verdict.passed else [],
             notes=self._answer_notes(verdict, found) if verdict and verdict.passed else [],
@@ -452,20 +528,32 @@ def answer_question(
                 ask_instead=question.suggestion(instead),
                 calls=question.calls,
             )
-    tools = ToolList(game, coach_team_id, teams)
-    read_tools, write_tool = tools.schemas(), tools.schemas(only_write=True)
     sent_back = False
     drafts = 0
     limit_announced = False
     try:
-        opening = question.open(other_id, coach_team_id, games.name)
         review = runner.review_context(asked.view, highlighted, game, other_id) if asked.view is not None else None
-        # The open round's sides only decide the order for a question about that round, such as "like this".
-        attack_first = (
-            review is not None and review.opponent_side == "attacker" and asks_about_the_open_round(asked.question)
-        )
-        opening.extend(question.highlights(highlighted, attack_first=attack_first))
-        messages = first_messages(asked, game, teams, coach_team_id, opening, review)
+        their_side = review.opponent_side if review is not None else None
+        reach = read_reach(asked.question, asked.look, source.entries, open_game_id, coach_team_id, their_side)
+        if reach is not None:
+            from .wide import WideQuestion  # It builds on this module.
+
+            question = WideQuestion(asked, source, reach, game, coach_team_id, runner, clock)
+            runner = question.runner
+            if (started := question.start(highlighted, review)) is None:
+                return question.no_answer()
+            tools, messages = started
+        else:
+            opening = question.open(other_id, coach_team_id, games.name)
+            # The open round's sides only decide the order for a question about that round, such as "like this".
+            attack_first = (
+                review is not None and review.opponent_side == "attacker" and asks_about_the_open_round(asked.question)
+            )
+            opening.extend(question.highlights(highlighted, attack_first=attack_first))
+            messages = first_messages(asked, game, teams, coach_team_id, opening, review)
+            tools = ToolList(game, coach_team_id, teams)
+            question.name_wider_look(asked, source, other_id)
+        read_tools, write_tool = tools.schemas(), tools.schemas(only_write=True)
         for _ in range(MAX_TURNS):
             remaining = runner.remaining_seconds
             if not remaining:
