@@ -321,7 +321,6 @@ Checked against the local extract on 2026-12-04 (table and column names only).
 - Where an ability landed. Only where the player stood and aimed.
 - A site name for a plant. Replay and little homie name the site from where the planter stood when a site is close
   enough and clearly nearer than the others (D-055). Otherwise, the site is unknown and the answer gives the reason.
-  When no round could be counted, the reply that found no answer still names the count and gives the reason.
 - Who could see whom, sound, or comms.
 - Tournament names, map picks and bans.
 - Video.

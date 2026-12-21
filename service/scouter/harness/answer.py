@@ -179,25 +179,9 @@ class _Question:
         return Answer(
             status="no_answer",
             message=UNREADABLE if unreadable else NO_ANSWER,
-            notes=[] if unreadable else self._nothing_counted(),
             ask_instead=self.suggestion(),
             calls=self.calls,
         )
-
-    def _nothing_counted(self) -> list[str]:
-        """The rows of the counts run for the question that had no round to count, each with why, so a question with
-        no answer still says what the records were missing."""
-        ran = set(self.counted.values())
-        notes = []
-        for result in self.runner.results:
-            if not isinstance(result, CountResult) or result.name not in ran:
-                continue
-            rounds = round_set_for(result, self.runner.results)
-            for row in result.rows:
-                if row.count is None and (reasons := not_counted(row, result, rounds)):
-                    label = self._for_the_coach(row.label, getattr(row, "team_id", None))
-                    notes.append(f"{label}: no round could be counted. {' '.join(reasons)}")
-        return list(dict.fromkeys(notes))
 
     def _for_the_coach(self, text: str, team_id: str | None) -> str:
         """The text without a team's id, which the records add to a name two teams share and use when there is none."""

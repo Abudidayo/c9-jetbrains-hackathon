@@ -8,9 +8,7 @@ from pathlib import Path
 
 import pytest
 from scripted_model import ScriptedModel, call
-from test_harness_find import GAME_ID
 from test_harness_runner import Clock
-from test_harness_spike import drill, edit, site, spike
 
 from scouter.catalog import Catalog, sample_catalog
 from scouter.harness import answer as flow
@@ -19,7 +17,7 @@ from scouter.harness.checker import Problem
 from scouter.harness.model import ModelReply, ModelTimeout, ModelUnavailable, ToolCall
 from scouter.harness.prompt import Asked
 from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, ToolRunner
-from scouter.harness.source import CatalogGameSource, read_entry, sample_source
+from scouter.harness.source import CatalogGameSource, read_entry
 from scouter.harness.tool_list import ToolList
 from scouter.weapons import GUNS_BY_KEY
 
@@ -367,23 +365,6 @@ def test_unknown_row_gets_a_hint(row, feedback):
     assert feedback in last_reply(model)
     # The same row twice is one fact.
     assert [(claim.text, claim.opens_in) for claim in answer.claims] == [(GOOD_TEXT, "Heatmap")]
-
-
-def test_no_answer_says_why_a_count_had_no_round_to_count():
-    detail, data = drill()
-    detail.game.map = "Haven"
-    one, two = data[1], data[2]
-    detail.rounds[1].teams = detail.rounds[0].teams
-    # Both of our plants were as close to one site as the other, so none can be counted at B Site.
-    data[1] = edit(one, spike(one, position=site("A Link", "Haven")))
-    data[2] = edit(replace(two, sides=one.sides), spike(two, position=site("A Link", "Haven")))
-    source = CatalogGameSource(Catalog(dict(sample_source().entries), []), lambda _: (detail, data))
-    model = ScriptedModel([call("spike", round_set="R5", action="plant", area="B Site"), GIVE_UP, GIVE_UP])
-    answer = ask(model, question="How often did we plant at B Site?", source=source, game=GAME_ID)
-    assert (answer.status, answer.message) == ("no_answer", flow.NO_ANSWER)
-    (note,) = answer.notes
-    assert note.startswith("Cloud9 planted the spike at B Site: no round could be counted. Left out rounds 1")
-    assert note.endswith(": the player who planted was at a similar distance from more than one site.")
 
 
 @pytest.mark.parametrize(
