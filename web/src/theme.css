@@ -19,6 +19,8 @@
   --color-team-coach: #2fd9b6;
   --color-team-opponent: #ff4655;
   --color-accent-hover: #0095cc;
+  /* Little homie: what it draws and its cursor. Never a team colour. */
+  --color-homie: #d394e6;
   /* The buy levels, cheap to expensive, as the Economy chart draws them and the round bar's chips glow (D-057). */
   --color-buy-eco: #e9c46a;
   --color-buy-half: #8d989f;
