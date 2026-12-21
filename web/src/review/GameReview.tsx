@@ -708,7 +708,9 @@ function ReviewWithDrawings({ detail, team }: ReviewProps) {
   const [tab, setTab] = useState<ReviewTab>("Replay");
   // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
   const stats = useStatsState(detail.game.id, tab === "Stats");
-  const utility = useUtilityState(detail.game.id, tab === "Utility");
+  // The opponent first, the team a coach scouts: the Utility tab opens on the side that team played first.
+  const utilityTeam = detail.game.teams.find((item) => item.id !== team.blueTeamId) ?? detail.game.teams[0];
+  const utility = useUtilityState(detail.game.id, tab === "Utility", detail.rounds, utilityTeam?.id);
   // The same for the Heatmap: its filters and the pictures already counted stay for the visit.
   const heat = useHeatmapState(detail.game.id, detail.rounds, team.blueTeamId, tab === "Heatmap");
   const [appearance, setAppearance] = useStoredAppearance();

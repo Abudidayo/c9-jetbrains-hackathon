@@ -6,6 +6,7 @@ import type { Timeline } from "../map/frame";
 import { playerName } from "../map/playerDisplay";
 import { MAP_SIZE, type MapProjection } from "../map/projection";
 import { AbilityIcon } from "./utility/AbilityIcon";
+import { isTurret } from "./turret/turrets";
 import { CastDirection } from "./utility/CastDirection";
 
 const SECONDS_VISIBLE = 3;
@@ -39,6 +40,8 @@ export function RecentCasts({ timeline, start, seconds, coachTeamId, view }: Rec
     const deploys = screenDeploys(timeline);
     return (timeline.events ?? []).flatMap((cast, index) => {
       if (cast.kind !== "cast" || !cast.cast_position || !cast.time_recorded) return [];
+      // The persistent Turret mark already shows this cast below the player portraits.
+      if (isTurret(cast.ability_id)) return [];
       const player = players.get(cast.player_id);
       const known = player ?? roster.get(cast.player_id);
       const team = !known?.team_id ? undefined : known.team_id === coachTeamId ? "coach" : "opponent";

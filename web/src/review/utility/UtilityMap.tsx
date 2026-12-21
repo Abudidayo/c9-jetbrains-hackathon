@@ -10,7 +10,7 @@ import { watchLeadSeconds } from "../stats/duelsGrid";
 import { CastDirection } from "./CastDirection";
 import { AbilityIcon } from "./AbilityIcon";
 import { placeOfUse, type AbilityUse, type UtilityAbility, type UtilityState } from "./useUtilityState";
-import { clock, placeLabel } from "./utilityText";
+import { clock, filtersText, placeLabel } from "./utilityText";
 import { utilityView, type AbilityChoice } from "./utilityView";
 import "./utility.css";
 
@@ -223,8 +223,9 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
   const where = afar
     ? `Each mark is where ${playerName} stood when using ${ability!.info.name}. It is placed from afar, so where it acted is not in the data.`
     : `Each mark is where ${playerName} stood when using ${ability?.info.name}, not where it landed.`;
+  const scope = stats && !still ? ` Marks for ${filtersText(stats.filters.side, stats.filters.part)}.` : "";
   const key = ability && placed.length
-    ? `${where}${directionNote}${still ? "" : " Click one to watch it."}`
+    ? `${where}${scope}${directionNote}${still ? "" : " Click one to watch it."}`
     : undefined;
   return (
     <div className="review-map-content">

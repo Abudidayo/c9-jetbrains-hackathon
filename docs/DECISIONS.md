@@ -161,6 +161,13 @@ ability is usually used, and the screen only puts its answer into words.
   says it covers.
 - **Always counted over:** the screen always says how many timed uses the range is counted over ("3 of 4 timed
   uses"). A use whose round did not record when the barriers dropped has no time and is named, not counted.
+- **One side at a time:** Decided by Abudi on 2026-12-17: "should NEVER see both sides for utility section, only attack
+  or offense" (he means attack or defense). The Utility tab has no "both sides" choice: the side is Attack or Defense.
+  It opens on the side the team shown played first in the game (its side in its first round with a recorded side), or
+  Attack when no round recorded one; a side the coach picks stays when the team changes. Every Utility view (the map,
+  the counts, the lists and a snapshot of them) is for that one side and says so ("attack rounds"). The web never asks
+  the service for all sides of Utility, though the service still can; a snapshot saved before this change with no side
+  is drawn on the team's first side.
 
 ## D-035 When a heat picture is thin (Heatmap) - Accepted
 
@@ -388,11 +395,14 @@ board: "Defender and attacker spawn should always be bottom and up ... never lef
   are picked from the valorant-api.com callouts in `mainAreas` (`web/src/map/callouts.ts`). Everything else that names
   a place (a heat map's busiest places, a snapshot or highlight box, Utility's places) keeps the full callout names.
 - **Map key:** Abudi, 2026-12-16, removed the lines above the replay map to give it room ("I want the map to feel a
-  bit bigger"). The facts moved into the Appearance menu's Map key: which colour is which team, X marks a death,
-  ability tags mark where a player cast and not where it landed, movement between recorded spots is estimated, how
-  cones and other marks are drawn, and the spike's state (such as "Spike carrier unknown"). Only what is missing, such
-  as a player with no position or map art that isn't installed, stays above the map. Snapshot pictures keep the key
-  in their caption.
+  bit bigger"). The facts moved into the Appearance menu's Map key. On 2026-12-17 Abudi found the key wordy ("too much
+  text remove"), so the key is a compact legend: each entry is a small drawing of the mark itself (the team's colour, the
+  X of a death, a cast tag, a dashed tag, the arrow on a face, a travel cone) and two to six words ("Cast from here, not
+  landing", "Placed from afar, spot unknown", "Estimated movement", "Moving this way", "Way of travel"). The honesty facts
+  stay (a cast spot is not a landing spot, an estimate is an estimate, where utility placed from afar acted is not in the
+  data); what needs more words than that is in the entry's hover title. Only the marks the round on screen draws are
+  listed. The spike's state (such as "Spike carrier unknown") stays as a line. Only what is missing, such as a player with
+  no position or map art that isn't installed, stays above the map. Snapshot pictures keep the key in their caption.
 - **Faces on exact places:** Abudi, 2026-12-16: a player's face is always drawn exactly on their recorded or estimated
   place, never spread apart, and with no lines or dots back to a place ("I should not see that ever"). Faces of
   players standing close overlap; the hovered or focused face is drawn on top and the tooltip still names the player.
@@ -402,7 +412,7 @@ board: "Defender and attacker spawn should always be bottom and up ... never lef
   cast, so the arrow shows the way the player is moving: the heading Smooth estimates between recorded places, the
   same one the travel cones use. It shows only in Smooth, while the player moves at a tenth of a run or faster on a
   known way, and fades with the speed. Standing, on an unknown way, dead, or in Recorded spots and Routes, there is
-  no arrow. The Map key says "Arrow on a face: the way the player is moving, not where they look". This brings back
+  no arrow. The Map key says "Moving this way", and its hover title "The way the player is moving, not where they look". This brings back
   an arrow removed on 2026-12-15 to match the prototype.
 
 ## D-044 Fights in an area are counted by count_kills - Accepted
@@ -568,6 +578,34 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
   ability's new name while little homie still uses the old one. Setup doesn't refresh them itself, as it would change
   files in git on every machine.
 - **Permission:** whether the text may stay in a public repository is on the list in `DATA_LICENSING.md`.
+
+## D-050 Killjoy's Turret stays on the Replay map, with the way it faces - Accepted
+
+Decided by Abudi on 2026-12-17 (C9-57, Replay): "kill joy turret u will keep and where it is facing is the opposite of
+the wall since that is most likely how killjoy places the turret and the one facing the most angles".
+
+The game data never records where a Turret sits, which way it faces, or when it is picked up or destroyed. A use of
+the Turret gives only where Killjoy stood and, sometimes, the way she aimed (`cast_direction`).
+
+- **Where and how long:** the mark stands where Killjoy stood when she put the Turret down, from that moment for the
+  rest of the round. Her next Turret takes its place, as she has one at a time, even when that one has no recorded
+  position. It is gone at the round's end and before its own time when scrubbing back. A use whose time is not
+  recorded is not drawn and ends no other.
+- **The mark:** a kept round tag with the installed Turret icon (else its first letter), dashed like other utility
+  placed away from the player, in her team's colour (D-027). It is drawn under the players' faces, so a face still
+  shows on its exact place (D-043).
+- **Facing:** in the game a Turret faces where Killjoy looked when she put it down. When her aim at that use is
+  recorded, the cone shows it, solid, as "the way she aimed". When it is not, the cone is the way with the most open
+  floor from that spot, away from the nearest walls, dashed and fainter, as "estimated from the walls": rays every 5
+  degrees over the map picture's floor, each stopped by the first wall or at 25 metres, added up into one pull
+  (`estimateFacing` in `web/src/review/turret/turrets.ts`). It is read from the picture before the map is turned and
+  kept in game units, so it stays on the same map spot whichever way the map is turned. With no map picture, a spot
+  off the picture's floor, or no clearly most open way (open all round, or the middle of a corridor), no cone is drawn
+  and the facing is "unknown". This is drawing of the map picture, not counting, so it lives in the web app.
+- **Never the landing spot:** the tooltip and the Map key say "Turret: placed from where Killjoy stood; facing is her
+  aim, or estimated from the walls when her aim isn't recorded. The game data doesn't record where it sits or when
+  it's destroyed." A Turret with no recorded position is not drawn and is listed above the map as "No position for
+  <player>'s Turret" while it would stand.
 
 ## D-051 How guns are counted and said - Accepted
 
