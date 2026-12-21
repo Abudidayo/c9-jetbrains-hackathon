@@ -70,6 +70,9 @@ const REACH_GAME_UNITS = 2500;
 // Below this share of the rays' total length, the open floor pulls no clear way: the spot is open all round, or walled
 // in evenly, and the facing is unknown.
 const CLEAR_PULL = .15;
+// A passage must add meaningful depth beyond the central wall. Ignore small far-wall
+// variations (one tenth of the open distance) and offsets below the map resolution.
+const PASSAGE_DEPTH_RATIO = .1;
 
 /**
  * The way with the most open floor around a spot, away from the nearest walls, as a direction in game units: what a
@@ -115,11 +118,12 @@ export function estimateFacing(point: GamePoint, map: MapInfo, floor: Floor): Ga
   if (aheadDistance === 0 || (aheadDistance + step) ** 2 < squaredLengths / RAYS) return null;
   // When passages on both sides continue past the wall straight ahead, their average points
   // between them. Compare forward progress, so long sideways rays in a T-junction don't count.
+  const passageDepth = Math.max(step, aheadDistance * PASSAGE_DEPTH_RATIO);
   let left = false;
   let right = false;
   for (const end of ends) {
     const forward = (end.x * pullX + end.y * pullY) / pull;
-    if (forward <= aheadDistance + step) continue;
+    if (forward <= aheadDistance + passageDepth) continue;
     if (end.x * pullY < end.y * pullX) left = true;
     else right = true;
   }
