@@ -100,13 +100,20 @@ for (const [variant, use] of Object.entries(variants)) {
 
 test.describe("error states", () => {
   test("service down", async ({ page }) => {
-    await page.route(serviceRequest, (route) => route.abort("connectionrefused"));
+    let now = Date.now();
+    await page.route(serviceRequest, async (route) => {
+      // Simulate a connection failure after the retry budget has already elapsed.
+      now += 121_000;
+      await page.clock.setFixedTime(now);
+      await route.abort("connectionrefused");
+    });
+    const failure = "The sample game could not be loaded. Reload the page in a minute to try again.";
     await sweep(page, "Library, service down", async () => {
       await page.goto("/library");
-      await expect(page.getByRole("alert").first()).toBeVisible();
+      await expect(page.getByRole("alert").first()).toHaveText(failure);
     });
     await page.goto(game);
-    await expect(page.getByRole("alert").first()).toBeVisible();
+    await expect(page.getByRole("alert").first()).toHaveText(failure);
     await expectPlainWords(page, "Review, service down");
   });
 

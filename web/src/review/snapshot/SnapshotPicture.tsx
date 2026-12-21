@@ -109,7 +109,7 @@ function ReplayPicture({ view, game }: { view: Extract<SnapshotView, { kind: "re
   const seconds = duration === null ? view.seconds : Math.min(view.seconds, duration);
   const start = round?.started_at ? timestampMicros(round.started_at) : NaN;
   const request = usePictureData(game.cache, roundKey(gameId, round?.number ?? ""),
-    () => round ? getRound(gameId, round.number) : noLoad());
+    (signal) => round ? getRound(gameId, round.number, signal) : noLoad());
   const frameAt = useMemo(() => request.data ? indexRound(request.data) : null, [request.data]);
   const frame = frameAt && Number.isFinite(start) ? frameAt(start + Math.round(seconds * 1_000_000)) : emptyFrame;
   const drawings = readSnapshotDrawings(view);
@@ -138,11 +138,11 @@ function StatsPicture({ view, game }: { view: Extract<SnapshotView, { kind: "sta
   // Each answer is asked for only by the view that needs it. The other one waits under a key of its own, so it never
   // stands in, empty, for the answer another picture needs.
   const duels = usePictureData(game.cache, economy ? "nothing" : `duels|${gameId}`,
-    () => economy ? noLoad() : getGameDuels(gameId));
+    (signal) => economy ? noLoad() : getGameDuels(gameId, signal));
   const request = usePictureData(game.cache, round ? roundKey(gameId, round.number) : "nothing",
-    () => round ? getRound(gameId, round.number) : noLoad());
+    (signal) => round ? getRound(gameId, round.number, signal) : noLoad());
   const readRound = useCallback<ReadRound>(
-    (number) => keptAnswer(game.cache, roundKey(gameId, number), () => getRound(gameId, number)), [game.cache, gameId]);
+    (number) => keptAnswer(game.cache, roundKey(gameId, number), (signal) => getRound(gameId, number, signal)), [game.cache, gameId]);
   const opponentTeamId = detail.game.teams.find((team) => team.id !== coachTeamId)?.id;
   const pair = view.pair ? { row: view.pair.row_player_id, col: view.pair.col_player_id } : undefined;
   const state: StatsMapState = {
@@ -193,7 +193,7 @@ function useUtilityPicture(choice: UtilityChoice, game: PictureGame) {
   const opponentTeam = detail.game.teams.find((team) => team.id !== game.coachTeamId);
   // A snapshot from before the tab dropped its both-sides choice has no side: it is drawn on the team's first side.
   const side = utilitySide(choice.side, detail.rounds, choice.team_id ?? opponentTeam?.id ?? coachTeam?.id);
-  const answer = usePictureData(game.cache, `utility|${gameId}|${side}|${part ?? ""}`, () => getGameUtility(gameId, { side, part }));
+  const answer = usePictureData(game.cache, `utility|${gameId}|${side}|${part ?? ""}`, (signal) => getGameUtility(gameId, { side, part }, signal));
   const state = answer.data ? readOnlyUtility(choice, side, answer.data) : null;
   const shown = state && answer.data ? utilityView(answer.data, state, opponentTeam?.id ?? coachTeam?.id) : null;
   // A player or ability no longer in the record is said, never swapped for another one.
@@ -248,7 +248,8 @@ function useHeat(cache: PictureCache, gameId: string, choice: HeatChoice) {
   const filters = { side: choice.side, part: choice.part, rounds: choice.rounds ?? undefined };
   const noPicks = choice.rounds !== null && choice.rounds.length === 0;
   const answer = usePictureData<HeatStats | null>(cache, `heat|${JSON.stringify([ids, filters])}`,
-    () => noPicks ? Promise.resolve(null) : ids.length === 1 ? getGameHeatmap(gameId, filters) : getHeatmap(ids, filters));
+    (signal) => noPicks ? Promise.resolve(null)
+      : ids.length === 1 ? getGameHeatmap(gameId, filters, signal) : getHeatmap(ids, filters, signal));
   return { answer, noPicks };
 }
 
@@ -354,7 +355,7 @@ function HeatPlayerPicture({ view, game }: { view: Extract<SnapshotView, { kind:
 function DuelPicture({ view, game }: { view: Extract<SnapshotView, { kind: "duel" }>; game: PictureGame }) {
   const { detail, coachTeamId } = game;
   const gameId = detail.game.id;
-  const answer = usePictureData(game.cache, `duels|${gameId}`, () => getGameDuels(gameId));
+  const answer = usePictureData(game.cache, `duels|${gameId}`, (signal) => getGameDuels(gameId, signal));
   const opponent = detail.game.teams.find((team) => team.id !== coachTeamId);
   if (!answer.data) return <Waiting error={answer.error} what="the fights" />;
   if (!coachTeamId || !opponent) return <Missing>Both teams are needed to show fights.</Missing>;
@@ -365,7 +366,7 @@ function DuelPicture({ view, game }: { view: Extract<SnapshotView, { kind: "duel
 function EconomyPicture({ view, game }: { view: Extract<SnapshotView, { kind: "economy_team" }>; game: PictureGame }) {
   const { detail, colours } = game;
   const gameId = detail.game.id;
-  const answer = usePictureData(game.cache, `economy|${gameId}`, () => getEconomy(gameId));
+  const answer = usePictureData(game.cache, `economy|${gameId}`, (signal) => getEconomy(gameId, signal));
   const team = detail.game.teams.find((item) => item.id === view.team_id);
   if (!answer.data) return <Waiting error={answer.error} what="the economy" />;
   if (!team) return <Missing>This team is not in this game's record.</Missing>;
@@ -417,7 +418,7 @@ function readOnlyStats(view: StatsState["view"], duels: StatsState["duels"]): St
 function DuelsTablePicture({ game }: { game: PictureGame }) {
   const { detail, coachTeamId } = game;
   const gameId = detail.game.id;
-  const answer = usePictureData(game.cache, `duels|${gameId}`, () => getGameDuels(gameId));
+  const answer = usePictureData(game.cache, `duels|${gameId}`, (signal) => getGameDuels(gameId, signal));
   if (!answer.data) return <Waiting error={answer.error} what="the fights" />;
   const coachTeam = detail.game.teams.find((team) => team.id === coachTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== coachTeamId);
@@ -433,7 +434,7 @@ function DuelsTablePicture({ game }: { game: PictureGame }) {
 /** The economy a snapshot of the Economy view was taken from, with what is missing from it in words. */
 function useEconomyPicture(game: PictureGame) {
   const gameId = game.detail.game.id;
-  const answer = usePictureData(game.cache, `economy|${gameId}`, () => getEconomy(gameId));
+  const answer = usePictureData(game.cache, `economy|${gameId}`, (signal) => getEconomy(gameId, signal));
   const data = answer.data;
   const missing = !data ? null
     : !data.buys ? data.missing.buys ?? "No round records were available for this game."
@@ -582,7 +583,7 @@ function RoundTeamPicture({ view, game }: { view: Extract<SnapshotView, { kind: 
   const seconds = duration === null ? view.seconds : Math.min(view.seconds, duration);
   const start = round?.started_at ? timestampMicros(round.started_at) : NaN;
   const request = usePictureData(game.cache, roundKey(gameId, round?.number ?? ""),
-    () => round ? getRound(gameId, round.number) : noLoad());
+    (signal) => round ? getRound(gameId, round.number, signal) : noLoad());
   const frameAt = useMemo(() => request.data ? indexRound(request.data) : null, [request.data]);
   if (!round) return <Missing>Round {view.round_number} is not in this game's record.</Missing>;
   if (!team) return <Missing>This team is not in this game's record.</Missing>;

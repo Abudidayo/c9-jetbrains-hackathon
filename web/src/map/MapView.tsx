@@ -339,7 +339,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
     ? view.project(spike.actorPosition) : null;
   let spikeLabel: string | undefined;
   switch (spike.kind) {
-    case "planted": spikeLabel = spikePoint ? "Spike planted" : "Spike planted - spot unknown"; break;
+    case "planted": spikeLabel = spikePoint ? "Spike planted where the planter stood" : "Spike planted - spot unknown"; break;
     case "dropped": spikeLabel = spikePoint ? "Spike dropped at player" : "Spike dropped - spot unknown"; break;
     case "defused": spikeLabel = "Spike defused"; break;
     case "exploded": spikeLabel = "Spike exploded"; break;

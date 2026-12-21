@@ -748,6 +748,47 @@ it("draws a saved snapshot from the game as it is on each visit, never from an e
   expect(await within(screen.getByRole("dialog", { name: "Evaluations" })).findByText("2 - 1")).toBeVisible();
 });
 
+it("says why a fights map snapshot could not load a round, as the other pictures do", async () => {
+  const { user } = openReview(savedWith(snapshotBlock("s-fights", "Map - Ascent, Ana vs Cy fights", {
+    kind: "stats_map", stats: "duels", pair: { row_player_id: "ana", col_player_id: "cy" }, moment: null, region: null,
+    drawings: [],
+  })));
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, options) => String(url).endsWith("/rounds/13")
+    ? Response.json({ detail: "Round not found." }, { status: 404 })
+    : answer(url, options));
+  await user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  const block = await within(screen.getByRole("dialog", { name: "Evaluations" }))
+    .findByRole("group", { name: "Snapshot, block 1 of 1" });
+  expect(await within(block).findByRole("alert")).toHaveTextContent("Could not load round 13. Round not found.");
+});
+
+it("stops a snapshot picture's requests when the review is left, so none keeps trying on the hosted site", async () => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  const { user } = openReview();
+  const camera = await screen.findByRole("button", { name: "Take a snapshot" });
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/rounds/12"))).toBe(true));
+  // From here a round's answer never comes, as from a service still waking, until its request is stopped.
+  const waiting: AbortSignal[] = [];
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, options) => {
+    if (!String(url).includes("/rounds/")) return answer(url, options);
+    const signal = options!.signal!;
+    waiting.push(signal);
+    return new Promise<Response>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  });
+  // The note's picture asks for the round.
+  await user.click(camera);
+  await user.keyboard("{Enter}");
+  await waitFor(note);
+  await waitFor(() => expect(waiting).not.toHaveLength(0));
+  expect(waiting.some((signal) => signal.aborted)).toBe(false);
+
+  // Leaving the review, as for the Library.
+  cleanup();
+  expect(waiting.every((signal) => signal.aborted)).toBe(true);
+});
+
 it("takes the Utility map with its filters and the round bar, and opens the review there again", async () => {
   const { service, user } = openReview();
   await user.click(await screen.findByRole("radio", { name: /^Round 13,/ }));
