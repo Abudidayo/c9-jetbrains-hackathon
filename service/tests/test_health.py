@@ -92,3 +92,25 @@ def test_undo_kill_restores_health_and_applies_any_new_reading_once(kill, full, 
     assert players[-1].alive is True
     assert players[-1].health == expected
     assert all(sample.health != 0 for sample in players)
+
+
+@pytest.mark.parametrize(
+    "kill, report, full, expected",
+    [
+        ({}, {"alive": False}, True, None),
+        ({}, {"currentHealth": None}, False, None),
+        ({"currentHealth": 0}, {"currentHealth": 0}, True, 0),
+        ({}, {"alive": False}, False, 72),
+    ],
+)
+def test_undo_respects_independent_reports_even_when_health_seemed_unchanged(kill, report, full, expected):
+    data = RoundData(1, started_at=START)
+    observe(data, START, post={"currentHealth": 72, "alive": True}, full=True)
+    action = {"actor": {"id": "kite", "type": "player"}, "target": {"id": "wren", "type": "player"}}
+    at = datetime.fromisoformat(START).replace(second=10)
+    target = [{"id": "north", "players": [{"id": "wren"} | kill]}] if kill else []
+    data.observe_event({"type": "player-killed-player", **action}, at, target, [], {}, recorded_at=at)
+    observe(data, "2030-01-01T12:00:15Z", post=report, full=full)
+    at = at.replace(second=20)
+    data.observe_event({"type": "player-!killed-player", **action}, at, [], [], {}, recorded_at=at)
+    assert data.timeline("invented-test").players[-1].health == expected
