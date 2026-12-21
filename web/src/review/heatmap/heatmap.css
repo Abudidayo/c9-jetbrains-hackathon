@@ -489,7 +489,7 @@
 .review-round.review-pick input:disabled { cursor: default; }
 .review-round.review-pick[data-blocked] span, .review-round.review-pick[data-blocked]:hover span {
   background: none;
-  box-shadow: none;
+  box-shadow: var(--chip-glow, none);
   outline: 1px dashed #2e3d4c;
   outline-offset: -1px;
   color: #4d5b67;

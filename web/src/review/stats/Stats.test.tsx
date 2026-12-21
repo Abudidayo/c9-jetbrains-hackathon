@@ -714,7 +714,7 @@ it("shows both teams' buys over a hovered round, coach's team first, and never t
   expect(card()).toHaveTextContent(/^Round 13/);
   expect(card()!.querySelector(".round-buy-team-block")).toHaveTextContent("Pistol round");
   await user.unhover(chip(13).parentElement!);
-  expect(card()).toBeNull();
+  await waitFor(() => expect(card()).toBeNull());
   // From the keyboard too. Hovering any number of rounds asks the service nothing more.
   act(() => chip(12).focus());
   expect(card()).toHaveTextContent(/^Round 12/);

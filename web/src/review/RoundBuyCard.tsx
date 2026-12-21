@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEventHandler } from "react";
 import type { components } from "../api/schema";
 import type { ApiResult } from "../api/useApi";
 import { Loadouts } from "./stats/EconomyView";
@@ -60,11 +60,11 @@ function TeamBuyBlock({ team, buy, round, colours }: { team: Team; buy: TeamBuy 
 /**
  * What both teams took into a round at barrier drop, shown over a round's chip while it is hovered or focused, or after
  * a tap on a touch screen (D-057). It reads the economy answer the review already holds, so hovering one round after
- * another asks the service for nothing. It says nothing about who won the round (D-032), and the pointer passes
- * through it, so the next chip can still be hovered.
+ * another asks the service for nothing. The rows can be inspected and scrolled without covering any chip.
  */
-export function RoundBuyCard({ anchor, economy, teams, colours }: {
-  anchor: CardAnchor; economy: ApiResult<Economy>; teams: Team[]; colours: TeamColours;
+export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnter, onPointerLeave, onBlur, returnToChip }: {
+  id: string; anchor: CardAnchor; economy: ApiResult<Economy>; teams: Team[]; colours: TeamColours;
+  onPointerEnter: PointerEventHandler; onPointerLeave: PointerEventHandler; onBlur: () => void; returnToChip: () => void;
 }) {
   const card = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CSSProperties>({ visibility: "hidden" });
@@ -77,13 +77,23 @@ export function RoundBuyCard({ anchor, economy, teams, colours }: {
     const centre = (anchor.left + anchor.right) / 2;
     const width = box.width;
     const left = Math.min(Math.max(centre - width / 2, EDGE), Math.max(EDGE, window.innerWidth - EDGE - width));
-    setPlace({ left, bottom: window.innerHeight - anchor.top + GAP, maxHeight: Math.max(120, anchor.top - GAP - EDGE) });
+    const bottom = Math.max(EDGE, window.innerHeight - anchor.top + GAP);
+    setPlace({ left, bottom, maxHeight: Math.max(0, window.innerHeight - bottom - EDGE) });
   }, [anchor, economy]);
 
   const { data, error } = economy;
   const coach = teams.find((team) => colours.get(team.id) === "coach");
   return (
-    <div ref={card} className="round-buy-card" aria-hidden="true" style={place}>
+    <div ref={card} id={id} className="round-buy-card" style={place} role="region"
+      aria-label={`Round ${anchor.round} player loadouts`} tabIndex={-1}
+      onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave} onBlur={onBlur}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Escape" || event.key === "Tab") {
+          event.preventDefault();
+          returnToChip();
+        }
+      }}>
       <p className="round-buy-title">
         <b>Round {anchor.round}</b>
         <span>What each team took in at barrier drop</span>

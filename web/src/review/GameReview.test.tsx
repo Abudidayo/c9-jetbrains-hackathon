@@ -1542,7 +1542,7 @@ it.each([
   expect(document.querySelector(".round-buy-card")).toHaveTextContent(/^Round 12/);
   expect(document.querySelector(".round-buy-card")).not.toHaveTextContent(how);
   await user.unhover(chip.parentElement!);
-  expect(document.querySelector(".round-buy-card")).toBeNull();
+  await waitFor(() => expect(document.querySelector(".round-buy-card")).toBeNull());
   act(() => chip.focus());
   expect(document.querySelector(".round-buy-card")).toHaveTextContent(/^Round 12/);
   expect(screen.getByTitle(`1:30 Round over, ${how}`)).toBeInTheDocument();
