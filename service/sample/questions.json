@@ -650,5 +650,99 @@
       "facts": [],
       "option_agents": []
     }
+  },
+  {
+    "id": "briefing-team",
+    "question": "Give me a briefing on Sentinels",
+    "highlighted": [],
+    "expected_calls": [],
+    "drafts": [],
+    "expected_answer": {
+      "status": "answered",
+      "title": "Briefing on Sentinels - this game only",
+      "facts": [
+        "Sentinels were recorded in B Site before the plant in 12 of 12 defense rounds.",
+        "Killjoy used Turret from B Site before the plant in 12 of 12 defense rounds.",
+        "Sentinels were recorded in B Main before the plant in 6 of 10 attack rounds.",
+        "KAY/O used FLASH/drive from B Main before the plant in 4 of 10 attack rounds.",
+        "Sentinels planted the spike at B Site in 3 of 10 attack rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "briefing-place",
+    "question": "Write a short briefing card for B Site",
+    "highlighted": [],
+    "expected_calls": [],
+    "drafts": [],
+    "expected_answer": {
+      "status": "answered",
+      "title": "Briefing on Sentinels at B Site - this game only",
+      "facts": [
+        "Sentinels were recorded in B Site before the plant in 12 of 12 defense rounds.",
+        "Killjoy used Turret from B Site before the plant in 12 of 12 defense rounds.",
+        "Sentinels were recorded in B Site before the plant in 5 of 10 attack rounds.",
+        "Sentinels planted the spike at B Site in 3 of 10 attack rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "other-agent-option",
+    "question": "What can we use to get onto the site?",
+    "highlighted": [
+      "B Site"
+    ],
+    "expected_calls": [],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1",
+          "C2.1"
+        ],
+        "options": [
+          {
+            "agent": "Fade",
+            "ability": "Haunt",
+            "text": "Haunt can reveal players on site."
+          },
+          {
+            "agent": "Jett",
+            "ability": "Updraft",
+            "text": "Updraft would work better here."
+          }
+        ]
+      },
+      {
+        "rows": [
+          "C1.1",
+          "C2.1"
+        ],
+        "options": [
+          {
+            "agent": "Fade",
+            "ability": "Haunt",
+            "text": "Haunt can reveal players on site."
+          },
+          {
+            "agent": "Jett",
+            "ability": "Updraft",
+            "text": "Updraft can lift a player high into the air."
+          }
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Sentinels were recorded in B Site before the plant in 12 of 12 defense rounds.",
+        "Killjoy used Turret from B Site, facing B Main, before the plant in 12 of 12 defense rounds."
+      ],
+      "option_agents": [
+        "Fade",
+        "Jett"
+      ]
+    }
   }
 ]

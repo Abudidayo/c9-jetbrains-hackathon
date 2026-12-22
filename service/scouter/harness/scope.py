@@ -152,6 +152,18 @@ def _about_fights(after: list[str]) -> bool:
     return False
 
 
+# "How to get past this setup?" asks for advice without a "we".
+ASKS_HOW = re.compile(r"\b(?:how\s+to|options?|ideas?|another\s+agent)\b", re.IGNORECASE)
+# "How many kills did we get here?" is about us, but asks what happened.
+ASKS_WHAT_HAPPENED = re.compile(
+    r"\b(?:how\s+(?:many|much|often)|who|when|(?:did|have|had|were|was)\s+(?:we|our|i))\b", re.IGNORECASE
+)
+
+
+def may_need_options(question: str, *, about_us: bool) -> bool:
+    return (about_us or bool(ASKS_HOW.search(question))) and not ASKS_WHAT_HAPPENED.search(question)
+
+
 def asks_about_the_open_round(question: str) -> bool:
     """Whether the question points at the round open in the review. A question that names a side asks about that side,
     as in "Do they hold B like this on defense too?", so it keeps it."""
