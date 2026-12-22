@@ -64,7 +64,7 @@ def test_example_2_counts_this_game_and_each_opponent_on_their_own(library):
     ]
     for claim in answer.claims:
         assert {ref.game_id for ref in claim.rounds} <= {game.game_id for game in claim.scope.games}
-        assert claim.counted_over == "Sentinels on defense, buy level eco"
+        assert claim.counted_over == "Sentinels on defense, eco rounds"
     assert looked(answer) == [(OPEN, 2), (PAPER_1, 3), (THIEVES, 2), (PAPER_2, 2)]
     assert left(answer) == [("other_maps", [HAVEN], "other_maps")]
     assert answer.not_looked_at[0].text == "Sentinels on other maps"
@@ -200,7 +200,7 @@ def test_no_round_that_fits_says_what_it_looked_for(library):
     only = Catalog({OPEN: library.entries[OPEN]}, [])
     answer, _ = ask(CatalogGameSource(only, reader), EXAMPLE_2, rows=[])
     assert answer.status == "no_answer"
-    assert answer.message == "I found no rounds of Sentinels on defense, buy level eco in the games I looked at."
+    assert answer.message == "I found no rounds of Sentinels on defense, eco rounds in the games I looked at."
 
 
 def test_removing_every_game_says_so(library):
@@ -511,6 +511,18 @@ def test_a_game_with_no_recorded_buys_is_not_one_with_no_such_rounds(library):
     answer, _ = ask(changed(library, without_buys(PAPER_2, {3})), question, IN_B_SITE)
     problems = {item.game.game_id: (item.round_count, item.problem) for item in answer.looked_at}
     assert problems[PAPER_2] == (None, "buy level not recorded in round 3")
+
+
+def test_no_answer_names_the_game_of_each_round_a_count_left_out(library):
+    def edit(game_id, detail):
+        return without_buys(game_id, range(1, 99))(game_id, detail)
+
+    answer, _ = ask(changed(library, edit), EXAMPLE_2, IN_B_SITE, rows=[])
+    assert answer.message == "I found no rounds of Sentinels on defense, eco rounds in the games I looked at."
+    (note,) = answer.notes
+    start = "Positions in B Site before the plant - Sentinels on defense, eco rounds: no round could be counted."
+    assert note.startswith(f"{start} This game: Left out rounds 2-12: buy level not recorded.")
+    assert " vs Paper Rex, 30 Oct: Left out rounds 2-12: buy level not recorded." in note
 
 
 def test_a_game_that_is_only_partly_read_shows_the_rounds_it_was_counted_for(library):
