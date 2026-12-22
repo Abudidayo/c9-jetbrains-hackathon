@@ -73,7 +73,8 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
 
   // The map can change size under it, or show a new control where it stands ("Try again").
   const keepClear = useEffectEvent(() => {
-    if (drag.current) return;
+    // A last change of size can still be told while the dock is being taken away.
+    if (drag.current || !dock.current) return;
     const { moved, to } = movement()(0, 0);
     if (moved) setPosition(to);
   });
