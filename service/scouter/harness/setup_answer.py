@@ -341,12 +341,10 @@ class SetupQuestion(WideQuestion):
             for ref in rounds.excluded_rounds:
                 if ref.reason not in {*FILTERED_OUT, TEAM_NOT_IN_GAME}:
                     missing[ref.reason].add(RoundRef(game_id=ref.game_id, round_number=ref.round_number))
+        unread = {item.label.game_id for rounds in self.alike for item in rounds.unavailable_games}
         return [
-            *(
-                f"Not compared, {item.problem.rstrip('.')}: {self._name(item.game.game_id)}."
-                for item in self.looked_at()
-                if item.problem and item.problem not in missing
-            ),
+            # Rounds that could not be checked are named one by one below.
+            *(self._gap(item) for item in self.looked_at() if item.problem and item.game.game_id in unread),
             *(f"Not compared, {reason}: {self.ranges(refs)}." for reason, refs in missing.items()),
         ]
 

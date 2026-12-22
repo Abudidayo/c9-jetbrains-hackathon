@@ -470,25 +470,55 @@ def test_a_game_that_cant_be_read_has_no_round_count_and_is_named(library):
     answer, _ = ask(CatalogGameSource(Catalog(dict(library.entries), []), reader), EXAMPLE_2, IN_B_SITE)
     (unread,) = (item for item in answer.looked_at if item.problem)
     assert (unread.game.game_id, unread.round_count) == (PAPER_1, None)
-    assert "vs Paper Rex, 30 Oct isn't counted: The game's round records could not be read." in answer.notes
+    assert "vs Paper Rex, 30 Oct has no counted round: The game's round records could not be read." in answer.notes
+
+
+def changed(library, edit):
+    """The library with each game's details changed, as `edit(game_id, detail)` returns them."""
+
+    def reader(entry):
+        detail, rounds = library.read_game(entry.game.id)
+        return edit(entry.game.id, detail), rounds
+
+    return CatalogGameSource(Catalog(dict(library.entries), []), reader)
+
+
+def without_buys(game_id, numbers):
+    def edit(this_id, detail):
+        if this_id != game_id:
+            return detail
+        unknown = {"credits": None, "loadout_value": None}
+        return detail.model_copy(
+            update={
+                "rounds": [
+                    record.model_copy(update={"teams": [team.model_copy(update=unknown) for team in record.teams]})
+                    if record.number in numbers
+                    else record
+                    for record in detail.rounds
+                ]
+            }
+        )
+
+    return edit
 
 
 def test_a_game_with_no_recorded_buys_is_not_one_with_no_such_rounds(library):
-    def reader(entry):
-        detail, rounds = library.read_game(entry.game.id)
-        if entry.game.id != PAPER_1:
-            return detail, rounds
-        unknown = {"credits": None, "loadout_value": None}
-        records = [
-            record.model_copy(update={"teams": [team.model_copy(update=unknown) for team in record.teams]})
-            for record in detail.rounds
-        ]
-        return detail.model_copy(update={"rounds": records}), rounds
-
-    answer, _ = ask(CatalogGameSource(Catalog(dict(library.entries), []), reader), EXAMPLE_2, IN_B_SITE)
+    answer, _ = ask(changed(library, without_buys(PAPER_1, range(1, 99))), EXAMPLE_2, IN_B_SITE)
     (unknown,) = (item for item in answer.looked_at if item.game.game_id == PAPER_1)
-    assert (unknown.round_count, unknown.problem) == (None, "buy level not recorded")
-    assert "vs Paper Rex, 30 Oct isn't counted: buy level not recorded." in answer.notes
+    assert (unknown.round_count, unknown.problem) == (None, "buy level not recorded in rounds 2-12")
+    assert "vs Paper Rex, 30 Oct has no counted round: buy level not recorded in rounds 2-12." in answer.notes
+    question = "What do Sentinels usually do on force buys?"
+    answer, _ = ask(changed(library, without_buys(PAPER_2, {3})), question, IN_B_SITE)
+    problems = {item.game.game_id: (item.round_count, item.problem) for item in answer.looked_at}
+    assert problems[PAPER_2] == (None, "buy level not recorded in round 3")
+
+
+def test_a_game_that_is_only_partly_read_shows_the_rounds_it_was_counted_for(library):
+    entries = dict(library.entries)
+    entries[PAPER_1] = replace(entries[PAPER_1], finished=False)
+    answer, _ = ask(CatalogGameSource(Catalog(entries, []), library._reader), EXAMPLE_2, IN_B_SITE)
+    assert dict(looked(answer))[PAPER_1] == 3
+    assert "vs Paper Rex, 30 Oct may miss some rounds: This game is marked as unfinished." in answer.notes
 
 
 def test_this_game_only_can_always_be_widened_again(library):
@@ -504,6 +534,26 @@ def test_this_game_only_can_always_be_widened_again(library):
         ("same_map", [THIEVES, PAPER_2], "same_map"),
         ("removed", [PAPER_1], None),
     ]
+
+
+def test_a_wider_look_that_cant_be_answered_is_not_offered(library):
+    question = "Where do Sentinels stand when we save?"
+    assert reach(library, question, look="same_map").problem
+    answer, _ = ask(library, question, IN_B_SITE)
+    assert answer.not_looked_at == []
+
+
+def test_other_games_are_read_once_when_this_games_map_is_not_recorded(library):
+    entries = dict(library.entries)
+    entries[OPEN] = replace(entries[OPEN], game=entries[OPEN].game.model_copy(update={"map": None}))
+    source = CatalogGameSource(Catalog(entries, []), library._reader)
+    answer, _ = ask(source, EXAMPLE_2, ABILITIES, look="this_game")
+    (offered,) = answer.not_looked_at
+    assert (offered.text, offered.look) == ("Sentinels in other games", "same_map")
+    answer, _ = ask(source, EXAMPLE_2, ABILITIES, look=offered.look)
+    games = [item.game.game_id for item in answer.looked_at]
+    assert sorted(games) == sorted([OPEN, *offered.game_ids])
+    assert "This game's map isn't recorded, so the other games may be on other maps." in answer.notes
 
 
 def test_questions_about_their_other_games_look_there_and_one_game_says_it_is_one(library):

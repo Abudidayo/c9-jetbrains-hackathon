@@ -1790,7 +1790,7 @@ export interface components {
             problem?: string | null;
             /**
              * Round Count
-             * @description The game could not be read. `problem` says why.
+             * @description No round could be counted. `problem` says why.
              */
             round_count: number | null;
             /** This Game */

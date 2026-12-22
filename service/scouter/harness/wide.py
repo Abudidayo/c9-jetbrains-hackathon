@@ -143,7 +143,8 @@ class WideQuestion(_Question):
         weaker = map_key(self.map) != map_key(self.reach.map)
         rounds, every_buy = self._rounds(self.map, weaker)
         beyond = [ref for ref in rounds.rounds if ref.game_id != self.runner.open_game_id]
-        if weaker or self.reach.other_maps or not beyond:
+        # Without this game's map, the first look already read the games on every map.
+        if self.map and (weaker or self.reach.other_maps or not beyond):
             for name in maps:
                 if name != self.map:
                     self._rounds(name, True)
@@ -271,7 +272,7 @@ class WideQuestion(_Question):
         # With some of them read, the rest are over the limit.
         include = None if any(item.weaker for item in looked) else "other_maps"
         named = (
-            ("older", self.found.older, f"{team} in older games on {self.reach.map}", None),
+            ("older", self.found.older, f"{team} in older games{self._on_the_map}", None),
             ("other_maps", maps, f"{team} on other maps", include),
             ("removed", self.found.removed, "Games you removed", None),
         )
@@ -281,12 +282,16 @@ class WideQuestion(_Question):
             if entries
         ]
 
+    @property
+    def _on_the_map(self) -> str:
+        return f" on {self.reach.map}" if self.reach.map else ""
+
     def _games(self) -> str:
         teams = {
             team.id: nonblank_text(team.name) for entry in self.source.entries.values() for team in entry.game.teams
         }
         against = f" against {teams.get(self.reach.opponent_id)}" if self.reach.opponent_id else ""
-        return f"{self.reach.team} games{against} on {self.reach.map}"
+        return f"{self.reach.team} games{against}{self._on_the_map}"
 
     def _about_the_games(self) -> dict[str, object]:
         return {"looked_at": self.looked_at(), "not_looked_at": self.not_looked_at}
@@ -442,8 +447,15 @@ class WideQuestion(_Question):
     def _name(self, game_id: str) -> str:
         if game_id == self.runner.open_game_id:
             return "This game"
-        date = self._label(game_id).date
-        return f"vs {self._opponent(game_id) or 'unnamed team'}{f', {date.day} {date:%b}' if date else ''}"
+        label = self._label(game_id)
+        date = f", {label.date.day} {label.date:%b}" if label.date else ""
+        # The maps of one series share the opponent and the date.
+        elsewhere = f", {label.map or 'map not recorded'}" if map_key(label.map) != map_key(self.game.label.map) else ""
+        return f"vs {self._opponent(game_id) or 'unnamed team'}{date}{elsewhere}"
+
+    def _gap(self, item: LookedAt) -> str:
+        misses = "may miss some rounds" if item.round_count else "has no counted round"
+        return f"{self._name(item.game.game_id)} {misses}: {item.problem.rstrip('.')}."
 
     def ranges(self, refs) -> str:
         by_game = {ref.game_id: [other for other in refs if other.game_id == ref.game_id] for ref in refs}
@@ -475,11 +487,9 @@ class WideQuestion(_Question):
         by_buy = any(item.result.round_set in {rounds.name for rounds, _, _ in self.sets} for item in claims)
         if self.nothing_on and by_buy:
             notes.append(f"I found none of these rounds on {self.nothing_on}, so they are from other maps.")
-        notes += [
-            f"{self._name(item.game.game_id)} isn't counted: {item.problem.rstrip('.')}."
-            for item in self.looked_at()
-            if item.problem
-        ]
+        if not self.reach.map:
+            notes.append("This game's map isn't recorded, so the other games may be on other maps.")
+        notes += [self._gap(item) for item in self.looked_at() if item.problem]
         notes += [note for note in (self.reach.side_note, self.reach.buy_note if by_buy else None) if note]
         if self.not_on:
             notes.append(f"There was nothing to count for this on {' or '.join(sorted(self.not_on))}.")
