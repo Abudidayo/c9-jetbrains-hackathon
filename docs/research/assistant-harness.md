@@ -217,7 +217,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
    joined to a habit as its cause: "took the site in 3 of those 4" is a count of its own, never "so they took the
    site". The checker sends back a draft with words of cause or promise, such as because, so they won, led to,
    counters, beats, wins the fight or will work. A question that asks why a round or the game was won or lost gets no
-   answer, from code before the model is asked, and a question it can answer instead (D-054). Options use the agents
+   answer, from code before the model is asked, and a question it can answer instead (D-054); one about fights won or
+   lost, or that also asks something else, goes on to the model. Options use the agents
    the coach's team played in this game; an option with another agent names the game where one of their players
    played it.
 6. **Read-only on match data.** Tools can only read.
