@@ -29,9 +29,9 @@ const fact = (changes: Partial<Fact> = {}): Fact => ({
 const chat = (text: string, changes: Partial<Fact> = {}) => fact({ text, marks: [], opens_in: "chat", ...changes });
 
 function show(answer: Partial<Answer>, props: Partial<Parameters<typeof HomieAnswer>[0]> = {}) {
-  const calls = { openRound: vi.fn(), openView: vi.fn(), ask: vi.fn() };
+  const calls = { openRound: vi.fn(), openView: vi.fn(), ask: vi.fn(), askAgain: vi.fn() };
   render(<HomieAnswer answer={{ status: "answered", left_out: false, ...answer }} gameId="open" mapName="Ascent"
-    busy={false} {...calls} {...props} />, { wrapper: MemoryRouter });
+    busy={false} choice={{}} {...calls} {...props} />, { wrapper: MemoryRouter });
   return { ...calls, user: userEvent.setup() };
 }
 
@@ -183,4 +183,29 @@ it("names a briefing card, and who played another agent in which game", () => {
   expect(screen.getByRole("heading", { name: "Briefing on South - this game only" })).toBeVisible();
   expect(screen.getAllByText(/^If we played another agent/)).toHaveLength(1);
   expect(screen.getByText("If we played another agent: Wren played Jett in North vs East - Ascent, 1 Jan 2030.")).toBeVisible();
+});
+
+it("names each game of a wider fact beside its own rounds, and asks again without a game", async () => {
+  const label = (game_id: string, date: string) =>
+    ({ game_id, date, map: "Ascent", team_one: "Paper Rex", team_two: "Sentinels", source: "invented" as const, missing: {} });
+  const paper = [label("paper.1", "2030-10-30"), label("paper.2", "2030-09-21")];
+  const looked = { opponent: "Paper Rex", this_game: false, weaker: false, round_count: 1 };
+  const { user, openRound, askAgain } = show({
+    claims: [chat("Sentinels used a turret in 1 of 2 rounds against Paper Rex.", {
+      ticks: [tick(7, true, 23.5, "paper.1"), tick(7, false, null, "paper.2")],
+      scope: { games: paper, opponent: "Paper Rex", this_game: false, with_this_game: false, weaker: false },
+    })],
+    looked_at: paper.map(game => ({ ...looked, game })),
+    not_looked_at: [{ kind: "other_maps", text: "Sentinels on other maps", game_ids: ["haven"], look: "other_maps" }],
+  }, { choice: { look: "same_map" } });
+  const october = screen.getByRole("list", { name: "Rounds counted, vs Paper Rex, 30 Oct" });
+  await user.click(within(october).getByRole("link", { name: "Round 7: yes, vs Paper Rex, 30 Oct" }));
+  expect(openRound).toHaveBeenCalledExactlyOnceWith(7, 23.5, "paper.1");
+  const september = screen.getByRole("list", { name: "Rounds counted, vs Paper Rex, 21 Sep" });
+  expect(within(september).getByRole("link", { name: "Round 7: no, vs Paper Rex, 21 Sep" })).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Leave out vs Paper Rex, 30 Oct" }));
+  expect(askAgain).toHaveBeenLastCalledWith({ look: "same_map", leave_out: ["paper.1"] });
+  await user.click(screen.getByRole("button", { name: "Include - weaker evidence" }));
+  expect(askAgain).toHaveBeenLastCalledWith({ look: "other_maps" });
 });

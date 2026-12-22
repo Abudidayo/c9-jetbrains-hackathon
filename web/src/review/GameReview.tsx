@@ -332,6 +332,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   function closeAsk() {
     setAskOpen(false);
     askOpener.current?.focus();
+    // Nor does it open by itself when the page is read again after a visit to another game.
+    if (visit.ask) void navigate(location, { replace: true, state: { ...location.state, ask: false } });
   }
 
   const spikeEnding = showWinner && round && duration !== null && seconds >= duration

@@ -3388,7 +3388,7 @@
                 "type": "null"
               }
             ],
-            "description": "The game could not be read. `problem` says why.",
+            "description": "No round could be counted. `problem` says why.",
             "title": "Round Count"
           },
           "this_game": {

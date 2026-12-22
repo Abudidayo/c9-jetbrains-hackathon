@@ -6,10 +6,11 @@ it uses is made fresh under `SCOUTER_E2E_ROOT` from the invented sample in `serv
 Little homie's model is a stand-in too: it plays back the replies written for the invented questions in
 `service/sample/questions.json`. The tools, the checks and the answers are the real ones.
 
-The collection holds three things:
+The collection holds four things:
 - a copy of the invented sample at another path, which must still be labelled invented everywhere;
 - a copy of the invented full match, which little homie is asked about;
-- an invented game whose recorded final score can't be read, for the "could not be read" screens.
+- an invented game whose recorded final score can't be read, for the "could not be read" screens;
+- the invented games of `service/tests/invented_library.py`, for questions that look beyond the open game.
 """
 
 import csv
@@ -25,7 +26,9 @@ from pathlib import Path
 import uvicorn
 
 SERVICE = Path(__file__).resolve().parents[2] / "service"
-sys.path.insert(0, str(SERVICE))
+sys.path[:0] = [str(SERVICE), str(SERVICE / "tests")]
+
+from invented_library import write_library  # noqa: E402
 
 from scouter.app import create_app  # noqa: E402
 from scouter.auth0 import Identity, provider_error  # noqa: E402
@@ -34,6 +37,24 @@ from scouter.harness.note import QUESTION as NOTE_QUESTION  # noqa: E402
 
 EMAIL = "coach@example.test"
 PASSWORD = "invented password"
+
+
+def in_b_site(rounds: str) -> tuple[str, dict]:
+    return "position_heat", {"round_set": rounds, "area": "B Site", "part": "before_plant"}
+
+
+# Questions that look beyond the open game. The app picks the games and the rounds; the model asks for one count.
+WIDER = {
+    # Their eco rounds are the first round set of the wider look, and the seventh when only the open game is read.
+    "What does Sentinels usually do during eco rounds?": [
+        in_b_site("R1"),
+        ("write_answer", {"rows": ["C1.1"]}),
+        in_b_site("R7"),
+        ("write_answer", {"rows": ["C2.1"]}),
+    ],
+    # The app counts each team's rounds for this one, so the model only picks rows.
+    "How do teams get onto B against this?": [("write_answer", {"rows": ["C1.1", "C2.1"]})],
+}
 
 
 class StandInAuth0:
@@ -59,7 +80,7 @@ class StandInModel:
                 *(("write_answer", draft) for draft in case["drafts"]),
             ]
             for case in cases
-        }
+        } | WIDER
         self.left: Iterator[tuple[str, dict]] | None = None
 
     @contextmanager
@@ -82,30 +103,26 @@ class StandInModel:
 
 
 def collection(root: Path) -> Path:
-    """A copy of the invented sample and full match at another path, plus one unreadable invented game."""
+    """A copy of the invented sample and full match at another path, plus one unreadable invented game and a library of
+    invented games."""
     folder = root / "collection"
     shutil.copytree(SERVICE / "sample", folder)
     full_match = SERVICE / "sample/full-match"
     shutil.copytree(full_match / "val", folder / "val", dirs_exist_ok=True, ignore=shutil.ignore_patterns("series.csv"))
-    games = folder / "meta/games.csv"
-    with games.open(encoding="utf-8", newline="") as stream:
-        rows = list(csv.DictReader(stream))
-    with (full_match / "meta/games.csv").open(encoding="utf-8", newline="") as stream:
-        rows += csv.DictReader(stream)
-    broken = dict(rows[0], series_id="practice-broken", team1_score="thirteen")
-    with games.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
-        writer.writeheader()
-        writer.writerows([*rows, broken])
-    series = folder / "val/series.csv"
-    with series.open(encoding="utf-8", newline="") as stream:
-        listed = list(csv.DictReader(stream))
-    with (full_match / "val/series.csv").open(encoding="utf-8", newline="") as stream:
-        listed += csv.DictReader(stream)
-    with series.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=listed[0].keys())
-        writer.writeheader()
-        writer.writerows([*listed, dict(listed[0], series_id="practice-broken")])
+    wider = write_library(root / "wider")
+    shutil.copytree(wider / "val", folder / "val", dirs_exist_ok=True, ignore=shutil.ignore_patterns("series.csv"))
+    for name, broken in (
+        ("meta/games.csv", {"series_id": "practice-broken", "team1_score": "thirteen"}),
+        ("val/series.csv", {"series_id": "practice-broken"}),
+    ):
+        rows = []
+        for source in (folder, full_match, wider):
+            with (source / name).open(encoding="utf-8", newline="") as stream:
+                rows += csv.DictReader(stream)
+        with (folder / name).open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+            writer.writeheader()
+            writer.writerows([*rows, dict(rows[0], **broken)])
     return folder
 
 

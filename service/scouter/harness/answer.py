@@ -93,7 +93,7 @@ class LookedAt(BaseModel):
     opponent: str | None
     this_game: bool
     weaker: bool
-    round_count: int | None = Field(description="The game could not be read. `problem` says why.")
+    round_count: int | None = Field(description="No round could be counted. `problem` says why.")
     problem: str | None = None
 
 
@@ -239,19 +239,26 @@ class _Question:
     def name_wider_look(self, asked: Asked, source: GameSource, wider: Reach | None):
         """Name the other games a wider look would read, unless the question is about the open game or round."""
         self.one_game_only = HABIT.search(asked.question) is not None
-        if wider is None or asked.look != "this_game" and asks_about_the_open_round(asked.question):
+        if wider is None or wider.problem or asked.look != "this_game" and asks_about_the_open_round(asked.question):
             return
         open_id = self.runner.open_game_id
-        found = other_games(source.entries, open_id, wider.team_id, wider.map, wider.opponent_id).same_map
-        if found and wider.map:
-            self.not_looked_at = [
-                NotLookedAt(
-                    kind="same_map",
-                    text=f"{wider.team} in other games on {wider.map}",
-                    game_ids=[entry.game.id for entry in found],
-                    look="same_map",
-                )
-            ]
+        found = other_games(source.entries, open_id, wider.team_id, wider.map, wider.opponent_id, asked.leave_out)
+        same_map, other_maps, on_map = found.same_map, [], f" on {wider.map}"
+        if not wider.map:
+            # Without this game's map, a wider look reads the games on every map together.
+            same_map, on_map = [*found.same_map, *found.other_maps] if asked.look else [], ""
+        elif asked.look and not found.same_map:
+            other_maps = found.other_maps  # The way back to the wider look that read these.
+        named = (
+            ("same_map", same_map, f"{wider.team} in other games{on_map}", "same_map"),
+            ("other_maps", other_maps, f"{wider.team} on other maps", "other_maps"),
+            ("removed", found.removed, "Games you removed", None),
+        )
+        self.not_looked_at = [
+            NotLookedAt(kind=kind, text=text, game_ids=[entry.game.id for entry in entries], look=look)
+            for kind, entries, text, look in named
+            if entries
+        ]
 
     def suggestion(self, first: str | None = None) -> str | None:
         """A question this game can answer, proven by running its count. None when there is none, or no time to look.

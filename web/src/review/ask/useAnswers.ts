@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, askLittleHomie, isHosted, type Answer, type AskRequest } from "../../api/client";
 
+type Answered = { state: "answered"; answer: Answer; request: AskRequest };
 export type Reply =
   | { state: "asking" }
-  | { state: "answered"; answer: Answer }
-  | { state: "failed"; message: string; request: AskRequest }
+  | Answered
+  /** `before` is the answer the coach already had, when asking the same question again failed. */
+  | { state: "failed"; message: string; request: AskRequest; before?: Answered }
   /** Hosted sample site only: a judge has to sign in first. `refused` says why the login that asked can't. */
-  | { state: "signed-out"; refused?: string; request: AskRequest };
+  | { state: "signed-out"; refused?: string; request: AskRequest; before?: Answered };
 type Replies = Readonly<Record<string, Reply>>;
 type Asked = { text: string; asked_at: string };
 
@@ -15,7 +17,7 @@ const kept = new Map<string, Replies>();
 const left = new DOMException("The coach left the review.", "AbortError");
 const keyOf = ({ text, asked_at }: Asked) => `${asked_at} ${text}`;
 
-function failure(cause: unknown, request: AskRequest): Reply {
+function failure(cause: unknown, request: AskRequest): Exclude<Reply, { state: "asking" } | Answered> {
   // In the coach's own app the whole page is behind sign-in, so only the hosted site asks for it here.
   if (isHosted() && cause instanceof ApiError && cause.fromService) {
     if (cause.status === 401) return { state: "signed-out", request };
@@ -48,21 +50,23 @@ export function useAnswers(gameId: string) {
     const controller = new AbortController();
     running.current = controller;
     const key = keyOf(question);
+    const last = replies[key];
+    const before = last?.state === "answered" ? last : last && last.state !== "asking" ? last.before : undefined;
     setLatest(null);
     // One sign-in form at a time: a question left at an earlier one can be tried again instead.
     setReplies(now => ({
       ...Object.fromEntries(Object.entries(now).map(([asked, reply]) => [asked, reply.state === "signed-out"
-        ? { state: "failed", message: "This question wasn't asked.", request: reply.request } : reply])),
+        ? { state: "failed", message: "This question wasn't asked.", request: reply.request, before: reply.before } : reply])),
       [key]: { state: "asking" },
     }));
     let reply: Reply;
     try {
-      reply = { state: "answered", answer: await askLittleHomie(gameId, request, controller.signal) };
+      reply = { state: "answered", answer: await askLittleHomie(gameId, request, controller.signal), request };
     } catch (cause) {
-      reply = failure(cause, request);
+      reply = { ...failure(cause, request), before };
     }
     if (controller.signal.reason === left) {
-      kept.set(gameId, { ...kept.get(gameId), [key]: { state: "failed", message: "You left before little homie answered.", request } });
+      kept.set(gameId, { ...kept.get(gameId), [key]: { state: "failed", message: "You left before little homie answered.", request, before } });
     }
     if (controller.signal.aborted) return;
     running.current = null;
