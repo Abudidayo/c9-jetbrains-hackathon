@@ -88,6 +88,13 @@ WHY_WON_OR_LOST = re.compile(
     re.IGNORECASE,
 )
 
+# "How do we get onto B?", "how to get past this setup?", "what can we use here?": the answer may need options.
+ASKS_FOR_ADVICE = re.compile(
+    r"\bhow\s+(?:(?:do|can|could|should|would|might)\s+(?:we|i)|to)\b|\bwhat\s+(?:can|could|should|would|else|if)\b|"
+    r"\b(?:options?|ideas?|another\s+agent|if\s+we)\b",
+    re.IGNORECASE,
+)
+
 
 def asks_about_the_open_round(question: str) -> bool:
     """Whether the question points at the round open in the review. A question that names a side asks about that side,

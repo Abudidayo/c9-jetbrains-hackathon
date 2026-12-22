@@ -67,12 +67,13 @@ def test_scripted_questions(case):
     wanted = [call(entry["tool"], **with_team_ids(entry["arguments"])) for entry in case["expected_calls"]]
     assert calls[len(calls) - len(wanted) :] == wanted
     assert len(model.turns) == len(case["expected_calls"]) + len(case["drafts"])
-    if not case["drafts"]:
+    assert answer.title == expected.get("title")
+    if not case["drafts"] and not answer.title:
         # Plain code answers these before the model is asked: the data doesn't have it, or it asks why a round or the
         # game was won or lost.
         assert calls == [call("find_games", game_id=GAME)]
         assert answer.ask_instead and answer.ask_instead.endswith("?")
-    else:
+    elif case["drafts"]:
         assert [entry.tool for entry in answer.calls[: len(READY)]] == READY
     if answer.status == "not_in_data":
         assert answer.item
@@ -148,7 +149,8 @@ def test_our_agents_abilities_are_ready_for_a_highlighted_place():
     # Example 1's options come from these, without the model looking them up.
     answer, model = scripted(CASES["example-1"])
     prepared = [entry.arguments for entry in answer.calls if entry.tool == "agent_abilities"]
-    assert prepared == [{"agents": ["Cypher", "Fade", "Viper", "Raze", "Breach"]}]
+    # Then those of the agent Kite played in the invented practice drill.
+    assert prepared == [{"agents": ["Cypher", "Fade", "Viper", "Raze", "Breach"]}, {"agents": ["Jett"]}]
     assert "Our agents' abilities, for options:" in model.turns[0].messages[0]["content"]
     answer, model = scripted(CASES["kills-by-place"])
     assert all(entry.tool != "agent_abilities" for entry in answer.calls)

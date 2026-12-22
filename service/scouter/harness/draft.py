@@ -15,7 +15,10 @@ class Option(BaseModel):
     agent: str = Field(min_length=1)
     ability: str = Field(min_length=1)
     text: str = Field(min_length=1)
-    game_id: str | None = Field(None, min_length=1)
+    game_id: str | None = Field(None, min_length=1, description="The agent was played in the open game.")
+    game_name: str | None = Field(None, description="The agent was played in the open game.")
+    player_id: str | None = Field(None, description="The agent was played in the open game.")
+    player_name: str | None = Field(None, description="The agent was played in the open game.")
 
 
 class NotInData(BaseModel):
