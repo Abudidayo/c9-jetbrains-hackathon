@@ -673,7 +673,9 @@ Overwolf listing ("environment-clipping vision cones"). No code, art or branding
   320 map units. The map picture can't show height, smoke or doors, so a cone can go through a closed door or over a
   box a player couldn't see past. A Vision marker saved before this change, with no way to look, looks straight up.
 
-## D-054 How the open-game answer is put together - Proposed
+## D-054 How the open-game answer is put together - Accepted
+
+Proposed by Jessica (C9-46) and agreed by Abdullah on 2026-12-22.
 
 How little homie gets from a question to a checked answer (C9-46, part 1). It covers the open game only; other games are
 C9-53. The steps below come from trying a real model on invented questions, which failed in the ways they prevent.
@@ -775,10 +777,11 @@ with a slight glow in colors to represent that".
 - **Asking the service:** the buys of every round are read once when the game opens, for the glow, and kept for the
   card and the Economy view, so hovering many rounds asks for nothing more.
 
-## D-058 Little homie's model runs in llama.cpp on the coach's Mac - Proposed
+## D-058 Little homie's model runs in llama.cpp on the coach's Mac - Accepted
 
-Proposed by Jessica on 2026-12-21 (C9-46). It fills in two points of C9-71: where the model runs and how much memory
-the laptop needs. It builds on Abdullah's decision of 2026-12-04 that the model runs on his Mac laptop (spec section 9).
+Proposed by Jessica on 2026-12-21 (C9-46) and agreed by Abdullah on 2026-12-22. It fills in two points of C9-71:
+where the model runs and how much memory the laptop needs. It builds on Abdullah's decision of 2026-12-04 that the model
+runs on his Mac laptop (spec section 9).
 
 - **The model:** gpt-oss-20b, an open model with tool calling (Apache 2.0 licence), in the 12.1 GB MXFP4 file from
   `ggml-org/gpt-oss-20b-GGUF` on Hugging Face. `service/README.md` gives the download and its checksum.
@@ -807,9 +810,9 @@ the laptop needs. It builds on Abdullah's decision of 2026-12-04 that the model 
 - **Not chosen:** Ollama and LM Studio, the spec's first idea. They run the same kind of model, but each is one more
   app to install and keep running, and llama.cpp's server takes the settings above directly.
 
-## D-059 Plain code shows the answer, not the model - Proposed
+## D-059 Plain code shows the answer, not the model - Accepted
 
-Proposed by Jessica on 2026-12-21 (C9-56). It carries on from D-054.
+Proposed by Jessica on 2026-12-21 (C9-56) and agreed by Abdullah on 2026-12-22. It carries on from D-054.
 
 - **The Show tools aren't offered to the model.** `draw_on_map`, `open_view` and `jump_to_round` run in plain code on
   the rows a checked answer names (`service/scouter/harness/show.py`). The model can't choose a place, a round or a
