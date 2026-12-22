@@ -698,9 +698,11 @@ C9-53. The steps below come from trying a real model on invented questions, whic
 - **What the data lacks is answered by code,** before the model is asked. So is a question that asks why a round or the
   game was won or lost, such as "why did we lose?": no count can say why, so it gets no answer and a question it can
   answer instead (added 2026-12-21: the real model sometimes answered it with counts, which reads as the cause). This
-  reads common wordings only, as the checker does. Fights and duels won or lost, a win or loss that only says which
-  rounds ("why do they save after they lose the pistol?") and a question that also asks something else go on to the
-  model, since counts can answer them.
+  reads common wordings only, as the checker does. Fights and duels won or lost, a win or loss in a when clause after
+  what the question asks about, which only says which rounds ("why do they save after they lose the pistol?"), and a
+  question beside a sentence that only remarks on a loss ("How do they hold B? I don't see why we keep losing it.") go
+  on to the model, since counts can answer them. A why that is asked itself gets no answer even beside a second
+  question ("Why did we lose? Was it our economy?").
 - **A suggested question is tried first.** The app runs its count on the open game and suggests it only if that finds
   something. With nothing to suggest, or no time left to look, it suggests nothing.
 - **Not offered to the model:** choosing rounds by plant site, as no record names the site and the result was always

@@ -206,17 +206,26 @@ def test_words_that_point_at_the_open_round(question, about_it):
         ("What's the reason we lost the game?", True),
         ("Why did we lose after the plant?", True),
         ("Why did we lose? We had more kills.", True),
+        # A why that is asked itself, a when clause before the loss and a fight word after a when word still ask why.
+        ("Why did we lose? Was it our economy?", True),
+        ("Why did we lose? What went wrong?", True),
+        ("How come when they force buy we lose?", True),
+        ("Why, if we got more kills, did we lose?", True),
+        ("Why did we lose after the trade?", True),
         ("Where did we get kills in the rounds we won on attack?", False),
         ("Who won more fights between Kite and Juno in this game?", False),
         ("Why does Killjoy put the Turret on B?", False),
         ("How do we win B?", False),
         ("Why won't they push B?", False),
         ("How come they won\u2019t retake B?", False),
-        # Counts answer these: fights won, buys after a loss, and a second question beside the why.
+        # Counts answer these: fights won, buys after a loss, and a question beside a remark on a loss.
         ("How come Kite won so many fights against Juno?", False),
         ("Why do we lose so many duels on A?", False),
+        ("Why do we lose most of our duels on A?", False),
         ("Why do they save after they lose the pistol?", False),
         ("Why do they force buy when they lose the pistol?", False),
+        ("Why do they always save after losing?", False),
+        ("Why does our economy break when we lose the pistol?", False),
         ("How do they hold B? I don't see why we keep losing it.", False),
     ],
 )

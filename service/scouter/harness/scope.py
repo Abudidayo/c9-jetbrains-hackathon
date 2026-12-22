@@ -81,28 +81,64 @@ OPEN_ROUND = re.compile(
 )
 LEADING_NOW = re.compile(r"^\W*now\b", re.IGNORECASE)
 # "Why did we lose?", "how come they won B?", "what made us lose that round?". The counts say what happened, never why
-# a round or the game was won or lost, so these get no answer before the model is asked. Left to the model: fights and
-# duels won or lost, which the counts cover ("how come Kite won so many fights?"), a win or loss that only says which
-# rounds ("why do they save after they lose the pistol?"), and wordings that run across a sentence break.
-_WHEN = r"(?:after|when|whenever|before|if|once|until|while)"
-_FIGHTS = r"(?:fights?|duels?|gunfights?|firefights?|trades?|1v1s?|engagements?)"
-_GAP = r"[^\w.?!;]+"
-WHY_WON_OR_LOST = re.compile(
-    rf"\b(?:why|how\s+come|what\s+made|reasons?)\b(?:{_GAP}(?!{_WHEN}\b)\w+){{0,6}}?{_GAP}"
-    r"(?:win|wins|winning|won(?!['\u2019]t)|lose|loses|losing|lost|beat|beats|beaten|beating)\b"
-    rf"(?!{_GAP}(?:\w+{_GAP}){{0,2}}?{_FIGHTS}\b)",
-    re.IGNORECASE,
-)
+# a round or the game was won or lost, so these get no answer before the model is asked. Left to the model, since the
+# counts cover them: fights and duels won or lost ("how come Kite won so many fights?") and a win or loss in a when
+# clause after what the question asks about, which only says which rounds ("why do they save after they lose the
+# pistol?"). A when clause before the win or loss doesn't count: "how come when they eco we lose?" asks why.
+_WORD = re.compile(r"\w+(?:['\u2019]\w+)*")
+# "Why'd" and "what's" read as "why" and "what"; "won't" stays itself.
+_CONTRACTION = re.compile(r"['\u2019](?:d|s|re|ve|ll|m)$")
+_WINS_OR_LOSSES = frozenset("win wins winning won lose loses losing lost beat beats beaten beating".split())
+_WHEN = frozenset("after when whenever before if once until while".split())
+# A when clause set off by commas, as in "why, if we got more kills, did we lose?", is left out.
+_ASIDE = re.compile(rf",\s*(?:{'|'.join(sorted(_WHEN))})\b[^,.?!;]*,", re.IGNORECASE)
+_FIGHTS = re.compile(r"(?:gun|fire)?fights?|duels?|trades?|1v1s?|engagements?")
 
 
 def asks_why_won_or_lost(question: str) -> bool:
-    """Whether the question asks why a round or the game was won or lost, and nothing else. A question that also asks
-    something else, as in "How do they hold B? I don't see why we keep losing it.", goes on to the model."""
+    """Whether the question asks why a round or the game was won or lost. A sentence that only remarks on a loss
+    beside another question, as in "How do they hold B? I don't see why we keep losing it.", leaves the question to
+    the model. A why that is asked itself doesn't, as in "Why did we lose? Was it our economy?"."""
     sentences = re.split(r"(?<=[.?!;])\s+", question.strip())
-    why = [WHY_WON_OR_LOST.search(sentence) is not None for sentence in sentences]
-    return any(why) and not any(
-        sentence.endswith("?") for sentence, asks in zip(sentences, why, strict=True) if not asks
+    why = [
+        _asks_why([_CONTRACTION.sub("", word) for word in _WORD.findall(_ASIDE.sub(" ", sentence).casefold())])
+        for sentence in sentences
+    ]
+    pairs = list(zip(sentences, why, strict=True))
+    remarks_only = all(sentence.endswith(".") for sentence, asks in pairs if asks)
+    asks_more = any(sentence.endswith("?") for sentence, asks in pairs if not asks)
+    return any(why) and not (remarks_only and asks_more)
+
+
+def _asks_why(words: list[str]) -> bool:
+    """Whether one sentence's words ask why something was won or lost: a win or loss up to six words after "why",
+    "how come", "what made" or "reason"."""
+    starts = [at for at, word in enumerate(words) if word in ("why", "reason", "reasons")]
+    starts += [at + 1 for at in range(len(words)) if words[at : at + 2] in (["how", "come"], ["what", "made"])]
+    return any(
+        start < at <= start + 7 and not _names_rounds(words[start + 1 : at]) and not _about_fights(words[at + 1 :])
+        for at, word in enumerate(words)
+        if word in _WINS_OR_LOSSES
+        for start in starts
     )
+
+
+def _names_rounds(between: list[str]) -> bool:
+    """Whether the win or loss is in a when clause that follows what the question asks about: up to three words after
+    a when word that has words of its own question before it, as in "why do they save after they lose"."""
+    when = [at for at, word in enumerate(between) if word in _WHEN]
+    return bool(when) and when[-1] >= 1 and len(between) - when[-1] <= 4
+
+
+def _about_fights(after: list[str]) -> bool:
+    """Whether a fight word follows the win or loss within four words, before any when word: "lose most of our
+    duels", but not "lose after the trade"."""
+    for word in after[:4]:
+        if word in _WHEN:
+            return False
+        if _FIGHTS.fullmatch(word):
+            return True
+    return False
 
 
 def asks_about_the_open_round(question: str) -> bool:
