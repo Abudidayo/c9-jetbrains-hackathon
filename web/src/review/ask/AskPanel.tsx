@@ -93,7 +93,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   const goToPlace = useCallback((to = readFrom.current) => {
     readFrom.current = to;
     const body = scroll.current;
-    if (!body) return;
+    if (!body || body.closest("[hidden]")) return;
     const scroller = scrollerOf(body);
     // An answer can be longer than the panel, so it is read from its question down.
     scroller.scrollTop = typeof to === "number" ? to : to === "answer" && answered.current
@@ -109,8 +109,11 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   useEffect(() => {
     // The conversation is read again after a visit to another game, and goes on from where the coach left it.
     const place = questions.length > 0 ? cameBackTo.current : undefined;
-    if (place !== undefined) cameBackTo.current = undefined;
     goToPlace(place ?? "end");
+    if (place === undefined) return;
+    cameBackTo.current = undefined;
+    // On a tablet or a phone Ask is under the map, and the page starts at its top again.
+    scroll.current?.parentElement?.scrollIntoView?.({ block: "nearest" });
   }, [goToPlace, questions.length, waiting]);
   useEffect(() => () => {
     if (readFrom.current === "end") leftAt.delete(gameId);

@@ -4106,7 +4106,8 @@ it("opens another game at a round behind an answer, and comes back to where the 
   await user.type(field, "How many rounds did North win?{Enter}");
   const tick = { name: "Round 13: yes, in another game" };
   const link = await within(panel).findByRole("link", tick);
-  const conversation = () => document.querySelector(".ask-body")!;
+  // With no styles here the whole panel scrolls, as in the narrow layout.
+  const conversation = () => document.querySelector(".ask-panel")!;
   conversation().scrollTop = 40;
   fireEvent.scroll(conversation());
   await user.click(link);

@@ -178,6 +178,40 @@ test("gives a briefing card its title, and New question takes its marks off the 
   await expect(page.locator(".homie-layer [data-drawing]")).toHaveCount(0);
 });
 
+test("comes back from another game to the place in the answer, at every width", async ({ page }) => {
+  // The invented match has no earlier game to count, so its last rounds are said to be from the other invented one.
+  await page.route(`**/games/${game}/ask`, async (route) => {
+    const response = await route.fetch();
+    const answer = await response.json();
+    for (const { ticks } of answer.claims) for (const tick of ticks.slice(-2)) tick.game_id = "practice.1.ascent";
+    await route.fulfill({ response, json: answer });
+  });
+  await askAboutBSite(page);
+  for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const link = panel(page).getByRole("link", { name: /in another game$/ }).last();
+    await link.scrollIntoViewIfNeeded();
+    // Scrolled a little by hand, as a coach does.
+    await link.hover();
+    await page.mouse.wheel(0, 10);
+    const name = (await link.getAttribute("aria-label"))!;
+    await link.click();
+    await page.getByRole("link", { name: /^Back to Cloud9 vs Sentinels/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/${game}`));
+    await expect(panel(page).getByRole("link", { name }).last(), `${width} wide`).toBeInViewport();
+  }
+
+  // Closing Ask keeps the place for the next visit too.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ask(page, gunQuestion);
+  await expect(panel(page).locator(".ask-entry").last().locator(".ask-fact").first()).toBeVisible(answerTime);
+  await panel(page).getByRole("button", { name: "Close Ask" }).click();
+  await page.getByRole("link", { name: "Library" }).click();
+  await page.goBack();
+  await page.getByRole("button", { name: "Ask little homie" }).click();
+  await expect(panel(page).getByText(gunQuestion)).toBeInViewport();
+});
+
 test("names the player and the game another agent was played in", async ({ page }) => {
   await askAboutBSite(page, { question: "What can we use to get onto the site?" });
   await expect(panel(page).getByText(/^If we played another agent: Kite played Jett in Cloud9 vs /)).toBeVisible();

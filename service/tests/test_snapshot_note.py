@@ -264,6 +264,17 @@ def test_replay_box_finds_a_player_on_the_way_between_two_recorded_places():
     assert note.text
 
 
+def test_replay_box_finds_a_player_whose_place_was_recorded_again_on_the_way():
+    # The feed repeats Kite's place, such as when only their weapon changes, while the map already moves them on.
+    note, _ = write(replay_box(10, 93.2, -1326, -2876, 700), [GIVE_UP])
+    assert "Cloud9" in note.text
+
+
+def test_replay_box_never_says_a_team_it_shows_was_never_there():
+    note, _ = write(replay_box(17, 84.3, 2246, -4867, 300), [GIVE_UP])
+    assert (note.text, note.reason) == (None, "Little homie found nothing it can count in this snapshot.")
+
+
 def test_spawn_is_counted_only_when_the_snapshot_is_of_it():
     note, model = write(HEAT_MAP, [GIVE_UP])
     assert "Spawn" not in model.turns[0].messages[0]["content"]
