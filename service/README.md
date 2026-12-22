@@ -33,8 +33,8 @@ session before reading games or coach work, including in demo mode. It sends the
 SameSite=Strict `scouter_session` cookie for 30 days. Session hashes, expiry times and coach identities live
 in `sessions.json` under `SCOUTER_STORE_DIR` (default `data/coach-work/`). Sign out removes just that session.
 Tests inject a fake Auth0 provider and sign their test clients in through the same local route.
-With `SCOUTER_HOSTED=1` the service reads only the invented sample, keeps no coach work and has no sign-in
-(DECISIONS D-030).
+With `SCOUTER_HOSTED=1` the service reads only the invented sample, keeps no coach work and opens without sign-in
+(DECISIONS D-030). [Only asking little homie](#little-homie-on-the-hosted-site) needs one there.
 
 ## Add a game
 
@@ -86,4 +86,35 @@ From the repository root, time it on the invented sample with:
 ```sh
 uv run --locked --directory service python time_little_homie.py
 uv run --locked --directory service python time_little_homie.py --all
+```
+
+## Little homie on the hosted site
+
+The hosted sample site lets judges ask little homie through the team's OpenAI key (DECISIONS D-060). The coach's own
+service never uses that key. To run the hosted service with the ask route on your own machine, finish
+[Sign in setup](../README.md#sign-in-setup), put the key in `OPENAI_API_KEY` in your shell without writing it to a file
+in the repository, then from the repository root:
+
+```sh
+SCOUTER_HOSTED=1 SCOUTER_ASK_EMAILS=judge@example.com \
+  uv run --locked --directory service python server.py
+```
+
+Without `OPENAI_API_KEY` or `SCOUTER_ASK_EMAILS` the site has no ask route and no sign-in. On Render, set the values in
+the service's **Environment** page. Render [ignores new `sync: false` entries](https://render.com/docs/blueprint-spec)
+in `render.yaml` for a site that already exists, so add them there by hand.
+
+| Setting | What it is |
+|---|---|
+| `OPENAI_API_KEY` | The team's key. Give its OpenAI project a monthly spend limit with **Enforce a hard limit** turned on. |
+| `SCOUTER_ASK_EMAILS` | The judges' emails, separated by commas. Create each login in Auth0 before adding its email. |
+| `SCOUTER_ASK_DAILY_LIMIT` | Questions a day for each login. 50 by default. |
+| `SCOUTER_OPENAI_MODEL` | `gpt-6-luna` by default. |
+| `SCOUTER_OPENAI_REASONING` | `low` by default. |
+| `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CONNECTION` | The same as for the coach's own sign-in. |
+
+To compare OpenAI models on the invented questions, with `OPENAI_API_KEY` set (each run uses paid tokens):
+
+```sh
+uv run --locked --directory service python time_little_homie.py --openai gpt-6-luna --all
 ```

@@ -101,6 +101,7 @@ its open questions on 2026-12-09:
   login is never written in the repository.
 - **The public version with the invented sample game** (the hosted site, C9-88) opens straight away, without signing
   in. Its service reads only the invented sample and keeps no coach work, so it has nothing to protect.
+  Since 2026-12-21, asking little homie on that site is the one thing that needs a sign-in (D-060).
 - **Ways to sign in:** email and password only. No Google sign-in.
 
 ## D-031 What counts as a fight in Duels - Accepted
@@ -832,3 +833,32 @@ Proposed by Jessica on 2026-12-21 (C9-56). It carries on from D-054.
 - **"If we played another agent":** one option may use an agent that one of our players in this game played in another
   of our games. Plain code finds the player and the game, reading at most 3 other games for at most 10 seconds, and the
   checker makes sure they match. It is one more option, so words such as "better" and "should" are turned down.
+
+## D-060 Judges ask little homie on the hosted site through our own OpenAI key - Accepted
+
+Decided by Jessica and Abdullah on 2026-12-21 (C9-46). It replaces the 2026-12-04 idea that each user of an online
+version adds their own API key (`research/assistant-harness.md`, section 9).
+
+- **What:** the hosted sample site (`SCOUTER_HOSTED=1`, C9-88) lets judges ask little homie. It uses the team's own
+  OpenAI key, behind logins that we create and give to the judges. A judge needs no key and installs nothing.
+- **Invented sample only.** The hosted service can read nothing else, so no GRID data, and nothing made from it, reaches
+  OpenAI (DATA_LICENSING rule 4). The coach's own service always uses the local model (D-058), whatever OpenAI settings
+  the machine has.
+- **The model:** `gpt-6-luna` with low reasoning, up to 2,000 tokens per reply with its reasoning, and it must call a
+  tool on every turn.
+  The service uses OpenAI's Responses API: on the Chat Completions API this model takes tools only with reasoning off
+  ([OpenAI's model page](https://developers.openai.com/api/docs/models/gpt-6-luna)). It asks OpenAI not to store the
+  replies for later use (`store: false`). OpenAI's own abuse-monitoring rules still apply.
+- **The key** is only a secret in the Render dashboard (`sync: false` in `render.yaml`). It is never in the repository,
+  an answer, an error or a log.
+- **Sign-in** is the one from D-030, for this route only. Only the emails in `SCOUTER_ASK_EMAILS` can ask. The hosted
+  site can't create an account or reset a password: whoever runs the Auth0 tenant creates the judges' logins. Create
+  a login before adding its email to the list, because anyone can create an account in the same tenant from their own
+  copy of the app. Everything else on the site still opens without signing in.
+- **Limits:** each login asks one question at a time and up to 50 a day (`SCOUTER_ASK_DAILY_LIMIT`), counted from
+  midnight UTC.
+- **Nothing is saved.** Sign-ins and the daily counts live in memory, so both start again whenever the service does:
+  after a new version, a restart, or the 15 minutes without visitors after which Render's free plan stops it. A judge
+  then signs in again. As the daily count can start again too, the firm limit on cost is a monthly spend limit on the
+  OpenAI project with **Enforce a hard limit** turned on. Without that it only sends alerts
+  ([OpenAI's spend limits](https://developers.openai.com/api/docs/guides/spend-limits)).
