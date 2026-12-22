@@ -36,7 +36,7 @@ export const LITTLE_HOMIE_LATER = "Little homie can't write notes yet. Write you
 const NOT_WRITTEN = "Little homie couldn't write a note. Try again, or write your own.";
 
 /** Little homie's note takes the place of its last one, or goes after what the coach typed, on a new line. */
-function withNote(typed: string, last: string, written: string) {
+function withNote(typed: string, last: string | undefined, written: string) {
   if (last && typed.includes(last)) return typed.replace(last, () => written);
   if (!typed.trim()) return written;
   return `${typed}${typed.endsWith("\n") ? "" : "\n"}${written}`;
@@ -70,9 +70,9 @@ export function SnapshotNote({
   title, clock, picture, pick, prefer, bounds, canSave, problem, saving, failure, save, cancel, write,
 }: SnapshotNoteProps) {
   const [note, setNote] = useState("");
-  // What little homie last put in the box. The note is little homie's while the box still holds some of it.
-  const [written, setWritten] = useState("");
-  const byLittleHomie = holdsNote(note, written);
+  // What little homie put in the box, the last one first. The note is little homie's while the box holds some of it.
+  const [written, setWritten] = useState<string[]>([]);
+  const byLittleHomie = written.some((text) => holdsNote(note, text));
   const [writing, setWriting] = useState(false);
   // Why little homie wrote nothing, in plain words.
   const [notWritten, setNotWritten] = useState<string | null>(null);
@@ -153,8 +153,8 @@ export function SnapshotNote({
       const { text, reason } = await write(signal);
       if (signal.aborted) return;
       if (text) {
-        setNote((typed) => withNote(typed, written, text));
-        setWritten(text);
+        setNote((typed) => withNote(typed, written[0], text));
+        setWritten([text, ...written]);
       } else {
         setNotWritten(reason ?? NOT_WRITTEN);
       }
