@@ -326,7 +326,7 @@ def opens_later(read: str, change: tuple[str, object, object]) -> bool:
     wrong."""
     where, old, new = change
     opens_at = read.startswith("harness position_heat") and re.search(r"\.rounds\[[^\]]*\]\.seconds$", where)
-    return bool(opens_at) and new > old
+    return bool(opens_at) and old is not None and new > old
 
 
 def judge(full: dict[str, Outcome], variant: dict[str, Outcome]) -> list[tuple[str, str]]:

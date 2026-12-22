@@ -809,7 +809,7 @@ Proposed by Jessica on 2026-12-21 (C9-56). It carries on from D-054.
   the rows a checked answer names (`service/scouter/harness/show.py`). The model can't choose a place, a round or a
   filter, so none of them can be made up, and showing an answer uses none of its calls or time.
 - **A link opens the panel the count came from,** with the same team, side, part of the round and rounds. The Utility
-  panel can't pick rounds, so it shows every round of that side. A count over both sides opens on the side in the
+  panel can't pick rounds, so it shows every round of that side, and Duels and Economy show the whole game. A count over both sides opens on the side in the
   first round it is about, or in the first round counted when it happened in none. Counts that no panel shows have no
   link.
 - **One tick per round counted,** marked when what the fact says happened in it. For fights between two players, those
