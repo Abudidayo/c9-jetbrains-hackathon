@@ -1,11 +1,15 @@
+import type { MouseEvent } from "react";
+import { Link } from "react-router-dom";
 import type { Answer } from "../../api/client";
 import type { Mark } from "../homie/HomieMarks";
 import type { SnapshotView } from "../snapshot/snapshotView";
+import { roundAddress } from "../useRoundPlayback";
 import { MarksCrop } from "./MarksCrop";
 
 type Fact = NonNullable<Answer["claims"]>[number];
 type Tick = Fact["ticks"][number];
-type OpenRound = (roundNumber: number, seconds: number | null) => void;
+/** Opens a round in Replay: of the open game, or of the other game named. */
+type OpenRound = (roundNumber: number, seconds: number | null, otherGameId?: string) => void;
 
 const rounds = (count: number) => `${count} ${count === 1 ? "round" : "rounds"}`;
 // Nothing on the map and no panel to open, such as an ability order: it is only told in the chat.
@@ -27,26 +31,37 @@ function castLine(marks: Mark[]) {
   return uses > 0 && `Drawn here: ${uses === 1 ? "1 use," : `${uses} uses, each`} from where the player stood, not where it landed.`;
 }
 
-/** One tick for each round, filled when what the fact says happened in it. It opens the round in Replay. */
+/**
+ * One tick for each round, filled when what the fact says happened in it. It opens the round in Replay. A round of
+ * another game is a link to that game's review, and each game's ticks stand a little apart from the one before.
+ */
 function RoundTicks({ ticks, label, gameId, openRound }: {
   ticks: Tick[]; label: string; gameId: string; openRound: OpenRound;
 }) {
+  function openOther(event: MouseEvent, { game_id, round_number, seconds }: Tick) {
+    // The browser opens a new tab or window by itself. The coach hasn't left this game then.
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openRound(round_number, seconds ?? null, game_id);
+  }
   return (
     <ol className="ask-ticks" aria-label={label}>
-      {ticks.map(({ game_id, round_number, found, seconds }) => {
+      {ticks.map((tick, index) => {
+        const { game_id, round_number, found, seconds } = tick;
         const name = `Round ${round_number}: ${found ? "yes" : "no"}`;
         return (
-          <li key={`${game_id} ${round_number}`}>
+          <li key={`${game_id} ${round_number}`} data-next-game={(index > 0 && ticks[index - 1].game_id !== game_id) || undefined}>
             {game_id === gameId ? (
               <button type="button" className="ask-tick" data-found={found || undefined} aria-label={name}
                 title={`Open round ${round_number} in Replay`} onClick={() => openRound(round_number, seconds ?? null)}>
                 {round_number}
               </button>
             ) : (
-              <span role="img" className="ask-tick" data-found={found || undefined} aria-label={`${name}, in another game`}
-                title={`Round ${round_number} of another game`}>
+              <Link className="ask-tick" data-found={found || undefined} aria-label={`${name}, in another game`}
+                title={`Open round ${round_number} of another game in Replay`}
+                to={roundAddress(game_id, round_number, seconds ?? null)} onClick={event => openOther(event, tick)}>
                 {round_number}
-              </span>
+              </Link>
             )}
           </li>
         );
