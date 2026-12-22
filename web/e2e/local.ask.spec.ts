@@ -136,7 +136,7 @@ test("marks each fact as it appears and draws an option as a plan, on its own la
   await expect(marks).toHaveCount(0);
 });
 
-test("gives a briefing card its title and names the game another agent was played in", async ({ page }) => {
+test("gives a briefing card its title, and New question takes its marks off the map", async ({ page }) => {
   await ask(page, "Give me a briefing on Sentinels");
   await expect(panel(page).getByRole("heading", { name: "Briefing on Sentinels - this game only" })).toBeVisible(answerTime);
   await expect(panel(page).locator(".ask-fact")).toHaveCount(5, answerTime);
@@ -145,7 +145,9 @@ test("gives a briefing card its title and names the game another agent was playe
   await picture(page, "13-briefing");
   await panel(page).getByRole("button", { name: "New question" }).click();
   await expect(page.locator(".homie-layer [data-drawing]")).toHaveCount(0);
+});
 
+test("names the player and the game another agent was played in", async ({ page }) => {
   await askAboutBSite(page, { question: "What can we use to get onto the site?" });
   await expect(panel(page).getByText(/^If we played another agent: Kite played Jett in Cloud9 vs /)).toBeVisible();
 });
