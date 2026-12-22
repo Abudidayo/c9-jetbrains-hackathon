@@ -106,6 +106,21 @@ it("moves off a control that appears where it stands", async () => {
   await vi.waitFor(() => expect(dock.style.transform).not.toBe(""));
 });
 
+it("does nothing when the map changes size as the dock is taken away", () => {
+  // jsdom has no ResizeObserver. A browser can still tell of a change while the dock goes, as this one does.
+  let resized = () => {};
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(told: () => void) { resized = told; }
+    observe() {}
+    disconnect() {}
+  });
+  try {
+    setup();
+    cleanup();
+    expect(resized).not.toThrow();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("moves off a control at its resting place when Home puts it back there", async () => {
   const { container, dock, button } = setup();
   button.focus();
