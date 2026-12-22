@@ -151,6 +151,7 @@ def _about_fights(after: list[str]) -> bool:
             return False
     return False
 
+
 # "How to get past this setup?" asks for advice without a "we".
 ASKS_HOW = re.compile(r"\b(?:how\s+to|options?|ideas?|another\s+agent)\b", re.IGNORECASE)
 # "How many kills did we get here?" is about us, but asks what happened.
