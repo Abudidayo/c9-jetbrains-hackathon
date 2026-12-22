@@ -652,8 +652,12 @@ export interface components {
              * @default false
              */
             left_out: boolean;
+            /** Looked At */
+            looked_at?: components["schemas"]["LookedAt"][];
             /** Message */
             message?: string | null;
+            /** Not Looked At */
+            not_looked_at?: components["schemas"]["NotLookedAt"][];
             /** Notes */
             notes?: string[];
             /** Options */
@@ -703,6 +707,8 @@ export interface components {
             out_of: number;
             /** Rounds */
             rounds: components["schemas"]["RoundMention"][];
+            /** @description The answer is about the open game alone. */
+            scope?: components["schemas"]["ClaimScope"] | null;
             /** Text */
             text: string;
             /**
@@ -735,6 +741,13 @@ export interface components {
         AskRequest: {
             /** Highlighted */
             highlighted?: string[];
+            /**
+             * Leave Out
+             * @description The ids of other games the coach removed from the answer.
+             */
+            leave_out?: string[];
+            /** @description How far the coach chose to look for this answer. Left out, the question's words decide. */
+            look?: components["schemas"]["Look"] | null;
             /** Question */
             question: string;
             /**
@@ -803,6 +816,31 @@ export interface components {
              * @description Whether the feed recorded a readable time for this event.
              */
             time_recorded: boolean;
+        };
+        /**
+         * ClaimScope
+         * @description Which of the games looked at a claim is about, in an answer that looks beyond the open game.
+         */
+        ClaimScope: {
+            /** Games */
+            games: components["schemas"]["GameLabel"][];
+            /** Opponent */
+            opponent: string | null;
+            /**
+             * This Game
+             * @description The claim is about the open game alone.
+             */
+            this_game: boolean;
+            /**
+             * Weaker
+             * @description The games are on another map, and habits are map specific.
+             */
+            weaker: boolean;
+            /**
+             * With This Game
+             * @description The claim adds the open game to the other games against this opponent.
+             */
+            with_this_game: boolean;
         };
         /** @enum {string} */
         ClockShows: "buy_phase" | "round" | "spike" | "spike_defused" | "spike_detonated" | "round_over";
@@ -1173,6 +1211,28 @@ export interface components {
              * @description No round records were available for this game.
              */
             rounds: components["schemas"]["Round"][] | null;
+        };
+        /** GameLabel */
+        GameLabel: {
+            /** Date */
+            date?: string | null;
+            /** Game Id */
+            game_id?: string | null;
+            /** Map */
+            map?: string | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Source
+             * @description The game's details could not be read, so it is not known whether the game is invented.
+             */
+            source?: ("invented" | "local") | null;
+            /** Team One */
+            team_one?: string | null;
+            /** Team Two */
+            team_two?: string | null;
         };
         /** GameList */
         GameList: {
@@ -1676,6 +1736,28 @@ export interface components {
             kind: "little_homie";
             text: components["schemas"]["BlockText"];
         };
+        /** @enum {string} */
+        Look: "this_game" | "same_map" | "other_maps";
+        /**
+         * LookedAt
+         * @description A game an answer read, with how many of its rounds were the ones asked about.
+         */
+        LookedAt: {
+            game: components["schemas"]["GameLabel"];
+            /** Opponent */
+            opponent: string | null;
+            /** Problem */
+            problem?: string | null;
+            /**
+             * Round Count
+             * @description The game could not be read. `problem` says why.
+             */
+            round_count: number | null;
+            /** This Game */
+            this_game: boolean;
+            /** Weaker */
+            weaker: boolean;
+        };
         /**
          * MapRegion
          * @description The box the coach dragged on the map, in game coordinates, the units the drawings are saved in.
@@ -1715,6 +1797,22 @@ export interface components {
         MyTeam: {
             /** Team Id */
             team_id: string;
+        };
+        /**
+         * NotLookedAt
+         * @description Games an answer did not read. `look` is what to ask with to include them, when they can be.
+         */
+        NotLookedAt: {
+            /** Game Ids */
+            game_ids: string[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "same_map" | "other_maps" | "older" | "removed";
+            look?: components["schemas"]["Look"] | null;
+            /** Text */
+            text: string;
         };
         /** Notice */
         Notice: {

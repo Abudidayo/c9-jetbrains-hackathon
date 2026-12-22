@@ -49,7 +49,8 @@ def _duel(row: DuelRow, rounds: str) -> str:
     )
 
 
-def sentence(row: CountRow, result: CountResult, round_set: RoundSet) -> str | None:
+def sentence(row: CountRow, result: CountResult, round_set: RoundSet, games: str = "") -> str | None:
+    """The row as one line. `games` says which games it is about, such as "in this game" or "against Paper Rex"."""
     if row.count is None or not row.names:
         return None
     rounds = _round_words(row, round_set)
@@ -84,6 +85,10 @@ def sentence(row: CountRow, result: CountResult, round_set: RoundSet) -> str | N
         line = f"{who} used {row.names[1]}{where}{facing}{when} {tail}"
     else:
         return None
+    if row.sample.game_count > 1:
+        line += f" across {row.sample.game_count} games"
+    if games:
+        line += f" {games}"
     return line + (". Only a few rounds." if row.out_of < MIN_ROUNDS else ".")
 
 
