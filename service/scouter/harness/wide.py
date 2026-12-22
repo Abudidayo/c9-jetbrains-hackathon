@@ -412,7 +412,9 @@ class WideQuestion(_Question):
         # The panels show the open game, so only a claim about it alone has one to open.
         fact = super().fact(replace(item, result=item.result.model_copy(update={"sample": item.row.sample})))
         if not (item.scope and item.scope.this_game):
-            fact.view = None
+            fact.view, fact.opens_in = None, "chat"
+            # The open game's own claim already marks the place.
+            fact.marks = []
         rounds = round_set_for(item.result, self.runner.results)
         gaps = []
         for label in item.scope.games if item.scope else []:
@@ -446,7 +448,7 @@ class WideQuestion(_Question):
         by_game = {ref.game_id: [other for other in refs if other.game_id == ref.game_id] for ref in refs}
         return "; ".join(f"{self._name(game_id)}, {round_ranges(found)}" for game_id, found in by_game.items())
 
-    def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
+    def _size_notes(self, claims: list[CitedClaim]) -> list[str]:
         # Each claim is small on its own, so the note says how small the whole look is.
         base = [item for item in claims if item.scope and not item.scope.weaker] or claims
         counted = {(ref.game_id, ref.round_number) for item in base for ref in item.row.sample.rounds}
@@ -462,6 +464,10 @@ class WideQuestion(_Question):
         every_game = {ref.game_id for item in claims for ref in item.row.sample.rounds}
         if len(every_game) == 1:
             notes.append(ONE_GAME)
+        return notes
+
+    def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
+        notes = self._size_notes(claims)
         removed = any(map_key(entry.game.map) == map_key(self.reach.map) for entry in self.found.removed)
         if self.reach.map and not (self.found.same_map or removed):
             notes.append(f"No other {self._games()} here. Load one to compare.")

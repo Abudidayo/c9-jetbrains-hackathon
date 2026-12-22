@@ -88,6 +88,19 @@ def test_everything_else_stays_open_without_sign_in(judging, monkeypatch):
     assert {"401", "403", "404", "409", "429", "503"} <= paths["/games/{game_id}/ask"]["post"]["responses"].keys()
 
 
+def test_asking_is_the_only_way_to_the_model_on_the_hosted_site(judging):
+    # A snapshot's note uses the same model, but the sign-in, the limits and the cost cover asking only, so the note
+    # stays on the coach's own service even when judges can ask.
+    model = RouteModel()
+    client = browser(site(model), JUDGE)
+    assert client.post(f"/games/{GAME}/snapshot-note", json={}).status_code == 404
+    paths = client.get("/openapi.json").json()["paths"]
+    assert sorted(path for path, ops in paths.items() if path.startswith("/games/") and "post" in ops) == [
+        "/games/{game_id}/ask"
+    ]
+    assert model.entries == 0
+
+
 @pytest.mark.parametrize(
     ("missing", "value"),
     [

@@ -11,8 +11,8 @@
   font-size: 12.5px;
   transition: color .15s ease-out, border-color .15s ease-out, background-color .15s ease-out;
 }
-/* The panel's icons. A highlight's picture keeps the review's own drawing. */
-.ask-panel svg:where(:not(.snapshot-picture svg)) {
+/* The panel's icons. A highlight's picture and a fact's piece of the map keep the review's own drawing. */
+.ask-panel svg:where(:not(.snapshot-picture svg, .ask-crop svg)) {
   width: 20px;
   height: 20px;
   flex: none;
@@ -148,6 +148,62 @@
 .ask-answer { margin: 5px 0 0 14px; color: var(--color-muted); font-size: 13px; }
 .ask-message { margin-top: 10px; color: #b7c1c8; font-size: 13px; overflow-wrap: anywhere; }
 .ask-message button { margin-top: 6px; }
+.ask-button:disabled, .ask-suggestions button:disabled { opacity: .5; cursor: default; }
+
+/* ---- Little homie's answer ---- */
+.ask-reply { display: grid; gap: 14px; margin: 10px 0 14px; animation: ask-in .2s ease-out; }
+.ask-reply-title { font-size: 16px; }
+.ask-reply-message { color: #d5d9dc; font-size: 14px; }
+.ask-facts { display: grid; gap: 18px; }
+.ask-fact { display: flex; gap: 14px; }
+.ask-fact-words { display: grid; flex: 1; justify-items: start; gap: 6px; min-width: 0; }
+.ask-fact-text { font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.ask-counted { color: var(--color-muted); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.ask-crop {
+  flex: none;
+  width: 132px;
+  height: 132px;
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+  background: #0e1821;
+}
+.ask-crop .map-view { display: block; height: 100%; background: transparent; }
+.ask-crop .map-board { display: block; width: 100%; height: 100%; }
+/* The piece is too small for the map's notes; the fact's line says what it shows. */
+.ask-crop .map-notices { display: none; }
+
+/* A tick is big enough to press, and half a game fits on one line beside the piece of the map. */
+.ask-ticks { display: flex; flex-wrap: wrap; gap: 3px; }
+.ask-tick {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1;
+}
+.ask-tick[data-found] { border-color: var(--color-homie); background: var(--color-homie); color: var(--color-canvas); font-weight: 600; }
+button.ask-tick { cursor: pointer; transition: border-color .15s ease-out; }
+button.ask-tick:hover { border-color: var(--color-ink); }
+
+.ask-link {
+  padding: 2px 0;
+  color: var(--color-accent);
+  cursor: pointer;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ask-link:hover { color: var(--color-ink); }
+
+.ask-options { display: grid; gap: 8px; }
+.ask-options li { padding: 8px 0; border-top: 1px solid var(--color-border); font-size: 13.5px; }
+.ask-option-ability { color: #b7c1c8; }
+.ask-options li > p + p { margin-top: 2px; color: #d5d9dc; }
+.ask-instead { color: #b7c1c8; font-size: 13px; }
+.ask-instead .ask-button { margin-top: 6px; padding-block: 5px; flex: initial; text-align: left; }
 
 .ask-suggestions { flex: none; padding: 8px 22px 6px; border-top: 1px solid var(--color-border); }
 .ask-panel .ask-suggestions h2 { margin-bottom: 3px; }
@@ -377,11 +433,16 @@
   .ask-panel { grid-area: 2 / 2; }
   .ask-body { flex: none; min-height: 0; overflow: visible; }
   .ask-header, .ask-body, .ask-suggestions, .ask-form { padding-inline: 12px; }
+  .ask-fact { flex-direction: column; }
+}
+/* On a phone the tools have a row of their own under the panel. Without an end row the panel would cover them too. */
+@media (max-width: 36rem) {
+  .review-grid > aside.ask-panel { grid-row-end: 3; }
 }
 @media (max-width: 29rem) {
   .ask-header { flex-wrap: wrap; gap: 2px 6px; height: auto; min-height: 56px; }
   .ask-new { order: 1; margin-bottom: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ask-panel, .ask-button, .ask-highlight, .ask-picked, .ask-composer, .ask-composer-question { animation: none; transition: none; }
+  .ask-panel, .ask-button, .ask-tick, .ask-reply, .ask-highlight, .ask-picked, .ask-composer, .ask-composer-question { animation: none; transition: none; }
 }

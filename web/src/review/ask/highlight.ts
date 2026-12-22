@@ -1,4 +1,6 @@
 import type { BoardBox } from "../../map";
+import { calloutDisplayName } from "../../map/callouts";
+import { getMapByName } from "../../map/catalog";
 import { MAP_SIZE } from "../../map/projection";
 import { mapPlace, snapshotOf, type NotTaken, type ReviewNow } from "../snapshot/describe";
 import { isMapView, type PartTarget, type SnapshotView } from "../snapshot/snapshotView";
@@ -70,6 +72,21 @@ export const sameHighlight = (a: Highlight | null, b: Highlight | null) =>
 
 /** Whether the highlight is of the map, drawn as a box on it, or of a block beside it. */
 export const onMap = (highlight: Highlight) => isMapView(highlight.view);
+
+/**
+ * The named places inside the highlighted area of the map, the one nearest its middle first, by the names the match
+ * service knows them by. A block beside the map, or the whole map, is about no place in particular.
+ */
+export function highlightedPlaces(mapName: string | null, { view }: Highlight): string[] {
+  const region = isMapView(view) ? view.region : null;
+  if (!region) return [];
+  const middle = { x: (region.x_min + region.x_max) / 2, y: (region.y_min + region.y_max) / 2 };
+  const away = ({ x, y }: { x: number; y: number }) => Math.hypot(x - middle.x, y - middle.y);
+  return (getMapByName(mapName)?.callouts ?? [])
+    .filter(({ x, y }) => x >= region.x_min && x <= region.x_max && y >= region.y_min && y <= region.y_max)
+    .sort((a, b) => away(a) - away(b))
+    .map(calloutDisplayName);
+}
 
 /** A highlight of the Economy view, so the questions offered are the Economy ones. */
 export function aboutEconomy(highlight: Highlight | null) {

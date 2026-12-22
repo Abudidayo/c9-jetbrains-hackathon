@@ -1,18 +1,20 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { isHosted, type Answer } from "../../api/client";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
-import type { FormEvent, RefObject } from "react";
+import type { FormEvent, RefObject, UIEvent } from "react";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
+import type { Mark } from "../homie/HomieMarks";
 import type { SnapshotView } from "../snapshot/snapshotView";
 import { aboutEconomy, onMap, readHighlight, sameHighlight, type Highlight } from "./highlight";
+import { HomieAnswer } from "./HomieAnswer";
 import { suggestionsFor } from "./suggestions";
-import { questionLimit, type useQuestions } from "./useQuestions";
+import { questionLimit, type AskAbout, type Question, type useQuestions } from "./useQuestions";
 import "./ask.css";
 
 export const askPanelId = "review-ask-panel";
 /** What the panel says before anything is asked, as on the board. */
 export const ASK_INTRO = "Use the pencil next to little homie to highlight an area of the map or a block on the right. "
   + "Or pick a question below.";
-
 
 /**
  * What was highlighted, as on the board: a picture of the area of the map beside its name, or the block under its
@@ -34,7 +36,12 @@ function HighlightCard({ highlight, picture }: { highlight: Highlight; picture: 
   );
 }
 
-export function AskPanel({ open, economy, close, work, field: input, highlight, clearHighlight, picture, onTyping }: {
+/** What scrolls the conversation: its own part of the panel, or the whole panel in the narrow layout (ask.css). */
+const scrollerOf = (body: HTMLElement) =>
+  getComputedStyle(body).overflowY === "visible" ? body.parentElement ?? body : body;
+
+export function AskPanel({ open, economy, close, work, field: input, highlight, clearHighlight, picture, onTyping,
+  about, gameId, mapName, openRound, openView, revealed, onAnswer, showOnMap }: {
   open: boolean;
   economy: boolean;
   close: () => void;
@@ -42,17 +49,33 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   field: RefObject<HTMLInputElement | null>;
   /** What the coach highlighted with the pencil. The next question is about it, until New question. */
   highlight: Highlight | null;
+  /** Takes the highlight, and what little homie drew, off the map. */
   clearHighlight: () => void;
   /** Draws what a highlight shows, from the match data. */
   picture: (view: SnapshotView) => ReactNode;
   /** Whether a question is being typed. */
   onTyping: (typing: boolean) => void;
+  /** What a question is sent with, given what it is about. */
+  about: (highlight: Highlight | null) => AskAbout;
+  gameId: string;
+  mapName: string | null;
+  /** Opens a round in Replay, at its start when no moment is given. */
+  openRound: (roundNumber: number, seconds: number | null) => void;
+  /** Opens the panel that shows a fact, with its filters. */
+  openView: (view: SnapshotView) => void;
+  /** How many facts of the last answer show so far. All of them when left out. */
+  revealed?: number;
+  /** Told of each answer once, as it arrives. */
+  onAnswer?: (answer: Answer) => void;
+  /** Draws an option's plan on the map. Without it no option offers to. */
+  showOnMap?: (marks: Mark[]) => void;
 }) {
-  const { questions, loading, error, unreadable, startOver, canAsk, saveError } = work;
+  const { questions, loading, error, unreadable, startOver, canAsk, asking, latest, saveError } = work;
   const [draft, setDraft] = useState("");
   const typing = draft.trim() !== "";
   useEffect(() => onTyping(typing), [onTyping, typing]);
   const scroll = useRef<HTMLDivElement>(null);
+  const answered = useRef<HTMLDivElement>(null);
   const hasConversation = questions.length > 0 || highlight !== null;
   const suggestions = suggestionsFor(economy || aboutEconomy(highlight), questions);
   // Each question shows what it was asked about: the highlight goes above the first question asked about it, and the
@@ -60,14 +83,42 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   const highlights = questions.map(({ highlight: saved }) => readHighlight(saved));
   const waiting = highlight && !sameHighlight(highlight, highlights.at(-1) ?? null) ? highlight : null;
 
+  // Where the conversation is read from: its end, the last answer's question, or the place the coach scrolled to.
+  const readFrom = useRef<"end" | "answer" | number>("end");
+  const placed = useRef(0);
+  const goToPlace = useCallback((to = readFrom.current) => {
+    readFrom.current = to;
+    const body = scroll.current;
+    if (!body) return;
+    const scroller = scrollerOf(body);
+    // An answer can be longer than the panel, so it is read from its question down.
+    scroller.scrollTop = typeof to === "number" ? to : to === "answer" && answered.current
+      ? answered.current.offsetTop - (scroller === body ? body.offsetTop : 0) : scroller.scrollHeight;
+    placed.current = scroller.scrollTop;
+  }, []);
+  function onScroll({ currentTarget }: UIEvent<HTMLElement>) {
+    const { scrollTop } = currentTarget;
+    if (!open || !scroll.current || currentTarget !== scrollerOf(scroll.current)) return;
+    if (Math.abs(scrollTop - placed.current) > 1) readFrom.current = scrollTop;
+  }
+
+  useEffect(() => goToPlace("end"), [goToPlace, questions.length, waiting]);
+
+  const arrived = useEffectEvent((answer: Answer) => {
+    goToPlace("answer");
+    onAnswer?.(answer);
+  });
   useEffect(() => {
-    if (open && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [open, questions.length, saveError, waiting]);
+    if (latest) arrived(latest);
+  }, [latest]);
+  // The facts come one by one, and there is only room to bring the question up once they are there. A closed panel has
+  // no place of its own, so it is put back when it opens.
+  useEffect(() => goToPlace(), [goToPlace, open, revealed, saveError]);
 
   function ask(text: string) {
     const question = text.trim();
-    if (!question || !canAsk) return;
-    work.ask(question, highlight);
+    if (!question || !canAsk || asking) return;
+    work.ask(question, highlight, about(highlight));
     setDraft("");
     input.current?.focus();
   }
@@ -85,8 +136,36 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
     input.current?.focus();
   }
 
+  function replyTo(question: Question, highlight: Highlight | null) {
+    if (isHosted()) return <p className="ask-answer">Little homie can't answer questions yet.</p>;
+    const reply = work.replyTo(question);
+    switch (reply?.state) {
+      case "asking": return <p className="ask-answer">Little homie is working on it...</p>;
+      case "failed": return (
+        <div className="ask-message">
+          <p role="alert">{reply.message}</p>
+          <button type="button" className="ask-button" disabled={asking}
+            onClick={() => work.askAgain(question, reply.request)}>Try again</button>
+        </div>
+      );
+      case "answered": return (
+        <HomieAnswer answer={reply.answer} gameId={gameId} mapName={mapName} busy={asking || !canAsk} ask={ask}
+          revealed={reply.answer === latest ? revealed : undefined} openRound={openRound} openView={openView}
+          showOnMap={showOnMap} />
+      );
+      default: return (
+        <div className="ask-message">
+          <p>The answer to this question isn't kept.</p>
+          <button type="button" className="ask-button" disabled={asking}
+            onClick={() => work.askAgain(question, about(highlight))}>Ask again</button>
+        </div>
+      );
+    }
+  }
+
   return (
-    <aside className="ask-panel" id={askPanelId} aria-label="Ask little homie" hidden={!open}>
+    <aside className="ask-panel" id={askPanelId} aria-label="Ask little homie" hidden={!open} onScroll={onScroll}
+      data-state={work.homie({ revealed, asksSoon: typing })}>
       <header className="ask-header">
         {/* Little homie's face before the title, as on the board's Ask panel. */}
         <LittleHomieFace />
@@ -102,7 +181,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg>
         </button>
       </header>
-      <div className="ask-body" ref={scroll}>
+      <div className="ask-body" ref={scroll} onScroll={onScroll}>
         {canAsk && !hasConversation && <p className="ask-intro">{ASK_INTRO}</p>}
         {loading && <LoadingPlaceholder className="ask-message" label="Loading earlier questions..." variant="rows" />}
         {error && (
@@ -113,14 +192,17 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
         )}
         {unreadable && <p className="ask-message" role="alert">Earlier questions for this game could not be read.</p>}
         <div role="log" aria-label="Questions and answers">
-          {questions.map(({ text, asked_at }, index) => {
-            const about = highlights[index];
+          {questions.map((question, index) => {
+            const { text, asked_at } = question;
+            const highlighted = highlights[index];
+            const reply = work.replyTo(question);
             return (
               <Fragment key={`${asked_at}-${index}`}>
-                {about && !sameHighlight(about, highlights[index - 1] ?? null) && <HighlightCard highlight={about} picture={picture} />}
-                <div className="ask-entry">
+                {highlighted && !sameHighlight(highlighted, highlights[index - 1] ?? null)
+                  && <HighlightCard highlight={highlighted} picture={picture} />}
+                <div className="ask-entry" ref={reply?.state === "answered" && reply.answer === latest ? answered : undefined}>
                   <p className="ask-question">{text}</p>
-                  <p className="ask-answer">Little homie can't answer questions yet.</p>
+                  {replyTo(question, highlighted)}
                 </div>
               </Fragment>
             );
@@ -138,7 +220,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
         <div className="ask-suggestions">
           <h2>{hasConversation ? "Ask next" : "Suggested"}</h2>
           {suggestions.map(text => (
-            <button type="button" key={text} onClick={() => ask(text)}>{text}</button>
+            <button type="button" key={text} disabled={asking} onClick={() => ask(text)}>{text}</button>
           ))}
         </div>
       )}
@@ -146,7 +228,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
         <input ref={input} aria-label="Ask a question" placeholder={highlight ? `Ask about ${highlight.name}` : "Ask about this game"}
           maxLength={questionLimit}
           value={draft} readOnly={!canAsk} onChange={event => setDraft(event.target.value)} />
-        <button type="submit" className="ask-send" aria-label="Ask" disabled={!canAsk}>
+        <button type="submit" className="ask-send" aria-label="Ask" disabled={!canAsk || asking}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10.5 5.5L15 10l-4.5 4.5" /></svg>
         </button>
       </form>

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ReviewNow } from "../snapshot/describe";
-import { aboutEconomy, highlightOf, readHighlight, sameHighlight, spotBox, type Highlight } from "./highlight";
+import { aboutEconomy, highlightedPlaces, highlightOf, readHighlight, sameHighlight, spotBox, type Highlight } from "./highlight";
 
 // An invented highlight of a team's loadouts in round 4.
 const economy: Highlight = {
@@ -40,4 +40,16 @@ it("says why a part can't be highlighted in the pencil's words", () => {
   expect(highlightOf({ part: "map" }, now, "", "Replay")).toEqual({
     why: "No round of this game is on record, so the map has nothing to highlight.",
   });
+});
+
+it("names the places inside the highlighted area, the nearest its middle first, as the match service does", () => {
+  const map = (region: object | null): Highlight =>
+    ({ name: "B Site", context: "Replay", view: { kind: "replay_map", round_number: 4, seconds: 0, region, drawings: [] } as Highlight["view"] });
+  const area = { x_min: -4144, y_min: -9348, x_max: -544, y_max: -5748 };
+  expect(highlightedPlaces("Ascent", map(area))).toEqual(["B Site", "B Main"]);
+  expect(highlightedPlaces("Ascent", map({ x_min: 0, y_min: 0, x_max: 100, y_max: 100 }))).toEqual(["Attacker Side Spawn"]);
+  // The whole map, a block beside it and a map without named places are about no place.
+  expect(highlightedPlaces("Ascent", map(null))).toEqual([]);
+  expect(highlightedPlaces("Ascent", economy)).toEqual([]);
+  expect(highlightedPlaces(null, map(area))).toEqual([]);
 });

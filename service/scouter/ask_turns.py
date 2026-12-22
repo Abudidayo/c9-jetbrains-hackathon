@@ -11,13 +11,14 @@ from typing import Self
 from fastapi import HTTPException
 
 STILL_ANSWERING = "Little homie is still answering the last question."
+STILL_BUSY = "Little homie is still busy with the last thing you asked."
 NOT_A_JUDGE = "This login can't ask little homie. Sign in with the login you were given for judging."
 DAILY_LIMIT = 50
 logger = logging.getLogger("uvicorn.error")
 
 
 class AskTurns:
-    """The coach's own service: one model on their machine, so one question at a time."""
+    """The coach's own service: one model on their machine, so one question or snapshot note at a time."""
 
     def __init__(self):
         self._lock = Lock()
@@ -27,11 +28,12 @@ class AskTurns:
         return ""  # Everyone shares the one turn.
 
     @contextmanager
-    def turn(self, email: str) -> Iterator[None]:
+    def turn(self, email: str, busy: str = STILL_ANSWERING) -> Iterator[None]:
+        """Little homie does one thing at a time for each login: `busy` says why the next thing has to wait."""
         login = self._login(email)
         with self._lock:
             if login in self._asking:
-                raise HTTPException(409, STILL_ANSWERING)
+                raise HTTPException(409, busy)
             self._asking.add(login)
         try:
             yield

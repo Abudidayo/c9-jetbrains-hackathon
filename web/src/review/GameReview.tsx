@@ -3,7 +3,7 @@ import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
-import { getGame } from "../api/client";
+import { getGame, isHosted, writeSnapshotNote, type Answer } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { HeaderSlot } from "../headerSlot";
@@ -17,11 +17,11 @@ import { useMapFloor } from "../map/useMapFloor";
 import { AppearanceMenu } from "./AppearanceMenu";
 import { AskPanel } from "./ask/AskPanel";
 import { AskPencil } from "./ask/AskPencil";
-import { aboutEconomy, highlightOf, type Highlight } from "./ask/highlight";
+import { aboutEconomy, highlightedPlaces, highlightOf, type Highlight } from "./ask/highlight";
 import { HighlightBox } from "./ask/HighlightBox";
 import { HighlightComposer } from "./ask/HighlightComposer";
 import { suggestionsFor } from "./ask/suggestions";
-import { useQuestions } from "./ask/useQuestions";
+import { useQuestions, type AskAbout } from "./ask/useQuestions";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { EraseArea } from "./draw/EraseArea";
 import { DrawingTools } from "./draw/DrawingTools";
@@ -30,6 +30,9 @@ import { EvaluationPage } from "./evaluation/EvaluationPage";
 import { sharedMatch } from "./evaluation/EvaluationShareMatch";
 import { AskDock } from "./ask/AskDock";
 import { blockLimit, textLimit, useEvaluation, type SnapshotSave } from "./evaluation/useEvaluation";
+import { ClearHomieDrawing, HomieLayer } from "./homie/HomieLayer";
+import type { Mark } from "./homie/homieDrawings";
+import { useHomieLayer } from "./homie/useHomieLayer";
 import { HeatmapMap } from "./heatmap/HeatmapMap";
 import { HeatmapPanel } from "./heatmap/HeatmapPanel";
 import { shownOf } from "./heatmap/shown";
@@ -195,12 +198,26 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const marked = highlightStep.step === "asking" ? highlightStep.picked : highlight;
   const markedRegion = marked && isMapView(marked.view) ? marked.view.region : null;
   const floor = useMapFloor(detail.game.map);
+  // Little homie's own layer over the coach's drawings, and how many facts of the last answer it has marked so far. The
+  // answer shows each fact as it is marked.
+  const { layer: homieLayer, play: playMarks, show: showPlan, clear: clearHomie } = useHomieLayer();
+  const [marking, setMarking] = useState<{ answer: Answer; facts: number } | null>(null);
+  const revealed = marking && marking.answer === questions.latest ? marking.facts : 0;
+  const markAnswer = useCallback((answer: Answer) => {
+    // Two facts about one place have the same ring and name, which are drawn once.
+    const drawn = new Set<string>();
+    const isNew = (mark: Mark) => drawn.size < drawn.add(JSON.stringify(mark)).size;
+    playMarks((answer.claims ?? []).map(({ marks }) => marks.filter(isNew)), {
+      onStep: (step) => setMarking({ answer, facts: step + 1 }),
+    });
+  }, [playMarks]);
   const drawingLayer = useCallback<MapLayer>(view => (
     <>
       <StableCoachDrawings view={view} editor={editor} floor={floor} surface={drawingSurface} eraseArea={eraseArea} />
       {markedRegion && <HighlightBox region={markedRegion} view={view} />}
+      <HomieLayer layer={homieLayer} view={view} mapName={detail.game.map} />
     </>
-  ), [editor, markedRegion, floor]);
+  ), [editor, markedRegion, floor, homieLayer, detail.game.map]);
   const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
   const [snapshot, setSnapshot] = useState<SnapshotStep>({ step: "idle" });
   // The camera's step as last drawn, so a note that is saving is never closed.
@@ -481,10 +498,42 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     stopHighlighting();
   }
 
+  // What little homie is told with a question: the highlighted places, and the view that was highlighted or else the
+  // one on screen. A tab with nothing to show on its map sends no view. The coach's drawings stay here.
+  function askAbout(about: Highlight | null): AskAbout {
+    const shown = about ?? snapshotOf({ part: "map" }, reviewNow());
+    const view = "view" in shown ? shown.view : null;
+    return {
+      team_id: blueTeamId ?? "",
+      highlighted: about ? highlightedPlaces(detail.game.map, about) : [],
+      view: view && "drawings" in view ? { ...view, drawings: [] } : view,
+    };
+  }
+
+  // A round behind an answer opens in Replay with Ask still open, so the coach can go through them one by one.
+  function openAnswerRound(roundNumber: number, seconds: number | null) {
+    // zero-ok: the round bar's start, not a count. A round with no recorded moment opens there.
+    goTo(roundNumber, seconds ?? 0);
+    setTab("Replay");
+    showMap();
+  }
+
+  // On a tablet or a phone the map is above Ask, and can be out of sight when something in an answer changes it.
+  function showMap() {
+    // After the panel it changes to has its place on the page.
+    requestAnimationFrame(() => mapArea.current?.scrollIntoView?.({ block: "nearest" }));
+  }
+
+  // The panel behind an answer is under Ask, so Ask closes. Its button brings the conversation back.
+  function openAnswerView(view: SnapshotView) {
+    setAskOpen(false);
+    openSnapshot(view);
+  }
+
   // A question from the box goes to Ask with what was highlighted, and Ask opens on it.
   function askAboutHighlight(question: string) {
-    if (highlightStep.step !== "asking" || !questions.canAsk) return;
-    questions.ask(question, highlightStep.picked);
+    if (highlightStep.step !== "asking" || !questions.canAsk || questions.asking) return;
+    questions.ask(question, highlightStep.picked, askAbout(highlightStep.picked));
     setHighlight(highlightStep.picked);
     setHighlightStep({ step: "idle" });
     setAskOpen(true);
@@ -500,11 +549,11 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 
   // "Saved to Evaluations" shows only once the snapshot is saved. Until then the note stays open; if it was not saved,
   // the note keeps its text and says why.
-  async function saveSnapshot(note: string) {
+  async function saveSnapshot(note: string, byLittleHomie: boolean) {
     if (snapshot.step !== "note" || snapshot.saving) return;
     const open = snapshot;
     setSnapshot({ ...open, saving: true, failure: null });
-    const result = await evaluation.addSnapshot({ view: open.taken.view, title: open.taken.title, note });
+    const result = await evaluation.addSnapshot({ view: open.taken.view, title: open.taken.title, note, note_by_little_homie: byLittleHomie });
     // The note can't be closed while it is saving, so it is still open.
     if (result.saved) {
       setSavedCount((count) => count + 1);
@@ -632,9 +681,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             </ReplayMap>
           )}
           {appearanceMenu}
+          <ClearHomieDrawing layer={homieLayer} clear={() => { clearHomie(); returnToMap(); }} />
           <EraseArea editor={editor} area={eraseArea} />
           <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}
-            state={highlightStep.step !== "idle" || (showAsk && typing) ? "listening" : "idle"}>
+            state={questions.homie({ revealed, asksSoon: highlightStep.step !== "idle" || (showAsk && typing) })}>
             {cameraButton}
             {pencilButton}
           </AskDock>
@@ -656,8 +706,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           </aside>
         )}
         <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField} onTyping={setTyping}
-          highlight={highlight} clearHighlight={() => setHighlight(null)}
-          picture={(view) => <SnapshotPicture view={view} game={pictureGame} />} />
+          highlight={highlight} clearHighlight={() => { setHighlight(null); clearHomie(); }}
+          picture={(view) => <SnapshotPicture view={view} game={pictureGame} />}
+          about={askAbout} gameId={detail.game.id} mapName={detail.game.map}
+          openRound={openAnswerRound} openView={openAnswerView} revealed={revealed} onAnswer={markAnswer} showOnMap={(marks) => { showPlan(marks); showMap(); }} />
       </div>
       </SnapshotContext.Provider>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
@@ -688,7 +740,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           bounds={() => onScreen(reviewBody.current)}
           stopAt={() => mapArea.current?.getBoundingClientRect().right ?? window.innerWidth}
           suggestions={suggestionsFor(economy || aboutEconomy(highlightStep.picked), questions.questions)}
-          canAsk={questions.canAsk} ask={askAboutHighlight} cancel={cancelHighlight} />
+          canAsk={questions.canAsk && !questions.asking} ask={askAboutHighlight} cancel={cancelHighlight} />
       )}
       {snapshot.step === "note" && (
         <SnapshotNote key={snapshot.taken.title} title={snapshot.taken.title} pick={snapshot.pick} prefer={snapshot.prefer}
@@ -697,7 +749,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           picture={<SnapshotPicture view={snapshot.taken.view} game={pictureGame} />}
           canSave={evaluation.load.state === "ready"} saving={snapshot.saving} failure={snapshot.failure}
           problem={evaluation.load.state === "failed" ? { message: evaluation.load.message, retry: evaluation.retryLoad } : null}
-          save={saveSnapshot} cancel={() => stopSnapshot(snapshot.from)} />
+          save={saveSnapshot} cancel={() => stopSnapshot(snapshot.from)}
+          write={coachTeam && !isHosted()
+            ? (signal) => writeSnapshotNote(detail.game.id, { team_id: coachTeam.id, view: snapshot.taken.view }, signal)
+            : undefined} />
       )}
       {savedCount > 0 && snapshot.step === "idle" && evaluationView === "closed" && (
         <SnapshotToast key={savedCount} beside={evaluationButton} open={() => { setSavedCount(0); openEvaluation(); }}

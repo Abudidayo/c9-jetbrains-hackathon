@@ -463,8 +463,8 @@ each count with its sample and round chips that open the round. They go through 
 The coach takes a snapshot with the camera: a block of a panel or a box on the map. The snapshot keeps the game state
 from that moment (section 4): the round and replay time, who is alive and the game's details. In the snapshot pop-up
 they can click "Let little homie write it". Little homie is given what the snapshot shows, as our code counted it, and
-its game state, may run Count tools for more, and writes a short note. The note goes through the checker like an
-answer, with the snapshot counted as a result, so its numbers can be used. The coach can edit the note, then clicks
+its game state, and picks which one to three of those counted rows the note says. Code writes the sentences and the
+checker checks them like an answer. The coach can edit the note, then clicks
 "Save to Evaluations". In the evaluation it is marked "Written by little homie". Nothing is saved without that click.
 
 ## 11. Examples

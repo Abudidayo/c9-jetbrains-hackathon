@@ -624,7 +624,20 @@ export function getGameUtility(
   return request<"getGameUtility">(`/games/${encodeURIComponent(gameId)}/stats/utility${search}`, { signal });
 }
 
-function isHosted() {
+export type Answer = SuccessBody<operations["askLittleHomie"]["responses"]>;
+export type AskRequest = operations["askLittleHomie"]["requestBody"]["content"]["application/json"];
+
+/** Little homie's checked answer about the open game. The service on this machine answers one question at a time. */
+export function askLittleHomie(
+  gameId: operations["askLittleHomie"]["parameters"]["path"]["game_id"],
+  question: AskRequest,
+  signal?: AbortSignal,
+) {
+  return request<"askLittleHomie">(`/games/${encodeURIComponent(gameId)}/ask`, postJson(question, signal));
+}
+
+/** The hosted sample site has no route to ask little homie. */
+export function isHosted() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
 }
 
@@ -774,6 +787,11 @@ type AuthBody<Operation extends "signIn" | "createAccount" | "forgotPassword"> =
 
 function postJson(body: unknown, signal?: AbortSignal): RequestInit {
   return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal };
+}
+
+/** Little homie's note on a snapshot of the open game. Nothing is saved by it. */
+export function writeSnapshotNote(gameId: string, body: components["schemas"]["SnapshotNoteRequest"], signal?: AbortSignal) {
+  return request<"writeSnapshotNote">(`/games/${encodeURIComponent(gameId)}/snapshot-note`, postJson(body, signal));
 }
 
 export function getSession(signal?: AbortSignal) {

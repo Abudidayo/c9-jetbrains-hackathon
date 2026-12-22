@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import AfterValidator, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .ask_turns import AskTurns, JudgeTurns
+from .ask_turns import STILL_BUSY, AskTurns, JudgeTurns
 from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, Entry, sample_catalog
@@ -20,6 +20,7 @@ from .feed import read_game
 from .harness.answer import Answer, answer_question
 from .harness.local_model import LocalModel
 from .harness.model import HeldModel, ModelUnavailable, QuestionModel
+from .harness.note import SnapshotNote, SnapshotNoteRequest, write_note
 from .harness.openai_model import OpenAIModel
 from .harness.prompt import Asked
 from .harness.source import CatalogGameSource
@@ -220,6 +221,31 @@ def create_app(
                         return answer_question(asked, model, source, game_id, request.team_id, clock=model.clock)
                 except ModelUnavailable as error:
                     logger.exception("Little homie's model could not answer.")
+                    raise HTTPException(503, str(error)) from None
+
+    if not hosted:
+
+        @app.post(
+            "/games/{game_id}/snapshot-note",
+            operation_id="writeSnapshotNote",
+            responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+        )
+        def write_snapshot_note(game_id: str, request: SnapshotNoteRequest, http_request: Request) -> SnapshotNote:
+            # Little homie does one thing at a time, so a note waits for no question and no question waits for a note.
+            with ask_turns.turn(http_request.state.coach.email, busy=STILL_BUSY):
+                with read_lock:
+                    listing = get_catalog(refresh=True)
+                    entry = listing.entries.get(game_id)
+                    if entry is None:
+                        raise HTTPException(404, "Game not found.")
+                    if request.team_id not in {team.id for team in entry.game.teams}:
+                        raise HTTPException(404, "Team not found.")
+                source = CatalogGameSource(listing)
+                try:
+                    with HeldModel(question_model) as model:
+                        return write_note(request.view, model, source, game_id, request.team_id, clock=model.clock)
+                except ModelUnavailable as error:
+                    logger.exception("Little homie's model could not write the note.")
                     raise HTTPException(503, str(error)) from None
 
     def read_entry(entry: Entry):

@@ -331,6 +331,8 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 .snapshot-button[aria-disabled="true"] { opacity: .45; cursor: default; }
 .snapshot-button.is-primary[aria-disabled="true"]:hover { border-color: var(--color-accent); background: var(--color-accent); }
 .snapshot-button.is-off:hover { border-color: var(--color-border-strong); }
+/* While little homie writes, its button says so in its own colour and stays readable. */
+.snapshot-button[data-writing] { border-color: var(--color-homie); color: var(--color-homie); opacity: 1; }
 /* Why little homie's button is off, above it on hover or focus. */
 .snapshot-later { position: relative; display: inline-flex; }
 .snapshot-later .snapshot-tip {

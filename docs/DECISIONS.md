@@ -815,18 +815,18 @@ Proposed by Jessica on 2026-12-21 (C9-56). It carries on from D-054.
   the rows a checked answer names (`service/scouter/harness/show.py`). The model can't choose a place, a round or a
   filter, so none of them can be made up, and showing an answer uses none of its calls or time.
 - **A link opens the panel the count came from,** with the same team, side, part of the round and rounds. The Utility
-  panel can't pick rounds, so it shows every round of that side, and Duels and Economy show the whole game. A count over both sides opens on the side in the
-  first round it is about, or in the first round counted when it happened in none. Counts that no panel shows have no
-  link.
+  panel can't pick rounds, so it shows every round of that side, and Duels and Economy show the whole game. A count over
+  both sides opens on the side in the first round it is about, or in the first round counted when it happened in none.
+  Counts that no panel shows have no link.
 - **One tick per round counted,** marked when what the fact says happened in it. For fights between two players, those
   are the rounds the named winner won. A round opens at the earliest recorded moment of the fact. The app never calls
   it the first, as an earlier one may not have been recorded.
 - **What is drawn for a fact:** a ring around the named place, or up to 5 arrows from where the player stood in the way
   they faced. The drawing step turns down an ability from the data at any other spot.
 - **An option's plan** is an arrow into the place the answer is about, labelled "Plan" with the agent and ability. On
-  attack it starts at the attackers' way in to that area (Main, Long, Garage or Lobby, as the map names it), otherwise at the
-  nearest named place on our half of the map. It never shows where the ability would land. When the counted rounds have
-  no one side, the plan is for attack.
+  attack it starts at the attackers' way in to that area (Main, Long, Garage or Lobby, as the map names it). Into a way
+  in itself, or without one, it starts at the nearest named place on our half of the map, and a map that names none gives
+  no plan. It never shows where the ability would land. When the counted rounds have no one side, the plan is for attack.
 - **A briefing card is counted by plain code too.** A question for a briefing on a team gets at most 5 checked facts
   from a fixed set of counts on the open game, about the opponent unless the question says otherwise. The model isn't
   asked.
