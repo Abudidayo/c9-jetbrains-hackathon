@@ -291,6 +291,21 @@ def test_the_open_round_gives_the_side_the_question_leaves_out(library):
         ("Do we know what they usually do on attack?", "sentinels", "attacker"),
         ("How do they usually split onto B?", "sentinels", "attacker"),
         ("How do our opponents usually defend B?", "sentinels", "defender"),
+        ("I think they usually stack B, is that right?", "sentinels", "defender"),
+        ("I'd like to see how they usually attack B", "sentinels", "attacker"),
+        ("We'd like to know where they usually plant", "sentinels", "attacker"),
+        ("What do we know about how Sentinels usually defend B?", "sentinels", "defender"),
+        ("Where should I expect Sentinels to usually play on defense?", "sentinels", "defender"),
+        ("How do I beat their usual B stack?", "sentinels", "defender"),
+        ("My team struggles on B, how do they usually hold it?", "sentinels", "defender"),
+        ("Where do they usually expect us on attack?", "sentinels", "defender"),
+        ("Where do enemies usually come from when we defend A?", "sentinels", "attacker"),
+        ("How should our team attack B against Paper Rex?", "paper-rex", "defender"),
+        ("How should I attack B against Paper Rex?", "paper-rex", "defender"),
+        ("What can we expect from them on defense usually?", "sentinels", "defender"),
+        ("What should we expect from them on defense in their other games?", "sentinels", "defender"),
+        ("How do retakes usually go on B?", "sentinels", "defender"),
+        ("How do teams usually get onto B against Paper Rex?", "paper-rex", "defender"),
         ("How do Paper Rex and Sentinels usually differ on defense?", "paper-rex", "defender"),
     ],
 )
@@ -300,9 +315,15 @@ def test_a_side_is_read_as_the_side_of_the_team_named_with_it(library, question,
     assert (found.team_id, found.side, found.map, found.problem) == (team, side, "Ascent", None)
 
 
-def test_holding_after_their_own_plant_says_which_side_is_counted(library):
-    found = reach(library, "How do they usually hold B after they plant?")
+@pytest.mark.parametrize("plant", ["after they plant", "after the plant", "post-plant"])
+def test_holding_after_their_own_plant_says_which_side_is_counted(library, plant):
+    found = reach(library, f"How do they usually hold B {plant}?")
     assert found.side == "attacker" and found.side_note.startswith("These are attack rounds only.")
+
+
+@pytest.mark.parametrize("what", ["fights", "kills", "retakes", "smokes", "ecos", "enemies"])
+def test_an_ordinary_word_is_not_taken_for_a_name(library, what):
+    assert reach(library, f"Where do {what} usually happen on B?").problem is None
 
 
 @pytest.mark.parametrize(
@@ -319,6 +340,8 @@ def test_holding_after_their_own_plant_says_which_side_is_counted(library):
         ("What do 100T usually do on ecos?", "100-thieves", "eco"),
         ("What does the other team usually do on ecos?", "sentinels", "eco"),
         ("What does KAY/O usually do on ecos?", "sentinels", "eco"),
+        ("I want to know what they usually do on ecos", "sentinels", "eco"),
+        ("Do they usually save smokes for the retake?", "sentinels", "full buy"),
     ],
 )
 def test_a_buy_is_read_as_the_buy_of_the_team_named_with_it(library, question, team, buy):
@@ -332,6 +355,9 @@ def test_a_buy_is_read_as_the_buy_of_the_team_named_with_it(library, question, t
         ("What do they usually do when we save?", "I can only pick rounds by what Sentinels bought"),
         ("What do they usually do on anti-ecos?", "I can only pick rounds by what Sentinels bought"),
         ("What do they usually do against our eco?", "I can only pick rounds by what Sentinels bought"),
+        ("How do they usually play B against ecos?", "I can only pick rounds by what Sentinels bought"),
+        ("How do they usually handle an eco?", "I can only pick rounds by what Sentinels bought"),
+        ("Do they usually lose to teams on ecos?", "I can only pick rounds by what Sentinels bought"),
         ("What does Fnatic usually do on ecos?", "I don't know Fnatic. Name a team in the Library"),
     ],
 )
@@ -370,6 +396,9 @@ def test_other_maps_answer_when_this_one_has_none_of_the_rounds(library):
     assert answer.status == "answered", model.turns[-1].messages[-1]
     assert {game.game_id for claim in answer.claims for game in claim.scope.games} == {HAVEN}
     assert "I found none of these rounds on Ascent, so they are from other maps." in answer.notes
+    # Finding no answer doesn't mean there were no such rounds.
+    answer, _ = ask(few, EXAMPLE_2, *[call("write_answer", cannot_answer=True)] * 2, rows=[])
+    assert (answer.status, answer.message) == ("no_answer", "I couldn't find an answer in these games.")
 
 
 def test_how_often_they_save_includes_other_maps_and_every_round_there(library):

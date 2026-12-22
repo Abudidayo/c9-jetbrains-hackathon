@@ -289,11 +289,12 @@ class WideQuestion(_Question):
     def no_answer(self, *, unreadable: bool = False) -> Answer:
         answer = super().no_answer(unreadable=unreadable)
         rounds = self.sets[0][0] if self.sets else None
+        some = any(asked_for.rounds for asked_for, _, _ in self.sets)
         if rounds is None and self.found.removed:
             message = "Every game I could look at was removed."
         elif rounds is None:
             message = f"There are no {self._games()} here. Load one to compare."
-        elif not rounds.rounds:
+        elif not some:
             message = f"I found no rounds of {rounds.definition} in the games I looked at."
         else:
             message = "I couldn't find an answer in these games."
