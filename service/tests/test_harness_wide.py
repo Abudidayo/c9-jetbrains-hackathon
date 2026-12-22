@@ -183,7 +183,8 @@ def test_every_count_can_be_split_by_game(library, question, count, row, ending)
 
 
 @pytest.mark.parametrize(
-    "question, said", [("in the games we lost", True), ("in every match we lost", True), ("in our other games", False)]
+    "question, said",
+    [("in the games we lost", True), ("in every match where we lost", True), ("in our other games", False)],
 )
 def test_a_question_about_the_games_someone_won_or_lost_says_all_were_counted(library, question, said):
     answer, _ = ask(library, f"How did we hold B {question}?", IN_B_SITE)
@@ -287,6 +288,10 @@ def reach(library, question, look=None, their_side=None, coach="100-thieves"):
         ("Every time we play them they rush B", "sentinels", None),
         ("Every time we play them, how do we lose pistol?", "sentinels", None),
         ("When we play them they usually rush B", "sentinels", None),
+        ("What went wrong last time we played Sentinels?", "100-thieves", None),
+        ("Last time we played Paper Rex how many pistols did we win?", "100-thieves", None),
+        ("What did they do in their last match on Sunday?", "sentinels", None),
+        ("How have they played in their other games this week?", "sentinels", None),
         ("In the last Paper Rex vs Sentinels match, what did Sentinels do on pistols?", "sentinels", "paper-rex"),
         ("In the last Paper Rex vs Sentinels match, what did Paper Rex do on pistols?", "paper-rex", "sentinels"),
         ("In the last PRX vs SEN match, what did SEN do on pistols?", "sentinels", "paper-rex"),

@@ -489,6 +489,12 @@ def _reports_an_event(text: str, people: Iterable[re.Pattern[str]]) -> bool:
     return False
 
 
+MAP_CHOICE = (
+    r"(?:picks?|picked|picking|choices?|choose|chooses|chose|chosen|choosing|selection|selects?|selected|selecting|"
+    r"veto|vetoe?s|vetoed|vetoing|bans?|banned|banning|removes?|removed|removing|draft)"
+)
+MAP_PASSIVE = r"(?:(?:was|were|got)\s+)?(?:picked|vetoed|banned|chosen|selected|removed)"
+MAP_DECISION = r"(?:(?:their|our|the|a)\s+)?(?:(?:first|second|last|next)\s+)?(?:pick|ban|choice|veto)"
 TOURNAMENT = r"(?:tournaments?|playoffs?|qualifiers?|grand\s+finals?)"
 SMALL_WORDS = r"(?:(?:the|our|this|next|a|upcoming)\s+){0,2}"
 # What a question can say without asking for it. "This tournament match" is the open game, and "how do we beat them in
@@ -498,9 +504,11 @@ SMALL_WORDS = r"(?:(?:the|our|this|next|a|upcoming)\s+){0,2}"
 GAP_EXCEPTIONS = _whole(
     rf"(?:this|that|the|our|a|today's)\s+{TOURNAMENT}\s+(?:match|game|opponents?)|"
     rf"(?:before|ahead\s+of|for|into)\s+{SMALL_WORDS}{TOURNAMENT}|"
-    rf"(?<!did\s)we(?:'ve|'re)?\s+(?:have|got|play|playing|face|facing|meet|meeting)\s+(?:[\w']+\s+){{0,2}}?(?:in\s+)?"
-    rf"{SMALL_WORDS}{TOURNAMENT}|"
-    rf"(?:do|should|can|could|would|will)\s+we\s+(?:[\w']+\s+){{0,6}}?(?:in|at)\s+{SMALL_WORDS}{TOURNAMENT}|"
+    rf"(?<!do\s)(?<!did\s)(?<!will\s)we(?:'ve|'re)?\s+(?:have|got|play|playing|face|facing|meet|meeting)\s+"
+    rf"(?:(?!{MAP_CHOICE}\b)[\w']+\s+){{0,2}}?(?:in\s+)?{SMALL_WORDS}{TOURNAMENT}|"
+    # Not "which map do we ban in the playoffs?" or "who do we play in the playoffs?".
+    rf"(?:do|should|can|could|would|will)\s+we\s+(?!(?:play|face|meet)\b)(?:(?!{MAP_CHOICE}\b)[\w']+\s+){{1,6}}?"
+    rf"(?:in|at)\s+{SMALL_WORDS}{TOURNAMENT}|"
     r"(?:watched|watching|reviewed|reviewing|seen|saw)\s+(?:(?:the|their|our|this|that|a|some)\s+)?"
     r"(?:vods?|videos?|footage)|"
     r"walk(?:s|ed|ing)?\s+(?:me|us|them|him|her|every(?:one|body)|(?:the|my|our)\s+\w+)\s+(?:[\w-]+\s+){0,4}?"
@@ -518,15 +526,9 @@ ASKING = re.compile(
     r"(?:in|at|during|since|from|over|across)\s+the\s+(?:last|previous|past|whole))\b",
     re.IGNORECASE,
 )
-MAP_CHOICE = (
-    r"(?:picks?|picked|picking|choices?|choose|chooses|chose|chosen|choosing|selection|selects?|selected|selecting|"
-    r"veto|vetoe?s|vetoed|vetoing|bans?|banned|banning|removes?|removed|removing|draft)"
-)
-MAP_PASSIVE = r"(?:(?:was|were|got)\s+)?(?:picked|vetoed|banned|chosen|selected|removed)"
-MAP_DECISION = r"(?:(?:their|our|the|a)\s+)?(?:(?:first|second|last|next)\s+)?(?:pick|ban|choice|veto)"
 DATA_GAP_PATTERNS = {
     "Continuous movement": _whole(
-        r"pathing|(?<!convergent\s)paths?(?!\s+to\s+(?:win|victory))|routes?|movements?|pushed up slowly"
+        r"pathing|(?<!convergent\s)paths?(?!\s+to\s+(?:win|victory|beat))|routes?|movements?|pushed up slowly"
     ),
     # The data has kills, so "landed the first kill" is not about where an ability landed. "Hit the wall" is, but
     # "hit his shots" is not.
@@ -545,9 +547,9 @@ DATA_GAP_PATTERNS = {
     ),
     "Who could see whom, sound, or comms": _whole(
         r"lines? of sight|sight ?lines?|could see|couldn't see|could not see|(?:see|saw|seen) each other|"
-        # "Can they see us?" Not "as you can see" or "can you see that round?", which are about the screen.
-        r"(?<!you\s)(?<!we\s)(?<!i\s)(?:can|could|do|does|did)(?:n't|'t)?\s+(?:(?!(?:you|we|i)\b)[\w'-]+\s+)?see"
-        r"(?!\s+(?:more|most|much|many|any|an?|us\s+as|them\s+as)\b)|"
+        # "Can they see us?" and "who can see me?", but not "can you see them on the map?" or "do they see us as weak?".
+        r"(?:can|could|do|does|did)(?:n't|'t)?\s+(?:(?!(?:you|u|ya|we|i)\b)[\w'-]+\s+)?see\s+(?:us|me|them|him|her)"
+        r"(?!\s+as\b)|"
         r"visible|visibility|invisible|in\s+view|out\s+of\s+view|in\s+sight|out\s+of\s+sight|spotted|"
         r"hear|hears|heard|hearing|sounds?|footsteps?|audio|comms|voice"
     ),

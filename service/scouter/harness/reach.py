@@ -29,7 +29,7 @@ HABIT = re.compile(
 )
 # Nothing here reads who won a whole game, so the answer says it counted them all.
 WON_OR_LOST = re.compile(
-    r"\b(?:games?|match(?:es)?)\s+(?:(?!(?:how|what|who|which|where|do|does|did)\b)[\w'\u2019]+\s+){1,4}?"
+    r"\b(?:games?|match(?:es)?)\s+(?:(?!(?:how|what|who|which|do|does|did)\b)[\w'\u2019]+\s+){1,4}?"
     r"(?:won|lost|win|lose)\b|"
     r"\b(?:won|lost)\s+(?:games?|match(?:es)?)\b",
     re.IGNORECASE,
@@ -37,8 +37,8 @@ WON_OR_LOST = re.compile(
 # Not other games to read: the ones still to come, and "mind games".
 NOT_PLAYED = re.compile(
     r"\b(?:next|coming|upcoming|future)\s+(?:(?:few|couple\s+of|two|three|\d+)\s+)?(?:games?|match(?:es)?)\b|"
-    r"\b(?:games?|match(?:es)?)\s+(?:left|to\s+go|coming\s+up|tomorrow|(?:this|next)\s+(?:week|weekend|month)|"
-    r"on\s+\w+day)\b|"
+    r"\bwe(?:['\u2019]ve)?\s+(?:have|got|play)\s+(?:(?:an?|two|three|\d+|more|another)\s+){0,2}(?:games?|match(?:es)?)\s+"
+    r"(?:left|to\s+go|coming\s+up|tomorrow|(?:this|next)\s+(?:week|weekend|month)|on\s+\w+day)\b|"
     r"\b(?:mind|playing)\s+games\b",
     re.IGNORECASE,
 )
