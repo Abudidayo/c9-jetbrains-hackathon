@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
-from itertools import chain, zip_longest
+from itertools import chain, product, zip_longest
 from time import monotonic
 
 from pydantic import BaseModel, Field
@@ -142,6 +142,8 @@ class _Mark:
     at: Position
     # The place the counts name it by. None when they can't.
     place: str | None
+    team_id: str | None
+    kind: str | None = None
     times: int = 1
     # A heat map's square and a kill are known to a square of the map, so the mark reaches this far each way.
     reach: float = 0.0  # zero-ok: a size on the map, not a count. A recorded position is a point.
@@ -156,16 +158,31 @@ def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team
             return
         moment = data.started_at + timedelta(seconds=view.seconds)
         timeline = data.timeline(detail.game.id)
-        players = {sample.player_id: sample.position for sample in timeline.players or [] if sample.at <= moment}
-        for position in players.values():
-            if position is not None:
-                yield _Mark(position, heat_area(cell_of(position), places))
+        teams = {sample.player_id: sample.team_id for sample in timeline.players or []}
+        before = {sample.player_id: sample for sample in timeline.players or [] if sample.at <= moment}
+        after = {sample.player_id: sample for sample in reversed(timeline.players or []) if sample.at > moment}
+        for player_id, last in before.items():
+            if last.position is None:
+                continue
+            spots = [last.position]
+            to = after.get(player_id)
+            if to is not None and to.position is not None:
+                # The Replay moves a player between two recorded places, unless the coach chose recorded spots.
+                way = (moment - last.at) / (to.at - last.at)
+                spots.append(
+                    Position(
+                        x=last.position.x + (to.position.x - last.position.x) * way,
+                        y=last.position.y + (to.position.y - last.position.y) * way,
+                    )
+                )
+            for spot in spots:
+                yield _Mark(spot, heat_area(cell_of(spot), places), last.team_id)
         for cast in timeline.events or []:
             if not isinstance(cast, Cast) or cast.cast_position is None or cast.at > moment:
                 continue
             stays = cast.screen_deploy or name_key(cast.ability_id) == "turret"
             if stays or moment - cast.at < timedelta(seconds=CAST_SECONDS):
-                yield _Mark(cast.cast_position, nearest_place(places, cast.cast_position)[0])
+                yield _Mark(cast.cast_position, nearest_place(places, cast.cast_position)[0], teams.get(cast.player_id))
         return
     if isinstance(view, UtilityMapView):
         choice = view.utility
@@ -179,7 +196,7 @@ def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team
                 and choice.part in (None, use.part)
                 and choice.place in (None, f"named:{use.place}")
             ):
-                yield _Mark(use.cast_position, use.place)
+                yield _Mark(use.cast_position, use.place, use.team_id)
         return
     query = HeatQuery(show=("kills", "deaths"))
     if not isinstance(view, StatsMapView):
@@ -192,14 +209,24 @@ def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team
             show=(heat.kind,),
         )
     for team in count_heat([collect_heat_evidence(detail, rounds)], query).teams:
-        for cell in chain.from_iterable(getattr(team, kind).cells for kind in query.show):
-            middle = Position(x=(cell.cell_x + 0.5) * CELL_SIZE, y=(cell.cell_y + 0.5) * CELL_SIZE)
-            yield _Mark(middle, heat_area((cell.cell_x, cell.cell_y), places), cell.count, CELL_SIZE / 2)
+        for kind in query.show:
+            for cell in getattr(team, kind).cells:
+                middle = Position(x=(cell.cell_x + 0.5) * CELL_SIZE, y=(cell.cell_y + 0.5) * CELL_SIZE)
+                area = heat_area((cell.cell_x, cell.cell_y), places)
+                yield _Mark(middle, area, team.team_id, kind, cell.count, CELL_SIZE / 2)
 
 
-def _areas(view: SnapshotView, game: GameRow, replay: GameReplay, coach_team_id: str) -> list[str | None]:
-    """The places to count: the ones with the most marks in the box, or None for the whole map. A spawn is counted only
-    when the box shows no other place, since every round starts there."""
+def _areas(
+    view: SnapshotView,
+    game: GameRow,
+    replay: GameReplay,
+    coach_team_id: str,
+    own: bool | None = None,
+    kind: str | None = None,
+) -> list[str | None]:
+    """The places to count: the ones with the most marks in the box, or None for the whole map. A picture that draws
+    both teams, or both ends of a kill, is asked for the marks of one. A spawn is counted only when the box shows no
+    other place, since every round starts there."""
     region = getattr(view, "region", None)
     if region is None:
         return [None]
@@ -208,6 +235,8 @@ def _areas(view: SnapshotView, game: GameRow, replay: GameReplay, coach_team_id:
         raise CannotWrite(NO_PLACE)
     inside: Counter[str | None] = Counter()
     for mark in _marks(view, replay, places, coach_team_id):
+        if own not in (None, mark.team_id == coach_team_id) or kind not in (None, mark.kind):
+            continue
         if (
             region.x_min - mark.reach <= mark.at.x <= region.x_max + mark.reach
             and region.y_min - mark.reach <= mark.at.y <= region.y_max + mark.reach
@@ -238,19 +267,26 @@ def snapshot_counts(
     def count(tool: str, own: bool, side: Side | None = None, **filters: str | None) -> Count:
         return Count(tool, own, side, {key: value for key, value in filters.items() if value is not None})
 
-    def areas() -> list[str | None]:
-        return _areas(view, game, replay, coach_team_id)
+    def areas(own: bool | None = None, kind: str | None = None) -> list[str | None]:
+        return _areas(view, game, replay, coach_team_id, own, kind)
 
     if isinstance(view, ReplayMapView | RoundTeamView):
         if view.round_number not in {ref.round_number for ref in game.rounds or []}:
             raise CannotWrite(NOT_ON_RECORD)
-        # The map shows both teams. The note is about the opponent, as the answers about a place are.
-        own = isinstance(view, RoundTeamView) and ours(view.team_id)
+        # The map shows both teams. The note is about the opponent, as the answers about a place are, unless the box is
+        # round the coach's own players.
+        if isinstance(view, RoundTeamView):
+            own, shown_areas = ours(view.team_id), areas()
+        else:
+            try:
+                own, shown_areas = False, areas(own=False)
+            except CannotWrite:
+                own, shown_areas = True, areas(own=True)
         team_id = coach_team_id if own else next((team for team in teams if team != coach_team_id), None)
         side = sides.get((team_id, view.round_number))
         return [
             item
-            for area in areas()
+            for area in shown_areas
             for item in (
                 count("position_heat", own, side, area=area),
                 count("ability_use", own, side, area=area, split_by="facing" if area else "area"),
@@ -302,13 +338,16 @@ def snapshot_counts(
                 # No count is of one pair's fights in a place.
                 raise CannotWrite(WHOLE_MAP_ONLY)
             return [count("duels", True, player=view.pair.row_player_id, against=view.pair.col_player_id)]
-        # The map draws both ends of each kill.
-        return [
-            count("count_kills", own, kind=kind, area=area)
-            for area in areas()
-            for kind in ("kills", "deaths")
-            for own in (True, False)
-        ]
+        # The map draws both ends of each kill. Each is counted where the box shows one.
+        counts = []
+        for kind, own in product(("kills", "deaths"), (True, False)):
+            try:
+                counts += [count("count_kills", own, kind=kind, area=area) for area in areas(own, kind)]
+            except CannotWrite as error:
+                reason = error
+        if not counts:
+            raise reason
+        return counts
     if isinstance(view, EconomyChartView):
         return [count("economy", True), count("economy", False)]
     if isinstance(view, EconomyTeamView):

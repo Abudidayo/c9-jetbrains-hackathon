@@ -44,11 +44,14 @@ function withNote(typed: string, last: string | undefined, written: string) {
 
 const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
 
-/** Whether the box still holds three words in a row of little homie's note, or all of a shorter one. */
+/**
+ * Whether the box still holds six words in a row of little homie's note, or all of a shorter one. Fewer can be just a
+ * place and a time, such as "B Site before the plant", in the coach's own words.
+ */
 function holdsNote(box: string, written: string) {
   const words = wordsOf(written);
   const text = ` ${wordsOf(box).join(" ")} `;
-  const run = Math.min(3, words.length);
+  const run = Math.min(6, words.length);
   return run > 0 && words.some((_, at) => at + run <= words.length && text.includes(` ${words.slice(at, at + run).join(" ")} `));
 }
 

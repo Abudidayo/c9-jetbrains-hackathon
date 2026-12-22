@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { isHosted, type Answer } from "../../api/client";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
-import type { FormEvent, RefObject } from "react";
+import type { FormEvent, RefObject, UIEvent } from "react";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
 import type { Mark } from "../homie/HomieMarks";
 import type { SnapshotView } from "../snapshot/snapshotView";
@@ -38,6 +38,10 @@ function HighlightCard({ highlight, picture }: { highlight: Highlight; picture: 
     </figure>
   );
 }
+
+/** What scrolls the conversation: its own part of the panel, or the whole panel in the narrow layout (ask.css). */
+const scrollerOf = (body: HTMLElement) =>
+  getComputedStyle(body).overflowY === "visible" ? body.parentElement ?? body : body;
 
 export function AskPanel({ open, economy, close, work, field: input, highlight, clearHighlight, picture, onTyping,
   about, gameId, mapName, openRound, openView, revealed, onAnswer, showOnMap }: {
@@ -90,18 +94,24 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
     readFrom.current = to;
     const body = scroll.current;
     if (!body) return;
+    const scroller = scrollerOf(body);
     // An answer can be longer than the panel, so it is read from its question down.
-    body.scrollTop = typeof to === "number" ? to
-      : to === "answer" && answered.current ? answered.current.offsetTop - body.offsetTop : body.scrollHeight;
-    placed.current = body.scrollTop;
+    scroller.scrollTop = typeof to === "number" ? to : to === "answer" && answered.current
+      ? answered.current.offsetTop - (scroller === body ? body.offsetTop : 0) : scroller.scrollHeight;
+    placed.current = scroller.scrollTop;
   }, []);
+  function onScroll({ currentTarget }: UIEvent<HTMLElement>) {
+    const { scrollTop } = currentTarget;
+    if (!open || !scroll.current || currentTarget !== scrollerOf(scroll.current)) return;
+    if (Math.abs(scrollTop - placed.current) > 1) readFrom.current = scrollTop;
+  }
 
   useEffect(() => {
     // The conversation is read again after a visit to another game, and goes on from where the coach left it.
     const place = questions.length > 0 ? cameBackTo.current : undefined;
     if (place !== undefined) cameBackTo.current = undefined;
     goToPlace(place ?? "end");
-  }, [goToPlace, questions.length, saveError, waiting]);
+  }, [goToPlace, questions.length, waiting]);
   useEffect(() => () => {
     if (readFrom.current === "end") leftAt.delete(gameId);
     else leftAt.set(gameId, readFrom.current === "answer" ? placed.current : readFrom.current);
@@ -116,7 +126,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   }, [latest]);
   // The facts come one by one, and there is only room to bring the question up once they are there. A closed panel has
   // no place of its own, so it is put back when it opens.
-  useEffect(() => goToPlace(), [goToPlace, open, revealed]);
+  useEffect(() => goToPlace(), [goToPlace, open, revealed, saveError]);
 
   function ask(text: string) {
     const question = text.trim();
@@ -167,7 +177,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   }
 
   return (
-    <aside className="ask-panel" id={askPanelId} aria-label="Ask little homie" hidden={!open}
+    <aside className="ask-panel" id={askPanelId} aria-label="Ask little homie" hidden={!open} onScroll={onScroll}
       data-state={work.homie({ revealed, asksSoon: typing })}>
       <header className="ask-header">
         {/* Little homie's face before the title, as on the board's Ask panel. */}
@@ -184,9 +194,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg>
         </button>
       </header>
-      <div className="ask-body" ref={scroll} onScroll={({ currentTarget: { scrollTop } }) => {
-        if (open && Math.abs(scrollTop - placed.current) > 1) readFrom.current = scrollTop;
-      }}>
+      <div className="ask-body" ref={scroll} onScroll={onScroll}>
         {canAsk && !hasConversation && <p className="ask-intro">{ASK_INTRO}</p>}
         {loading && <LoadingPlaceholder className="ask-message" label="Loading earlier questions..." variant="rows" />}
         {error && (
