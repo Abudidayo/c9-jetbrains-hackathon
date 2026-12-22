@@ -1704,7 +1704,7 @@ it("is the coach's own note again once the coach clears the box", async () => {
   expect(save).toHaveBeenLastCalledWith("My own words.", false);
 });
 
-it("stays little homie's note while six of its words in a row are left, and is the coach's own after that", async () => {
+it("stays little homie's note while nine of its words in a row are left, and is the coach's own after that", async () => {
   const { asked, save, user } = openNote();
   await user.click(homieButton());
   await asked[0].answer({ text: homieText, reason: null });
@@ -1715,7 +1715,7 @@ it("stays little homie's note while six of its words in a row are left, and is t
     return save.mock.lastCall;
   };
   expect(await saved("They were recorded in B Site most rounds.")).toEqual(["They were recorded in B Site most rounds.", false]);
-  expect(await saved("Often recorded in B Site in 3 of 4.")).toEqual(["Often recorded in B Site in 3 of 4.", true]);
+  expect(await saved("They were recorded in B Site in 3 of 4 rounds.")).toEqual(["They were recorded in B Site in 3 of 4 rounds.", true]);
   expect(await saved("My own words on B Site.")).toEqual(["My own words on B Site.", false]);
 });
 
