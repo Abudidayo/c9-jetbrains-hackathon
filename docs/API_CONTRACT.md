@@ -9,7 +9,10 @@ from the repo root when the models change. The schema export reads no match data
 Every route outside the public sign-in, create-account, forgot-password and session-check routes requires a valid
 local session. Without it the service returns HTTP 401 with `{"detail":"Sign in to use Team Scouter."}`, including
 for game, Library, saved-work and OpenAPI requests. The Vite proxy adds the `/api` prefix on the browser side.
-The hosted sample site (`SCOUTER_HOSTED=1`) has no sign-in and no `/auth` routes (DECISIONS D-030).
+The hosted sample site (`SCOUTER_HOSTED=1`) opens without signing in (DECISIONS D-030). Only
+[asking little homie](#on-the-hosted-sample-site) there needs a session. When that is set up, the site has
+`/auth/sign-in`, `/auth/session` and `/auth/sign-out`, and never `/auth/create-account` or `/auth/forgot-password`.
+Otherwise it has no `/auth` routes.
 
 | Request | Body | Success |
 |---|---|---|
@@ -38,7 +41,7 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /stats/utility?game_id=…&game_id=…` | `UtilityStats` | The same, across the selected games |
 | `GET /games/{game_id}/stats/heatmap` | `HeatStats` | Where players were in that game, counted over a grid of the map |
 | `GET /stats/heatmap?game_id=…&game_id=…` | `HeatStats` | The same across the selected games |
-| `POST /games/{game_id}/ask` | `Answer` | Little homie's checked answer about the open game (local service only) |
+| `POST /games/{game_id}/ask` | `Answer` | Little homie's checked answer about the open game (on the hosted site, for judges only) |
 | `POST /games/{game_id}/snapshot-note` | `SnapshotNote` | Little homie's checked note on a snapshot of the open game (local service only) |
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
@@ -813,7 +816,7 @@ the player and the game, and the checker checks both. It is an option, not a pre
 better. The service looks only when an option may be asked for, in at most 3 other games and for at most 10 seconds,
 games on the same map first and then the newest. Without such a game, the option isn't offered.
 
-The model runs on this machine only. The route is unavailable on the hosted sample site. The service answers
+The coach's own service runs the model on this machine only, whatever OpenAI settings it has. It answers
 one question at a time. The model starts only when a question needs it: an answer that plain code gives on its own,
 such as for a question the match data can't answer, never waits for it. The first question that needs the model after
 it stopped for being idle waits for it to load, and the load does not count toward the question's time.
@@ -827,6 +830,24 @@ was loading. If the model cannot start or stops during a question, the service r
 the Library folders can't be read it returns 503 as the other routes do. A match file that can't be read is not an
 error: the counts leave out what couldn't be read and say so, and an open game that can't be read at all gets
 `no_answer` with "I couldn't read the open game."
+
+### On the hosted sample site
+
+The route is there only when the service has both `OPENAI_API_KEY` and `SCOUTER_ASK_EMAILS` (DECISIONS D-060). The body
+and the answer are the same. The model runs at OpenAI and sees only the invented sample. Each error has a `detail`
+sentence that can be shown as it is:
+
+| Status | When |
+|---|---|
+| 401 | Signed out: "Sign in to use Team Scouter." |
+| 403 | Signed in with an email that isn't in `SCOUTER_ASK_EMAILS` |
+| 409 | This login's last question is still being answered. Other logins can ask meanwhile. |
+| 429 | This login has reached its questions for the day (`SCOUTER_ASK_DAILY_LIMIT`, 50 by default). The sentence says when it can ask again. |
+| 503 | The model can't answer: it is busy, out of budget, out of reach or not set up |
+
+404 and 422 are as above. A question counts toward the day's limit once its game and team are found, even if the model
+then can't answer. Sessions and counts are kept in memory, so after the service restarts, or stops on Render's free plan
+for having no visitors, the judge gets 401 and signs in again.
 
 ### Snapshot notes
 

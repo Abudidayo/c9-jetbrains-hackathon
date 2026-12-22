@@ -1,4 +1,4 @@
-"""Time little homie's local model on the invented sample game, so the output can be shared."""
+"""Time little homie on the invented sample game, on the local model or OpenAI's, so the output can be shared."""
 
 import argparse
 import json
@@ -13,6 +13,7 @@ from scouter.catalog import sample_catalog
 from scouter.harness.answer import Answer, answer_question
 from scouter.harness.local_model import LocalModel, LocalModelSettings
 from scouter.harness.model import Model, ModelUnavailable, ToolCall
+from scouter.harness.openai_model import OpenAIModel
 from scouter.harness.prompt import Asked
 from scouter.harness.source import CatalogGameSource
 
@@ -81,13 +82,17 @@ def describe_machine(settings: LocalModelSettings):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--all", action="store_true", help="Also run every invented question once.")
+    parser.add_argument("--openai", metavar="MODEL", help="Use this OpenAI model instead, with OPENAI_API_KEY.")
     args = parser.parse_args()
     questions = load_questions()
     example = next(case for case in questions if case["id"] == "example-1")
     source = CatalogGameSource(sample_catalog())
-    model = LocalModel()
+    model = OpenAIModel(args.openai) if args.openai else LocalModel()
     try:
-        describe_machine(model.settings)
+        if isinstance(model, OpenAIModel):
+            print(f"Invented sample only. OpenAI {model.name}, reasoning {model.reasoning}")
+        else:
+            describe_machine(model.settings)
         before = monotonic()
         with model.in_use():
             startup = monotonic() - before
@@ -106,7 +111,8 @@ def main():
         # With the server's own last lines, which help whoever sets it up.
         sys.exit("\n".join([str(error), *getattr(error, "__notes__", [])]))
     finally:
-        model.stop()
+        if isinstance(model, LocalModel):
+            model.stop()
 
 
 if __name__ == "__main__":
