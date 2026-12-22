@@ -10,7 +10,7 @@ from ..catalog import Entry
 from ..models import Side
 from ..places import known_maps
 from ..teams import game_date_key, map_key, nonblank_text
-from .scope import THEY, WE, buys_in, sides_in
+from .whose import names_map, read_whose
 
 # C9-71 decides both (section 12). A wider look reads at most this many games on the same map besides the open one, and
 # this many on other maps, newest first. No patch or roster change cuts off older games.
@@ -22,13 +22,17 @@ type Look = Literal["this_game", "same_map", "other_maps"]
 
 HABIT = re.compile(
     r"\b(?:usual(?:ly)?|always|tend(?:s|ed)?\s+to|tendenc(?:y|ies)|habits?|ever|normally|typical(?:ly)?|generally|"
-    r"last\s+time|against\s+other\s+teams|other\s+(?:games|matches))\b",
+    r"last\s+time|against\s+other\s+teams)\b",
+    re.IGNORECASE,
+)
+OTHER_GAMES = re.compile(
+    r"\b(?:other|previous|past|earlier|recent|older|last(?:\s+(?:few|\w+))?|all\s+(?:of\s+)?(?:their|our|the))\s+"
+    r"(?:games?|match(?:es)?)\b",
     re.IGNORECASE,
 )
 # "What do they usually do in this game?" still asks about one game.
 THIS_GAME = re.compile(r"\b(?:this|today's|the\s+open|the\s+current)\s+(?:game|match)\b|\btoday\b", re.IGNORECASE)
 OTHER_MAPS = re.compile(r"\b(?:(?:other|different|all|any|every|across)\s+(?:the\s+)?maps?)\b", re.IGNORECASE)
-AGAINST = r"\b(?:against|vs\.?|versus|facing)\s+(?:the\s+)?"
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,8 @@ class Reach:
     names_buy: bool = True
     side_note: str | None = None
     buy_note: str | None = None
+    # Why the question can't be answered from these games, in words for the coach.
+    problem: str | None = None
 
 
 @dataclass(frozen=True)
@@ -58,11 +64,9 @@ class OtherGames:
 
 
 def asks_beyond_the_game(question: str) -> bool:
-    return bool(HABIT.search(question)) and not THIS_GAME.search(question)
-
-
-def _named(name: str) -> re.Pattern[str]:
-    return re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
+    """ "How does this game compare to their other games?" does, though it names this game too."""
+    habit = HABIT.search(question) is not None and not THIS_GAME.search(question)
+    return habit or OTHER_GAMES.search(question) is not None
 
 
 def _library_teams(entries: Iterable[Entry], open_entry: Entry) -> dict[str, str]:
@@ -78,50 +82,43 @@ def _library_teams(entries: Iterable[Entry], open_entry: Entry) -> dict[str, str
     return names
 
 
-def _first_named(text: str, names: Mapping[str, str]) -> str | None:
-    """The team named first, the longest name winning where one holds another."""
-    found = [
-        (match.start(), -len(name), index, team_id)
-        for index, (team_id, name) in enumerate(names.items())
-        if (match := _named(name).search(text))
-    ]
-    return min(found)[-1] if found else None
-
-
 def read_reach(
     question: str,
     look: Look | None,
     entries: Mapping[str, Entry],
     open_game_id: str,
     coach_team_id: str,
-    their_side: Side | None,
+    their_side: Side | None = None,
+    players: Mapping[str, str] | None = None,
 ) -> Reach | None:
     """The wider look a question asks for, or None for a question about the open game alone. The side is the one the
-    question names, or else the one the team plays in the open round."""
+    question names, or else the one the team plays in the open round. `players` are the open game's, with their team."""
     open_entry = entries[open_game_id]
     names = _library_teams(entries.values(), open_entry)
     open_ids = {team.id for team in open_entry.game.teams}
     their_id = next((team.id for team in open_entry.game.teams if team.id != coach_team_id), coach_team_id)
-    opponent_id, rest = None, question
-    for team_id, name in sorted(names.items(), key=lambda item: -len(item[1])):
-        if faced := re.search(rf"{AGAINST}{re.escape(name)}(?!\w)", rest, re.IGNORECASE):
-            opponent_id, rest = opponent_id or team_id, rest[: faced.start()] + " " + rest[faced.end() :]
-    if faced := re.search(rf"{AGAINST}(?P<us>us|them)\b", rest, re.IGNORECASE):
-        opponent_id = opponent_id or (coach_team_id if faced["us"].casefold() == "us" else their_id)
-        rest = rest[: faced.start()] + " " + rest[faced.end() :]
-    named = _first_named(rest, names)
-    team_id = named or (coach_team_id if WE.search(rest) and not THEY.search(rest) else their_id)
-    if opponent_id == team_id:
-        opponent_id = None
+    whose = read_whose(question, names, coach_team_id, their_id, players or {})
+    team_id, opponent_id = whose.team_id, whose.opponent_id
     if look == "this_game" and team_id in open_ids:
         return None
-    elsewhere = team_id not in open_ids or (opponent_id is not None and opponent_id not in open_ids)
+    open_map = nonblank_text(open_entry.game.map)
+    named_map = names_map(question, known_maps())
+    other_maps = OTHER_MAPS.search(question) is not None
+    elsewhere = (
+        team_id not in open_ids
+        or (opponent_id is not None and opponent_id not in open_ids)
+        or other_maps
+        or named_map not in (None, map_key(open_map))
+    )
     if not (look or elsewhere or asks_beyond_the_game(question)) or team_id not in names:
         return None
 
-    open_map = nonblank_text(open_entry.game.map)
-    named_map = next((name for name in known_maps() if _named(name).search(question)), None)
-    sides, buys = sides_in(question), [buy for buy in buys_in(question, loosely=True) if buy != "non-pistol"]
+    team, sides, buys = names[team_id], whose.sides, whose.buys
+    problem = None
+    if whose.unknown:
+        problem = f"I don't know {whose.unknown}. Name a team in the Library or a player in this game."
+    elif whose.names_their_buy:
+        problem = f"I can only pick rounds by what {team} bought, not by what the team they played bought."
     if their_side is None:
         their_side = "defender"
     ours = "attacker" if their_side == "defender" else "defender"
@@ -137,15 +134,16 @@ def read_reach(
         buy_note = f"These are {buy} rounds only. Ask about {' or '.join(buys[1:])} rounds on their own."
     return Reach(
         team_id=team_id,
-        team=names[team_id],
+        team=team,
         side=side,
         buy=buy,
         map=open_map if named_map is None or named_map == map_key(open_map) else named_map.title(),
         opponent_id=opponent_id,
-        other_maps=look == "other_maps" or bool(OTHER_MAPS.search(question)),
+        other_maps=look == "other_maps" or other_maps,
         names_buy=bool(buys),
         side_note=side_note,
         buy_note=buy_note,
+        problem=problem,
     )
 
 

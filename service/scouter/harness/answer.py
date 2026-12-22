@@ -19,7 +19,7 @@ from .draft import Claim, Draft, NotInData, Option
 from .find import DOES_NOT_HAVE, side_label
 from .model import Model, ModelReply, ModelTimeout
 from .prompt import Asked, first_messages
-from .reach import Look, asks_beyond_the_game, other_games, read_reach
+from .reach import HABIT, Look, Reach, other_games, read_reach
 from .results import CountResult, CountRow, ExcludedRound, GameLabel, RoundMention, RoundSet
 from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
 from .scope import AskedRounds, asks_about_the_open_round, buy_filter, buys_in, sides_in
@@ -70,7 +70,7 @@ class LookedAt(BaseModel):
     opponent: str | None
     this_game: bool
     weaker: bool
-    round_count: int
+    round_count: int | None = Field(description="The game could not be read. `problem` says why.")
     problem: str | None = None
 
 
@@ -188,19 +188,18 @@ class _Question:
         draft = Draft(claims=[item.claim for item in claims], options=list(options), not_in_data=gap)
         return check_draft(draft, self.runner.results, **self.context)
 
-    def name_wider_look(self, asked: Asked, source: GameSource, team_id: str):
+    def name_wider_look(self, asked: Asked, source: GameSource, wider: Reach | None):
         """Name the other games a wider look would read, unless the question is about the open game or round."""
-        self.one_game_only = asks_beyond_the_game(asked.question)
-        if asked.look != "this_game" and asks_about_the_open_round(asked.question):
+        self.one_game_only = HABIT.search(asked.question) is not None
+        if wider is None or asked.look != "this_game" and asks_about_the_open_round(asked.question):
             return
-        open_game = source.entries[self.runner.open_game_id].game
-        found = other_games(source.entries, open_game.id, team_id, open_game.map).same_map
-        team = next((nonblank_text(team.name) for team in open_game.teams if team.id == team_id), None)
-        if found and team and open_game.map:
+        open_id = self.runner.open_game_id
+        found = other_games(source.entries, open_id, wider.team_id, wider.map, wider.opponent_id).same_map
+        if found and wider.map:
             self.not_looked_at = [
                 NotLookedAt(
                     kind="same_map",
-                    text=f"{team} in other games on {open_game.map}",
+                    text=f"{wider.team} in other games on {wider.map}",
                     game_ids=[entry.game.id for entry in found],
                     look="same_map",
                 )
@@ -534,8 +533,14 @@ def answer_question(
     try:
         review = runner.review_context(asked.view, highlighted, game, other_id) if asked.view is not None else None
         their_side = review.opponent_side if review is not None else None
-        reach = read_reach(asked.question, asked.look, source.entries, open_game_id, coach_team_id, their_side)
-        if reach is not None:
+        players = {player.player_name: player.team_id for player in game.players or [] if player.player_name}
+
+        def reach_for(look: Look | None) -> Reach | None:
+            return read_reach(asked.question, look, source.entries, open_game_id, coach_team_id, their_side, players)
+
+        if (reach := reach_for(asked.look)) is not None:
+            if reach.problem:
+                return question.no_answer().model_copy(update={"message": reach.problem})
             from .wide import WideQuestion  # It builds on this module.
 
             question = WideQuestion(asked, source, reach, game, coach_team_id, runner, clock)
@@ -552,7 +557,7 @@ def answer_question(
             opening.extend(question.highlights(highlighted, attack_first=attack_first))
             messages = first_messages(asked, game, teams, coach_team_id, opening, review)
             tools = ToolList(game, coach_team_id, teams)
-            question.name_wider_look(asked, source, other_id)
+            question.name_wider_look(asked, source, reach_for("same_map"))
         read_tools, write_tool = tools.schemas(), tools.schemas(only_write=True)
         for _ in range(MAX_TURNS):
             remaining = runner.remaining_seconds
