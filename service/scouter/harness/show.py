@@ -241,13 +241,14 @@ def plan_marks(option: Option, target: MapPlace | None, places: Sequence[MapPlac
         return math.hypot(a.x - b.x, a.y - b.y)
 
     before = [place for place in places if place.name != target.name and away(place, ours) < away(target, ours)]
+    our_half = [place for place in before if away(place, ours) < away(place, theirs)]
+    # Into a way in itself, the next one back has to be on our half: Haven's C Garage is beyond C Long, not before it.
     ways_in = [
         place
         for region in (WAYS_IN if our_side == "attacker" else ())
-        for place in before
+        for place in (our_half if target.region in WAYS_IN else before)
         if place.super_region == target.super_region and place.region == region
     ]
-    our_half = [place for place in before if away(place, ours) < away(place, theirs)]
     start = next(iter(ways_in), None) or min(our_half, key=lambda place: away(place, target), default=None)
     if start is None:
         return []
