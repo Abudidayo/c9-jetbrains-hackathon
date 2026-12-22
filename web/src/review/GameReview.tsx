@@ -3,7 +3,7 @@ import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
-import { getGame, isHosted, writeSnapshotNote } from "../api/client";
+import { getGame, isHosted, writeSnapshotNote, type Answer } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { HeaderSlot } from "../headerSlot";
@@ -30,6 +30,8 @@ import { EvaluationPage } from "./evaluation/EvaluationPage";
 import { sharedMatch } from "./evaluation/EvaluationShareMatch";
 import { AskDock } from "./ask/AskDock";
 import { blockLimit, textLimit, useEvaluation, type SnapshotSave } from "./evaluation/useEvaluation";
+import { ClearHomieDrawing, HomieLayer } from "./homie/HomieLayer";
+import { useHomieLayer } from "./homie/useHomieLayer";
 import { HeatmapMap } from "./heatmap/HeatmapMap";
 import { HeatmapPanel } from "./heatmap/HeatmapPanel";
 import { shownOf } from "./heatmap/shown";
@@ -195,12 +197,21 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const marked = highlightStep.step === "asking" ? highlightStep.picked : highlight;
   const markedRegion = marked && isMapView(marked.view) ? marked.view.region : null;
   const floor = useMapFloor(detail.game.map);
+  // Little homie's own layer over the coach's drawings, and how many facts of the last answer it has marked so far. The
+  // answer shows each fact as it is marked.
+  const { layer: homieLayer, play: playMarks, show: showPlan, clear: clearHomie } = useHomieLayer();
+  const [marking, setMarking] = useState<{ answer: Answer; facts: number } | null>(null);
+  const revealed = marking && marking.answer === questions.latest ? marking.facts : 0;
+  const markAnswer = useCallback((answer: Answer) => playMarks((answer.claims ?? []).map(({ marks }) => marks), {
+    onStep: (step) => setMarking({ answer, facts: step + 1 }),
+  }), [playMarks]);
   const drawingLayer = useCallback<MapLayer>(view => (
     <>
       <StableCoachDrawings view={view} editor={editor} floor={floor} surface={drawingSurface} eraseArea={eraseArea} />
       {markedRegion && <HighlightBox region={markedRegion} view={view} />}
+      <HomieLayer layer={homieLayer} view={view} mapName={detail.game.map} />
     </>
-  ), [editor, markedRegion, floor]);
+  ), [editor, markedRegion, floor, homieLayer, detail.game.map]);
   const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
   const [snapshot, setSnapshot] = useState<SnapshotStep>({ step: "idle" });
   // The camera's step as last drawn, so a note that is saving is never closed.
@@ -656,9 +667,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             </ReplayMap>
           )}
           {appearanceMenu}
+          <ClearHomieDrawing layer={homieLayer} clear={clearHomie} />
           <EraseArea editor={editor} area={eraseArea} />
           <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}
-            state={questions.homie({ highlighting: highlightStep.step !== "idle" })}>
+            state={questions.homie({ revealed, highlighting: highlightStep.step !== "idle" })}>
             {cameraButton}
             {pencilButton}
           </AskDock>
@@ -680,10 +692,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           </aside>
         )}
         <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField}
-          highlight={highlight} clearHighlight={() => setHighlight(null)}
+          highlight={highlight} clearHighlight={() => { setHighlight(null); clearHomie(); }}
           picture={(view) => <SnapshotPicture view={view} game={pictureGame} />}
           about={askAbout} gameId={detail.game.id} mapName={detail.game.map}
-          openRound={openAnswerRound} openView={openAnswerView} />
+          openRound={openAnswerRound} openView={openAnswerView} revealed={revealed} onAnswer={markAnswer} showOnMap={showPlan} />
       </div>
       </SnapshotContext.Provider>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}

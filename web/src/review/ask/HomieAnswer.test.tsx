@@ -134,3 +134,17 @@ it("tells what little homie is doing from the conversation", () => {
   expect(homieState({ ...now, answer: { ...answer, options: [] } })).toBe("unsure");
   expect(homieState({ ...now, answer: { status: "not_in_data", left_out: false } })).toBe("unsure");
 });
+
+it("names a briefing card, and who played another agent in which game", () => {
+  show({
+    title: "Briefing on South - this game only", claims: [fact()],
+    options: [
+      { agent: "Fade", ability: "Haunt", text: "Haunt can reveal who is close.", plan: [] },
+      { agent: "Jett", ability: "Updraft", text: "Updraft can get someone up high.", plan: [], game_id: "earlier",
+        game_name: "North vs East - Ascent, 1 Jan 2030", player_id: "wren", player_name: "Wren" },
+    ],
+  });
+  expect(screen.getByRole("heading", { name: "Briefing on South - this game only" })).toBeVisible();
+  expect(screen.getAllByText(/^If we played another agent/)).toHaveLength(1);
+  expect(screen.getByText("If we played another agent: Wren played Jett in North vs East - Ascent, 1 Jan 2030.")).toBeVisible();
+});

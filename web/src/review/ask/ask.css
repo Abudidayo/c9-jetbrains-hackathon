@@ -147,6 +147,7 @@
 
 /* ---- Little homie's answer ---- */
 .ask-reply { display: grid; gap: 14px; margin: 10px 0 14px; animation: ask-in .2s ease-out; }
+.ask-reply-title { font-size: 16px; }
 .ask-reply-message { color: #d5d9dc; font-size: 14px; }
 .ask-facts { display: grid; gap: 18px; }
 .ask-fact { display: flex; gap: 14px; }

@@ -15,6 +15,7 @@ The collection holds three things:
 import csv
 import json
 import os
+import re
 import shutil
 import sys
 from collections.abc import Iterator
@@ -29,6 +30,7 @@ sys.path.insert(0, str(SERVICE))
 from scouter.app import create_app  # noqa: E402
 from scouter.auth0 import Identity, provider_error  # noqa: E402
 from scouter.harness.model import ModelReply, ToolCall  # noqa: E402
+from scouter.harness.note import QUESTION as NOTE_QUESTION  # noqa: E402
 
 EMAIL = "coach@example.test"
 PASSWORD = "invented password"
@@ -46,7 +48,8 @@ class StandInAuth0:
 
 
 class StandInModel:
-    """Answers the invented questions as `questions.json` says, and gives up on any other."""
+    """Answers the invented questions as `questions.json` says, sends the first two counts of a snapshot for its note,
+    and gives up on anything else."""
 
     def __init__(self):
         cases = json.loads((SERVICE / "sample/questions.json").read_text())
@@ -67,10 +70,13 @@ class StandInModel:
 
     def reply(self, messages: list[dict], tools: list[dict], *, seconds: float) -> ModelReply:
         if self.left is None:
-            asked = "\n".join(message["content"] for message in messages)
+            asked = "\n".join(message["content"] or "" for message in messages)
             # The longest first: one invented question can be the start of another.
             known = sorted((question for question in self.replies if question in asked), key=len, reverse=True)
             self.left = iter(self.replies[known[0]] if known else [])
+            if NOTE_QUESTION in asked:
+                rows = list(dict.fromkeys(re.findall(r"\bC\d+\.\d+\b", asked)))
+                self.left = iter([("write_answer", {"rows": rows[:2]})])
         tool, arguments = next(self.left, ("write_answer", {"cannot_answer": True}))
         return ModelReply(None, [ToolCall("invented", tool, json.dumps(arguments))])
 

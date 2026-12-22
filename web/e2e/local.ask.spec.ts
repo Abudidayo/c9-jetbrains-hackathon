@@ -41,7 +41,7 @@ async function ask(page: Page, question: string) {
 }
 
 /** Highlights the area around B Site with the pencil and asks about it from the box beside it. */
-async function askAboutBSite(page: Page) {
+async function askAboutBSite(page: Page, { question = siteQuestion, wait = true } = {}) {
   // The map moves a little until the round's players are on it.
   await expect(page.locator(".review-map .map-player").first()).toBeVisible();
   const spot = (await page.locator(".review-map .map-areas text", { hasText: /^B Site$/ }).boundingBox())!;
@@ -53,9 +53,9 @@ async function askAboutBSite(page: Page) {
   await page.mouse.move(middle.x + 50, middle.y + 50, { steps: 5 });
   await page.mouse.up();
   const box = page.getByRole("dialog", { name: "Ask about B Site" });
-  await box.getByRole("textbox", { name: "Your question" }).fill(siteQuestion);
+  await box.getByRole("textbox", { name: "Your question" }).fill(question);
   await box.getByRole("button", { name: "Send" }).click();
-  await expect(panel(page).getByRole("heading", { name: "Options to try" })).toBeVisible();
+  if (wait) await expect(panel(page).getByRole("heading", { name: "Options to try" })).toBeVisible();
 }
 
 test("answers a question about a highlighted site with facts, rounds and options", async ({ page }) => {
@@ -69,7 +69,6 @@ test("answers a question about a highlighted site with facts, rounds and options
   await expect(ask.getByText("Sentinels were recorded in B Site before the plant in 12 of 12 defense rounds.")).toBeVisible();
   await expect(ask.locator(".ask-crop [data-homie-marks]")).toHaveCount(2);
   await expect(ask.getByText("Options, not predictions. Based on 12 rounds in this game: Sentinels on defense.")).toBeAttached();
-  await expect(ask.getByRole("button", { name: /Show on map/ })).toHaveCount(0);
   await picture(page, "1-facts");
   await ask.getByText("Options, not predictions.").scrollIntoViewIfNeeded();
   await picture(page, "2-options");
@@ -105,6 +104,67 @@ test("answers a question about a highlighted site with facts, rounds and options
   await picture(page, "6-not-kept");
   await ask.getByRole("button", { name: "Ask again" }).click();
   await expect(ask.getByRole("heading", { name: "Options to try" })).toBeVisible();
+});
+
+test("marks each fact as it appears and draws an option as a plan, on its own layer", async ({ page }) => {
+  const map = page.locator(".review-map");
+  const marks = map.locator(".homie-layer [data-drawing]");
+  const facts = panel(page).locator(".ask-fact");
+  await askAboutBSite(page, { wait: false });
+  // One little homie: out on the map under its name while it marks a fact, in the dock before and after.
+  await expect(map.locator(".homie-out")).toContainText("little homie");
+  await expect(map.locator(".ask-opener .little-homie")).toBeHidden();
+  expect(await facts.count()).toBeLessThan(2);
+  await expect(panel(page).getByRole("heading", { name: "Options to try" })).toHaveCount(0);
+  await picture(page, "11-marking");
+  await expect(panel(page).getByRole("heading", { name: "Options to try" })).toBeVisible();
+  await expect(map.locator(".homie-out")).toHaveCount(0);
+  await expect(map.locator(".ask-opener .little-homie")).toBeVisible();
+  await expect(marks).not.toHaveCount(0);
+
+  // "Show on map" draws the plan in place of the facts' marks, and never touches the coach's drawings.
+  await panel(page).getByRole("button", { name: /^Show on map/ }).first().click();
+  await expect(map.locator('[data-homie-marks="plan"]')).toHaveCount(1);
+  await expect(map.locator('[data-homie-marks="cast"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await picture(page, "12-plan");
+  await page.getByRole("tab", { name: "Heatmap" }).click();
+  await expect(map.locator('[data-homie-marks="plan"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "Clear little homie's drawing" }).click();
+  await expect(marks).toHaveCount(0);
+});
+
+test("gives a briefing card its title and names the game another agent was played in", async ({ page }) => {
+  await ask(page, "Give me a briefing on Sentinels");
+  await expect(panel(page).getByRole("heading", { name: "Briefing on Sentinels - this game only" })).toBeVisible();
+  await expect(panel(page).locator(".ask-fact")).toHaveCount(5, { timeout: 15_000 });
+  await picture(page, "13-briefing");
+  await panel(page).getByRole("button", { name: "New question" }).click();
+  await expect(page.locator(".homie-layer [data-drawing]")).toHaveCount(0);
+
+  await askAboutBSite(page, { question: "What can we use to get onto the site?" });
+  await expect(panel(page).getByText(/^If we played another agent: Kite played Jett in Cloud9 vs /)).toBeVisible();
+});
+
+test("writes a snapshot's note the coach can edit, saves it only when told to, and marks it", async ({ page }) => {
+  await page.getByRole("tab", { name: "Heatmap" }).click();
+  await page.getByRole("button", { name: "Snapshot: Heatmap: Kite" }).click({ force: true });
+  const box = page.getByRole("dialog");
+  const note = box.getByRole("textbox", { name: "Note" });
+  await note.fill("Mine.");
+  await box.getByRole("button", { name: "Let little homie write it" }).click();
+  await expect(note).toHaveValue(/^Mine\.\nKite was recorded in .+ in \d+ of \d+ defense rounds\./);
+  const saved = async () => (await page.request.get(`/api/work/games/${game}/evaluation`)).status();
+  expect(await saved()).toBe(404);
+  await note.press("ControlOrMeta+End");
+  await note.pressSequentially(" Edited.");
+  await picture(page, "14-note");
+  await box.getByRole("button", { name: "Save to Evaluations" }).click();
+  await expect(box).toBeHidden();
+  await page.getByRole("button", { name: "Evaluations", exact: true }).click();
+  await expect(page.getByText("Written by little homie")).toBeVisible();
+  await expect(page.getByText(/^Mine\.\s+Kite was recorded in .+ Edited\.$/)).toBeVisible();
+  await picture(page, "15-evaluation");
 });
 
 test("answers an ability order and gun kills in the chat alone", async ({ page }) => {

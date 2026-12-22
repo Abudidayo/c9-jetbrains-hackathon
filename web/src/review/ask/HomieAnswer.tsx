@@ -92,11 +92,12 @@ export function HomieAnswer({ answer, gameId, mapName, revealed, busy, openRound
   ask: (question: string) => void;
   showOnMap?: (marks: Mark[]) => void;
 }) {
-  const { claims = [], options = [], notes = [], message, item, ask_instead: instead } = answer;
+  const { title, claims = [], options = [], notes = [], message, item, ask_instead: instead } = answer;
   const shown = claims.slice(0, revealed);
   const complete = shown.length === claims.length;
   return (
     <div className="ask-reply">
+      {title && <h2 className="ask-reply-title">{title}</h2>}
       {message && <p className="ask-reply-message">{message}{item && ` Not recorded: ${item}.`}</p>}
       {shown.length > 0 && (
         <ol className="ask-facts">
@@ -116,10 +117,11 @@ export function HomieAnswer({ answer, gameId, mapName, revealed, busy, openRound
             <section className="ask-options" aria-label="Options to try">
               <h2>Options to try</h2>
               <ul>
-                {options.map(({ agent, ability, text, plan = [] }, index) => (
+                {options.map(({ agent, ability, text, plan = [], game_name: game, player_name: player }, index) => (
                   <li key={index}>
                     <p><b>{agent}</b> <span className="ask-option-ability">{ability}</span></p>
                     <p>{text}</p>
+                    {game && <p className="ask-counted">If we played another agent: {player} played {agent} in {game}.</p>}
                     {plan.length > 0 && showOnMap && (
                       <button type="button" className="ask-link" aria-label={`Show on map: ${agent}, ${ability}`}
                         onClick={() => showOnMap(plan)}>Show on map</button>

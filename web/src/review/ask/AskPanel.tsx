@@ -16,7 +16,6 @@ export const askPanelId = "review-ask-panel";
 export const ASK_INTRO = "Use the pencil next to little homie to highlight an area of the map or a block on the right. "
   + "Or pick a question below.";
 
-
 /**
  * What was highlighted, as on the board: a picture of the area of the map beside its name, or the block under its
  * name. The picture is drawn again from the match data, as a snapshot is; its name and what the review showed say
@@ -46,6 +45,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   field: RefObject<HTMLInputElement | null>;
   /** What the coach highlighted with the pencil. The next question is about it, until New question. */
   highlight: Highlight | null;
+  /** Takes the highlight, and what little homie drew, off the map. */
   clearHighlight: () => void;
   /** Draws what a highlight shows, from the match data. */
   picture: (view: SnapshotView) => ReactNode;
