@@ -115,6 +115,7 @@ def test_an_option_with_no_place_has_no_plan():
         ("split", "B Site", "attacker", "B Garage"),
         ("haven", "B Site", "attacker", "Mid Courtyard"),
         ("haven", "C Site", "attacker", "C Long"),
+        ("haven", "C Long", "attacker", "C Lobby"),
         ("lotus", "B Site", "attacker", "B Main"),
     ],
 )
