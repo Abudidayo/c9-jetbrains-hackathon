@@ -12,10 +12,27 @@ type Round = components["schemas"]["Round"];
 const speeds = [1, 2, 4, 8] as const;
 const maxElapsedSeconds = 0.25;
 
-export function useRoundPlayback(gameId: string, rounds: Round[] | null) {
+/** The address of a game's review at a round, and at a moment in it when one is given. */
+export function roundAddress(gameId: string, roundNumber: number, seconds: number | null) {
+  const moment = seconds === null ? "" : `&seconds=${seconds}`;
+  return `/library/games/${encodeURIComponent(gameId)}?round=${roundNumber}${moment}`;
+}
+
+/** Where the review's address says to open. The first round when it names none, or not one in the record. */
+function openingPosition(rounds: Round[] | null, address: URLSearchParams) {
+  const index = rounds?.findIndex(({ number }) => String(number) === address.get("round")) ?? -1;
+  const round = rounds?.[index];
+  // zero-ok: the round's start, not a count. An address without a moment opens there.
+  const seconds = Number(address.get("seconds") ?? 0);
+  if (!round || !Number.isFinite(seconds) || seconds < 0) return { index: 0, seconds: 0 };
+  return { index, seconds: Math.min(seconds, roundDuration(round.started_at, round.ended_at) ?? seconds) };
+}
+
+/** The clock over a game's rounds. It opens where `address` says; later changes to the address don't move it. */
+export function useRoundPlayback(gameId: string, rounds: Round[] | null, address: URLSearchParams) {
   // `jumped` stays true until the clock next moves on by itself, so crowded portraits snap into place wherever the
   // coach goes, at the start of a round and on Play.
-  const [position, setPosition] = useState({ index: 0, seconds: 0, playing: false, jumped: false });
+  const [position, setPosition] = useState(() => ({ ...openingPosition(rounds, address), playing: false, jumped: false }));
   const [speed, setSpeed] = useState<(typeof speeds)[number]>(4);
   const [scrubbing, setScrubbing] = useState(false);
   const { index, seconds, playing, jumped } = position;

@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Answer } from "../../api/client";
 import type { Mark } from "../homie/HomieMarks";
@@ -30,7 +31,7 @@ const chat = (text: string, changes: Partial<Fact> = {}) => fact({ text, marks: 
 function show(answer: Partial<Answer>, props: Partial<Parameters<typeof HomieAnswer>[0]> = {}) {
   const calls = { openRound: vi.fn(), openView: vi.fn(), ask: vi.fn() };
   render(<HomieAnswer answer={{ status: "answered", left_out: false, ...answer }} gameId="open" mapName="Ascent"
-    busy={false} {...calls} {...props} />);
+    busy={false} {...calls} {...props} />, { wrapper: MemoryRouter });
   return { ...calls, user: userEvent.setup() };
 }
 
@@ -51,10 +52,27 @@ it("shows a fact with its piece of the map, a tick for each round, its count's r
   expect(openView).toHaveBeenCalledExactlyOnceWith(duel);
 });
 
-it("shows a fact with no panel without a link, and another game's rounds without buttons", () => {
-  show({ claims: [fact({ ticks: [tick(3, true, 41.5, "earlier")] })] });
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  expect(screen.getByRole("img", { name: "Round 3: yes, in another game" })).toBeVisible();
+it("links another game's rounds to that game's review, apart from this game's, and a fact with no panel to none", async () => {
+  const other = "invented:earlier#one/two";
+  const { user, openRound } = show({ claims: [fact({
+    ticks: [tick(3, true, 41.5), tick(4, false), tick(3, true, 12.25, other), tick(5, false, null, other)],
+  })] });
+  expect(screen.getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual(["Round 3: yes", "Round 4: no"]);
+  const three = screen.getByRole("link", { name: "Round 3: yes, in another game" });
+  expect(three).toHaveAttribute("href", "/library/games/invented%3Aearlier%23one%2Ftwo?round=3&seconds=12.25");
+  // With no recorded moment the round opens at its start.
+  const five = screen.getByRole("link", { name: "Round 5: no, in another game" });
+  expect(five).toHaveAttribute("href", "/library/games/invented%3Aearlier%23one%2Ftwo?round=5");
+  expect(screen.getAllByRole("listitem").filter(item => item.hasAttribute("data-next-game"))).toEqual([three.closest("li")]);
+
+  await user.click(three);
+  await user.click(five);
+  expect(openRound.mock.calls).toEqual([[3, 12.25, other], [5, null, other]]);
+  // The browser opens a new tab itself, and this game stays as it is.
+  const newTab = createEvent.click(three, { metaKey: true });
+  fireEvent(three, newTab);
+  expect(newTab.defaultPrevented).toBe(false);
+  expect(openRound).toHaveBeenCalledTimes(2);
 });
 
 it("tells a fact with nothing to draw in the chat, with only the rounds it happened in", () => {

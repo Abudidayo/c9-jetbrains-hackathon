@@ -180,8 +180,9 @@
   line-height: 1;
 }
 .ask-tick[data-found] { border-color: var(--color-homie); background: var(--color-homie); color: var(--color-canvas); font-weight: 600; }
-button.ask-tick { cursor: pointer; transition: border-color .15s ease-out; }
-button.ask-tick:hover { border-color: var(--color-ink); }
+button.ask-tick, a.ask-tick { cursor: pointer; transition: border-color .15s ease-out; }
+button.ask-tick:hover, a.ask-tick:hover { border-color: var(--color-ink); }
+.ask-ticks > [data-next-game] { margin-left: 9px; }
 
 .ask-link {
   padding: 2px 0;
