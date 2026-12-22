@@ -26,14 +26,17 @@ highlighted places.
 Counts that fit common questions:
 - How do they hold or set up at a place? Count {they} on R1: position_heat with that area and part before_plant, and \
 ability_use with that area and split_by facing.
-- How do we get onto, into or past a place? Show what waits for us there: count {they} on R1, with the same two \
-counts, or their rows below if already counted. Then agent_abilities for our agents, and up to three options.
+- How do we get onto, into or past a place? Answer with what waits for us there, where {they} are and what they \
+use in that place, and add two or three options. For a highlighted place those rows are under "Already counted" below \
+and our agents' abilities are under "Our agents' abilities": send the rows and options, without counting again. For \
+another place, count {they} on R1 with the same two counts and run agent_abilities for our agents.
 - What does a team or player do on one side or buy level? position_heat and ability_use on that team's round set.
 - How often does a team save, force or full buy? economy on that team's round set.
 - Which of two abilities came first? ability_order with both.
 - Where does a team plant? spike with action plant and split_by area, on that team's attack rounds.
 - Which guns does a team or player have, or get kills with? weapon_use with action had or kill, on that team's \
 round set.
+- Which of a team's players had a gun or got kills with it? The same, with split_by player.
 - Do two kinds of rounds differ? compare, with one round set for each.
 
 The answer:
@@ -83,10 +86,11 @@ def first_messages(
         rules += "\nUse the game state to choose counts. Only count rows can be answer facts.\n"
         if review.opponent_side in OPEN_ROUND_SETS and asks_about_the_open_round(asked.question):
             theirs, ours = OPEN_ROUND_SETS[review.opponent_side]
-            rules += (
-                f"The question is about the open round, so count {they} on {theirs} and {we} on {ours}, the sides "
-                "they play in it, in place of the round sets named above.\n"
-            )
+            played = "defend" if review.opponent_side == "defender" else "attack"
+            rules += f"The question is about the open round, where {they} {played}. "
+            if theirs != "R1":
+                rules += f"Where the counts above say R1, count {they} on {theirs}. "
+            rules += f"Count {we} only if the question needs it, on {ours}.\n"
         facts.append(review.text)
     facts.extend(opening)
     return [

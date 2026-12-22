@@ -683,8 +683,9 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   ability can do, not what someone did, and is shown only beside at least one fact.
 - **The app takes the opening steps itself.** For every question it checks coverage, gets six round sets ready (each
   team on defense, on attack and both) and adds the buy levels and the won or lost rounds the question names. With
-  highlighted places, it also counts what the other team does in the first two. These steps don't use up the model's 12
-  calls, but the 60 seconds cover them.
+  highlighted places, it also counts what the other team does in the first two and looks up what our agents' abilities
+  can do, for the options (added 2026-12-21 with the real model, D-058). These steps don't use up the model's 12 calls,
+  but the 60 seconds cover them.
 - **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
   left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text.
 - **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
@@ -694,7 +695,15 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   and shown. When time or calls ran out, the answer says so. If there is no usable draft by then, it shows up to three
   checked facts that fit the question's rounds. "I can't answer" goes back once, as the model sometimes gave up with a
   count that fits.
-- **What the data lacks is answered by code,** before the model is asked.
+- **What the data lacks is answered by code,** before the model is asked. So is a question that asks why a round or the
+  game was won or lost, such as "why did we lose?": no count can say why, so it gets no answer and a question it can
+  answer instead (added 2026-12-21: the real model sometimes answered it with counts, which reads as the cause). This
+  reads common wordings only, as the checker does. Fights and duels won or lost ("how come Kite won so many
+  fights?"), a win or loss right after a when word, which only says which rounds ("why do they save after they lose
+  the pistol?"), and a question beside a remark on a loss ("How do they hold B? I don't see why we keep losing it.")
+  go on to the model, since counts can answer them. A why that is asked itself gets no answer even beside a second
+  question ("Why did we lose? Was it our economy?"). In doubt, code turns the question away, and the coach gets a
+  question that can be answered.
 - **A suggested question is tried first.** The app runs its count on the open game and suggests it only if that finds
   something. With nothing to suggest, or no time left to look, it suggests nothing.
 - **Not offered to the model:** choosing rounds by plant site, as no record names the site and the result was always
@@ -764,3 +773,35 @@ with a slight glow in colors to represent that".
   Economy view's rows show the same.
 - **Asking the service:** the buys of every round are read once when the game opens, for the glow, and kept for the
   card and the Economy view, so hovering many rounds asks for nothing more.
+
+## D-058 Little homie's model runs in llama.cpp on the coach's Mac - Proposed
+
+Proposed by Jessica on 2026-12-21 (C9-46). It fills in two points of C9-71: where the model runs and how much memory
+the laptop needs. It builds on Abdullah's decision of 2026-12-04 that the model runs on his Mac laptop (spec section 9).
+
+- **The model:** gpt-oss-20b, an open model with tool calling (Apache 2.0 licence), in the 12.1 GB MXFP4 file from
+  `ggml-org/gpt-oss-20b-GGUF` on Hugging Face. `service/README.md` gives the download and its checksum.
+- **How it runs:** llama.cpp's own server (`llama-server`, from Homebrew), started at the first question and stopped
+  after 5 minutes without one, or when the service stops, even if the service is killed. It listens only on 127.0.0.1,
+  works offline, needs a new key at each start and doesn't show its prompts, so no other program or web page on the
+  laptop can use it or read a question. No prompt is written to disk. Nothing leaves the machine (DATA_LICENSING rule
+  4).
+- **Settings:** the model must call a tool on every turn, with low reasoning, temperature 0, up to 600 tokens per reply
+  and 16,384 tokens of context. Letting the model choose between a tool and plain text gave errors or tool calls
+  written as text in the 17 Dec trial. Medium reasoning was slower and no better: 14 of the 21 invented questions
+  matched, two ran out of time, and Example 1 took 20 seconds.
+- **Memory:** about 14 GB while it runs: 12.5 GB of weights held for the graphics chip and 1 to 2 GB for the server.
+  The target is Abdullah's 36 GB Mac. On Jessica's 24 GB Mac it runs, but macOS compresses and swaps other apps'
+  memory while it does.
+- **Time,** on Jessica's 24 GB MacBook Pro (M5 Pro), invented sample only (`service/time_little_homie.py`), in two
+  runs:
+  - Example 1 answered and checked in 7 to 8 seconds, and in about 4 seconds when asked again.
+  - The first question also waits 3 to 12 seconds for the model to load.
+  - All 21 invented questions: median 4.4 to 4.7 seconds, longest 13.4 to 14.4. 16 matched their expected answers in
+    both runs; the other 5 were true, checked answers built from other rows.
+  - The time on Abdullah's Mac is still to be written down.
+- **What the real model needed:** with a highlighted place, the app looks up what our agents' abilities can do before
+  the model starts, and plain code turns away a question that asks why a round or the game was won or lost (both in
+  D-054).
+- **Not chosen:** Ollama and LM Studio, the spec's first idea. They run the same kind of model, but each is one more
+  app to install and keep running, and llama.cpp's server takes the settings above directly.
