@@ -314,6 +314,11 @@ def _timeline_words(
     return lines
 
 
+def open_round(view: SnapshotView | None) -> int | None:
+    """The number of the round open in the review, if one is."""
+    return _selection(view)[0] if view is not None else None
+
+
 def build_review_context(
     view: SnapshotView | None,
     highlighted: list[str],

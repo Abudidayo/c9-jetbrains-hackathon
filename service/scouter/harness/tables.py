@@ -14,6 +14,7 @@ from .reference import AgentAbilities
 from .results import CountResult, CountRow, Coverage, ExcludedRound, RoundMention, RoundSet
 from .runner import ToolResult
 from .sentences import claim_rounds, sentence
+from .similar import NOT_ALIKE, OPEN_ROUND
 from .spike_count import SpikeCount
 from .weapon_count import WeaponCount
 
@@ -39,6 +40,8 @@ FILTERED_OUT = {
     "pistol round",
     "different winner",
     "different end reason",
+    NOT_ALIKE,
+    OPEN_ROUND,
 }
 
 
@@ -171,9 +174,8 @@ def table(
         if result.tool == "position_heat" and result.filters.get("area"):
             lines.append(f"ability_use on {scope.name} with area {result.filters['area']} shows what was used there.")
         if len(result.rows) > MAX_ROWS:
-            lines.append(
-                f"{len(result.rows) - MAX_ROWS} more rows. Ask for one {COUNT_FILTERS[result.tool]} to see them."
-            )
+            ask = f" Ask for one {COUNT_FILTERS[result.tool]} to see them." if result.tool in COUNT_FILTERS else ""
+            lines.append(f"{len(result.rows) - MAX_ROWS} more rows.{ask}")
         if not result.rows:
             lines.append("Found none in these rounds. Other rounds, or fewer filters, may have some.")
         lines.extend(_count_exclusions(result))
