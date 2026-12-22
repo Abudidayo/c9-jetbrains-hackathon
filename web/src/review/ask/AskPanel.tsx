@@ -142,7 +142,8 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
       case "answered": return (
         <HomieAnswer answer={reply.answer} gameId={gameId} mapName={mapName} busy={asking || !canAsk} ask={ask}
           revealed={reply.answer === latest ? revealed : undefined} openRound={openRound} openView={openView}
-          showOnMap={showOnMap} />
+          choice={{ look: reply.request.look, leave_out: reply.request.leave_out }}
+          askAgain={choice => work.askAgain(question, { ...reply.request, ...choice })} showOnMap={showOnMap} />
       );
       default: return (
         <div className="ask-message">

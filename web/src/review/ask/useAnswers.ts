@@ -3,7 +3,7 @@ import { askLittleHomie, isHosted, type Answer, type AskRequest } from "../../ap
 
 export type Reply =
   | { state: "asking" }
-  | { state: "answered"; answer: Answer }
+  | { state: "answered"; answer: Answer; request: AskRequest }
   | { state: "failed"; message: string; request: AskRequest };
 type Replies = Readonly<Record<string, Reply>>;
 type Asked = { text: string; asked_at: string };
@@ -33,7 +33,7 @@ export function useAnswers(gameId: string) {
     setReplies(now => ({ ...now, [key]: { state: "asking" } }));
     let reply: Exclude<Reply, { state: "asking" }>;
     try {
-      reply = { state: "answered", answer: await askLittleHomie(gameId, request, controller.signal) };
+      reply = { state: "answered", answer: await askLittleHomie(gameId, request, controller.signal), request };
     } catch (cause) {
       reply = { state: "failed", message: cause instanceof Error ? cause.message : "Little homie could not answer.", request };
     }

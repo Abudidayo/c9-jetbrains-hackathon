@@ -4,6 +4,8 @@ import type { Answer } from "../../api/client";
 import type { Mark } from "../homie/HomieMarks";
 import type { SnapshotView } from "../snapshot/snapshotView";
 import { roundAddress } from "../useRoundPlayback";
+import { gameName } from "./gameName";
+import { LookedAt, NotLookedAt, type LookChoice } from "./LookedAt";
 import { MarksCrop } from "./MarksCrop";
 
 type Fact = NonNullable<Answer["claims"]>[number];
@@ -27,8 +29,8 @@ function castLine(marks: Mark[]) {
  * One tick for each round, filled when what the fact says happened in it. It opens the round in Replay. A round of
  * another game is a link to that game's review, and each game's ticks stand a little apart from the one before.
  */
-function RoundTicks({ ticks, label, gameId, openRound }: {
-  ticks: Tick[]; label: string; gameId: string; openRound: OpenRound;
+function RoundTicks({ ticks, label, game = "in another game", gameId, openRound }: {
+  ticks: Tick[]; label: string; game?: string; gameId: string; openRound: OpenRound;
 }) {
   function openOther(event: MouseEvent, { game_id, round_number, seconds }: Tick) {
     // The browser opens a new tab or window by itself. The coach hasn't left this game then.
@@ -49,8 +51,8 @@ function RoundTicks({ ticks, label, gameId, openRound }: {
                 {round_number}
               </button>
             ) : (
-              <Link className="ask-tick" data-found={found || undefined} aria-label={`${name}, in another game`}
-                title={`Open round ${round_number} of another game in Replay`}
+              <Link className="ask-tick" data-found={found || undefined} aria-label={`${name}, ${game}`}
+                title={`Open round ${round_number} of ${game === "in another game" ? "another game" : `the game ${game}`} in Replay`}
                 to={roundAddress(game_id, round_number, seconds ?? null)} onClick={event => openOther(event, tick)}>
                 {round_number}
               </Link>
@@ -62,11 +64,26 @@ function RoundTicks({ ticks, label, gameId, openRound }: {
   );
 }
 
+/** The ticks of a fact about other games, with each game named beside its own rounds. */
+function GameTicks({ fact: { scope, ticks }, gameId, openRound }: { fact: Fact; gameId: string; openRound: OpenRound }) {
+  return scope?.games.map(game => {
+    const name = gameName(game, scope.opponent, game.game_id === gameId);
+    return (
+      <div key={game.game_id} className="ask-game-ticks">
+        <span>{name}</span>
+        <RoundTicks ticks={ticks.filter(tick => tick.game_id === game.game_id)} label={`Rounds counted, ${name}`} game={name}
+          gameId={gameId} openRound={openRound} />
+      </div>
+    );
+  });
+}
+
 function FactItem({ fact, next, gameId, mapName, openRound, openView }: {
   fact: Fact; next: Fact | undefined; gameId: string; mapName: string | null; openRound: OpenRound;
   openView: (view: SnapshotView) => void;
 }) {
-  const { view, marks, ticks } = fact;
+  const { view, marks, ticks, scope } = fact;
+  const wider = Boolean(scope && !scope.this_game);
   const chat = chatOnly(fact);
   const found = ticks.filter(tick => tick.found);
   const counted = countedLines(fact);
@@ -77,9 +94,10 @@ function FactItem({ fact, next, gameId, mapName, openRound, openView }: {
     <li className="ask-fact" data-chat={chat || undefined}>
       {marks.length > 0 && <MarksCrop marks={marks} mapName={mapName} />}
       <div className="ask-fact-words">
-        {!chat && <RoundTicks ticks={ticks} label="Rounds counted" gameId={gameId} openRound={openRound} />}
+        {wider && <GameTicks fact={fact} gameId={gameId} openRound={openRound} />}
+        {!wider && !chat && <RoundTicks ticks={ticks} label="Rounds counted" gameId={gameId} openRound={openRound} />}
         <p className="ask-fact-text">{fact.text}</p>
-        {chat && (found.length > 0
+        {!wider && chat && (found.length > 0
           ? <RoundTicks ticks={found} label="Rounds it happened in" gameId={gameId} openRound={openRound} />
           : <RoundTicks ticks={ticks} label="Rounds counted" gameId={gameId} openRound={openRound} />)}
         {!saidNext && counted.map(line => <p key={line} className="ask-counted">{line}</p>)}
@@ -103,7 +121,7 @@ function basedOn({ out_of, counted_over, ticks }: Fact, gameId: string) {
  * Little homie's answer: the facts first, each with the rounds behind it, then the options. Its words and numbers are
  * the service's own. While `revealed` is under the number of facts, only the first ones show and the rest waits.
  */
-export function HomieAnswer({ answer, gameId, mapName, revealed, busy, openRound, openView, ask, showOnMap }: {
+export function HomieAnswer({ answer, gameId, mapName, revealed, busy, openRound, openView, ask, choice, askAgain, showOnMap }: {
   answer: Answer;
   gameId: string;
   mapName: string | null;
@@ -113,13 +131,19 @@ export function HomieAnswer({ answer, gameId, mapName, revealed, busy, openRound
   openRound: OpenRound;
   openView: (view: SnapshotView) => void;
   ask: (question: string) => void;
+  /** How far this answer was asked to look. */
+  choice: LookChoice;
+  /** Asks the same question again, looking this far. */
+  askAgain: (choice: LookChoice) => void;
   showOnMap?: (marks: Mark[]) => void;
 }) {
   const { title, claims = [], options = [], notes = [], message, item, ask_instead: instead } = answer;
   const shown = claims.slice(0, revealed);
   const complete = shown.length === claims.length;
+  const look = { answer, choice, askAgain: busy ? undefined : askAgain };
   return (
     <div className="ask-reply">
+      <LookedAt {...look} />
       {title && <h2 className="ask-reply-title">{title}</h2>}
       {message && <p className="ask-reply-message">{message}{item && ` Not recorded: ${item}.`}</p>}
       {shown.length > 0 && (
@@ -155,6 +179,7 @@ export function HomieAnswer({ answer, gameId, mapName, revealed, busy, openRound
               {claims[0] && <p className="ask-counted">{basedOn(claims[0], gameId)}</p>}
             </section>
           )}
+          <NotLookedAt {...look} />
           {instead && (
             <div className="ask-instead">
               <p>You could ask this instead:</p>

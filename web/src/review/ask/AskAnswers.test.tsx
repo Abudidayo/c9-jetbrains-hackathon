@@ -199,7 +199,7 @@ it("tells onAnswer once about each answer that arrives", () => {
   const asked = { text: question, asked_at: "2000-01-01T12:00:00Z" };
   const work = (latest: Answer | null) => ({
     questions: [asked], canAsk: true, asking: false, latest, homie: () => "done",
-    replyTo: () => ({ state: "answered", answer }),
+    replyTo: () => ({ state: "answered", answer, request: { question: "", team_id: "north" } }),
   }) as unknown as ReturnType<typeof useQuestions>;
   const panel = (latest: Answer | null) => (
     <AskPanel open economy={false} close={vi.fn()} work={work(latest)} field={{ current: null }} highlight={null}
