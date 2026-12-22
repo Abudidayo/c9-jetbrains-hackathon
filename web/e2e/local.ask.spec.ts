@@ -208,6 +208,9 @@ test("comes back from another game to the place in the answer, at every width", 
   await panel(page).getByRole("button", { name: "Close Ask" }).click();
   await page.getByRole("link", { name: "Library" }).click();
   await page.goBack();
+  // It stays closed: the way back from the other game had opened it.
+  await expect(page.getByRole("list", { name: "Events in this round" })).toBeVisible();
+  await expect(panel(page)).toBeHidden();
   await page.getByRole("button", { name: "Ask little homie" }).click();
   await expect(panel(page).getByText(gunQuestion)).toBeInViewport();
 });

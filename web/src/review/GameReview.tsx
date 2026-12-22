@@ -329,8 +329,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // The Economy view shows each team’s loadout. The winner of the same round would read as the buy's result.
   const showWinner = !economy;
 
+  // What the way back from another game brought is over, so it isn't there again on the browser's Back or a reload.
+  function endVisit(part: Pick<Visit, "ask" | "highlight">) {
+    if (visit.ask) void navigate(location, { replace: true, state: { ...location.state, ...part } });
+  }
   function closeAsk() {
     setAskOpen(false);
+    endVisit({ ask: false });
     askOpener.current?.focus();
   }
 
@@ -531,8 +536,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   function forgetHighlight() {
     setHighlight(null);
     clearHomie();
-    // Nor is it there again when the page is read again after a visit to another game.
-    if (visit.highlight) void navigate(location, { replace: true, state: { ...location.state, highlight: null } });
+    endVisit({ highlight: null });
   }
 
   // A round behind an answer opens in Replay with Ask still open, so the coach can go through them one by one.
@@ -562,6 +566,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // The panel behind an answer is under Ask, so Ask closes. Its button brings the conversation back.
   function openAnswerView(view: SnapshotView) {
     setAskOpen(false);
+    endVisit({ ask: false });
     openSnapshot(view);
   }
 
