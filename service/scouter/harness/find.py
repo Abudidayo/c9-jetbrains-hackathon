@@ -66,12 +66,12 @@ DOES_NOT_HAVE = (
     "Tournament names, map picks and bans",
     "Video",
 )
-# A spike action that needs a planted spike: any step of a defuse, such as "player-completed-beginDefuseBomb" in
-# GRID's event list, or the explosion. Compared in lower case.
 # Why a round isn't one with a plant at the site asked for.
 NO_PLANT = "no plant"
 OTHER_SITE = "different plant site"
 TEAM_NOT_IN_GAME = "team not found in this game"
+# A spike action that needs a planted spike: any step of a defuse, such as "player-completed-beginDefuseBomb" in
+# GRID's event list, or the explosion. Compared in lower case.
 AFTER_PLANT = re.compile(r"defusebomb|explodebomb")
 # The words the Replay reads a round's end reason from (web/src/review/roundResult.ts).
 NEUTRAL_WORDS = frozenset(
