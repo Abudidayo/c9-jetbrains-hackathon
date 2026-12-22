@@ -496,7 +496,7 @@ def test_a_game_that_cant_be_read_has_no_round_count_and_is_named(library):
     (unread,) = (item for item in answer.looked_at if item.problem)
     assert (answer.status, unread.game.game_id, unread.round_count) == ("answered", PAPER_1, None)
     assert [note for note in answer.notes if "Paper Rex" in note] == [
-        "Not compared, The game's round records could not be read: Paper Rex vs Sentinels, 30 Oct."
+        "Paper Rex vs Sentinels, 30 Oct has no counted round: The game's round records could not be read."
     ]
     assert "None rounds" not in model.turns[0].messages[0]["content"]
 

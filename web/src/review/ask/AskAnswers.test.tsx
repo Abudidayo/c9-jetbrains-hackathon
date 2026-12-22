@@ -192,6 +192,27 @@ it.each([
   expect(service.asked[1]).toEqual(service.asked[0]);
 });
 
+it("keeps the answer when counting again without a game fails", async () => {
+  const label = (game_id: string) =>
+    ({ game_id, date: "2030-01-01", map: "Ascent", team_one: "North", team_two: "South", source: "invented" as const, missing: {} });
+  const looked = { opponent: "South", weaker: false, round_count: 2 };
+  const wide: Answer = { ...answer, looked_at: [
+    { ...looked, game: label(inventedGame.id), this_game: true }, { ...looked, game: label("other"), this_game: false },
+  ] };
+  const stopped = () => Response.json({ detail: "Little homie's model stopped." }, { status: 503 });
+  const reply = vi.fn<Reply>(stopped).mockImplementationOnce(() => Response.json(wide));
+  const { service, user, panel, field } = await openAsk(reply);
+  await user.type(field, `${question}{Enter}`);
+  for (const attempt of [/^Leave out vs South/, "Try again"]) {
+    await user.click(await within(panel).findByRole("button", { name: attempt }));
+    expect(field).toHaveFocus();
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("Little homie's model stopped.");
+    expect(within(panel).getByText(answer.claims![0].text)).toBeVisible();
+    expect(within(panel).getByRole("list", { name: "Looked at" })).toBeVisible();
+  }
+  expect(service.asked.map(({ leave_out }) => leave_out ?? [])).toEqual([[], ["other"], ["other"]]);
+});
+
 it("sends nothing from the hosted sample site, which says little homie can't answer yet", async () => {
   vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
   const { service, user, panel, field } = await openAsk(() => Response.json(answer));
@@ -205,7 +226,7 @@ it("tells onAnswer once about each answer that arrives", () => {
   const asked = { text: question, asked_at: "2000-01-01T12:00:00Z" };
   const work = (latest: Answer | null) => ({
     questions: [asked], canAsk: true, asking: false, latest, homie: () => "done",
-    replyTo: () => ({ state: "answered", answer }),
+    replyTo: () => ({ state: "answered", answer, request: { question: "", team_id: "north" } }),
   }) as unknown as ReturnType<typeof useQuestions>;
   const panel = (latest: Answer | null) => (
     <AskPanel open economy={false} close={vi.fn()} work={work(latest)} field={{ current: null }} highlight={null}

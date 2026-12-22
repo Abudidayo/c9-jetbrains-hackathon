@@ -10,6 +10,7 @@ from .ability_order import AbilityOrderCount
 from .checker import check_draft
 from .compare import Comparison
 from .draft import Claim, Draft
+from .find import TEAM_NOT_IN_GAME
 from .reference import AgentAbilities
 from .results import CountResult, CountRow, Coverage, ExcludedRound, RoundMention, RoundSet
 from .runner import ToolResult
@@ -84,6 +85,23 @@ def _count_exclusions(result: CountResult) -> list[str]:
 
 def _set_exclusions(round_set: RoundSet) -> list[str]:
     return _exclusions(ref for ref in round_set.excluded_rounds if ref.reason not in FILTERED_OUT)
+
+
+def rounds_in(game_id: str, sets: Iterable[RoundSet]) -> tuple[int | None, str | None]:
+    """How many of a game's rounds are in these sets, and why there may be more. The count is None when there are none
+    and some could not be checked, as that is not the same as having none."""
+    unread, unchecked, found = [], defaultdict(list), set()
+    for rounds in sets:
+        unread += [item.reason for item in rounds.unavailable_games if item.label.game_id == game_id]
+        found |= {ref.round_number for ref in rounds.rounds if ref.game_id == game_id}
+        for ref in rounds.excluded_rounds:
+            if ref.game_id == game_id and ref.reason not in {*FILTERED_OUT, TEAM_NOT_IN_GAME}:
+                unchecked[ref.reason].append(ref)
+    problem = next((reason for reason in unread if reason != TEAM_NOT_IN_GAME), None)
+    if not (problem or found) and unchecked:
+        reason, refs = next(iter(unchecked.items()))
+        problem = f"{reason} in {round_ranges(refs)}"
+    return len(found) or (None if problem else 0), problem
 
 
 def not_counted(row: CountRow, result: CountResult, round_set: RoundSet) -> list[str]:
