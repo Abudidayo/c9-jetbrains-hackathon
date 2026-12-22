@@ -8,7 +8,10 @@ from pathlib import Path
 
 import pytest
 from scripted_model import ScriptedModel, call
+from test_harness_abilities import _edit
+from test_harness_find import GAME_ID
 from test_harness_runner import Clock
+from test_harness_spike import drill, edit, site, spike
 
 from scouter.catalog import Catalog, sample_catalog
 from scouter.harness import answer as flow
@@ -17,7 +20,7 @@ from scouter.harness.checker import Problem
 from scouter.harness.model import ModelReply, ModelTimeout, ModelUnavailable, ToolCall
 from scouter.harness.prompt import Asked
 from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, ToolRunner
-from scouter.harness.source import CatalogGameSource, read_entry
+from scouter.harness.source import CatalogGameSource, read_entry, sample_source
 from scouter.harness.tool_list import ToolList
 from scouter.weapons import GUNS_BY_KEY
 
@@ -448,6 +451,155 @@ def test_unknown_row_gets_a_hint(row, feedback):
     assert feedback in last_reply(model)
     # The same row twice is one fact.
     assert [(claim.text, claim.opens_in) for claim in answer.claims] == [(GOOD_TEXT, "Heatmap")]
+
+
+def between_sites(*, side="attacker", names=("Cloud9", "Team Liquid"), kite="Kite"):
+    """An invented game where our team plays one side in both rounds and each plant was as close to one site as the
+    other, so none can be counted at a site."""
+    detail, data = drill()
+    detail.game.map = "Haven"
+    for team, name in zip(detail.game.teams, names, strict=True):
+        team.name = name
+
+    def named(player):
+        return player.model_copy(update={"name": kite}) if player.player_id == "kite" else player
+
+    start, planter = (0, "kite") if side == "attacker" else (1, "fern")
+    detail.rounds = [
+        record.model_copy(update={"teams": detail.rounds[start].teams, "number": record.number})
+        for record in detail.rounds
+    ]
+    for number, info in list(data.items()):
+        plant = spike(info, player=planter, position=site("A Link", "Haven"))
+        info = replace(info, sides=data[start + 1].sides, roster=[named(member) for member in info.roster])
+        data[number] = edit(_edit(info, samples=named), plant)
+    entry = replace(sample_source().entries[GAME_ID], game=detail.game)
+    return CatalogGameSource(Catalog({GAME_ID: entry}, []), lambda _: (detail, data))
+
+
+BETWEEN = "the player who planted was at a similar distance from more than one site"
+OUR_ATTACK = "R5"
+
+
+def no_answer_notes(source, *calls, **kwargs):
+    model = ScriptedModel([*calls, GIVE_UP, GIVE_UP])
+    answer = ask(model, question="How often was the spike planted at B Site?", source=source, game=GAME_ID, **kwargs)
+    assert (answer.status, answer.message) == ("no_answer", flow.NO_ANSWER)
+    # No id of a team, a player or the game, and none of the harness's own names.
+    for note in answer.notes:
+        assert not re.search(rf"\b(?:blue|red|kite|fern|{re.escape(GAME_ID)}|[A-Z]\d+)\b|\(id", note), note
+    return answer.notes
+
+
+def test_no_answer_says_why_a_count_had_no_round_to_count():
+    plants = call("spike", round_set=OUR_ATTACK, action="plant", area="B Site")
+    assert no_answer_notes(between_sites(), plants) == [
+        f"Plants at B Site - Cloud9 on attack: no round could be counted. Left out rounds 1-2: {BETWEEN}."
+    ]
+
+
+@pytest.mark.parametrize(
+    "names, ours, theirs",
+    [
+        ((None, None), "our team", "the other team"),
+        (("Cloud9", None), "Cloud9", "the other team"),
+        (("Cloud9", "Cloud9"), "Cloud9 (our team)", "Cloud9 (the other team)"),
+    ],
+)
+def test_a_reason_never_shows_a_team_id(names, ours, theirs):
+    calls = [
+        call("spike", round_set=OUR_ATTACK, action="plant", area="B Site"),
+        call("find_rounds", team="blue", side="attack", plant_site="B Site"),
+        call("count_kills", round_set="R7", kind="kills"),
+        call("count_kills", round_set="R7", kind="kills", team="red"),
+    ]
+    left_out = f"no round could be counted. Left out rounds 1-2: {BETWEEN}."
+    assert no_answer_notes(between_sites(names=names), *calls) == [
+        f"Plants at B Site - {ours} on attack: {left_out}",
+        f"Kills - {ours} on attack, plant site B Site: {left_out}",
+        f"Kills by {theirs} - {ours} on attack, plant site B Site: {left_out}",
+    ]
+
+
+@pytest.mark.parametrize("name, said", [("Kite", "Kite"), (None, "the Jett player")])
+def test_a_reason_never_shows_a_player_id(name, said):
+    source = between_sites(kite=name)
+    (note,) = no_answer_notes(
+        source, call("spike", round_set=OUR_ATTACK, action="plant", area="B Site", player=name or "kite")
+    )
+    assert note.startswith(f"Plants by {said} at B Site - Cloud9 on attack: no round could be counted.")
+
+
+def test_both_counts_of_a_comparison_give_their_reason():
+    calls = [
+        call("find_rounds", team="Cloud9", side="attack", pistol=True),
+        call("compare", tool="spike", first=OUR_ATTACK, second="R7", filters={"action": "plant", "area": "B Site"}),
+    ]
+    assert no_answer_notes(between_sites(), *calls) == [
+        f"Plants at B Site - Cloud9 on attack: no round could be counted. Left out rounds 1-2: {BETWEEN}.",
+        f"Plants at B Site - Cloud9 on attack, pistol rounds: no round could be counted. Left out round 1: {BETWEEN}.",
+    ]
+
+
+def test_different_counts_read_differently_and_the_same_count_is_said_once():
+    calls = [
+        call("find_rounds", team="Cloud9", side="defense", plant_site="A Site"),
+        call("find_rounds", team="Cloud9", side="defense", plant_site="B Site"),
+        call("spike", round_set="R7", action="defuse"),
+        call("spike", round_set="R8", action="defuse"),
+        # The first count again, with the team of its rounds named.
+        call("spike", round_set="R7", action="defuse", team="Cloud9"),
+        call("spike", round_set="R7", action="defuse", area="A Site"),
+    ]
+    left_out = f"no round could be counted. Left out rounds 1-2: {BETWEEN}."
+    assert no_answer_notes(between_sites(side="defender"), *calls) == [
+        f"Defuses - Cloud9 on defense, plant site A Site: {left_out}",
+        f"Defuses - Cloud9 on defense, plant site B Site: {left_out}",
+        f"Defuses at A Site - Cloud9 on defense, plant site A Site: {left_out}",
+    ]
+
+
+@pytest.mark.parametrize(
+    "tool, filters, said",
+    [
+        ("economy", {}, "Buys"),
+        ("economy", {"team": "Team Liquid"}, "Buys by Team Liquid"),
+        ("duels", {"player": "Kite", "against": "Fern"}, "Fights by Kite against Fern"),
+        ("position_heat", {"player": "Kite", "part": "before_plant"}, "Positions of Kite before the plant"),
+        ("count_kills", {"kind": "deaths", "area": "A Site"}, "Deaths in A Site"),
+        (
+            "weapon_use",
+            {"action": "had", "split_by": "player"},
+            "Guns held at the end of the buy phase for each player",
+        ),
+        ("weapon_use", {"action": "kill", "gun": "Vandal"}, "Kills with Vandal"),
+        (
+            "ability_use",
+            {"ability": "updraft", "agent": "Jett", "area": "A Site", "facing": "C Site"},
+            "Updraft used as Jett from A Site facing C Site",
+        ),
+        ("ability_use", {"split_by": "area"}, "Abilities used for each place"),
+        (
+            "ability_order",
+            {"ability": "Updraft", "within_seconds": 1},
+            "Updraft and another ability used within 1 second of each other",
+        ),
+    ],
+)
+def test_each_count_says_what_it_counted(tool, filters, said):
+    picked = call("find_rounds", team="Cloud9", side="attack", plant_site="B Site")
+    (note,) = no_answer_notes(between_sites(), picked, call(tool, round_set="R7", **filters))
+    left_out = f"no round could be counted. Left out rounds 1-2: {BETWEEN}."
+    assert note == f"{said} - Cloud9 on attack, plant site B Site: {left_out}"
+
+
+def test_counts_that_had_rounds_and_counts_the_app_ran_give_no_reason():
+    source = between_sites()
+    # Nobody got a kill there in the rounds counted, which is a count of 0.
+    nothing = call("count_kills", round_set=OUR_ATTACK, kind="kills", area="C Site")
+    assert no_answer_notes(source, nothing) == []
+    # The app counts the highlighted place by itself.
+    assert no_answer_notes(source, highlighted=["B Site"]) == []
 
 
 @pytest.mark.parametrize(

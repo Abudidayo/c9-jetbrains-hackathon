@@ -104,11 +104,11 @@ def rounds_in(game_id: str, sets: Iterable[RoundSet]) -> tuple[int | None, str |
     return len(found) or (None if problem else 0), problem
 
 
-def not_counted(row: CountRow, result: CountResult, round_set: RoundSet) -> list[str]:
+def not_counted(row_left_out: Iterable[ExcludedRound], result: CountResult, round_set: RoundSet) -> list[str]:
     """The rounds a row says nothing about, each group with the reason, to show with its sentence. Rounds that the game
     has no record of come first, as no number names them."""
     gaps = [game.reason for game in round_set.unavailable_games]
-    left_out = [*_set_exclusions(round_set), *_count_exclusions(result), *_exclusions(row.left_out)]
+    left_out = [*_set_exclusions(round_set), *_count_exclusions(result), *_exclusions(row_left_out)]
     return list(dict.fromkeys([*gaps, *left_out]))
 
 

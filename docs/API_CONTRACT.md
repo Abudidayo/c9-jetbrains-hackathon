@@ -766,6 +766,11 @@ options, notes or a question to ask instead. A `ran_out` answer can still carry 
 time or steps ran out, and its `message` says it ran out. `left_out` is true when parts of the last draft failed the
 checks and only the parts that passed are shown.
 
+A `no_answer` can have `notes` too. When a count the model ran had no round to count, a note says what was counted, over
+which rounds, and why they were left out, such as "Plants at B Site - Cloud9 on attack: no round could be counted. Left
+out round 1: the player who planted was at a similar distance from more than one site." A count that had rounds and found
+nothing in them gives no note.
+
 A question that asks for a briefing or a summary of one team, such as "Give me a briefing on Sentinels" or "Write a
 short briefing card for B Site", gets a briefing card. Plain code picks its counts, so the model isn't asked. The card is
 an `answered` answer with a `title`, such as "Briefing on Sentinels at B Site - this game only", and at most 5 `claims`

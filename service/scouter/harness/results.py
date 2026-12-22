@@ -102,6 +102,7 @@ class RoundSet(BaseModel):
     name: str
     game_set: str
     definition: str
+    which: str = Field("", description="The definition after its team, such as ' on defense, eco rounds'.")
     team_id: str | None = None
     team_label: str | None = None
     side: Side | None = Field(None, description="Rounds of either side.")

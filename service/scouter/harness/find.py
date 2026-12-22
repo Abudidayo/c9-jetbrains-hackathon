@@ -740,16 +740,15 @@ class FindTools:
                     excluded.append(exclude(ref, reason))
                 else:
                     refs.append(ref)
-        definition = display_team or definition
-        if chosen_side is not None:
-            definition += f" on {side_label(chosen_side)}"
+        on_side = f" on {side_label(chosen_side)}" if chosen_side is not None else ""
         # A pistol buy level and the pistol filter say the same words.
-        definition = ", ".join([definition, *dict.fromkeys(item for item in filters if item)])
+        which = ", ".join([on_side, *dict.fromkeys(item for item in filters if item)])
         sample = Sample(rounds=refs, game_ids=[])
         return RoundSet(
             name=name,
             game_set=game_set.name,
-            definition=definition,
+            definition=(display_team or definition) + which,
+            which=which,
             team_id=team_id,
             team_label=display_team,
             side=chosen_side,

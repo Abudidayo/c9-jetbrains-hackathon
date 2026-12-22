@@ -513,6 +513,18 @@ def test_a_game_with_no_recorded_buys_is_not_one_with_no_such_rounds(library):
     assert problems[PAPER_2] == (None, "buy level not recorded in round 3")
 
 
+def test_no_answer_names_the_game_of_each_round_a_count_left_out(library):
+    def edit(game_id, detail):
+        return without_buys(game_id, range(1, 99))(game_id, detail)
+
+    answer, _ = ask(changed(library, edit), EXAMPLE_2, IN_B_SITE, rows=[])
+    assert answer.message == "I found no rounds of Sentinels on defense, eco rounds in the games I looked at."
+    (note,) = answer.notes
+    start = "Positions in B Site before the plant - Sentinels on defense, eco rounds: no round could be counted."
+    assert note.startswith(f"{start} This game: Left out rounds 2-12: buy level not recorded.")
+    assert " vs Paper Rex, 30 Oct: Left out rounds 2-12: buy level not recorded." in note
+
+
 def test_a_game_that_is_only_partly_read_shows_the_rounds_it_was_counted_for(library):
     entries = dict(library.entries)
     entries[PAPER_1] = replace(entries[PAPER_1], finished=False)
