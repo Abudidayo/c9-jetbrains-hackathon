@@ -35,16 +35,17 @@ describe("the art", () => {
 
 describe("LittleHomie", () => {
   const length = ({ steps }: Track) => steps.reduce((total, [, ms]) => total + ms, 0);
+  const shownIn = (container: HTMLElement) => ({
+    body: [...container.querySelectorAll("svg > path")].map((path) => path.outerHTML).join(""),
+    effect: container.querySelector("g")?.innerHTML,
+  });
   const named = (name: string) => name.split(" ") as [HomieState, HomieSide | undefined];
 
   it.each(Object.entries(animations))("plays %s through, and again unless it plays once", (name, { body, effect }) => {
     allowMotion(true);
     const [state, side] = named(name);
     const { container } = render(<LittleHomie state={state} side={side} />);
-    const shown = () => ({
-      body: [...container.querySelectorAll("svg > path")].map((path) => path.outerHTML).join(""),
-      effect: container.querySelector("g")?.innerHTML,
-    });
+    const shown = () => shownIn(container);
     const first = shown();
     const longest = Math.max(length(body), effect ? length(effect) : 0) + 200;
     const seen = () => {
@@ -58,10 +59,11 @@ describe("LittleHomie", () => {
     if (effect && effect.steps.length > 1) expect(later.effect.size > 1).toBe(!effect.once);
     // A state with an opening (hover) goes back to the step after it.
     if (body.loop) expect(later.body).not.toContain(first.body);
-    // Coming back to a state starts it again.
-    const again = render(<LittleHomie state={state === "idle" ? "held" : "idle"} />);
-    again.rerender(<LittleHomie state={state} side={side} />);
-    expect(again.container.querySelector("svg > path")!.outerHTML).toBe(first.body.slice(0, first.body.indexOf("</path>") + 7));
+    // Another state, part way through, gives way to this one's first pictures.
+    const other = render(<LittleHomie state={state === "thinking" ? "talking" : "thinking"} />);
+    pass(1_000);
+    other.rerender(<LittleHomie state={state} side={side} />);
+    expect(shownIn(other.container)).toEqual(first);
   });
 
   it("stops and starts when reduced motion is turned on and off", () => {
