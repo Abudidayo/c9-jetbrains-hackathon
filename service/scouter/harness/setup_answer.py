@@ -63,12 +63,13 @@ SETUP = re.compile(
     r"round|half|time|moment|point|score|site|area|part|place|spot|corner|side|eco|(?:\w+\s+)?buy|pistol|comp|lineup)\b)",
     re.IGNORECASE,
 )
-# "Against this fast B rush" and "stop a push like this" say which side the setup is, whatever the verb.
+# "Against this fast B rush" and "stop a push like this" say which side the setup is, whatever the verb. The "A" of
+# "this A push" is the site, not the article.
 SETUP_IS = {
     side: re.compile(
         rf"\b(?:this|an?(?=.*\blike\s+this\b))\s+"
         rf"(?:(?!(?:on|in|at|from|onto|into|when|while|with|by|to|and|or|but|so|if|as|then|for|during|after|before|"
-        rf"using|they|we|do|does|did|the|an?)\b)[\w-]+\s+){{0,4}}?(?:{plays})\b",
+        rf"using|they|we|do|does|did|the|(?-i:an?))\b)\w[\w-]*\s+){{0,4}}?(?:{plays})\b",
         re.IGNORECASE,
     )
     for side, plays in (
@@ -77,9 +78,12 @@ SETUP_IS = {
     )
 }
 # Where another part of the sentence starts, with its own doer: "when Sentinels hold B like this", "against Sentinels
-# holding B like this".
+# holding B like this", "deal with Sentinels holding B like this".
 CLAUSE = re.compile(
-    r"[,;]|\b(?:when(?:ever)?|while|if|once|who|that|(?:against|vs|versus|facing)(?!\.?\s+(?:\w+\s+)?this\b))\b",
+    r"[,;]|\b(?:when(?:ever)?|while|if|once|who|that|(?<!this )how|the\s+way|"
+    r"(?:against|vs|versus|facing)(?!\.?\s+(?:\w+\s+)?this\b))\b|"
+    r"\b(?:team|them|us|someone|somebody|people|players|opponents?|attackers|defenders|(?-i:[A-Z])\w+)\s+"
+    r"(?=\w+ing\b.*\blike\s+this\b)",
     re.IGNORECASE,
 )
 AGAINST_IT = re.compile(r"\b(?:against|vs\.?|versus|facing)\s+(?:\w+\s+)?this\b", re.IGNORECASE)
@@ -90,14 +94,13 @@ DOER_IS = {
 }
 RETAKES = re.compile(r"\b(?:retak(?:e|es|en|ing)|retook)\b", re.IGNORECASE)
 # What the teams do, next to SIDE_VERBS. These words say a side only here, where the question points at one place.
-DOES = {
-    "attacker": re.compile(
-        r"\b(?:(?:get|gets|getting|got)\s+(?:on|onto|in|into|past|through|from)|tak(?:e|es|ing)|took|"
-        r"push(?:es|ing|ed)?|break(?:s|ing)?|enter(?:s|ing|ed)?|hit(?:s|ting)?)\b",
-        re.IGNORECASE,
-    ),
-    "defender": re.compile(r"\bstop(?:s|ping|ped)?\b", re.IGNORECASE),
-}
+ATTACKS = re.compile(
+    r"\b(?:(?:get|gets|getting|got)\s+(?:on|onto|in|into|past|through|from)|tak(?:e|es|ing)|took|"
+    r"push(?:es|ing|ed)?|break(?:s|ing)?|enter(?:s|ing|ed)?|hit(?:s|ting)?)\b",
+    re.IGNORECASE,
+)
+# Teams stop an attack, unless the question says that someone holds: "stop Sentinels holding B like this".
+STOPS = re.compile(r"\bstop(?:s|ping|ped)?\b", re.IGNORECASE)
 SITE = re.compile(r"(?<=[a-z] )(?:[ABC]|[bc])\b")
 
 
@@ -125,15 +128,19 @@ def _side_played(words: str) -> Side | None:
     """The side of the first play in these words, or the attack on a tie: "hold B after the plant" is a hold too."""
     found = [
         (match.start(), side)
-        for side in ("attacker", "defender")
-        for pattern in (SIDE_VERBS[side], DOES[side])
+        for side, pattern in (*SIDE_VERBS.items(), ("attacker", ATTACKS))
         if (match := pattern.search(words))
     ]
     return min(found)[1] if found else None
 
 
 def _side_done(clause: str) -> Side | None:
-    return next((side for side, doer in DOER_IS.items() if doer.search(clause)), None) or _side_played(clause)
+    named = sides_in(clause)
+    return (
+        next((side for side, doer in DOER_IS.items() if doer.search(clause)), None)
+        or _side_played(clause)
+        or (named[0] if len(named) == 1 else None)
+    )
 
 
 def read_setup(question: str, highlighted: Sequence[str], places: Sequence[str]) -> SetupAsked | None:
@@ -145,7 +152,8 @@ def read_setup(question: str, highlighted: Sequence[str], places: Sequence[str])
     area = named if named in highlighted or not highlighted else highlighted[0]
     # What the teams do in their own part of the sentence, or anyone does "against this", is the other side of the
     # setup. Only without that is it what someone does "like this" in another part.
-    cuts = [0, *(found.start() for found in CLAUSE.finditer(question)), len(question)]
+    starts = (found.start() for found in CLAUSE.finditer(question))
+    cuts = [0, *(start for start in starts if not teams.start() < start < teams.end()), len(question)]
     clauses = [question[start:end] for start, end in zip(cuts, cuts[1:], strict=False)]
     at = next(i for i, start in enumerate(cuts[1:]) if teams.start() < start)
     theirs = question[teams.end() : cuts[at + 1]]
@@ -153,16 +161,17 @@ def read_setup(question: str, highlighted: Sequence[str], places: Sequence[str])
     retaken = any(map(RETAKES.search, (theirs, *filter(SETUP.search, others))))
     part = "after_plant" if retaken or HEAT_PARTS["after_plant"].search(question) else "before_plant"
     own = next(filter(None, map(_side_played, (theirs, *filter(AGAINST_IT.search, others)))), None)
-    named_side = sides_in(question)
+    like_this = [clause for clause in others if SETUP.search(clause) and not AGAINST_IT.search(clause)]
+    named_side = sides_in(" ".join(clause for clause in clauses if clause not in like_this))
     if own is None and len(named_side) == 1:
         own = named_side[0]
-    this_is = next((side for side, words in SETUP_IS.items() if words.search(question)), None)
+    this_is = next((side for side, words in SETUP_IS.items() if any(map(words.search, clauses))), None)
     if RETAKES.search(_blank(theirs, SETUP_IS["defender"])):
         setup = "attacker"  # Whoever they retake from holds the site, but attacked it.
     elif this_is or own:
         setup = this_is or ("attacker" if own == "defender" else "defender")
     else:
-        setup = next((side for clause in others if SETUP.search(clause) and (side := _side_done(clause))), None)
+        setup = next(filter(None, map(_side_done, like_this)), "attacker" if STOPS.search(theirs) else None)
     return SetupAsked(area, setup, part, len(highlighted) > 1)
 
 
