@@ -18,8 +18,8 @@ function dockStyle({ x, y }: Point) {
 
 export function AskDock({ ref, children, open, toggle, state = "idle" }: {
   ref: Ref<HTMLButtonElement>; children: ReactNode; open: boolean; toggle: () => void;
-  /** What little homie is doing. */
-  state?: HomieState;
+  /** What little homie is doing. Drawing and writing are not for the dock: they hang from the place it marks. */
+  state?: Exclude<HomieState, "drawing" | "writing">;
 }) {
   const dock = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<Point>();
