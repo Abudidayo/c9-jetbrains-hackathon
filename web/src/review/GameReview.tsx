@@ -264,6 +264,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const [askOpen, setAskOpen] = useState(false);
   const askOpener = useRef<HTMLButtonElement>(null);
   const askField = useRef<HTMLInputElement>(null);
+  const [typing, setTyping] = useState(false);
   // The panel hides under the Evaluations page, and while the camera or the pencil is used so the side panel under it
   // can be picked. It shows again as it was once they are done, but only opening it moves the focus.
   const showAsk = askOpen && !covered && snapshot.step === "idle" && highlightStep.step === "idle";
@@ -632,7 +633,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           )}
           {appearanceMenu}
           <EraseArea editor={editor} area={eraseArea} />
-          <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}>
+          <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}
+            state={highlightStep.step !== "idle" || (showAsk && typing) ? "listening" : "idle"}>
             {cameraButton}
             {pencilButton}
           </AskDock>
@@ -653,7 +655,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
               seconds={seconds} duration={duration} hasSamples={Boolean(request.data?.players?.length)} loading={request.loading} />
           </aside>
         )}
-        <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField}
+        <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField} onTyping={setTyping}
           highlight={highlight} clearHighlight={() => setHighlight(null)}
           picture={(view) => <SnapshotPicture view={view} game={pictureGame} />} />
       </div>
