@@ -768,9 +768,11 @@ model:
 
 - `ticks` - one entry for each round counted, in order, with `found` for whether what the claim says happened in that
   round and `seconds` for a recorded moment of it to open the round at, from the round's start. It is the earliest one
-  recorded, not a claim that nothing came before it. `seconds` is null when no time was recorded.
+  recorded, not a claim that nothing came before it. `seconds` is null when no time was recorded, or when the claim has
+  no moment of its own, such as a team's buy.
 - `view` - the panel that shows the claim, with its filters set, in the snapshot shape described below. Null when no
-  panel shows it, so it is only in the chat.
+  panel shows it, so it is only in the chat. Two panels can show other rounds than the claim counts: Utility shows every
+  round of the side, and a claim over both sides opens on one of them.
 - `marks` - what little homie draws on the map for it, in game coordinates. `shows` is `place` for a ring around a
   named place, or `cast` for where a player stood and the way they faced when using an ability. Abilities are never
   drawn where they landed: the match data doesn't have that. At most 5 uses in the open game are drawn. The list is
