@@ -55,6 +55,8 @@ it("shows a fact with no panel without a link, and another game's rounds without
   show({ claims: [fact({ ticks: [tick(3, true, 41.5, "earlier")] })] });
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
   expect(screen.getByRole("img", { name: "Round 3: yes, in another game" })).toBeVisible();
+  // Its words alone read as this game's.
+  expect(screen.getByText("Counted over 2 rounds in another game: South on defense.")).toBeVisible();
 });
 
 it("says an ability's arrows are where the player stood, and how many of its uses are drawn", () => {
@@ -62,7 +64,7 @@ it("says an ability's arrows are where the player stood, and how many of its use
   const name: Mark = { shows: "cast", kind: "Text", points: [{ x: 0, y: 0 }], label: "One: Turret" };
   show({ claims: [fact({ marks: [use(0), use(900), name] }), fact()] });
   expect(screen.getAllByText(/not where it landed/).map(({ textContent }) => textContent))
-    .toEqual(["The map shows 2 uses, each from where the player stood, not where it landed."]);
+    .toEqual(["Drawn here: 2 uses, each from where the player stood, not where it landed."]);
 });
 
 it("tells a fact with nothing to draw in the chat, with only the rounds it happened in", () => {
@@ -78,7 +80,7 @@ it("tells a fact with nothing to draw in the chat, with only the rounds it happe
   expect(screen.getAllByText("Counted over 2 rounds: South on defense.")).toHaveLength(1);
 });
 
-it("shows options with the first fact's own rounds, and Show on map only for a plan that can be drawn", async () => {
+it("shows options with the rounds behind the facts, and Show on map only for a plan that can be drawn", async () => {
   const options = [
     { agent: "Fade", ability: "Haunt", text: "Haunt can reveal players on site.", plan },
     { agent: "Raze", ability: "Boom Bot", text: "Boom Bot can chase an enemy it finds.", plan: [] },
@@ -96,6 +98,11 @@ it("shows options with the first fact's own rounds, and Show on map only for a p
 
   show({ claims: [fact({ ticks: [tick(3, true), tick(3, true, null, "earlier")] })], options });
   expect(screen.getByText("Options, not predictions. Based on 2 rounds in 2 games: South on defense.")).toBeVisible();
+  cleanup();
+
+  // Every fact counts, and a round behind two of them only once.
+  show({ claims: [fact(), fact({ counted_over: "South", ticks: [tick(4, true), tick(5, false)] })], options });
+  expect(screen.getByText("Options, not predictions. Based on 3 rounds in this game.")).toBeVisible();
 });
 
 it("waits with the options and notes until every fact is shown", () => {

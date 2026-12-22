@@ -520,7 +520,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 
   // On a tablet or a phone the map is above Ask, and can be out of sight when something in an answer changes it.
   function showMap() {
-    mapArea.current?.scrollIntoView?.({ block: "nearest" });
+    // After the panel it changes to has its place on the page.
+    requestAnimationFrame(() => mapArea.current?.scrollIntoView?.({ block: "nearest" }));
   }
 
   // The panel behind an answer is under Ask, so Ask closes. Its button brings the conversation back.

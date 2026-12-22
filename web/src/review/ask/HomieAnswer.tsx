@@ -10,13 +10,21 @@ type OpenRound = (roundNumber: number, seconds: number | null) => void;
 const rounds = (count: number) => `${count} ${count === 1 ? "round" : "rounds"}`;
 // Nothing on the map and no panel to open, such as an ability order: it is only told in the chat.
 const chatOnly = ({ view, marks }: Fact) => !view && marks.length === 0;
-/** What a fact was counted over, and each part that had to be left out with its reason. */
-const countedLines = (fact: Fact) => [`Counted over ${rounds(fact.out_of)}: ${fact.counted_over}.`, ...fact.not_counted];
+/** Which games these rounds are from, seen from the open one. */
+function gamesOf(ticks: Tick[], gameId: string) {
+  const games = new Set(ticks.map(tick => tick.game_id));
+  return games.size > 1 ? `${games.size} games` : games.size === 0 || games.has(gameId) ? "this game" : "another game";
+}
+/** What a fact was counted over, with the games when it isn't this one alone, and each part left out with its reason. */
+function countedLines({ out_of, ticks, counted_over, not_counted }: Fact, gameId: string) {
+  const games = gamesOf(ticks, gameId);
+  return [`Counted over ${rounds(out_of)}${games === "this game" ? "" : ` in ${games}`}: ${counted_over}.`, ...not_counted];
+}
 
-/** What a fact's arrows and rings are, which the map can't say: never where an ability landed, nor every use of it. */
+/** What a fact's arrows and rings are, which its drawing can't say: never where an ability landed, nor every use of it. */
 function castLine(marks: Mark[]) {
   const uses = marks.filter(({ shows, kind }) => shows === "cast" && kind !== "Text").length;
-  return uses > 0 && `The map shows ${uses} ${uses === 1 ? "use" : "uses"}, each from where the player stood, not where it landed.`;
+  return uses > 0 && `Drawn here: ${uses === 1 ? "1 use," : `${uses} uses, each`} from where the player stood, not where it landed.`;
 }
 
 /** One tick for each round, filled when what the fact says happened in it. It opens the round in Replay. */
@@ -54,10 +62,10 @@ function FactItem({ fact, next, gameId, mapName, openRound, openView }: {
   const { view, marks, ticks } = fact;
   const chat = chatOnly(fact);
   const found = ticks.filter(tick => tick.found);
-  const counted = countedLines(fact);
+  const counted = countedLines(fact, gameId);
   const casts = castLine(marks);
   // Lines in the chat counted the same way, such as one for each player, say so once, under the last of them.
-  const saidNext = chat && next && chatOnly(next) && countedLines(next).join() === counted.join();
+  const saidNext = chat && next && chatOnly(next) && countedLines(next, gameId).join() === counted.join();
   return (
     <li className="ask-fact" data-chat={chat || undefined}>
       {marks.length > 0 && <MarksCrop marks={marks} mapName={mapName} />}
@@ -77,11 +85,13 @@ function FactItem({ fact, next, gameId, mapName, openRound, openView }: {
   );
 }
 
-/** Where the options come from: the first fact's own rounds, never a rate or a prediction. */
-function basedOn({ out_of, counted_over, ticks }: Fact, gameId: string) {
-  const games = new Set(ticks.map(tick => tick.game_id));
-  const where = games.size > 1 ? `${games.size} games` : games.size === 0 || games.has(gameId) ? "this game" : "another game";
-  return `Options, not predictions. Based on ${rounds(out_of)} in ${where}: ${counted_over}.`;
+/** Where the options come from: the rounds behind the facts, each counted once, never a rate or a prediction. */
+function basedOn(facts: Fact[], gameId: string) {
+  const ticks = facts.flatMap(fact => fact.ticks);
+  const counted = new Set(ticks.map(tick => `${tick.game_id} ${tick.round_number}`)).size;
+  const over = new Set(facts.map(fact => fact.counted_over));
+  // Facts counted over different rounds each say their own.
+  return `Options, not predictions. Based on ${rounds(counted)} in ${gamesOf(ticks, gameId)}${over.size === 1 ? `: ${[...over][0]}` : ""}.`;
 }
 
 /**
@@ -137,7 +147,7 @@ export function HomieAnswer({ answer, gameId, mapName, revealed, busy, openRound
                   </li>
                 ))}
               </ul>
-              {claims[0] && <p className="ask-counted">{basedOn(claims[0], gameId)}</p>}
+              {claims.length > 0 && <p className="ask-counted">{basedOn(claims, gameId)}</p>}
             </section>
           )}
           {instead && (
