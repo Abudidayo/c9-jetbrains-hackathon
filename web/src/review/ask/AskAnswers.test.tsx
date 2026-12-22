@@ -141,7 +141,7 @@ it("sends one question at a time, then opens the rounds and the panel behind the
   expect(panel).not.toBeVisible();
 });
 
-it("New question and leaving the game stop the question that is running", async () => {
+it("New question and leaving the game stop the question that is running, which can be tried again after leaving", async () => {
   const { reply } = waiting();
   const { service, user, panel, field, review } = await openAsk(reply);
   await user.type(field, `${question}{Enter}`);
@@ -154,6 +154,12 @@ it("New question and leaving the game stop the question that is running", async 
   expect(service.signals[1].aborted).toBe(false);
   review.unmount();
   expect(service.signals[1].aborted).toBe(true);
+
+  const { text, asked_at } = (service.saved as { content: { text: string; asked_at: string }[] }).content[0];
+  const back = await openAsk(() => Response.json(answer), [{ text, asked_at }]);
+  expect(await within(back.panel).findByRole("alert")).toHaveTextContent("You left before little homie answered.");
+  await back.user.click(within(back.panel).getByRole("button", { name: "Try again" }));
+  expect(await within(back.panel).findByText(answer.claims![0].text)).toBeVisible();
 });
 
 it("says an earlier visit's answer isn't kept, and asks the question again in its place", async () => {

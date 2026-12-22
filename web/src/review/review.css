@@ -63,6 +63,10 @@
   letter-spacing: .04em;
 }
 .review-match > .review-sample { color: var(--color-sample); font-size: 12px; }
+/* The way back to the game whose answer brought the coach here. */
+.review-back { color: var(--color-accent); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.review-back:hover { color: var(--color-ink); }
+.review-match-bar .review-back { white-space: normal; }
 
 /* Team names: the coach's team teal, the opponent red, after the team's logo, or its initials when it has none. */
 .review-team { gap: 7px; }
