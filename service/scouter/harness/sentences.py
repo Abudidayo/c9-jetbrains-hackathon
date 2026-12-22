@@ -2,6 +2,8 @@
 
 from collections.abc import Sequence
 
+from ..abilities import ability_name, catalog_ability
+from ..agents import NAMES_BY_KEY, agent_name, name_key
 from .ability_count import AbilityRow
 from .ability_order import AbilityOrderCount
 from .checker import MIN_ROUNDS
@@ -91,6 +93,57 @@ def sentence(row: CountRow, result: CountResult, round_set: RoundSet, games: str
     if games:
         line += f" {games}"
     return line + (". Only a few rounds." if row.out_of < MIN_ROUNDS else ".")
+
+
+def _ability(asked: str) -> str:
+    listed = dict(catalog_ability(asked)).values()
+    return next(iter(listed), None) or ability_name(None, asked) or "an unnamed ability"
+
+
+def counted_words(result: CountResult, who: str | None, against: str | None) -> str:
+    """What a count was asked to count, such as "Plants at B Site", for a count with no row to say it. `who` and
+    `against` are its team and players in the coach's words, as its filters can hold their ids."""
+    asked = {key: value for key, value in result.filters.items() if value is not None}
+    ability, other = (_ability(asked[key]) if key in asked else None for key in ("ability", "with_ability"))
+    gun, area = asked.get("gun"), asked.get("area")
+    by, at = "by", "in"
+    match result.tool:
+        case "economy":
+            what = "Buys"
+        case "duels":
+            what = "Fights"
+        case "position_heat":
+            what, by = "Positions", "of"
+        case "count_kills":
+            what, by = ("Kills", "by") if asked["kind"] == "kills" else ("Deaths", "of")
+        case "spike":
+            what, at = "Plants" if asked["action"] == "plant" else "Defuses", "at"
+        case "weapon_use" if asked["action"] == "had":
+            what = f"{gun or 'Guns'} held at the end of the buy phase"
+        case "weapon_use":
+            what = f"Kills with {gun or 'each gun'}"
+        case "ability_order":
+            seconds = asked["within_seconds"]
+            apart = f"{seconds} second{'' if seconds == 1 else 's'}"
+            what = f"{ability or 'Any ability'} and {other or 'another ability'} used within {apart} of each other"
+        case _:
+            what, at = f"{ability or 'Abilities'} used", "from"
+    words = [what]
+    if who:
+        words.append(f"{by} {who}")
+    if against:
+        words.append(f"against {against}")
+    if "agent" in asked:
+        words.append(f"as {NAMES_BY_KEY.get(name_key(agent_name(asked['agent'])), 'an agent not on our list')}")
+    if area:
+        words.append(f"{at} {area}")
+    if "facing" in asked:
+        words.append(f"facing {asked['facing']}")
+    if "part" in asked:
+        words.append(HEAT_PART_LABELS[asked["part"]])
+    if split := asked.get("split_by"):
+        words.append({"area": "for each place", "facing": "for each place faced", "player": "for each player"}[split])
+    return " ".join(words)
 
 
 def claim_events(row: CountRow) -> Sequence[RoundMention]:

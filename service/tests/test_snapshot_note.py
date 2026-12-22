@@ -16,6 +16,7 @@ from test_harness_runner import Clock
 
 from scouter.app import create_app
 from scouter.catalog import sample_catalog
+from scouter.feed import RoundData
 from scouter.harness import tables
 from scouter.harness.answer import UNREADABLE
 from scouter.harness.model import ModelTimeout, ModelUnavailable
@@ -24,6 +25,7 @@ from scouter.harness.note import (
     NO_PLACE,
     NO_PLANT,
     NO_ROUNDS_PICKED,
+    NO_TEAM,
     NOT_ON_RECORD,
     NOTHING_COUNTED,
     OTHER_GAMES,
@@ -273,6 +275,51 @@ def test_replay_box_finds_a_player_whose_place_was_recorded_again_on_the_way():
 def test_replay_box_never_says_a_team_it_shows_was_never_there():
     note, _ = write(replay_box(17, 84.3, 2246, -4867, 300), [GIVE_UP])
     assert (note.text, note.reason) == (None, "Little homie found nothing it can count in this snapshot.")
+
+
+def test_replay_box_counts_a_player_between_two_places_once():
+    # The feed's last place for this player is in B Site, and on the way to the next the map draws them in B Boat House.
+    # They are alone in the box.
+    region = {"x_min": -3722, "x_max": -2280, "y_min": -7580, "y_max": -7308}
+    _, model = write(CASE["view"] | {"round_number": 1, "seconds": 48, "region": region}, [GIVE_UP])
+    given = model.turns[0].messages[0]["content"]
+    assert "recorded in B Site" in given
+    assert "recorded in B Boat House" not in given
+
+
+def test_replay_box_names_a_spawn_only_when_nobody_in_it_is_elsewhere():
+    # The feed's last place for a player is their spawn, and the map draws them on the way out of it.
+    region = {"x_min": -860, "x_max": 257, "y_min": -9399, "y_max": -8362}
+    note, _ = write(CASE["view"] | {"round_number": 8, "seconds": 38, "region": region}, [GIVE_UP])
+    assert "recorded in B Site" in note.text
+    assert "Spawn" not in note.text
+
+
+@pytest.mark.parametrize("in_the_game", [True, False])
+def test_replay_box_never_guesses_the_team_of_an_ability(monkeypatch, in_the_game):
+    def without_tamsin(self, game_id, **kwargs):
+        found = timeline(self, game_id, **kwargs)
+        if self.number != 1:
+            return found
+        team = {} if in_the_game else {"team_id": None}
+        roster = [item.model_copy(update=team) if item.player_id == "tamsin" else item for item in found.roster]
+        players = [item for item in found.players if item.player_id != "tamsin"]
+        return found.model_copy(update={"players": players, "roster": roster})
+
+    timeline = RoundData.timeline
+    monkeypatch.setattr(RoundData, "timeline", without_tamsin)
+    # Only a Spycam of the coach's own Tamsin, who has no other record in this round.
+    alone, _ = write(replay_box(1, 42, -1100, -1610, 100), [GIVE_UP])
+    # Other players are in this one.
+    among, _ = write(replay_box(1, 42, -1100, -1610, 3000), [GIVE_UP])
+    left_out = "Left out 1 ability use in the box: the match data doesn't say which team used it."
+    if in_the_game:
+        # The game's own list of players gives the team.
+        assert "Cloud9 were recorded" in alone.text
+        assert left_out not in among.text
+    else:
+        assert (alone.text, alone.reason) == (None, NO_TEAM)
+        assert left_out in among.text
 
 
 def test_spawn_is_counted_only_when_the_snapshot_is_of_it():

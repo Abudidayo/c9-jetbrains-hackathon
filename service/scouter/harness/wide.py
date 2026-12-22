@@ -4,7 +4,7 @@ The model counts over one round set that holds every game looked at, and only pi
 picks as separate claims: this game, then each opponent, then other maps. So no claim blends them without saying so."""
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from functools import cache
 
@@ -21,7 +21,7 @@ from .find import game_label, side_label
 from .game_state import ReviewContext
 from .prompt import Asked
 from .reach import MAX_OTHER_GAMES, Reach, other_games
-from .results import CountResult, CountRow, GameLabel, GameRow, GameSet, PlayerAgent, RoundSet
+from .results import CountResult, CountRow, ExcludedRound, GameLabel, GameRow, GameSet, PlayerAgent, RoundSet
 from .runner import LimitReached, ToolResult, ToolRunner
 from .scope import buy_filter
 from .sentences import claim_rounds, sentence
@@ -305,7 +305,7 @@ class WideQuestion(_Question):
         elif rounds is None:
             message = f"There are no {self._games()} here. Load one to compare."
         elif not some:
-            message = f"I found no rounds of {rounds.definition} in the games I looked at."
+            message = f"I found no rounds of {self._which_rounds(rounds)} in the games I looked at."
         else:
             message = "I couldn't find an answer in these games."
         return answer.model_copy(update={"message": message, **self._about_the_games()})
@@ -422,27 +422,38 @@ class WideQuestion(_Question):
             # The open game's own claim already marks the place.
             fact.marks = []
         rounds = round_set_for(item.result, self.runner.results)
-        gaps = []
-        for label in item.scope.games if item.scope else []:
+        game_ids = [label.game_id for label in item.scope.games] if item.scope else []
+        return fact.model_copy(update={"not_counted": self._left_out(item.row.left_out, item.result, rounds, game_ids)})
 
-            def here(refs: Sequence[RoundRef], game_id=label.game_id) -> list:
+    def _left_out(
+        self,
+        refs: list[ExcludedRound],
+        result: CountResult,
+        rounds: RoundSet,
+        game_ids: Iterable[str] | None = None,
+    ) -> list[str]:
+        """What a count left out, with the game named, in these games or in every game looked at."""
+        gaps = []
+        for game_id in self.entries if game_ids is None else game_ids:
+
+            def here(refs: Sequence[RoundRef], game_id=game_id) -> list:
                 return [ref for ref in refs if ref.game_id == game_id]
 
-            of_result = {"excluded_rounds": here(item.result.excluded_rounds)}
-            if hasattr(item.result, "unplaced_rounds"):
-                of_result["unplaced_rounds"] = here(item.result.unplaced_rounds)
-            unavailable = [game for game in rounds.unavailable_games if game.label.game_id == label.game_id]
+            of_result = {"excluded_rounds": here(result.excluded_rounds)}
+            if hasattr(result, "unplaced_rounds"):
+                of_result["unplaced_rounds"] = here(result.unplaced_rounds)
+            unavailable = [game for game in rounds.unavailable_games if game.label.game_id == game_id]
             gaps += [
-                f"{self._name(label.game_id)}: {gap}"
+                f"{self._name(game_id)}: {gap}"
                 for gap in not_counted(
-                    item.row.model_copy(update={"left_out": here(item.row.left_out)}),
-                    item.result.model_copy(update=of_result),
+                    here(refs),
+                    result.model_copy(update=of_result),
                     rounds.model_copy(
                         update={"excluded_rounds": here(rounds.excluded_rounds), "unavailable_games": unavailable}
                     ),
                 )
             ]
-        return fact.model_copy(update={"not_counted": gaps})
+        return gaps
 
     def _name(self, game_id: str) -> str:
         if game_id == self.runner.open_game_id:

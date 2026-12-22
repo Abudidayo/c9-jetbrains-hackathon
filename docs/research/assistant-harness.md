@@ -504,7 +504,7 @@ during eco rounds?"
    in the open round, so defense it is; the other side is offered, not mixed in.
 2. `check_coverage` - Sentinels on Ascent: this game and 3 more in the library. Step 2 of the ladder is enough.
 3. `find_games` - Sentinels, Ascent, library only. Game set G1, 4 games.
-4. `find_rounds(G1)` - Sentinels on defense, buy level eco. Round set R2, 9 rounds in 4 games.
+4. `find_rounds(G1)` - Sentinels on defense, eco rounds. Round set R2, 9 rounds in 4 games.
 5. `position_heat(R2)` in B Site, before the plant - rounds with Sentinels recorded there, per game and per
    opponent.
 6. Draft: one claim for this game, one per opponent for the other games, each naming its games and rounds.
@@ -514,7 +514,7 @@ during eco rounds?"
 
 ```text
 Looked at: This game (14 Nov) | 100 Thieves, 12 Oct x | Paper Rex, 30 Oct x | Paper Rex, 21 Sep x  [This game only]
-Eco round: Sentinels on defense, buy level eco. In B Site: Sentinels recorded in B Site before the plant.
+Eco round: Sentinels on defense, eco rounds. In B Site: Sentinels recorded in B Site before the plant.
 In this game            2 of 2 eco rounds, only a few rounds                  R2, R8
 Other games on Ascent
   Against 100 Thieves   1 of 2 (with this game: 3 of 4 across 2 games)       12 Oct: R3, R9

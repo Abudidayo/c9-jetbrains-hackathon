@@ -66,9 +66,12 @@ DOES_NOT_HAVE = (
     "Tournament names, map picks and bans",
     "Video",
 )
+# Why a round isn't one with a plant at the site asked for.
+NO_PLANT = "no plant"
+OTHER_SITE = "different plant site"
+TEAM_NOT_IN_GAME = "team not found in this game"
 # A spike action that needs a planted spike: any step of a defuse, such as "player-completed-beginDefuseBomb" in
 # GRID's event list, or the explosion. Compared in lower case.
-TEAM_NOT_IN_GAME = "team not found in this game"
 AFTER_PLANT = re.compile(r"defusebomb|explodebomb")
 # The words the Replay reads a round's end reason from (web/src/review/roundResult.ts).
 NEUTRAL_WORDS = frozenset(
@@ -307,11 +310,11 @@ def match_plant_site(
             return None, "spike plant not recorded"
         if reason := unsure_end(data):
             return None, reason
-        return False, "no plant"
+        return False, NO_PLANT
     site, status = site_at_position(places, plant.actor_position)
     if status != "named":
         return None, site_reason(status)
-    return (True, None) if site == asked else (False, "different plant site")
+    return (True, None) if site == asked else (False, OTHER_SITE)
 
 
 @dataclass
@@ -684,9 +687,9 @@ class FindTools:
                 raise ValueError(f"Choose a plant site on {map_name}: {', '.join(sorted(sites.values()))}.")
             plant_site = sites[name_key(plant_site)]
         filters = [
-            f"buy level {buy_level}" if buy_level else None,
+            f"{buy_level} rounds" if buy_level else None,
             "pistol rounds" if pistol else "non-pistol rounds" if pistol is False else None,
-            f"plant site {plant_site}" if plant_site is not None else None,
+            f"with the spike planted at {plant_site}" if plant_site is not None else None,
             f"won by the {winner}" if winner else None,
             f"ended by {end_reason}" if end_reason else None,
         ]
@@ -740,15 +743,15 @@ class FindTools:
                     excluded.append(exclude(ref, reason))
                 else:
                     refs.append(ref)
-        definition = display_team or definition
-        if chosen_side is not None:
-            definition += f" on {side_label(chosen_side)}"
-        definition = ", ".join([definition, *(item for item in filters if item)])
+        on_side = f" on {side_label(chosen_side)}" if chosen_side is not None else ""
+        # A pistol buy level and the pistol filter say the same words.
+        which = ", ".join([on_side, *dict.fromkeys(item for item in filters if item)])
         sample = Sample(rounds=refs, game_ids=[])
         return RoundSet(
             name=name,
             game_set=game_set.name,
-            definition=definition,
+            definition=(display_team or definition) + which,
+            which=which,
             team_id=team_id,
             team_label=display_team,
             side=chosen_side,

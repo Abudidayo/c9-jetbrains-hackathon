@@ -769,6 +769,12 @@ options, notes or a question to ask instead. A `ran_out` answer can still carry 
 time or steps ran out, and its `message` says it ran out. `left_out` is true when parts of the last draft failed the
 checks and only the parts that passed are shown.
 
+A `no_answer` can have `notes` too. When a count the model ran had no round to count, a note says what was counted, over
+which rounds, and why they were left out, such as "Plants at B Site - Cloud9 on attack: no round could be counted. Left
+out round 1: the player who planted was at a similar distance from more than one site." Counts with the same reason
+share one note. A count that had rounds and found nothing in them gives no note, and neither does one on rounds that the
+records show there were none of.
+
 A question that asks for a briefing or a summary of one team, such as "Give me a briefing on Sentinels" or "Write a
 short briefing card for B Site", gets a briefing card. Plain code picks its counts, so the model isn't asked. The card is
 an `answered` answer with a `title`, such as "Briefing on Sentinels at B Site - this game only", and at most 5 `claims`
@@ -856,9 +862,11 @@ be written. One of the two is always null.
 Plain code first runs the counts that match what the snapshot shows, with its filters: a heat map's side, part, player,
 layer and picked rounds, a Utility snapshot's ability, player and kept place, a Duels pair, both ends of the kills on
 the Economy map, or what a team bought. A box on the map is counted at up to two named places: the ones that the most
-marks drawn in the box belong to. One round says nothing about how a team plays, so a snapshot of the Replay is counted
-over all the rounds with the same side: the opponent's for the map, or the coach's own team's when a box shows only its
-players, and the team's own for its block of the round roster.
+marks drawn in the box belong to. A player on the way between two recorded places counts once. An ability of no known
+team is no one's: it is left out and the note says so, or gives that as the reason when the box holds nothing else. One
+round says nothing about how a team plays, so a snapshot of the Replay is counted over all the rounds with the same
+side: the opponent's for the map, or the coach's own team's when a box shows only its players, and the team's own for
+its block of the round roster.
 Code writes a sentence for each row and the checker checks it, as in an answer. The model reads those rows and the
 snapshot's game state and picks from them. It can't run a count of its own or name another row. A row that found
 nothing is left out when another found something, and so is a spawn unless the box shows only that. When the model
