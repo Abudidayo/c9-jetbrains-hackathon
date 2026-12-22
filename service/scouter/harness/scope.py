@@ -81,12 +81,75 @@ OPEN_ROUND = re.compile(
 )
 LEADING_NOW = re.compile(r"^\W*now\b", re.IGNORECASE)
 # "Why did we lose?", "how come they won B?", "what made us lose that round?". The counts say what happened, never why
-# a round or the game was won or lost, so these get no answer before the model is asked.
-WHY_WON_OR_LOST = re.compile(
-    r"\b(?:why|how\s+come|what\s+made|reasons?)\b(?:\W+\w+){0,6}?\W+"
-    r"(?:win|wins|winning|won(?!['\u2019]t)|lose|loses|losing|lost|beat|beats|beaten|beating)\b",
-    re.IGNORECASE,
+# a round or the game was won or lost, so these get no answer before the model is asked. In doubt, a question is turned
+# away: the coach then gets a question that can be answered. Left to the model, since the counts cover them: fights
+# and duels won or lost ("how come Kite won so many fights?"), a win or loss right after a when word, which only says
+# which rounds ("why do they save after they lose the pistol?"), and a remark on a loss beside another question.
+_WORD = re.compile(r"\w+(?:['\u2019]\w+)*")
+# "Why'd" and "what's" read as "why" and "what"; "won't" stays itself.
+_CONTRACTION = re.compile(r"['\u2019](?:d|s|re|ve|ll|m)$")
+_WINS_OR_LOSSES = frozenset("win wins winning won lose loses losing lost loss losses beat beats beaten beating".split())
+_WHEN = frozenset("after when whenever before if once until while time".split())
+# A when clause set off by commas, as in "why, if we got more kills, did we lose?", is left out.
+_ASIDE = re.compile(rf",\s*(?:{'|'.join(sorted(_WHEN))})\b[^,.?!;]*,", re.IGNORECASE)
+_FIGHTS = re.compile(r"(?:gun|fire)?fights?|duels?|trades?|1v1s?|engagements?")
+# What can come between a win or loss and the fights it is of: "won so many fights", "lose most of our duels".
+_BEFORE_FIGHTS = frozenset(
+    "so many much most more of our their his her the a an all every those these few half some first opening".split()
 )
+# Before "why", these make the sentence a remark rather than a question: "I don't see why we keep losing it".
+_REMARKS = frozenset("see understand get know sure idea".split())
+
+
+def asks_why_won_or_lost(question: str) -> bool:
+    """Whether the question asks why a round or the game was won or lost. A sentence that only remarks on a loss
+    beside another question, as in "How do they hold B? I don't see why we keep losing it", leaves the question to
+    the model. A why that is asked itself doesn't, as in "Why did we lose? Was it our economy?"."""
+    asked = remarked = asks_more = False
+    for sentence in re.split(r"(?<=[.?!;])\s+", question.strip()):
+        words = [_CONTRACTION.sub("", word) for word in _WORD.findall(_ASIDE.sub(" ", sentence).casefold())]
+        at = _why_at(words)
+        if at is None:
+            asks_more |= sentence.endswith("?")
+        elif not sentence.endswith("?") and _REMARKS.intersection(words[:at]):
+            remarked = True
+        else:
+            asked = True
+    return asked or (remarked and not asks_more)
+
+
+def _why_at(words: list[str]) -> int | None:
+    """Where one sentence's words start asking why something was won or lost: "why", "how come", "what made" or
+    "reason", with a win or loss up to nine words after it."""
+    starts = [(at, at) for at, word in enumerate(words) if word in ("why", "reason", "reasons")]
+    starts += [(at, at + 1) for at in range(len(words)) if words[at : at + 2] in (["how", "come"], ["what", "made"])]
+    for first, last in sorted(starts):
+        for at in range(last + 1, min(last + 11, len(words))):
+            if (
+                words[at] in _WINS_OR_LOSSES
+                and not _names_rounds(words[last + 1 : at])
+                and not _about_fights(words[at + 1 :])
+            ):
+                return first
+    return None
+
+
+def _names_rounds(between: list[str]) -> bool:
+    """Whether the win or loss only says which rounds: it comes right after a when word, or one word after it, as in
+    "after losing", "after they lose" or "every time they lose". Further on, as in "how come when they eco we lose?",
+    the loss is what the question asks about."""
+    return any(word in _WHEN for word in between[-2:])
+
+
+def _about_fights(after: list[str]) -> bool:
+    """Whether the win or loss is of fights: a fight word follows it, with only words like "so many" or "most of our"
+    between, as in "won so many fights" but not "lose despite winning more fights"."""
+    for word in after[:4]:
+        if _FIGHTS.fullmatch(word):
+            return True
+        if word not in _BEFORE_FIGHTS:
+            return False
+    return False
 
 # "How to get past this setup?" asks for advice without a "we".
 ASKS_HOW = re.compile(r"\b(?:how\s+to|options?|ideas?|another\s+agent)\b", re.IGNORECASE)

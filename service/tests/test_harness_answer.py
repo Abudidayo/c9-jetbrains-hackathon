@@ -477,6 +477,16 @@ def test_bad_calls_do_not_spend_the_tool_budget(name, args, feedback):
     assert [entry.tool for entry in answer.calls] == READY
 
 
+@pytest.mark.parametrize("args", ['{"rows":["C1.1"],"options":[{"agent":"Fa', "[]"])
+def test_arguments_that_are_not_a_json_object_go_back_to_the_model_as_an_empty_one(args):
+    # A call cut off at the reply's length limit: the model server reads earlier calls again and fails on one it can't.
+    model = ScriptedModel([ModelReply(None, [ToolCall("cut", "write_answer", args)]), GIVE_UP, GIVE_UP], validate=False)
+    ask(model)
+    sent, answered = model.turns[1].messages[-2:]
+    assert sent["tool_calls"][0]["function"]["arguments"] == "{}"
+    assert (answered["tool_call_id"], "valid JSON object" in answered["content"]) == ("cut", True)
+
+
 def test_the_same_count_twice_is_refused_by_name():
     model = ScriptedModel([*COUNT_CALLS, *COUNT_CALLS, call("write_answer", rows=[GOOD])])
     answer = ask(model)
