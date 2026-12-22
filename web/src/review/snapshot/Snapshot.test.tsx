@@ -1,13 +1,15 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
 import { useMapImage } from "../../map/useMapImage";
 import { GameReview } from "../GameReview";
-import { LITTLE_HOMIE_LATER } from "./SnapshotNote";
+import { ApiError } from "../../api/client";
+import { LITTLE_HOMIE_LATER, SnapshotNote } from "./SnapshotNote";
 import { MAP_LABEL, PICK_HINT } from "./SnapshotPicker";
 
 // The map picture is loaded. jsdom loads no pictures, so the hook is replaced.
@@ -349,13 +351,9 @@ it("takes a box of the Replay's map by dragging, and saves it with a note to the
   const dialog = await waitFor(note);
   expect(document.body).not.toHaveClass("is-snapshot-picking");
   expect(within(dialog).getByText(/^Map - .+, round 12$/)).toBeVisible();
-  // The buttons, in the prototype's order. Little homie's is shown but off, and says why.
+  // The buttons, in the prototype's order.
   const foot = within(dialog).getAllByRole("button").filter((button) => button.closest(".snapshot-note-foot"));
   expect(foot.map((button) => button.textContent)).toEqual(["Cancel", "Let little homie write it", "Save to Evaluations"]);
-  expect(foot[1]).toHaveAttribute("aria-disabled", "true");
-  expect(foot[1]).toHaveAccessibleDescription(LITTLE_HOMIE_LATER);
-  await user.click(foot[1]);
-  expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue("");
 
   // The note goes beside the box, never over it.
   const placed = dialog.style;
@@ -1628,4 +1626,123 @@ it("says in words what a panel snapshot can no longer draw", async () => {
   expect(within(page).getByText("Round 40 is not in this game's record.")).toBeVisible();
   expect(await within(page).findByText("This player is not in the record of these games any more.")).toBeVisible();
   expect(await within(page).findByText("This player's ability is not in the record of this game any more.")).toBeVisible();
+});
+
+type Written = components["schemas"]["SnapshotNote"];
+const homieText = "Sentinels were recorded in B Site in 3 of 4 rounds.";
+
+/** The note alone, on a pretend little homie whose answer the test gives when it wants to. */
+function openNote({ canWrite = true } = {}) {
+  const asked: { signal: AbortSignal; answer: (note: Written) => Promise<void>; fail: (error: Error) => Promise<void> }[] = [];
+  const save = vi.fn();
+  const write = vi.fn((signal: AbortSignal) => new Promise<Written>((resolve, reject) => {
+    asked.push({ signal, answer: (note) => act(async () => resolve(note)), fail: (error) => act(async () => reject(error)) });
+  }));
+  function Holder() {
+    const [open, setOpen] = useState(true);
+    return open ? (
+      <SnapshotNote title="Map - B Site" picture={null} pick={() => new DOMRect(0, 0, 10, 10)} prefer="right"
+        bounds={() => new DOMRect(0, 0, 1440, 900)} canSave problem={null} saving={false} failure={null}
+        save={save} cancel={() => setOpen(false)} write={canWrite ? write : undefined} />
+    ) : null;
+  }
+  render(<Holder />);
+  return { asked, save, write, user: userEvent.setup() };
+}
+
+const homieButton = () => screen.getByRole("button", { name: /little homie/i });
+const noteBox = () => screen.getByRole("textbox", { name: "Note" });
+
+it("shows little homie's button off, and says why, where little homie can't write", async () => {
+  const { user, write } = openNote({ canWrite: false });
+  expect(homieButton()).toHaveAttribute("aria-disabled", "true");
+  expect(homieButton()).toHaveAccessibleDescription(LITTLE_HOMIE_LATER);
+  await user.click(homieButton());
+  expect(write).not.toHaveBeenCalled();
+  expect(noteBox()).toHaveValue("");
+});
+
+it("puts little homie's note in the box, where the coach can edit it, and saves it as little homie's", async () => {
+  const { asked, save, write, user } = openNote();
+  expect(homieButton()).toHaveTextContent("Let little homie write it");
+  expect(homieButton()).not.toHaveAttribute("aria-disabled");
+  await user.click(homieButton());
+  expect(homieButton()).toHaveTextContent("Little homie is writing...");
+  expect(homieButton()).toHaveAttribute("aria-disabled", "true");
+  // One note at a time.
+  await user.click(homieButton());
+  expect(write).toHaveBeenCalledTimes(1);
+
+  await asked[0].answer({ text: homieText, reason: null });
+  expect(noteBox()).toHaveValue(homieText);
+  expect(homieButton()).toHaveTextContent("Let little homie write it");
+  // Nothing is saved until the coach clicks.
+  expect(save).not.toHaveBeenCalled();
+  await user.type(noteBox(), " Watch this.");
+  await user.click(screen.getByRole("button", { name: "Save to Evaluations" }));
+  expect(save).toHaveBeenCalledExactlyOnceWith(`${homieText} Watch this.`, true);
+});
+
+it("keeps what the coach typed, before and while little homie writes, and puts its note on a new line", async () => {
+  const { asked, user } = openNote();
+  await user.type(noteBox(), "Mine.");
+  await user.click(homieButton());
+  await user.type(noteBox(), " Still mine.");
+  await asked[0].answer({ text: homieText, reason: null });
+  expect(noteBox()).toHaveValue(`Mine. Still mine.\n${homieText}`);
+});
+
+it("is the coach's own note again once the coach clears the box", async () => {
+  const { asked, save, user } = openNote();
+  await user.click(homieButton());
+  await asked[0].answer({ text: homieText, reason: null });
+  await user.clear(noteBox());
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  expect(save).toHaveBeenLastCalledWith("", false);
+  await user.type(noteBox(), "My own words.");
+  await user.click(screen.getByRole("button", { name: "Save to Evaluations" }));
+  expect(save).toHaveBeenLastCalledWith("My own words.", false);
+});
+
+it.each(["Cancel", "Close", "Escape"])("stops little homie when the note is closed with %s", async (way) => {
+  const { asked, save, user } = openNote();
+  await user.click(homieButton());
+  if (way === "Escape") await user.keyboard("{Escape}");
+  else await user.click(screen.getByRole("button", { name: way }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(asked[0].signal.aborted).toBe(true);
+  await asked[0].answer({ text: homieText, reason: null });
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("saves the coach's words while little homie writes, and its late note changes nothing", async () => {
+  const { asked, save, user } = openNote();
+  await user.type(noteBox(), "Mine.");
+  await user.click(homieButton());
+  await user.click(screen.getByRole("button", { name: "Save to Evaluations" }));
+  expect(save).toHaveBeenCalledExactlyOnceWith("Mine.", false);
+  expect(asked[0].signal.aborted).toBe(true);
+  await asked[0].answer({ text: homieText, reason: null });
+  expect(noteBox()).toHaveValue("Mine.");
+});
+
+it("says in plain words why little homie wrote nothing, and lets the coach ask again", async () => {
+  const { asked, save, user } = openNote();
+  await user.type(noteBox(), "Mine.");
+  await user.click(homieButton());
+  await asked[0].answer({ text: null, reason: "No rounds are picked, so there is nothing to count." });
+  expect(screen.getByRole("alert")).toHaveTextContent("No rounds are picked, so there is nothing to count.");
+
+  await user.click(homieButton());
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  await asked[1].fail(new ApiError("Little homie is still busy with the last thing you asked.", 409, true));
+  expect(screen.getByRole("alert")).toHaveTextContent("Little homie is still busy with the last thing you asked.");
+
+  await user.click(homieButton());
+  await asked[2].fail(new TypeError("Invented fault"));
+  expect(screen.getByRole("alert")).toHaveTextContent("Little homie couldn't write a note. Try again, or write your own.");
+  expect(homieButton()).not.toHaveAttribute("aria-disabled");
+  expect(noteBox()).toHaveValue("Mine.");
+  await user.click(screen.getByRole("button", { name: "Save to Evaluations" }));
+  expect(save).toHaveBeenCalledExactlyOnceWith("Mine.", false);
 });

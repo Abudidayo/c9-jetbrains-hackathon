@@ -157,6 +157,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/games/{game_id}/snapshot-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write Snapshot Note */
+        post: operations["writeSnapshotNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/games/{game_id}/stats/duels": {
         parameters: {
             query?: never;
@@ -2179,6 +2196,28 @@ export interface components {
         };
         /** @description Up to 200,000 characters written as compact JSON. */
         SnapshotDrawings: components["schemas"]["JsonValue"][];
+        /** SnapshotNote */
+        SnapshotNote: {
+            /**
+             * Reason
+             * @description Why there is no note, in plain words. Null when there is one.
+             */
+            reason: string | null;
+            /**
+             * Text
+             * @description The checked note, or null when none can be written. `reason` then says why.
+             */
+            text: string | null;
+        };
+        /** SnapshotNoteRequest */
+        SnapshotNoteRequest: {
+            /**
+             * Team Id
+             * @description The coach's team in this game.
+             */
+            team_id: string;
+            view: components["schemas"]["SnapshotView"];
+        };
         SnapshotView: components["schemas"]["ReplayMapView"] | components["schemas"]["UtilityMapView"] | components["schemas"]["HeatMapView"] | components["schemas"]["HeatPlayerView"] | components["schemas"]["DuelView"] | components["schemas"]["EconomyTeamView"] | components["schemas"]["StatsMapView"] | components["schemas"]["UtilityChoiceView"] | components["schemas"]["UtilityPlacesView"] | components["schemas"]["DuelsTableView"] | components["schemas"]["EconomyChartView"] | components["schemas"]["EconomyPlayerView"] | components["schemas"]["HeatPlayersView"] | components["schemas"]["HeatNotesView"] | components["schemas"]["RoundTeamView"];
         /** @enum {string} */
         Source: "invented" | "local";
@@ -3334,6 +3373,77 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    writeSnapshotNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotNote"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

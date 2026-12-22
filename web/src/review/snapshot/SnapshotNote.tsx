@@ -1,4 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { ApiError } from "../../api/client";
+import type { components } from "../../api/schema";
 import { NOTE_WIDTH, placeNote, type NotePlace, type Rect } from "./snapshotView";
 import { useFocusTrap } from "./useFocusTrap";
 
@@ -22,12 +24,22 @@ interface SnapshotNoteProps {
   saving: boolean;
   /** Why the last try to save did not work, in plain words. The note stays open with its text. */
   failure: string | null;
-  save: (note: string) => void;
+  /** `byLittleHomie` is true when the note is little homie's, also after the coach changed it. */
+  save: (note: string, byLittleHomie: boolean) => void;
   cancel: () => void;
+  /** Asks little homie for a note on this snapshot. Left out where little homie can't write, as on the hosted site. */
+  write?: (signal: AbortSignal) => Promise<components["schemas"]["SnapshotNote"]>;
 }
 
-/** Little homie writes notes once the assistant is built (C9-46). Until then the button says why it is off. */
+/** Why little homie's button is off where it can't write notes. */
 export const LITTLE_HOMIE_LATER = "Little homie can't write notes yet. Write your own, or leave it empty.";
+const NOT_WRITTEN = "Little homie couldn't write a note. Try again, or write your own.";
+
+/** Little homie's note goes after what the coach typed, on a new line. */
+function withNote(typed: string, written: string) {
+  if (!typed.trim()) return written;
+  return `${typed}${typed.endsWith("\n") ? "" : "\n"}${written}`;
+}
 
 function CloseIcon() {
   return (
@@ -40,12 +52,19 @@ function CloseIcon() {
 /**
  * The note for a snapshot: its title, its picture, a note, and Cancel, Let little homie write it, and Save to
  * Evaluations, in that order. It opens beside what was picked. Escape cancels; Ctrl or Cmd with Enter saves. The
- * keyboard stays in the note until it closes. While it is saving it can't be cancelled, and says so.
+ * keyboard stays in the note until it closes. While it is saving it can't be cancelled, and says so. While little homie
+ * writes, the coach can go on typing, save or cancel, and closing the note stops little homie.
  */
 export function SnapshotNote({
-  title, clock, picture, pick, prefer, bounds, canSave, problem, saving, failure, save, cancel,
+  title, clock, picture, pick, prefer, bounds, canSave, problem, saving, failure, save, cancel, write,
 }: SnapshotNoteProps) {
   const [note, setNote] = useState("");
+  // Little homie's text is in the box. It stops being little homie's once the coach empties the box.
+  const [byLittleHomie, setByLittleHomie] = useState(false);
+  const [writing, setWriting] = useState(false);
+  // Why little homie wrote nothing, in plain words.
+  const [notWritten, setNotWritten] = useState<string | null>(null);
+  const request = useRef<AbortController | null>(null);
   const [place, setPlace] = useState<NotePlace | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
@@ -98,6 +117,9 @@ export function SnapshotNote({
     return () => document.removeEventListener("keydown", keys, true);
   }, []);
 
+  // Closing the note, any way it closes, stops little homie.
+  useEffect(() => () => request.current?.abort(), []);
+
   // The note grows with its text, from three lines.
   useLayoutEffect(() => {
     const element = text.current;
@@ -110,10 +132,43 @@ export function SnapshotNote({
   const stop = () => !saving && cancel();
   const waitWords = saving ? "Saving - this closes once the snapshot is saved" : undefined;
 
+  function type(value: string) {
+    setNote(value);
+    if (!value.trim()) setByLittleHomie(false);
+  }
+
+  async function letLittleHomieWrite() {
+    if (!write || writing || saving) return;
+    const { signal } = request.current = new AbortController();
+    setWriting(true);
+    setNotWritten(null);
+    try {
+      const { text: written, reason } = await write(signal);
+      if (signal.aborted) return;
+      if (written) {
+        setNote((typed) => withNote(typed, written));
+        setByLittleHomie(true);
+      } else {
+        setNotWritten(reason ?? NOT_WRITTEN);
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      setNotWritten(error instanceof ApiError ? error.message : NOT_WRITTEN);
+    }
+    setWriting(false);
+  }
+
+  // What is saved is what is in the box now, so a note still being written is no longer wanted.
+  function saveNow() {
+    request.current?.abort();
+    setWriting(false);
+    save(note, byLittleHomie);
+  }
+
   function keys(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && ready) {
       event.preventDefault();
-      save(note);
+      saveNow();
     }
   }
 
@@ -139,27 +194,38 @@ export function SnapshotNote({
         {/* With little room the picture is left out: what was picked shows through beside the note. */}
         <div className="snapshot-preview">{picture}</div>
         <textarea ref={text} className="snapshot-note-text" value={note} placeholder="Add a note (optional)"
-          aria-label="Note" rows={3} onChange={(event) => setNote(event.target.value)} onKeyDown={keys} />
+          aria-label="Note" rows={3} onChange={(event) => type(event.target.value)} onKeyDown={keys} />
         {problem && (
           <p className="snapshot-note-problem" role="alert">
             <span>Your evaluation could not be opened, so the snapshot can't be saved yet. {problem.message}</span>
             <button type="button" className="snapshot-button" onClick={problem.retry}>Try again</button>
           </p>
         )}
+        {notWritten && <p className="snapshot-note-problem is-failed" role="alert">{notWritten}</p>}
         {failure && <p className="snapshot-note-problem is-failed" role="alert">{failure}</p>}
         <div className="snapshot-note-foot">
           <span className="snapshot-note-grow" />
           <button type="button" className="snapshot-button" aria-disabled={saving || undefined} title={waitWords}
             onClick={stop}>Cancel</button>
-          <span className="snapshot-later">
-            <button type="button" className="snapshot-button is-off" aria-disabled="true" aria-describedby={reasonId}>
-              Let little homie write it
+          {write ? (
+            <button type="button" className="snapshot-button" data-writing={writing || undefined}
+              aria-disabled={writing || saving || undefined} title={waitWords} onClick={letLittleHomieWrite}>
+              {writing ? "Little homie is writing..." : "Let little homie write it"}
             </button>
-            <span id={reasonId} role="tooltip" className="snapshot-tip">{LITTLE_HOMIE_LATER}</span>
+          ) : (
+            <span className="snapshot-later">
+              <button type="button" className="snapshot-button is-off" aria-disabled="true" aria-describedby={reasonId}>
+                Let little homie write it
+              </button>
+              <span id={reasonId} role="tooltip" className="snapshot-tip">{LITTLE_HOMIE_LATER}</span>
+            </span>
+          )}
+          <span className="sr-only" role="status">
+            {writing ? "Little homie is writing" : byLittleHomie ? "Little homie's note is in the box" : ""}
           </span>
           <button type="button" className="snapshot-button is-primary" aria-disabled={!ready || undefined}
             title={ready ? "Ctrl or Cmd + Enter" : saving ? undefined : problem ? undefined : "Opening your evaluation..."}
-            onClick={() => ready && save(note)}>
+            onClick={() => ready && saveNow()}>
             {saving ? "Saving..." : "Save to Evaluations"}
           </button>
         </div>
