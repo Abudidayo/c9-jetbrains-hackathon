@@ -257,6 +257,44 @@ def test_a_server_left_by_a_killed_guard_is_stopped(fake):
         assert len(server.starts()) == 2
 
 
+def test_a_finished_guard_is_collected_only_after_its_group_is_stopped(fake, monkeypatch):
+    # The guard's ID names its process group. Collected first, it could pass to another program, whose group would
+    # then be stopped instead.
+    model, server = fake()
+    waiting = []
+    stop_group = os.killpg
+
+    def killpg(group, sig):
+        waiting.append(os.waitid(os.P_PID, group, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None)
+        stop_group(group, sig)
+
+    monkeypatch.setattr(os, "killpg", killpg)
+    with model.in_use():
+        (start,) = server.starts()
+        guard = model._guard
+        os.kill(guard.pid, signal.SIGKILL)
+        deadline = monotonic() + 3
+        while os.waitid(os.P_PID, guard.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None and monotonic() < deadline:
+            sleep(0.02)
+        with pytest.raises(ModelUnavailable):
+            model.reply([], [], seconds=1)
+        # The reply stopped the server left behind, and only then collected the guard.
+        assert waiting == [True]
+        assert guard.returncode is not None
+        assert_gone(start["pid"])
+    with model.in_use():
+        assert len(server.starts()) == 2
+
+
+def test_a_reply_that_loses_its_server_starts_a_new_one_for_the_next_question(fake):
+    # Without this, a question asked again at once got the same error until the guard noticed.
+    model, server = fake({"replies": [{"drop": True}]})
+    with model.in_use(), pytest.raises(ModelUnavailable):
+        model.reply([], [], seconds=1)
+    with model.in_use():
+        assert len(server.starts()) == 2
+
+
 def test_a_reply_waits_no_longer_than_its_time_while_the_server_starts(fake):
     model, server = fake({"loading": 2})
     loaded = Event()
