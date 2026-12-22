@@ -12,6 +12,7 @@ type Asked = { text: string; asked_at: string };
 
 // Each game's answers stay with this tab. The saved questions never hold one (docs/API_CONTRACT.md, "Coach work").
 const kept = new Map<string, Replies>();
+const left = new DOMException("The coach left the review.", "AbortError");
 const keyOf = ({ text, asked_at }: Asked) => `${asked_at} ${text}`;
 
 function failure(cause: unknown, request: AskRequest): Reply {
@@ -23,17 +24,20 @@ function failure(cause: unknown, request: AskRequest): Reply {
   return { state: "failed", message: cause instanceof Error ? cause.message : "Little homie could not answer.", request };
 }
 
-/** Little homie's answers to this game's questions, one question at a time. Leaving the review stops the one running. */
+/**
+ * Little homie's answers to this game's questions, one question at a time. Leaving the review stops the one running,
+ * which can be tried again when the coach comes back.
+ */
 export function useAnswers(gameId: string) {
   const [replies, setReplies] = useState<Replies>(() => kept.get(gameId) ?? {});
   const [latest, setLatest] = useState<Answer | null>(null);
   const running = useRef<AbortController | null>(null);
 
-  function stop() {
-    running.current?.abort();
+  function stop(reason?: DOMException) {
+    running.current?.abort(reason);
     running.current = null;
   }
-  useEffect(() => stop, []);
+  useEffect(() => () => stop(left), []);
 
   async function send(question: Asked, request: AskRequest) {
     if (running.current) return;
@@ -52,6 +56,9 @@ export function useAnswers(gameId: string) {
       reply = { state: "answered", answer: await askLittleHomie(gameId, request, controller.signal) };
     } catch (cause) {
       reply = failure(cause, request);
+    }
+    if (controller.signal.reason === left) {
+      kept.set(gameId, { ...kept.get(gameId), [key]: { state: "failed", message: "You left before little homie answered.", request } });
     }
     if (controller.signal.aborted) return;
     running.current = null;

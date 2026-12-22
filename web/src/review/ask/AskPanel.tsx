@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import type { Answer } from "../../api/client";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
-import type { FormEvent, RefObject } from "react";
+import type { FormEvent, RefObject, UIEvent } from "react";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
 import type { Mark } from "../homie/HomieMarks";
 import type { SnapshotView } from "../snapshot/snapshotView";
@@ -11,6 +11,9 @@ import { HomieAnswer } from "./HomieAnswer";
 import { suggestionsFor } from "./suggestions";
 import { questionLimit, type AskAbout, type Question, type useQuestions } from "./useQuestions";
 import "./ask.css";
+
+// Where the coach was reading in each game's conversation when they left it, such as at a round of another game.
+const leftAt = new Map<string, number>();
 
 export const askPanelId = "review-ask-panel";
 /** What the panel says before anything is asked, as on the board. */
@@ -37,7 +40,11 @@ function HighlightCard({ highlight, picture }: { highlight: Highlight; picture: 
   );
 }
 
-export function AskPanel({ open, economy, close, work, field: input, highlight, clearHighlight, picture,
+/** What scrolls the conversation: its own part of the panel, or the whole panel in the narrow layout (ask.css). */
+const scrollerOf = (body: HTMLElement) =>
+  getComputedStyle(body).overflowY === "visible" ? body.parentElement ?? body : body;
+
+export function AskPanel({ open, economy, close, work, field: input, highlight, clearHighlight, picture, onTyping,
   about, gameId, mapName, openRound, openView, revealed, onAnswer, showOnMap }: {
   open: boolean;
   economy: boolean;
@@ -50,6 +57,8 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   clearHighlight: () => void;
   /** Draws what a highlight shows, from the match data. */
   picture: (view: SnapshotView) => ReactNode;
+  /** Whether a question is being typed. */
+  onTyping: (typing: boolean) => void;
   /** What a question is sent with, given what it is about. */
   about: (highlight: Highlight | null) => AskAbout;
   gameId: string;
@@ -67,6 +76,8 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
 }) {
   const { questions, loading, error, unreadable, startOver, canAsk, asking, latest, saveError } = work;
   const [draft, setDraft] = useState("");
+  const typing = draft.trim() !== "";
+  useEffect(() => onTyping(typing), [onTyping, typing]);
   const scroll = useRef<HTMLDivElement>(null);
   const answered = useRef<HTMLDivElement>(null);
   const hasConversation = questions.length > 0 || highlight !== null;
@@ -79,17 +90,33 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   // Where the conversation is read from: its end, the last answer's question, or the place the coach scrolled to.
   const readFrom = useRef<"end" | "answer" | number>("end");
   const placed = useRef(0);
+  const cameBackTo = useRef(leftAt.get(gameId));
   const goToPlace = useCallback((to = readFrom.current) => {
     readFrom.current = to;
     const body = scroll.current;
     if (!body) return;
+    const scroller = scrollerOf(body);
     // An answer can be longer than the panel, so it is read from its question down.
-    body.scrollTop = typeof to === "number" ? to
-      : to === "answer" && answered.current ? answered.current.offsetTop - body.offsetTop : body.scrollHeight;
-    placed.current = body.scrollTop;
+    scroller.scrollTop = typeof to === "number" ? to : to === "answer" && answered.current
+      ? answered.current.offsetTop - (scroller === body ? body.offsetTop : 0) : scroller.scrollHeight;
+    placed.current = scroller.scrollTop;
   }, []);
+  function onScroll({ currentTarget }: UIEvent<HTMLElement>) {
+    const { scrollTop } = currentTarget;
+    if (!open || !scroll.current || currentTarget !== scrollerOf(scroll.current)) return;
+    if (Math.abs(scrollTop - placed.current) > 1) readFrom.current = scrollTop;
+  }
 
-  useEffect(() => goToPlace("end"), [goToPlace, questions.length, saveError, waiting]);
+  useEffect(() => {
+    // The conversation is read again after a visit to another game, and goes on from where the coach left it.
+    const place = questions.length > 0 ? cameBackTo.current : undefined;
+    if (place !== undefined) cameBackTo.current = undefined;
+    goToPlace(place ?? "end");
+  }, [goToPlace, questions.length, waiting]);
+  useEffect(() => () => {
+    if (readFrom.current === "end") leftAt.delete(gameId);
+    else leftAt.set(gameId, readFrom.current === "answer" ? placed.current : readFrom.current);
+  }, [gameId]);
 
   const arrived = useEffectEvent((answer: Answer) => {
     goToPlace("answer");
@@ -100,18 +127,13 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   }, [latest]);
   // The facts come one by one, and there is only room to bring the question up once they are there. A closed panel has
   // no place of its own, so it is put back when it opens.
-  useEffect(() => goToPlace(), [goToPlace, open, revealed]);
-
-  function write(text: string) {
-    setDraft(text);
-    work.setTyping(text !== "");
-  }
+  useEffect(() => goToPlace(), [goToPlace, open, revealed, saveError]);
 
   function ask(text: string) {
     const question = text.trim();
     if (!question || !canAsk || asking) return;
     work.ask(question, highlight, about(highlight));
-    write("");
+    setDraft("");
     input.current?.focus();
   }
 
@@ -124,7 +146,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   function reset() {
     work.reset();
     clearHighlight();
-    write("");
+    setDraft("");
     input.current?.focus();
   }
 
@@ -161,8 +183,8 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   }
 
   return (
-    <aside className="ask-panel" id={askPanelId} aria-label="Ask little homie" hidden={!open}
-      data-state={work.homie({ revealed })}>
+    <aside className="ask-panel" id={askPanelId} aria-label="Ask little homie" hidden={!open} onScroll={onScroll}
+      data-state={work.homie({ revealed, asksSoon: typing })}>
       <header className="ask-header">
         {/* Little homie's face before the title, as on the board's Ask panel. */}
         <LittleHomieFace />
@@ -178,9 +200,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg>
         </button>
       </header>
-      <div className="ask-body" ref={scroll} onScroll={({ currentTarget: { scrollTop } }) => {
-        if (open && Math.abs(scrollTop - placed.current) > 1) readFrom.current = scrollTop;
-      }}>
+      <div className="ask-body" ref={scroll} onScroll={onScroll}>
         {canAsk && !hasConversation && <p className="ask-intro">{ASK_INTRO}</p>}
         {loading && <LoadingPlaceholder className="ask-message" label="Loading earlier questions..." variant="rows" />}
         {error && (
@@ -226,7 +246,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
       <form className="ask-form" onSubmit={submit}>
         <input ref={input} aria-label="Ask a question" placeholder={highlight ? `Ask about ${highlight.name}` : "Ask about this game"}
           maxLength={questionLimit}
-          value={draft} readOnly={!canAsk} onChange={event => write(event.target.value)} />
+          value={draft} readOnly={!canAsk} onChange={event => setDraft(event.target.value)} />
         <button type="submit" className="ask-send" aria-label="Ask" disabled={!canAsk || asking}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10.5 5.5L15 10l-4.5 4.5" /></svg>
         </button>

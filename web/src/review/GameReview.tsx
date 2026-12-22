@@ -70,9 +70,14 @@ type GameDetail = components["schemas"]["GameDetail"];
 type ReviewProps = { detail: GameDetail; team: ReturnType<typeof useCoachTeam> };
 /**
  * What the browser's history keeps with a review the coach reached through a round in little homie's answer: the game
- * they came from, as they left it. `ask` opens Ask, on the game they go back to.
+ * they came from, as they left it. On the game they go back to, `ask` opens Ask and `highlight` is what the next
+ * question is about.
  */
-type Visit = { ask?: boolean; back?: { name: string; to: string; visit: Visit } };
+type Visit = { ask?: boolean; highlight?: Highlight | null; back?: { name: string; to: string; visit: Visit } };
+
+/** The way back to the game whose answer brought the coach here. */
+const BackLink = ({ back: { name, to, visit } }: { back: NonNullable<Visit["back"]> }) =>
+  <Link className="review-back" to={to} state={visit}>Back to {name}</Link>;
 
 const StableTabs = memo(ReviewTabs);
 const StableDrawingTools = memo(DrawingTools);
@@ -176,7 +181,7 @@ const MatchHeader = memo(function MatchHeader({ detail, colours, back }: {
         <TeamName team={second} colours={colours} logoAfter />
       </h1>
       {game.source === "invented" && <span className="review-sample">Invented game</span>}
-      {back && <Link className="review-back" to={back.to} state={back.visit}>Back to {back.name}</Link>}
+      {back && <BackLink back={back} />}
     </div>
   );
   return headerSlot && placement === "header"
@@ -207,7 +212,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // What the coach highlighted with little homie's pencil: the one in the question box, or else the one the next
   // question is about. An area of the map stays marked on the map, as on the board.
   const [highlightStep, setHighlightStep] = useState<HighlightStep>({ step: "idle" });
-  const [highlight, setHighlight] = useState<Highlight | null>(null);
+  const [highlight, setHighlight] = useState<Highlight | null>(visit.highlight ?? null);
   const marked = highlightStep.step === "asking" ? highlightStep.picked : highlight;
   const markedRegion = marked && isMapView(marked.view) ? marked.view.region : null;
   const floor = useMapFloor(detail.game.map);
@@ -294,6 +299,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const [askOpen, setAskOpen] = useState(Boolean(visit.ask));
   const askOpener = useRef<HTMLButtonElement>(null);
   const askField = useRef<HTMLInputElement>(null);
+  const [typing, setTyping] = useState(false);
   // The panel hides under the Evaluations page, and while the camera or the pencil is used so the side panel under it
   // can be picked. It shows again as it was once they are done, but only opening it moves the focus.
   const showAsk = askOpen && !covered && snapshot.step === "idle" && highlightStep.step === "idle";
@@ -316,7 +322,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // With Pick rounds on, the round bar picks rounds for the heat instead of choosing one to replay.
   const picking = tab === "Heatmap" && heat.picking;
   // The tab that gets the focus once it is on screen: the button that took the coach there is gone.
-  const focusTab = useRef<ReviewTab | null>(null);
+  const focusTab = useRef<ReviewTab | null>(visit.back ? "Replay" : null);
   // The side panel of the Utility, Stats or Heatmap tab: only one is on screen at a time.
   const sidePanel = useRef<HTMLElement>(null);
   const economy = tab === "Stats" && stats.view === "Economy";
@@ -527,7 +533,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     if (otherGameId !== undefined) {
       // This game keeps its round, time and Ask in the history, so the browser's Back lands there as the link does.
       const to = round ? roundAddress(detail.game.id, round.number, seconds) : location.pathname;
-      const here: Visit = { ...visit, ask: true };
+      const here: Visit = { ...visit, ask: true, highlight };
       void navigate(to, { replace: true, state: here });
       void navigate(roundAddress(otherGameId, roundNumber, at), {
         state: { back: { name: matchTitle(detail), to, visit: here } } satisfies Visit,
@@ -542,7 +548,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 
   // On a tablet or a phone the map is above Ask, and can be out of sight when something in an answer changes it.
   function showMap() {
-    mapArea.current?.scrollIntoView?.({ block: "nearest" });
+    // After the panel it changes to has its place on the page.
+    requestAnimationFrame(() => mapArea.current?.scrollIntoView?.({ block: "nearest" }));
   }
 
   // The panel behind an answer is under Ask, so Ask closes. Its button brings the conversation back.
@@ -705,7 +712,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           <ClearHomieDrawing layer={homieLayer} clear={() => { clearHomie(); returnToMap(); }} />
           <EraseArea editor={editor} area={eraseArea} />
           <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}
-            state={questions.homie({ revealed, highlighting: highlightStep.step !== "idle" })}>
+            state={questions.homie({ revealed, asksSoon: highlightStep.step !== "idle" || (showAsk && typing) })}>
             {cameraButton}
             {pencilButton}
           </AskDock>
@@ -726,7 +733,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
               seconds={seconds} duration={duration} hasSamples={Boolean(request.data?.players?.length)} loading={request.loading} />
           </aside>
         )}
-        <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField}
+        <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField} onTyping={setTyping}
           highlight={highlight} clearHighlight={() => { setHighlight(null); clearHomie(); }}
           picture={(view) => <SnapshotPicture view={view} game={pictureGame} />}
           about={askAbout} gameId={detail.game.id} mapName={detail.game.map}
@@ -807,6 +814,7 @@ function ReviewWithDrawings({ detail, team }: ReviewProps) {
 
 export function GameReview() {
   const { gameId = "" } = useParams();
+  const { back } = (useLocation().state ?? {}) as Visit;
   const load = useCallback((signal: AbortSignal) => getGame(gameId, signal), [gameId]);
   const { loading, error, data } = useApi(load);
   const team = useCoachTeam(data?.game.teams ?? []);
@@ -815,6 +823,7 @@ export function GameReview() {
       <title>Game review | Team Scouter</title>
       {!error && (loading || team.loading) && <LoadingPlaceholder label="Loading game..." variant="review" />}
       {error && <p role="alert">{error.message}</p>}
+      {error && back && <BackLink back={back} />}
       {data && !team.loading && <ReviewWithDrawings key={gameId} detail={data} team={team} />}
     </>
   );
