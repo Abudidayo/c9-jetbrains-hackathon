@@ -412,7 +412,9 @@ class WideQuestion(_Question):
         # The panels show the open game, so only a claim about it alone has one to open.
         fact = super().fact(replace(item, result=item.result.model_copy(update={"sample": item.row.sample})))
         if not (item.scope and item.scope.this_game):
-            fact.view = None
+            fact.view, fact.opens_in = None, "chat"
+            # The open game's own claim already marks the place.
+            fact.marks = []
         rounds = round_set_for(item.result, self.runner.results)
         gaps = []
         for label in item.scope.games if item.scope else []:

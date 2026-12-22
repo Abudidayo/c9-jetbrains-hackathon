@@ -84,7 +84,8 @@ def test_only_the_open_games_claim_opens_a_panel_and_it_shows_that_game_alone(li
         == [ref.round_number for ref in here.ticks]
         == [ref.round_number for ref in here.rounds]
     )
-    assert [claim.view for claim in others] == [None] * 3
+    assert [(claim.view, claim.marks, claim.opens_in) for claim in others] == [(None, [], "chat")] * 3
+    assert here.marks
     assert {tick.game_id for tick in others[-1].ticks} == {PAPER_1, PAPER_2}
     # A place on another map is never drawn on the open one.
     answer, _ = ask(library, "What do Sentinels usually do on Haven?", ABILITIES)
@@ -332,6 +333,9 @@ def test_the_open_round_gives_the_side_the_question_leaves_out(library):
         ("Do we usually look for picks on attack?", "100-thieves", "attacker"),
         ("Can we see how we usually attack B?", "100-thieves", "attacker"),
         ("Where do my players usually die when they stack B?", "100-thieves", "attacker"),
+        ("We struggle on B how do they usually hold it?", "sentinels", "defender"),
+        ("How does attack usually go on B?", "sentinels", "attacker"),
+        ("How does defense usually go on B?", "sentinels", "defender"),
         ("How do teams usually get onto B against Paper Rex?", "paper-rex", "defender"),
         ("How do Paper Rex and Sentinels usually differ on defense?", "paper-rex", "defender"),
     ],
@@ -386,7 +390,6 @@ def test_a_buy_is_read_as_the_buy_of_the_team_named_with_it(library, question, t
         ("How do they usually handle an eco?", "I can only pick rounds by what Sentinels bought"),
         ("Do they usually lose to teams on ecos?", "I can only pick rounds by what Sentinels bought"),
         ("What does Fnatic usually do on ecos?", "I don't know Fnatic. Name a team in the Library"),
-        ("How does fnatic usually defend B?", "I don't know fnatic. Name a team in the Library"),
     ],
 )
 def test_a_question_these_games_cant_answer_says_why(library, question, problem):

@@ -79,9 +79,11 @@ def _near(first: float, second: float | None) -> bool:
 
 
 def _players_allowed(setup: Seen) -> tuple[int, int]:
-    """The fewest and most players a round like this has there. A play with someone there is not like an empty area."""
+    """The fewest and most players a round like this has there. A play with someone there is not like an empty area, and
+    a player whose place wasn't recorded may have been there too."""
+    most = setup.players + setup.unplaced
     return max(min(setup.players, 1), setup.players - PLAYER_DIFFERENCE), min(
-        setup.players + PLAYER_DIFFERENCE, max(setup.players, TEAM_SIZE)
+        most + PLAYER_DIFFERENCE, max(most, TEAM_SIZE)
     )
 
 
@@ -291,6 +293,8 @@ class SimilarTools:
         seen = self._seen(RoundRef(game_id=game_id, round_number=number), team.team_id, area, part, places)
         if isinstance(seen, str):
             raise ValueError(f"I can't compare round {number} with other rounds: {seen}.")
+        if not (seen.abilities or seen.players) and (gaps := self._gaps(seen)):
+            raise ValueError(f"I can't compare round {number} with other rounds: {gaps}.")
         if not (seen.abilities or seen.players):
             raise ValueError(
                 f"Nothing was recorded for the {words} in {area} {HEAT_PART_LABELS[part]} in round {number}, so there "
@@ -299,19 +303,31 @@ class SimilarTools:
         return seen, f"{'an' if words == 'attack' else 'a'} {words} in {area} like round {number}'s"
 
     @staticmethod
-    def _like(setup: Seen, number: int, side: Side, area: str, part: RoundPart) -> str:
+    def _gaps(seen: Seen) -> str:
+        """What the round's own record misses, so there may have been more there than was compared."""
+        reasons = dict.fromkeys(why for _, _, why in seen.unsure)
+        if seen.unplaced:
+            reasons["a player has no recorded place"] = None
+        return _listed(list(reasons)) if reasons else ""
+
+    @classmethod
+    def _like(cls, setup: Seen, number: int, side: Side, area: str, part: RoundPart) -> str:
         """What counted as like the open round, for the coach to read."""
         fewest, most = _players_allowed(setup)
         players = f"had {fewest} to {most} players recorded there {HEAT_PART_LABELS[part]}"
         text = f"A round counts as like round {number} when its {side_label(side)}"
+        gaps = cls._gaps(setup)
+        more = f" There may be more to compare in round {number}: {gaps}." if gaps else ""
         if not setup.abilities:
             players = players.replace("there", f"in {area}")
-            return f"{text} {players}. No ability was recorded there in round {number}, so none was compared."
+            none = "can be placed there" if setup.unsure else "was recorded there"
+            return f"{text} {players}. No ability {none} in round {number}, so none was compared.{more}"
         names = [setup.names[key] for key in setup.abilities]
         needed = ceil(len(names) * SAME_ABILITIES)
         some = names[0] if len(names) == 1 else f"at least {needed} of {_listed(names)}"
         return (
             f"{text} used {some} from {area} within {NEAR_SECONDS} seconds of when round {number} did, and {players}."
+            f"{more}"
         )
 
     def _no_plant(self, record, data, ref: RoundRef) -> str | None:

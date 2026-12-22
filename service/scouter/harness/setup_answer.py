@@ -10,8 +10,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from ..models import RoundRef, Side
+from ..places import known_maps, places_for_map
 from ..round_parts import RoundPart
-from ..teams import nonblank_text
+from ..teams import map_key, nonblank_text
 from .answer import Answer, CitedClaim, LookedAt, NotLookedAt, _Question
 from .checker import HEAT_PARTS, Verdict, _areas_pattern
 from .find import TEAM_NOT_IN_GAME, side_label
@@ -24,7 +25,7 @@ from .scope import sides_in
 from .source import GameSource
 from .tables import FILTERED_OUT
 from .tool_list import ToolList
-from .whose import SIDE_VERBS
+from .whose import SIDE_VERBS, names_map
 from .wide import ChosenGames, WideQuestion
 
 RULES = """You help a Valorant coach. Their question is about how teams play against a setup: what one side did in \
@@ -45,25 +46,35 @@ Take it from agent_abilities. Use no numbers and promise nothing.
 - Send cannot_answer when no row fits the question.
 """
 
-# "Teams" in general. "The teams" and "both teams" are the two in the open game, and in "against other teams" they are
-# who a team plays, not who the question is about.
-TEAMS = re.compile(r"\b(?:(?P<other>other\s+)?teams|everyone|everybody|people)\b", re.IGNORECASE)
-TWO_TEAMS = re.compile(r"\b(?:the|both|these|those|two|our|their)\s+$", re.IGNORECASE)
-FACED = re.compile(
-    r"\b(?:against|vs\.?|versus|facing|stop|beat|than|with|from|of)\s+(?:(?:the|any|all|most)\s+)?$", re.IGNORECASE
-)
-SETUP = re.compile(
-    r"\bthis\b(?!\s+(?:game|match|map|season|event|year|month|week|patch|agent|player|team|gun|weapon)\b)",
+# "Teams" in general, as the ones the question asks about: "how do teams", "what would everyone do". Not "how many
+# people do they have", nor "compared to other teams". "The teams" and "both teams" are the two in the open game.
+TEAMS = re.compile(
+    r"\b(?:how|what|where|do|does|did|would|will|can|could|should|have)\s+(?:(?:the\s+)?other\s+|most\s+|all\s+)?"
+    r"(?:teams|people|everyone|everybody)\b",
     re.IGNORECASE,
 )
-# "Against this push" and "stop a push like this" say which side the setup is, whatever the verb.
+# "This round" and "this site" are the open round and a place, not something that is played against.
+SETUP = re.compile(
+    r"\blike\s+this\b|\bthis\b(?!\s+(?:game|match|map|season|event|year|month|week|patch|agent|player|team|gun|weapon|"
+    r"round|half|time|moment|point|site|area|part|place|spot|corner|side)\b)",
+    re.IGNORECASE,
+)
+# "Against this fast B rush" and "stop a push like this" say which side the setup is, whatever the verb.
 SETUP_IS = {
-    side: re.compile(rf"\b(?:this|an?(?=.*\blike\s+this\b))\s+(?:\w+\s+)?(?:{plays})\b", re.IGNORECASE)
+    side: re.compile(
+        rf"\b(?:this|an?(?=.*\blike\s+this\b))\s+"
+        rf"(?:(?!(?:on|in|at|from|onto|when|while|with|by|to|and|for|during|after|before)\b)[\w-]+\s+){{0,4}}?"
+        rf"(?:{plays})\b",
+        re.IGNORECASE,
+    )
     for side, plays in (
         ("attacker", "attack|push|execute|rush|post-?plant"),
         ("defender", "defen[cs]e|hold|stack|retake"),
     )
 }
+# Where another part of the sentence starts, with its own doer: "when Sentinels hold B like this".
+CLAUSE = re.compile(r"[,;]|\b(?:when(?:ever)?|while|if|once|who|that)\b", re.IGNORECASE)
+AGAINST_IT = re.compile(r"\b(?:against|vs\.?|versus|facing)\s+(?:\w+\s+)?this\b", re.IGNORECASE)
 RETAKES = re.compile(r"\b(?:retak(?:e|es|en|ing)|retook)\b", re.IGNORECASE)
 # What the teams do, next to SIDE_VERBS. These words say a side only here, where the question points at one place.
 DOES = {
@@ -97,35 +108,37 @@ def _named_place(question: str, places: Sequence[str]) -> str | None:
     return next((site for site in sites if site in places), None)
 
 
+def _side_played(words: str) -> Side | None:
+    """The side of the first play in these words, or the attack on a tie: "hold B after the plant" is a hold too."""
+    found = [
+        (match.start(), side)
+        for side in ("attacker", "defender")
+        for pattern in (SIDE_VERBS[side], DOES[side])
+        if (match := pattern.search(words))
+    ]
+    return min(found)[1] if found else None
+
+
 def read_setup(question: str, highlighted: Sequence[str], places: Sequence[str]) -> SetupAsked | None:
     """What a question asks to compare, or None when it isn't about how teams in general play against the setup."""
-    doers = [
-        match.end()
-        for match in TEAMS.finditer(question)
-        if not FACED.search(question, 0, match.start())
-        and (
-            match["other"]
-            or not match[0].casefold().endswith("teams")
-            or not TWO_TEAMS.search(question[: match.start()])
-        )
-    ]
+    teams = TEAMS.search(question)
     named = _named_place(question, places)
-    if not doers or not SETUP.search(question) or not (highlighted or named):
+    if not teams or not SETUP.search(question) or not (highlighted or named):
         return None
     area = named if named in highlighted or not highlighted else highlighted[0]
     part = "after_plant" if RETAKES.search(question) or HEAT_PARTS["after_plant"].search(question) else "before_plant"
-    # The first verb after "teams" is what they do, as in "get onto B when they hold it like this". On a tie it is the
-    # attack, as "hold B after the plant" is a hold too.
-    does = [
-        (found.start(), side)
-        for side in ("attacker", "defender")
-        for words in (SIDE_VERBS[side], DOES[side])
-        if (found := words.search(question, doers[0]))
-    ]
-    sides = [min(does)[1]] if does else sides_in(question)
     setup = next((side for side, words in SETUP_IS.items() if words.search(question)), None)
-    if setup is None and len(sides) == 1:
-        setup = "attacker" if sides[0] == "defender" else "defender"
+    # What others do in their own part of the sentence is the setup. What the teams do, or anyone does against this, is
+    # the other side of it.
+    cuts = [0, *(found.start() for found in CLAUSE.finditer(question)), len(question)]
+    others, own = [], []
+    for start, end in zip(cuts, cuts[1:], strict=False):
+        about_teams = start <= teams.start() < end
+        if side := _side_played(question[teams.end() if about_teams else start : end]):
+            (own if about_teams or AGAINST_IT.search(question, start, end) else others).append(side)
+    own = own or sides_in(question)
+    if setup is None and (others or len(own) == 1):
+        setup = others[0] if others else "attacker" if own[0] == "defender" else "defender"
     return SetupAsked(area, setup, part, len(highlighted) > 1)
 
 
@@ -160,6 +173,9 @@ class SetupQuestion(WideQuestion):
         self.setup = setup
         self.game = game
         self.map = open_game.map
+        # An option's plan goes to the place that was compared.
+        self.map_places = places_for_map(self.map)
+        self.places = [setup.area]
         self.teams = teams
         self.we = teams.get(coach_team_id) or "our team"
         self.entries = chosen.entries
@@ -313,7 +329,9 @@ class SetupQuestion(WideQuestion):
             notes.append(self.side_note)
         if self.setup.more_places:
             notes.append(f"Only {self.setup.area} was compared. Ask about another place on its own.")
-        if self.asked.look == "other_maps" or OTHER_MAPS.search(self.asked.question):
+        named_map = names_map(self.asked.question, known_maps())
+        elsewhere = OTHER_MAPS.search(self.asked.question) or named_map not in (None, map_key(self.map))
+        if self.asked.look == "other_maps" or elsewhere:
             notes.append(f"Other maps have other places, so {self.setup.area} can only be compared on {self.map}.")
         if self.unread:
             notes.append("Some games in the library could not be read, so they are missing here.")
@@ -334,7 +352,16 @@ class SetupQuestion(WideQuestion):
             self.counted_team = None
 
     def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
-        notes = [*self._size_notes(claims), *self._about_the_look()]
+        # Each team's rounds are its own sample, so several small ones never add up to a large one.
+        by_team: dict[str, list[CitedClaim]] = defaultdict(list)
+        for item in claims:
+            by_team[item.row.names[0]].append(item)
+        notes = [
+            note if len(by_team) == 1 else f"{team} - {note[0].lower()}{note[1:]}"
+            for team, cited in by_team.items()
+            for note in self._size_notes(cited)
+        ]
+        notes += self._about_the_look()
         if any("the round" in item.row.names[1] for item in claims):
             notes.append("How a round ended is counted on its own. It doesn't show what decided the round.")
         return notes

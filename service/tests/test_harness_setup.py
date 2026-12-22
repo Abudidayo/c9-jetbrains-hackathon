@@ -301,6 +301,39 @@ def test_a_round_that_misses_what_is_needed_is_left_out_with_the_reason(library,
     assert f"Not compared, {reason}: 100 Thieves vs Sentinels, 1 Sep, round 5." in answer.notes
 
 
+@pytest.mark.parametrize(
+    "open_edit, said",
+    [
+        (
+            casts(lambda cast: cast.model_copy(update={"cast_position": None})),
+            "No ability can be placed there in round 5, so none was compared. There may be more to compare in round 5: "
+            "a use has no recorded caster position.",
+        ),
+        (
+            casts(lambda cast: cast.model_copy(update={"cast_position": None}), SETUP[:2]),
+            "There may be more to compare in round 5: a use has no recorded caster position.",
+        ),
+        (
+            stood(None, ["juno"]),
+            "had 1 to 3 players recorded there before the plant. There may be more to compare in round 5: a player has "
+            "no recorded place.",
+        ),
+    ],
+)
+def test_what_the_open_round_itself_misses_is_named(library, open_edit, said):
+    found, _ = similar(twins(library, open_edit=open_edit))
+    assert found.like.endswith(said)
+
+
+def test_an_open_round_with_nothing_but_gaps_is_not_compared(library):
+    def edit(detail, info):
+        lost = casts(lambda cast: cast.model_copy(update={"cast_position": None}))(detail, info)
+        return stood("A Site", ["juno", "solace", "wrenna", "pell", "baxley"])(*lost)
+
+    with pytest.raises(ValueError, match="I can't compare round 5 with other rounds: a use has no recorded caster"):
+        similar(twins(library, open_edit=edit))
+
+
 def test_a_missing_inventory_is_not_a_missing_ability(library):
     def no_inventory(detail, info):
         detail, info = casts(lambda cast: None)(detail, info)
@@ -366,6 +399,16 @@ def test_one_game_only_says_so(library):
     answer, _ = ask(CatalogGameSource(Catalog(kept, []), library._reader))
     assert ONE_GAME in answer.notes
     assert [claim.scope.this_game for claim in answer.claims] == [True]
+
+
+def test_each_team_with_one_game_says_so(library):
+    kept = {game_id: library.entries[game_id] for game_id in (OPEN, PAPER_1)}
+    source = CatalogGameSource(Catalog(kept, []), library._reader)
+    answer, _ = ask(source, rows=["C1.1", "C2.1"])
+    for team in ("100 Thieves", "Paper Rex"):
+        assert f"{team} - {ONE_GAME[0].lower()}{ONE_GAME[1:]}" in answer.notes
+    # Paper Rex have 10 such rounds, and theirs don't make up for the 9 of 100 Thieves.
+    assert answer.notes[0] == "100 Thieves - small sample: 9 rounds in 1 game."
 
 
 def test_this_game_only_names_the_games_it_left(library):
@@ -520,6 +563,14 @@ def test_the_checker_turns_down_a_row_that_was_not_counted_so(library):
         ("When they hold B like this, how do teams take it?", [], "B Site", "defender", "before_plant"),
         ("How do teams hold B after the plant against this?", [], "B Site", "defender", "after_plant"),
         ("How do teams plant on B against this?", [], "B Site", "defender", "before_plant"),
+        ("What do teams do when Sentinels hold B like this?", [], "B Site", "defender", "before_plant"),
+        ("What do teams do when we hold B like this?", [], "B Site", "defender", "before_plant"),
+        ("How do teams respond when we take B like this?", [], "B Site", "attacker", "before_plant"),
+        ("How do teams do when they attack B against this?", [], "B Site", "defender", "before_plant"),
+        ("How do teams play against this fast B rush?", [], "B Site", "attacker", "before_plant"),
+        ("How do teams play against this aggressive B hold?", [], "B Site", "defender", "before_plant"),
+        ("How do teams deal with this five man B push?", [], "B Site", "attacker", "before_plant"),
+        ("Show me how teams get onto B against this", [], "B Site", "defender", "before_plant"),
     ],
 )
 def test_a_question_about_teams_against_a_setup(question, highlighted, area, side, part):
@@ -541,6 +592,12 @@ def test_a_question_about_teams_against_a_setup(question, highlighted, area, sid
         "How do the teams play B this game?",
         "How do teams get onto B?",
         "How do teams play against this?",
+        "How many people do they have on B this round?",
+        "Where is everyone on B this round?",
+        "How do we get people onto B against this?",
+        "Do Sentinels usually keep people on B like this?",
+        "How do Sentinels hold B like this compared to other teams?",
+        "How do teams get onto B this round?",
     ],
 )
 def test_other_questions_are_not_about_a_setup(question):

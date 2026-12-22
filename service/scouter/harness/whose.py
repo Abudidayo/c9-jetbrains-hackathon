@@ -40,8 +40,12 @@ THEY = re.compile(
     r"(?:(?<=from\s)|(?<=for\s)|(?<=expect\s))them|them(?=\s+to\b))\b",
     NO_CASE,
 )
-# "We struggle on B, how do they hold it?" asks about them.
-ASKS = re.compile(r"[,.;:]\s*(?:(?:so|but|and)\s+)?(?:what|where|how|which|who|why|when|do|does|did)\b", NO_CASE)
+# "We struggle on B how do they hold it?" asks about them, and "how we can beat it" asks nothing new.
+ASKS = re.compile(
+    r"[,.;:]\s*(?:(?:so|but|and)\s+)?(?:what|where|how|which|who|why|when|do|does|did)\b|"
+    r"\b(?:what|where|how|which|who|why|when)\s+(?:do|does|did)\b",
+    NO_CASE,
+)
 # "How do teams get onto B against Sentinels?" is answered with what Sentinels do there.
 ANYONE = re.compile(r"\b(?:(?:other|most)\s+)?(?:teams|people)\b", NO_CASE)
 
@@ -85,11 +89,6 @@ DOER = re.compile(
 NOBODY_NAMED = set(
     "we they you i it this that these those one each every both either neither any anyone everyone someone nobody he "
     "she people players teams opponents attackers defenders rounds usually not".split()
-)
-
-# What "does" is said of in a question that names no one.
-ORDINARY_WORDS = set(
-    "spike util utility site mid main pressure damage smoke default play round pace tempo info".split()
 )
 
 
@@ -248,13 +247,8 @@ def _unknown(text: str, names: Mapping[str, str], players: Mapping[str, str]) ->
     for found in DOER.finditer(text):
         name = found["name"]
         words = name.casefold().split()
-        # "Where do fights usually happen?" names nobody, but "how does fnatic usually defend?" does.
-        ordinary = found[0].casefold().split()[0] != "does" or words[0] in ORDINARY_WORDS
-        if (
-            name.islower()
-            and ordinary
-            or words[0] in NOBODY_NAMED | {"the", "a", "an", "our", "their", "my", "your", "his", "her"}
-        ):
+        # Only a name in capitals is sure to be one: "where do fights usually happen?" names nobody.
+        if name.islower() or words[0] in NOBODY_NAMED | {"the", "a", "an", "our", "their", "my", "your", "his", "her"}:
             continue
         # One letter is a site, as in "how does B usually get held".
         if len(words[0]) == 1 or ability_texts(name) or name.casefold() in {player.casefold() for player in players}:
