@@ -23,8 +23,9 @@ LIFETIME = 30 * 24 * 60 * 60
 SIGN_IN_REQUIRED = "Sign in to use Team Scouter."
 RESET_NOTICE = "If there is an account for this email, we sent a link to reset the password."
 PUBLIC_POSTS = {"/auth/sign-in", "/auth/create-account", "/auth/forgot-password"}
-# All that needs a session on the hosted sample site.
-HOSTED_PROTECTED = re.compile(r"/auth/session|/auth/sign-out|/games/[^/]+/ask")
+# All that needs a session on the hosted sample site. Like the routes' own patterns, `$` also matches before a final
+# newline, so no form of these paths gets past the gate.
+HOSTED_PROTECTED = re.compile(r"(?:/auth/session|/auth/sign-out|/games/[^/]+/ask)$")
 
 
 class EmailInput(BaseModel):
@@ -117,7 +118,7 @@ def install_auth(app: FastAPI, provider: Auth0, store: CoachStore | None, *, sec
     @app.middleware("http")
     async def require_session(request: Request, call_next):
         path = request.scope["path"]
-        if request.method == "POST" and path in PUBLIC_POSTS or hosted and not HOSTED_PROTECTED.fullmatch(path):
+        if request.method == "POST" and path in PUBLIC_POSTS or hosted and not HOSTED_PROTECTED.match(path):
             return await call_next(request)
         # The public session check needs the same local lookup and 401 as a protected route.
         try:

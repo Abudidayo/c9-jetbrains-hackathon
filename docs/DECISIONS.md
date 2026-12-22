@@ -817,7 +817,8 @@ version adds their own API key (`research/assistant-harness.md`, section 9).
 - **Invented sample only.** The hosted service can read nothing else, so no GRID data, and nothing made from it, reaches
   OpenAI (DATA_LICENSING rule 4). The coach's own service always uses the local model (D-058), whatever OpenAI settings
   the machine has.
-- **The model:** `gpt-6-luna` with low reasoning, up to 600 tokens per reply, and it must call a tool on every turn.
+- **The model:** `gpt-6-luna` with low reasoning, up to 2,000 tokens per reply with its reasoning, and it must call a
+  tool on every turn.
   The service uses OpenAI's Responses API: on the Chat Completions API this model takes tools only with reasoning off
   ([OpenAI's model page](https://developers.openai.com/api/docs/models/gpt-6-luna)). It asks OpenAI not to store the
   replies for later use (`store: false`). OpenAI's own abuse-monitoring rules still apply.

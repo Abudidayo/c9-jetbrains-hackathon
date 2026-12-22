@@ -1,5 +1,6 @@
 """Whose turn it is to ask little homie."""
 
+import logging
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -12,6 +13,7 @@ from fastapi import HTTPException
 STILL_ANSWERING = "Little homie is still answering the last question."
 NOT_A_JUDGE = "This login can't ask little homie. Sign in with the login you were given for judging."
 DAILY_LIMIT = 50
+logger = logging.getLogger("uvicorn.error")
 
 
 class AskTurns:
@@ -59,7 +61,7 @@ class JudgeTurns(AskTurns):
         )
         if not emails or not os.environ.get("OPENAI_API_KEY", "").strip():
             return None
-        return cls(emails, int(os.environ.get("SCOUTER_ASK_DAILY_LIMIT") or DAILY_LIMIT))
+        return cls(emails, _daily_limit(os.environ.get("SCOUTER_ASK_DAILY_LIMIT", "")))
 
     def _login(self, email: str) -> str:
         login = email.strip().casefold()
@@ -82,6 +84,19 @@ class JudgeTurns(AskTurns):
                     f"You can ask again from midnight UTC, the start of {again.day} {again:%B}.",
                 )
             self._asked[login] = today, asked + 1
+
+
+def _daily_limit(setting: str) -> int:
+    """The setting, or 50 when it isn't a whole number of 0 or more: a typo must not stop the whole hosted site."""
+    if not setting.strip():
+        return DAILY_LIMIT
+    try:
+        if (limit := int(setting)) >= 0:
+            return limit
+    except ValueError:
+        pass
+    logger.error("SCOUTER_ASK_DAILY_LIMIT isn't a whole number of 0 or more, so each login gets %d a day.", DAILY_LIMIT)
+    return DAILY_LIMIT
 
 
 def _now() -> datetime:

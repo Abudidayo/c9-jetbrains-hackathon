@@ -18,7 +18,8 @@ from .model import ModelOutOfRoom, ModelReply, ModelTimeout, ModelUnavailable, T
 
 _HOST = "api.openai.com"
 _PATH = "/v1/responses"
-_REPLY_TOKENS = 600
+# It includes the model's reasoning, so it is set higher than the local model's 600 (D-059).
+_REPLY_TOKENS = 2000
 
 NOT_SET_UP = "Little homie is not set up properly on this site. Please tell the Team Scouter team."
 BUSY = "Little homie is busy right now. Wait a minute and ask again."

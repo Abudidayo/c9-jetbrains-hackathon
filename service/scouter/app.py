@@ -154,7 +154,13 @@ def create_app(
     render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME") if hosted else None
     store = None
     if hosted and ask_turns is not None:
-        install_auth(app, auth0 or Auth0.from_environment(), None, secure=bool(render_host))
+        provider = auth0 or Auth0.from_environment()
+        if provider.configured:
+            install_auth(app, provider, None, secure=bool(render_host))
+        else:
+            # A judge would be told to edit a .env file. Without sign-in the site doesn't take questions.
+            logger.error("Little homie's ask route is off: the Auth0 settings are missing.")
+            ask_turns = None
     elif not hosted:
         store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
         install_auth(app, auth0 or Auth0.from_environment(), store)

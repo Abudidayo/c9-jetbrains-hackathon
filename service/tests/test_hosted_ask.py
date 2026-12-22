@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from test_ask_route import BODY, CASE, GAME, GIVE_UP, ROUTE, RouteModel
 
 from scouter.app import create_app
-from scouter.ask_turns import NOT_A_JUDGE, STILL_ANSWERING
+from scouter.ask_turns import NOT_A_JUDGE, STILL_ANSWERING, JudgeTurns
 from scouter.auth import SIGN_IN_REQUIRED
 from scouter.harness.openai_model import NOT_SET_UP, OpenAIModel
 from scouter.store import CoachStore
@@ -106,6 +106,38 @@ def test_no_ask_route_until_both_settings_are_there(judging, monkeypatch, missin
     assert client.post(ROUTE, json=BODY).status_code == 404
     assert client.post("/auth/sign-in", json={"email": JUDGE, "password": PASSWORD}).status_code == 404
     assert client.get("/games").status_code == 200
+
+
+class UnsetAuth0:
+    configured = False
+
+
+def test_no_ask_route_without_the_sign_in_settings(judging, caplog):
+    # A judge would otherwise be told to edit a .env file.
+    client = browser(create_app(hosted=True, auth0=UnsetAuth0(), model=RouteModel()))
+    assert client.post(ROUTE, json=BODY).status_code == 404
+    assert client.post("/auth/sign-in", json={"email": JUDGE, "password": PASSWORD}).status_code == 404
+    assert client.get("/games").status_code == 200
+    assert "the Auth0 settings are missing" in caplog.text
+
+
+def test_a_path_with_a_final_newline_still_needs_a_session(judging):
+    model = RouteModel()
+    client = browser(site(model))
+    for method, path in (("POST", f"{ROUTE}%0A"), ("GET", "/auth/session%0A"), ("POST", "/auth/sign-out%0A")):
+        response = client.request(method, path, json=BODY if path.startswith(ROUTE) else None)
+        assert (response.status_code, response.json()) == (401, {"detail": SIGN_IN_REQUIRED}), path
+    assert model.entries == 0
+
+
+@pytest.mark.parametrize("setting", ["ten", "-3", "2.5"])
+def test_a_daily_limit_that_isnt_a_whole_number_keeps_the_site_up(judging, monkeypatch, caplog, setting):
+    monkeypatch.setenv("SCOUTER_ASK_DAILY_LIMIT", setting)
+    client = browser(site(RouteModel([GIVE_UP] * 2)), JUDGE)
+    assert client.get("/games").status_code == 200
+    assert client.post(ROUTE, json=BODY).status_code == 200
+    assert JudgeTurns.from_environment().daily_limit == 50
+    assert "SCOUTER_ASK_DAILY_LIMIT" in caplog.text
 
 
 def test_one_question_at_a_time_for_each_login(judging):

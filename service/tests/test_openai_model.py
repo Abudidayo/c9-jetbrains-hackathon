@@ -81,7 +81,7 @@ def test_request_and_reply(openai):
         "tools": [{"type": "function", **TOOLS[0]["function"], "strict": False}],
         "tool_choice": "required",
         "reasoning": {"effort": "low"},
-        "max_output_tokens": 600,
+        "max_output_tokens": 2000,
         "store": False,
     }
     # The model's own items go back as they came, each call with its result.
