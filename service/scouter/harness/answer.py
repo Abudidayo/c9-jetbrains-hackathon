@@ -242,16 +242,23 @@ class _Question:
         if wider is None or asked.look != "this_game" and asks_about_the_open_round(asked.question):
             return
         open_id = self.runner.open_game_id
-        found = other_games(source.entries, open_id, wider.team_id, wider.map, wider.opponent_id).same_map
-        if found and wider.map:
-            self.not_looked_at = [
-                NotLookedAt(
-                    kind="same_map",
-                    text=f"{wider.team} in other games on {wider.map}",
-                    game_ids=[entry.game.id for entry in found],
-                    look="same_map",
-                )
-            ]
+        found = other_games(source.entries, open_id, wider.team_id, wider.map, wider.opponent_id, asked.leave_out)
+        named = (
+            (
+                "same_map",
+                found.same_map if wider.map else [],
+                f"{wider.team} in other games on {wider.map}",
+                "same_map",
+            ),
+            # A wider look reads these by itself when it finds nothing on this map.
+            ("other_maps", [] if found.same_map else found.other_maps, f"{wider.team} on other maps", "other_maps"),
+            ("removed", found.removed, "Games you removed", None),
+        )
+        self.not_looked_at = [
+            NotLookedAt(kind=kind, text=text, game_ids=[entry.game.id for entry in entries], look=look)
+            for kind, entries, text, look in named
+            if entries
+        ]
 
     def suggestion(self, first: str | None = None) -> str | None:
         """A question this game can answer, proven by running its count. None when there is none, or no time to look.

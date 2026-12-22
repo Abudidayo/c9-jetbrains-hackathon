@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { isHosted, type Answer } from "../../api/client";
+import { isHosted, type Answer, type AskRequest } from "../../api/client";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { FormEvent, RefObject, UIEvent } from "react";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
@@ -149,29 +149,42 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
     input.current?.focus();
   }
 
+  function askAgain(question: Question, about: AskAbout) {
+    work.askAgain(question, about);
+    // The button that was used goes away while little homie works on it.
+    input.current?.focus();
+  }
+
+  function answerTo(question: Question, { answer, request }: { answer: Answer; request: AskRequest }) {
+    return (
+      <HomieAnswer answer={answer} gameId={gameId} mapName={mapName} busy={asking || !canAsk} ask={ask}
+        revealed={answer === latest ? revealed : undefined} openRound={openRound} openView={openView}
+        choice={{ look: request.look, leave_out: request.leave_out }} showOnMap={showOnMap}
+        askAgain={choice => askAgain(question, { ...request, ...choice })} />
+    );
+  }
+
   function replyTo(question: Question, highlight: Highlight | null) {
     if (isHosted()) return <p className="ask-answer">Little homie can't answer questions yet.</p>;
     const reply = work.replyTo(question);
     switch (reply?.state) {
       case "asking": return <p className="ask-answer">Little homie is working on it...</p>;
       case "failed": return (
-        <div className="ask-message">
-          <p role="alert">{reply.message}</p>
-          <button type="button" className="ask-button" disabled={asking}
-            onClick={() => work.askAgain(question, reply.request)}>Try again</button>
-        </div>
+        <>
+          <div className="ask-message">
+            <p role="alert">{reply.message}</p>
+            <button type="button" className="ask-button" disabled={asking}
+              onClick={() => askAgain(question, reply.request)}>Try again</button>
+          </div>
+          {reply.before && answerTo(question, reply.before)}
+        </>
       );
-      case "answered": return (
-        <HomieAnswer answer={reply.answer} gameId={gameId} mapName={mapName} busy={asking || !canAsk} ask={ask}
-          revealed={reply.answer === latest ? revealed : undefined} openRound={openRound} openView={openView}
-          choice={{ look: reply.request.look, leave_out: reply.request.leave_out }}
-          askAgain={choice => work.askAgain(question, { ...reply.request, ...choice })} showOnMap={showOnMap} />
-      );
+      case "answered": return answerTo(question, reply);
       default: return (
         <div className="ask-message">
           <p>The answer to this question isn't kept.</p>
           <button type="button" className="ask-button" disabled={asking}
-            onClick={() => work.askAgain(question, about(highlight))}>Ask again</button>
+            onClick={() => askAgain(question, about(highlight))}>Ask again</button>
         </div>
       );
     }

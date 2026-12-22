@@ -10,6 +10,8 @@ const rounds = (count: number) => `${count} ${count === 1 ? "round" : "rounds"}`
 
 interface Props {
   answer: Schemas["Answer"];
+  /** The open game's map. */
+  mapName: string | null;
   /** How the answer on screen was asked for. */
   choice: LookChoice;
   /** Asks the same question again, looking this far. Left out while an answer is on its way. */
@@ -17,20 +19,20 @@ interface Props {
 }
 
 /** The strip above an answer that read more than the open game: each game read, which can be taken out. */
-export function LookedAt({ answer, choice, askAgain }: Props) {
+export function LookedAt({ answer, mapName, choice, askAgain }: Props) {
   const games = answer.looked_at ?? [];
   if (!games.some(({ this_game }) => !this_game)) return null;
   return (
     <div className="looked-at">
-      <span id="looked-at">Looked at</span>
-      <ul aria-labelledby="looked-at">
+      <span aria-hidden="true">Looked at</span>
+      <ul aria-label="Looked at">
         {games.map(({ game, opponent, this_game, weaker, round_count, problem }, index) => {
           const id = game.game_id;
-          const name = gameName(game, opponent, this_game);
+          const name = gameName(game, mapName, opponent, this_game);
           return (
             <li key={id ?? index} data-weaker={weaker || undefined}>
               <span>
-                {name}{weaker && `, ${game.map ?? "map not recorded"} (weaker evidence)`}
+                {name}{weaker && " (weaker evidence)"}
                 <small>{typeof round_count === "number" ? rounds(round_count) : problem ?? "could not be read"}</small>
               </span>
               {!this_game && id && (
@@ -53,7 +55,7 @@ export function LookedAt({ answer, choice, askAgain }: Props) {
 }
 
 /** What an answer did not read, each with a button to read it when it can be. */
-export function NotLookedAt({ answer, choice, askAgain }: Props) {
+export function NotLookedAt({ answer, choice, askAgain }: Omit<Props, "mapName">) {
   const left = answer.not_looked_at ?? [];
   if (!left.length) return null;
   return (

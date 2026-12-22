@@ -470,7 +470,40 @@ def test_a_game_that_cant_be_read_has_no_round_count_and_is_named(library):
     answer, _ = ask(CatalogGameSource(Catalog(dict(library.entries), []), reader), EXAMPLE_2, IN_B_SITE)
     (unread,) = (item for item in answer.looked_at if item.problem)
     assert (unread.game.game_id, unread.round_count) == (PAPER_1, None)
-    assert "vs Paper Rex, 30 Oct could not be read, so it isn't counted." in answer.notes
+    assert "vs Paper Rex, 30 Oct isn't counted: The game's round records could not be read." in answer.notes
+
+
+def test_a_game_with_no_recorded_buys_is_not_one_with_no_such_rounds(library):
+    def reader(entry):
+        detail, rounds = library.read_game(entry.game.id)
+        if entry.game.id != PAPER_1:
+            return detail, rounds
+        unknown = {"credits": None, "loadout_value": None}
+        records = [
+            record.model_copy(update={"teams": [team.model_copy(update=unknown) for team in record.teams]})
+            for record in detail.rounds
+        ]
+        return detail.model_copy(update={"rounds": records}), rounds
+
+    answer, _ = ask(CatalogGameSource(Catalog(dict(library.entries), []), reader), EXAMPLE_2, IN_B_SITE)
+    (unknown,) = (item for item in answer.looked_at if item.game.game_id == PAPER_1)
+    assert (unknown.round_count, unknown.problem) == (None, "buy level not recorded")
+    assert "vs Paper Rex, 30 Oct isn't counted: buy level not recorded." in answer.notes
+
+
+def test_this_game_only_can_always_be_widened_again(library):
+    def this_game(source, **options):
+        return left(ask(source, EXAMPLE_2, ABILITIES, look="this_game", **options)[0])
+
+    # With no other game on this map, a wider look reads other maps.
+    assert this_game(without(library, {THIEVES, PAPER_1, PAPER_2})) == [("other_maps", [HAVEN], "other_maps")]
+    # Games the coach took out aren't offered as if they could be included. They can be put back.
+    every = [PAPER_1, THIEVES, PAPER_2]
+    assert this_game(library, leave_out=every) == [("other_maps", [HAVEN], "other_maps"), ("removed", every, None)]
+    assert this_game(library, leave_out=[PAPER_1]) == [
+        ("same_map", [THIEVES, PAPER_2], "same_map"),
+        ("removed", [PAPER_1], None),
+    ]
 
 
 def test_questions_about_their_other_games_look_there_and_one_game_says_it_is_one(library):

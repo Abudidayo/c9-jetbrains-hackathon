@@ -26,7 +26,7 @@ from .runner import LimitReached, ToolResult, ToolRunner
 from .scope import buy_filter
 from .sentences import claim_rounds, sentence
 from .source import GameReplay, GameSource
-from .tables import not_counted, round_ranges, round_set_for
+from .tables import not_counted, round_ranges, round_set_for, rounds_in
 from .tool_list import ToolList
 from .weapon_count import WeaponRow
 
@@ -242,20 +242,21 @@ class WideQuestion(_Question):
         whole = bool(self.good_claims) and all(item.result.round_set in every_buys for item in self.good_claims)
         for asked_for, every_buy, weaker in self.sets:
             rounds = every_buy if whole else asked_for
-            problems = {item.label.game_id: item.reason for item in rounds.unavailable_games}
-            searched = {ref.game_id for ref in [*rounds.rounds, *rounds.excluded_rounds]} | problems.keys()
-            looked += [
-                LookedAt(
-                    game=self._label(game_id),
-                    opponent=self._opponent(game_id),
-                    this_game=game_id == self.runner.open_game_id,
-                    weaker=weaker,
-                    round_count=None if game_id in problems else sum(ref.game_id == game_id for ref in rounds.rounds),
-                    problem=problems.get(game_id),
-                )
-                for game_id in self.entries
-                if game_id in searched
-            ]
+            searched = {ref.game_id for ref in [*rounds.rounds, *rounds.excluded_rounds]}
+            searched |= {item.label.game_id for item in rounds.unavailable_games}
+            for game_id in self.entries:
+                if game_id in searched:
+                    count, problem = rounds_in(game_id, [rounds])
+                    looked.append(
+                        LookedAt(
+                            game=self._label(game_id),
+                            opponent=self._opponent(game_id),
+                            this_game=game_id == self.runner.open_game_id,
+                            weaker=weaker,
+                            round_count=count,
+                            problem=problem,
+                        )
+                    )
         return looked
 
     def _words(self, looked: LookedAt) -> str:
@@ -475,7 +476,7 @@ class WideQuestion(_Question):
         if self.nothing_on and by_buy:
             notes.append(f"I found none of these rounds on {self.nothing_on}, so they are from other maps.")
         notes += [
-            f"{self._name(item.game.game_id)} could not be read, so it isn't counted."
+            f"{self._name(item.game.game_id)} isn't counted: {item.problem.rstrip('.')}."
             for item in self.looked_at()
             if item.problem
         ]

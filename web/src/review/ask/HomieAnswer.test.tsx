@@ -201,8 +201,8 @@ it("names each game of a wider fact beside its own rounds, and asks again withou
   const october = screen.getByRole("list", { name: "Rounds counted, vs Paper Rex, 30 Oct" });
   await user.click(within(october).getByRole("link", { name: "Round 7: yes, vs Paper Rex, 30 Oct" }));
   expect(openRound).toHaveBeenCalledExactlyOnceWith(7, 23.5, "paper.1");
-  const september = screen.getByRole("list", { name: "Rounds counted, vs Paper Rex, 21 Sept" });
-  expect(within(september).getByRole("link", { name: "Round 7: no, vs Paper Rex, 21 Sept" })).toBeVisible();
+  const september = screen.getByRole("list", { name: "Rounds counted, vs Paper Rex, 21 Sep" });
+  expect(within(september).getByRole("link", { name: "Round 7: no, vs Paper Rex, 21 Sep" })).toBeVisible();
 
   await user.click(screen.getByRole("button", { name: "Leave out vs Paper Rex, 30 Oct" }));
   expect(askAgain).toHaveBeenLastCalledWith({ look: "same_map", leave_out: ["paper.1"] });

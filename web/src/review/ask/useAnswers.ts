@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { askLittleHomie, isHosted, type Answer, type AskRequest } from "../../api/client";
 
+type Answered = { state: "answered"; answer: Answer; request: AskRequest };
 export type Reply =
   | { state: "asking" }
-  | { state: "answered"; answer: Answer; request: AskRequest }
-  | { state: "failed"; message: string; request: AskRequest };
+  | Answered
+  /** `before` is the answer the coach already had, when asking the same question again failed. */
+  | { state: "failed"; message: string; request: AskRequest; before?: Answered };
 type Replies = Readonly<Record<string, Reply>>;
 type Asked = { text: string; asked_at: string };
 
@@ -33,16 +35,18 @@ export function useAnswers(gameId: string) {
     const controller = new AbortController();
     running.current = controller;
     const key = keyOf(question);
+    const last = replies[key];
+    const before = last?.state === "answered" ? last : last?.state === "failed" ? last.before : undefined;
     setLatest(null);
     setReplies(now => ({ ...now, [key]: { state: "asking" } }));
     let reply: Exclude<Reply, { state: "asking" }>;
     try {
       reply = { state: "answered", answer: await askLittleHomie(gameId, request, controller.signal), request };
     } catch (cause) {
-      reply = { state: "failed", message: cause instanceof Error ? cause.message : "Little homie could not answer.", request };
+      reply = { state: "failed", message: cause instanceof Error ? cause.message : "Little homie could not answer.", request, before };
     }
     if (controller.signal.reason === left) {
-      kept.set(gameId, { ...kept.get(gameId), [key]: { state: "failed", message: "You left before little homie answered.", request } });
+      kept.set(gameId, { ...kept.get(gameId), [key]: { state: "failed", message: "You left before little homie answered.", request, before } });
     }
     if (controller.signal.aborted) return;
     running.current = null;

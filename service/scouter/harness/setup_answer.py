@@ -23,7 +23,7 @@ from .results import GameRow, RoundSet
 from .runner import ToolRunner
 from .scope import sides_in
 from .source import GameSource
-from .tables import FILTERED_OUT
+from .tables import FILTERED_OUT, rounds_in
 from .tool_list import ToolList
 from .whose import SIDE_VERBS, _blank, names_map
 from .wide import ChosenGames, WideQuestion
@@ -306,21 +306,17 @@ class SetupQuestion(WideQuestion):
     def looked_at(self) -> list[LookedAt]:
         if not self.alike:
             return []
-        alike, problems = defaultdict(set), {}
-        for rounds in self.alike:
-            for ref in rounds.rounds:
-                alike[ref.game_id].add(ref.round_number)
-            problems |= {item.label.game_id: item.reason for item in rounds.unavailable_games}
+        counted = {game_id: rounds_in(game_id, self.alike) for game_id in self.entries}
         return [
             LookedAt(
                 game=self._label(game_id),
                 opponent=None,
                 this_game=game_id == self.open_id,
                 weaker=False,
-                round_count=None if game_id in problems else len(alike[game_id]),
-                problem=problems.get(game_id),
+                round_count=count,
+                problem=problem,
             )
-            for game_id in self.entries
+            for game_id, (count, problem) in counted.items()
         ]
 
     def _name_what_was_left(self):
@@ -349,7 +345,7 @@ class SetupQuestion(WideQuestion):
             *(
                 f"Not compared, {item.problem.rstrip('.')}: {self._name(item.game.game_id)}."
                 for item in self.looked_at()
-                if item.problem
+                if item.problem and item.problem not in missing
             ),
             *(f"Not compared, {reason}: {self.ranges(refs)}." for reason, refs in missing.items()),
         ]

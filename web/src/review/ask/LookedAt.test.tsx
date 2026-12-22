@@ -27,7 +27,7 @@ afterEach(cleanup);
 
 it("lists the games an answer read, and asks again without one that is taken out", async () => {
   const askAgain = vi.fn();
-  render(<LookedAt answer={answer({ looked_at: [open, paper, haven] })} choice={{ look: "other_maps", leave_out: ["old"] }}
+  render(<LookedAt mapName="Ascent" answer={answer({ looked_at: [open, paper, haven] })} choice={{ look: "other_maps", leave_out: ["old"] }}
     askAgain={askAgain} />);
 
   const items = within(screen.getByRole("list", { name: "Looked at" })).getAllByRole("listitem");
@@ -39,17 +39,19 @@ it("lists the games an answer read, and asks again without one that is taken out
   expect(within(items[0]).queryByRole("button")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Leave out vs Paper Rex, 30 Oct" }));
   expect(askAgain).toHaveBeenLastCalledWith({ look: "other_maps", leave_out: ["old", "paper.1"] });
+  // The maps of one series share the opponent and the date.
+  expect(screen.getByRole("button", { name: "Leave out Sentinels vs unnamed team, date not recorded, Haven" })).toBeEnabled();
   await userEvent.click(screen.getByRole("button", { name: "This game only" }));
   expect(askAgain).toHaveBeenLastCalledWith({ look: "this_game", leave_out: ["old"] });
 });
 
 it("has no strip when only the open game was read, and can't be changed while an answer is on its way", () => {
-  const { container, rerender } = render(<LookedAt answer={answer({ looked_at: [open] })} choice={plain} askAgain={vi.fn()} />);
+  const { container, rerender } = render(<LookedAt mapName="Ascent" answer={answer({ looked_at: [open] })} choice={plain} askAgain={vi.fn()} />);
   expect(container).toBeEmptyDOMElement();
-  rerender(<LookedAt answer={answer({ looked_at: [open, paper] })} choice={plain} />);
+  rerender(<LookedAt mapName="Ascent" answer={answer({ looked_at: [open, paper] })} choice={plain} />);
   for (const button of screen.getAllByRole("button")) expect(button).toBeDisabled();
   // A team that isn't in the open game: there is nothing to narrow back to.
-  rerender(<LookedAt answer={answer({ looked_at: [paper] })} choice={plain} askAgain={vi.fn()} />);
+  rerender(<LookedAt mapName="Ascent" answer={answer({ looked_at: [paper] })} choice={plain} askAgain={vi.fn()} />);
   expect(screen.queryByRole("button", { name: "This game only" })).toBeNull();
 });
 

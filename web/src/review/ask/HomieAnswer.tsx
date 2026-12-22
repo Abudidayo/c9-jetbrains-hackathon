@@ -73,9 +73,11 @@ function RoundTicks({ ticks, label, game = "in another game", gameId, openRound 
 }
 
 /** The ticks of a fact about other games, with each game named beside its own rounds. */
-function GameTicks({ fact: { scope, ticks }, gameId, openRound }: { fact: Fact; gameId: string; openRound: OpenRound }) {
+function GameTicks({ fact: { scope, ticks }, gameId, mapName, openRound }: {
+  fact: Fact; gameId: string; mapName: string | null; openRound: OpenRound;
+}) {
   return scope?.games.map(game => {
-    const name = gameName(game, scope.opponent, game.game_id === gameId);
+    const name = gameName(game, mapName, scope.opponent, game.game_id === gameId);
     return (
       <div key={game.game_id} className="ask-game-ticks">
         <span>{name}</span>
@@ -102,7 +104,7 @@ function FactItem({ fact, next, gameId, mapName, openRound, openView }: {
     <li className="ask-fact" data-chat={chat || undefined}>
       {marks.length > 0 && <MarksCrop marks={marks} mapName={mapName} />}
       <div className="ask-fact-words">
-        {wider && <GameTicks fact={fact} gameId={gameId} openRound={openRound} />}
+        {wider && <GameTicks fact={fact} gameId={gameId} mapName={mapName} openRound={openRound} />}
         {!wider && !chat && <RoundTicks ticks={ticks} label="Rounds counted" gameId={gameId} openRound={openRound} />}
         <p className="ask-fact-text">{fact.text}</p>
         {!wider && chat && (found.length > 0
@@ -153,7 +155,7 @@ export function HomieAnswer({ answer, gameId, mapName, revealed, busy, openRound
   const look = { answer, choice, askAgain: busy ? undefined : askAgain };
   return (
     <div className="ask-reply">
-      <LookedAt {...look} />
+      <LookedAt mapName={mapName} {...look} />
       {title && <h2 className="ask-reply-title">{title}</h2>}
       {message && <p className="ask-reply-message">{message}{item && ` Not recorded: ${item}.`}</p>}
       {shown.length > 0 && (
