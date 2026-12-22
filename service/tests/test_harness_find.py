@@ -72,7 +72,9 @@ def test_find_tools_return_named_evidence(runner):
     assert games.unavailable_games == []
     assert games.sample.rounds == game.rounds
     assert games.sample.round_count == 2
-    assert rounds.definition == "Cloud9 on defense, buy level eco"
+    assert rounds.definition == "Cloud9 on defense, eco rounds"
+    both = runner.run("find_rounds", game_set=games.name, team="blue", side="attack", buy_level="pistol", pistol=True)
+    assert both.definition == "Cloud9 on attack, pistol rounds"
     assert rounds.game_set == "G1"
     assert rounds.rounds == rounds.sample.rounds == [RoundRef(game_id=GAME_ID, round_number=2)]
     assert [r.round_number for r in pistol.rounds] == [1]
