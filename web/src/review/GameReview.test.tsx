@@ -58,6 +58,8 @@ function emptyTimeline(number: number) {
   } satisfies components["schemas"]["Timeline"]);
 }
 
+const noAnswerMessage = "I couldn't find an answer in this game.";
+
 function openReview(
   response: Response,
   myTeam = Response.json({ detail: "No saved work here yet." }, { status: 404 }),
@@ -68,6 +70,7 @@ function openReview(
 ) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     if (url === `/api${gamePath}`) return strict ? response.clone() : response;
+    if (url === `/api${gamePath}/ask`) return Response.json({ status: "no_answer", left_out: false, message: noAnswerMessage });
     if (url === "/api/work/my-team") return strict ? myTeam.clone() : myTeam;
     if (url === `/api/work${gamePath}/drawings`) return work(options);
     if (url === `/api/work${gamePath}/questions`) return questions(options);
@@ -3516,7 +3519,8 @@ it("brings a round chosen elsewhere into view by scrolling the round list sidewa
 });
 
 const askName = "Ask little homie";
-const standInAnswer = "Little homie can't answer questions yet.";
+// What a question from an earlier visit shows in its answer's place, with its button.
+const notKept = "The answer to this question isn't kept.Ask again";
 const askIntro = "Use the pencil next to little homie to highlight an area of the map or a block on the right. Or pick a question below.";
 const suggestions = [
   "How do we get onto B against their setup?",
@@ -3611,7 +3615,7 @@ it("asks by suggestion, Enter and the send button, skips blank input and offers 
   await user.type(field, "   {Enter}");
   await user.click(ask);
   expect(put).not.toHaveBeenCalled();
-  expect(within(panel).queryByText(standInAnswer)).not.toBeInTheDocument();
+  expect(within(panel).queryByText(noAnswerMessage)).not.toBeInTheDocument();
 
   await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
   expect(field).toHaveFocus();
@@ -3619,16 +3623,18 @@ it("asks by suggestion, Enter and the send button, skips blank input and offers 
   expect(within(panel).getByRole("heading", { name: "Ask next" })).toBeVisible();
   expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual(suggestions.slice(1));
 
+  await waitFor(() => expect(ask).toBeEnabled());
   await user.type(field, `  ${suggestions[1]}  {Enter}`);
   expect(field).toHaveFocus();
   expect(field).toHaveValue("");
   await user.type(field, suggestions[2]);
+  await waitFor(() => expect(ask).toBeEnabled());
   await user.click(ask);
   expect(field).toHaveFocus();
   expect(field).toHaveValue("");
   expect(within(panel).queryByRole("heading", { name: "Ask next" })).not.toBeInTheDocument();
   const conversation = within(within(panel).getByRole("log"));
-  expect(conversation.getAllByText(standInAnswer)).toHaveLength(3);
+  await waitFor(() => expect(conversation.getAllByText(noAnswerMessage)).toHaveLength(3));
   suggestions.forEach(text => expect(conversation.getByText(text)).toBeVisible());
 
   await waitFor(() => expect(service.saved).toEqual({
@@ -3642,7 +3648,7 @@ it("loads saved questions in order and New question saves an empty conversation"
   const { panel, field } = await openAsk(user);
   const conversation = await within(panel).findByRole("log");
   expect(await within(conversation).findByText("First saved question?")).toBeVisible();
-  expect(conversation.textContent).toBe(`First saved question?${standInAnswer}${suggestions[0]}${standInAnswer}`);
+  expect(conversation.textContent).toBe(`First saved question?${notKept}${suggestions[0]}${notKept}`);
   expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual(suggestions.slice(1));
 
   await user.type(field, "An unfinished question");
@@ -3704,13 +3710,14 @@ it("saves one list at a time, and after a failed save later questions wait for T
   const { panel } = await openAsk(user);
   await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
   await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(within(panel).getByRole("button", { name: suggestions[1] })).toBeEnabled());
   await user.click(within(panel).getByRole("button", { name: suggestions[1] }));
   expect(put).toHaveBeenCalledTimes(1);
   finishFirst(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
   expect(await within(panel).findByRole("alert")).toHaveTextContent(
     "Your questions could not be saved. The work folder is unavailable.",
   );
-  expect(within(panel).getAllByText(standInAnswer)).toHaveLength(2);
+  await waitFor(() => expect(within(panel).getAllByText(noAnswerMessage)).toHaveLength(2));
   expect(put).toHaveBeenCalledTimes(1);
 
   await user.click(within(panel).getByRole("button", { name: "Try again" }));
@@ -3739,7 +3746,7 @@ it("keeps a question another tab saved, in the order the questions were asked", 
   await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
   expect(put.mock.calls[0][0].content).toEqual([other, { text: suggestions[0], asked_at: expect.any(String) }]);
   const conversation = within(panel).getByRole("log");
-  await waitFor(() => expect(conversation.textContent).toBe(`${other.text}${standInAnswer}${suggestions[0]}${standInAnswer}`));
+  await waitFor(() => expect(conversation.textContent).toBe(`${other.text}${notKept}${suggestions[0]}${noAnswerMessage}`));
 });
 
 it("keeps a question cleared after a failed save showed it, even one another tab saved", async () => {

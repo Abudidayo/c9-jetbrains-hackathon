@@ -1,0 +1,136 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+import type { Answer } from "../../api/client";
+import type { Mark } from "../homie/HomieMarks";
+import { HomieAnswer } from "./HomieAnswer";
+import { homieState } from "./homieState";
+
+afterEach(cleanup);
+
+type Fact = NonNullable<Answer["claims"]>[number];
+
+// Invented facts of an invented game.
+const tick = (round_number: number, found: boolean, seconds: number | null = null, game_id = "open") =>
+  ({ game_id, round_number, found, seconds, missing: {} });
+const ring: Mark[] = [
+  { shows: "place", kind: "Circle", points: [{ x: -2344.1, y: -7548.5 }, { x: -1444.1, y: -7548.5 }] },
+  { shows: "place", kind: "Text", points: [{ x: -2344.1, y: -7548.5 }], label: "B Site" },
+];
+const plan: Mark[] = [{ shows: "plan", kind: "Arrow", points: [{ x: 0, y: 0 }, { x: 500, y: 500 }] }];
+const duel = { kind: "duel", row_player_id: "one", col_player_id: "two", moment: null } as const;
+const fact = (changes: Partial<Fact> = {}): Fact => ({
+  text: "South were recorded in B Site in 1 of 2 defense rounds.", rounds: [], tool: "position_heat", opens_in: "Heatmap",
+  filters: {}, counted_over: "South on defense", not_counted: [], count: 1, out_of: 2,
+  ticks: [tick(3, true, 41.5), tick(4, false)], view: null, marks: ring, missing: {}, ...changes,
+});
+const chat = (text: string, changes: Partial<Fact> = {}) => fact({ text, marks: [], opens_in: "chat", ...changes });
+
+function show(answer: Partial<Answer>, props: Partial<Parameters<typeof HomieAnswer>[0]> = {}) {
+  const calls = { openRound: vi.fn(), openView: vi.fn(), ask: vi.fn() };
+  render(<HomieAnswer answer={{ status: "answered", left_out: false, ...answer }} gameId="open" mapName="Ascent"
+    busy={false} {...calls} {...props} />);
+  return { ...calls, user: userEvent.setup() };
+}
+
+it("shows a fact with its piece of the map, a tick for each round, its count's rounds and its panel", async () => {
+  const { user, openRound, openView } = show({ claims: [fact({ view: duel, not_counted: ["Left out round 5: side not recorded."] })] });
+  const drawn = document.querySelector(".ask-crop")!;
+  expect(drawn.querySelectorAll("[data-drawing]")).toHaveLength(1);
+  // Only a part of the map, with the whole ring in it.
+  const [, , width] = drawn.querySelector(".map-board")!.getAttribute("viewBox")!.split(" ").map(Number);
+  expect(width).toBeLessThan(400);
+  expect(screen.getByText("Counted over 2 rounds: South on defense.")).toBeVisible();
+  expect(screen.getByText("Left out round 5: side not recorded.")).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Round 3: yes" }));
+  await user.click(screen.getByRole("button", { name: "Round 4: no" }));
+  expect(openRound.mock.calls).toEqual([[3, 41.5], [4, null]]);
+  await user.click(screen.getByRole("button", { name: "Open in Heatmap" }));
+  expect(openView).toHaveBeenCalledExactlyOnceWith(duel);
+});
+
+it("shows a fact with no panel without a link, and another game's rounds without buttons", () => {
+  show({ claims: [fact({ ticks: [tick(3, true, 41.5, "earlier")] })] });
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Round 3: yes, in another game" })).toBeVisible();
+});
+
+it("tells a fact with nothing to draw in the chat, with only the rounds it happened in", () => {
+  show({ claims: [chat("One got a kill in 1 of 2 rounds."), chat("Two got a kill in 0 of 2 rounds.", {
+    count: 0, ticks: [tick(3, false), tick(4, false)],
+  })] });
+  expect(document.querySelector(".ask-crop")).toBeNull();
+  const [one, two] = screen.getAllByRole("list", { name: /^Rounds/ });
+  expect(within(one).getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual(["Round 3: yes"]);
+  // A count of none still opens the rounds that were looked at.
+  expect(within(two).getAllByRole("button")).toHaveLength(2);
+  // Lines counted over the same rounds say so once.
+  expect(screen.getAllByText("Counted over 2 rounds: South on defense.")).toHaveLength(1);
+});
+
+it("shows options with the first fact's own rounds, and Show on map only for a plan that can be drawn", async () => {
+  const options = [
+    { agent: "Fade", ability: "Haunt", text: "Haunt can reveal players on site.", plan },
+    { agent: "Raze", ability: "Boom Bot", text: "Boom Bot can chase an enemy it finds.", plan: [] },
+  ];
+  show({ claims: [fact()], options });
+  expect(screen.queryByRole("button", { name: /Show on map/ })).not.toBeInTheDocument();
+  expect(screen.getByText("Options, not predictions. Based on 2 rounds in this game: South on defense.")).toBeVisible();
+  cleanup();
+
+  const showOnMap = vi.fn();
+  const { user } = show({ claims: [fact()], options }, { showOnMap });
+  await user.click(screen.getByRole("button", { name: /Show on map/ }));
+  expect(showOnMap).toHaveBeenCalledExactlyOnceWith(plan);
+  cleanup();
+
+  show({ claims: [fact({ ticks: [tick(3, true), tick(3, true, null, "earlier")] })], options });
+  expect(screen.getByText("Options, not predictions. Based on 2 rounds in 2 games: South on defense.")).toBeVisible();
+});
+
+it("waits with the options and notes until every fact is shown", () => {
+  const answer = {
+    claims: [chat("First."), chat("Second.")], notes: ["Small sample: 2 rounds."], left_out: true,
+    options: [{ agent: "Fade", ability: "Haunt", text: "Haunt can reveal players on site.", plan }],
+  };
+  show(answer, { revealed: 1 });
+  expect(screen.getByText("First.")).toBeVisible();
+  for (const later of ["Second.", "Small sample: 2 rounds.", "Options to try"]) {
+    expect(screen.queryByText(later)).not.toBeInTheDocument();
+  }
+  cleanup();
+  show(answer);
+  expect(screen.getByText("Small sample: 2 rounds.")).toBeVisible();
+  expect(screen.getByText("Part of the answer didn't match the counted rounds, so it was left out.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Options to try" })).toBeVisible();
+});
+
+it("says why there is no full answer, and asks the question offered instead", async () => {
+  const instead = "Where were South recorded before the plant?";
+  const { user, ask } = show({ status: "not_in_data", message: "This isn't in the data.", item: "Video", ask_instead: instead });
+  expect(screen.getByText("This isn't in the data. Not recorded: Video.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: instead }));
+  expect(ask).toHaveBeenCalledExactlyOnceWith(instead);
+  cleanup();
+
+  show({ status: "ran_out", message: "I ran out of time.", claims: [chat("Found so far.")], ask_instead: instead }, { busy: true });
+  expect(screen.getByText("I ran out of time.")).toBeVisible();
+  expect(screen.getByText("Found so far.")).toBeVisible();
+  expect(screen.getByRole("button", { name: instead })).toBeDisabled();
+});
+
+it("tells what little homie is doing from the conversation", () => {
+  const options = [{ agent: "Fade", ability: "Haunt", text: "Haunt can reveal players on site." }];
+  const answer: Answer = { status: "answered", left_out: false, claims: [fact(), fact()], options };
+  const now = { typing: false, asking: false, answer: null };
+  expect(homieState(now)).toBe("idle");
+  expect(homieState({ ...now, typing: true })).toBe("listening");
+  expect(homieState({ ...now, typing: true, asking: true })).toBe("thinking");
+  expect(homieState({ ...now, answer, revealed: 1 })).toBe("talking");
+  expect(homieState({ ...now, answer, revealed: 2 })).toBe("done");
+  expect(homieState({ ...now, answer })).toBe("done");
+  expect(homieState({ ...now, answer: { ...answer, options: [] } })).toBe("unsure");
+  expect(homieState({ ...now, answer: { status: "not_in_data", left_out: false } })).toBe("unsure");
+});

@@ -1,11 +1,14 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { isHosted, type Answer } from "../../api/client";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { FormEvent, RefObject } from "react";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
+import type { Mark } from "../homie/HomieMarks";
 import type { SnapshotView } from "../snapshot/snapshotView";
 import { aboutEconomy, onMap, readHighlight, sameHighlight, type Highlight } from "./highlight";
+import { HomieAnswer } from "./HomieAnswer";
 import { suggestionsFor } from "./suggestions";
-import { questionLimit, type useQuestions } from "./useQuestions";
+import { questionLimit, type AskAbout, type Question, type useQuestions } from "./useQuestions";
 import "./ask.css";
 
 export const askPanelId = "review-ask-panel";
@@ -34,7 +37,8 @@ function HighlightCard({ highlight, picture }: { highlight: Highlight; picture: 
   );
 }
 
-export function AskPanel({ open, economy, close, work, field: input, highlight, clearHighlight, picture }: {
+export function AskPanel({ open, economy, close, work, field: input, highlight, clearHighlight, picture,
+  about, gameId, mapName, openRound, openView, revealed, onAnswer, showOnMap }: {
   open: boolean;
   economy: boolean;
   close: () => void;
@@ -45,10 +49,25 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   clearHighlight: () => void;
   /** Draws what a highlight shows, from the match data. */
   picture: (view: SnapshotView) => ReactNode;
+  /** What a question is sent with, given what it is about. */
+  about: (highlight: Highlight | null) => AskAbout;
+  gameId: string;
+  mapName: string | null;
+  /** Opens a round in Replay, at its start when no moment is given. */
+  openRound: (roundNumber: number, seconds: number | null) => void;
+  /** Opens the panel that shows a fact, with its filters. */
+  openView: (view: SnapshotView) => void;
+  /** How many facts of the last answer show so far. All of them when left out. */
+  revealed?: number;
+  /** Told of each answer once, as it arrives. */
+  onAnswer?: (answer: Answer) => void;
+  /** Draws an option's plan on the map. Without it no option offers to. */
+  showOnMap?: (marks: Mark[]) => void;
 }) {
-  const { questions, loading, error, unreadable, startOver, canAsk, saveError } = work;
+  const { questions, loading, error, unreadable, startOver, canAsk, asking, latest, saveError } = work;
   const [draft, setDraft] = useState("");
   const scroll = useRef<HTMLDivElement>(null);
+  const answered = useRef<HTMLDivElement>(null);
   const hasConversation = questions.length > 0 || highlight !== null;
   const suggestions = suggestionsFor(economy || aboutEconomy(highlight), questions);
   // Each question shows what it was asked about: the highlight goes above the first question asked about it, and the
@@ -60,11 +79,25 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
     if (open && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [open, questions.length, saveError, waiting]);
 
+  const arrived = useEffectEvent((answer: Answer) => {
+    // An answer can be longer than the panel, so it is read from its question down.
+    if (scroll.current && answered.current) scroll.current.scrollTop = answered.current.offsetTop - scroll.current.offsetTop;
+    onAnswer?.(answer);
+  });
+  useEffect(() => {
+    if (latest) arrived(latest);
+  }, [latest]);
+
+  function write(text: string) {
+    setDraft(text);
+    work.setTyping(text !== "");
+  }
+
   function ask(text: string) {
     const question = text.trim();
-    if (!question || !canAsk) return;
-    work.ask(question, highlight);
-    setDraft("");
+    if (!question || !canAsk || asking) return;
+    work.ask(question, highlight, about(highlight));
+    write("");
     input.current?.focus();
   }
 
@@ -77,12 +110,40 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   function reset() {
     work.reset();
     clearHighlight();
-    setDraft("");
+    write("");
     input.current?.focus();
   }
 
+  function replyTo(question: Question, highlight: Highlight | null) {
+    if (isHosted()) return <p className="ask-answer">Little homie can't answer questions yet.</p>;
+    const reply = work.replyTo(question);
+    switch (reply?.state) {
+      case "asking": return <p className="ask-answer">Little homie is working on it...</p>;
+      case "failed": return (
+        <div className="ask-message">
+          <p role="alert">{reply.message}</p>
+          <button type="button" className="ask-button" disabled={asking}
+            onClick={() => work.askAgain(question, reply.request)}>Try again</button>
+        </div>
+      );
+      case "answered": return (
+        <HomieAnswer answer={reply.answer} gameId={gameId} mapName={mapName} busy={asking || !canAsk} ask={ask}
+          revealed={reply.answer === latest ? revealed : undefined} openRound={openRound} openView={openView}
+          showOnMap={showOnMap} />
+      );
+      default: return (
+        <div className="ask-message">
+          <p>The answer to this question isn't kept.</p>
+          <button type="button" className="ask-button" disabled={asking}
+            onClick={() => work.askAgain(question, about(highlight))}>Ask again</button>
+        </div>
+      );
+    }
+  }
+
   return (
-    <aside className="ask-panel" id={askPanelId} aria-label="Ask little homie" hidden={!open}>
+    <aside className="ask-panel" id={askPanelId} aria-label="Ask little homie" hidden={!open}
+      data-state={work.homie(revealed)}>
       <header className="ask-header">
         {/* Little homie's face before the title, as on the board's Ask panel. */}
         <LittleHomieFace />
@@ -109,14 +170,17 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
         )}
         {unreadable && <p className="ask-message" role="alert">Earlier questions for this game could not be read.</p>}
         <div role="log" aria-label="Questions and answers">
-          {questions.map(({ text, asked_at }, index) => {
-            const about = highlights[index];
+          {questions.map((question, index) => {
+            const { text, asked_at } = question;
+            const highlighted = highlights[index];
+            const reply = work.replyTo(question);
             return (
               <Fragment key={`${asked_at}-${index}`}>
-                {about && !sameHighlight(about, highlights[index - 1] ?? null) && <HighlightCard highlight={about} picture={picture} />}
-                <div className="ask-entry">
+                {highlighted && !sameHighlight(highlighted, highlights[index - 1] ?? null)
+                  && <HighlightCard highlight={highlighted} picture={picture} />}
+                <div className="ask-entry" ref={reply?.state === "answered" && reply.answer === latest ? answered : undefined}>
                   <p className="ask-question">{text}</p>
-                  <p className="ask-answer">Little homie can't answer questions yet.</p>
+                  {replyTo(question, highlighted)}
                 </div>
               </Fragment>
             );
@@ -134,15 +198,15 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
         <div className="ask-suggestions">
           <h2>{hasConversation ? "Ask next" : "Suggested"}</h2>
           {suggestions.map(text => (
-            <button type="button" key={text} onClick={() => ask(text)}>{text}</button>
+            <button type="button" key={text} disabled={asking} onClick={() => ask(text)}>{text}</button>
           ))}
         </div>
       )}
       <form className="ask-form" onSubmit={submit}>
         <input ref={input} aria-label="Ask a question" placeholder={highlight ? `Ask about ${highlight.name}` : "Ask about this game"}
           maxLength={questionLimit}
-          value={draft} readOnly={!canAsk} onChange={event => setDraft(event.target.value)} />
-        <button type="submit" className="ask-send" aria-label="Ask" disabled={!canAsk}>
+          value={draft} readOnly={!canAsk} onChange={event => write(event.target.value)} />
+        <button type="submit" className="ask-send" aria-label="Ask" disabled={!canAsk || asking}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10.5 5.5L15 10l-4.5 4.5" /></svg>
         </button>
       </form>
