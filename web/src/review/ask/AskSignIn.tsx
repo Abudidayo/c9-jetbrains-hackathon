@@ -31,7 +31,10 @@ export function AskSignIn({ refused = "", signedIn }: {
     return () => { shown.current = false; };
   }, [focusOn]);
   // The message makes the form longer.
-  useEffect(() => form.current?.scrollIntoView?.({ block: "nearest" }), [message]);
+  useEffect(() => {
+    // Not returned: newer browsers give a promise back, which React would take for the effect's clean-up.
+    form.current?.scrollIntoView?.({ block: "nearest" });
+  }, [message]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
