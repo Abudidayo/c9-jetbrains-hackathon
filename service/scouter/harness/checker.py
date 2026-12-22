@@ -3866,6 +3866,12 @@ def _has_numbers(text: str) -> bool:
     return symbols or next(_tokenize(text), None) is not None or bool(_count_words(text))
 
 
+# An option with an agent the team didn't play in this game is one more option, never the better pick.
+RANKS = _whole(
+    r"better|best|stronger|strongest|superior|improv(?:e|es|ed|ing|ement)|upgrades?|prefer(?:s|red|able)?|should"
+)
+
+
 def _check_option(
     option: Option,
     text: str,
@@ -3880,6 +3886,8 @@ def _check_option(
         report(5, "Remove numbers and count words from the option.")
     if causes := _cause_words(text):
         report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
+    if option.game_id is not None and (rank := RANKS.search(text)):
+        report(5, f"Remove '{rank[0]}'. Say what the ability can do, not that this agent is a better pick.")
 
     if open_game_id not in players:
         report(5, "The agents in the open game aren't known. Run find_games for the open game.")
@@ -3888,7 +3896,11 @@ def _check_option(
     own_players = [player for player in players.get(open_game_id, []) if player.team_id == coach_team_id]
     own_ids = {player.player_id for player in own_players if player.player_id is not None}
     # The coach's team's agents in the open game, and those one of their players played in the game the option names.
-    game_players = [*own_players, *(players.get(option.game_id, []) if option.game_id is not None else [])]
+    # When the option names the player too, only that player's count.
+    named = players.get(option.game_id, []) if option.game_id is not None else []
+    if option.player_id is not None:
+        named = [player for player in named if player.player_id == option.player_id in own_ids]
+    game_players = [*own_players, *named]
     eligible = {
         name_key(agent_name(player.agent))
         for player in game_players

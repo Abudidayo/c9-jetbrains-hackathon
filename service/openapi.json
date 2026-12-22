@@ -296,6 +296,18 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only a briefing card has a title.",
+            "title": "Title"
           }
         },
         "required": [
@@ -443,7 +455,20 @@
                 "type": "null"
               }
             ],
+            "description": "The agent was played in the open game.",
             "title": "Game Id"
+          },
+          "game_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent was played in the open game.",
+            "title": "Game Name"
           },
           "plan": {
             "description": "What Show on map draws. Empty when the answer names no place to plan for.",
@@ -452,6 +477,30 @@
             },
             "title": "Plan",
             "type": "array"
+          },
+          "player_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent was played in the open game.",
+            "title": "Player Id"
+          },
+          "player_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent was played in the open game.",
+            "title": "Player Name"
           },
           "text": {
             "minLength": 1,

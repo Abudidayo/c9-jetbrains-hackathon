@@ -663,6 +663,11 @@ export interface components {
              * @enum {string}
              */
             status: "answered" | "not_in_data" | "no_answer" | "ran_out";
+            /**
+             * Title
+             * @description Only a briefing card has a title.
+             */
+            title?: string | null;
         };
         /** AnswerClaim */
         AnswerClaim: {
@@ -721,13 +726,31 @@ export interface components {
             ability: string;
             /** Agent */
             agent: string;
-            /** Game Id */
+            /**
+             * Game Id
+             * @description The agent was played in the open game.
+             */
             game_id?: string | null;
+            /**
+             * Game Name
+             * @description The agent was played in the open game.
+             */
+            game_name?: string | null;
             /**
              * Plan
              * @description What Show on map draws. Empty when the answer names no place to plan for.
              */
             plan?: components["schemas"]["Mark"][];
+            /**
+             * Player Id
+             * @description The agent was played in the open game.
+             */
+            player_id?: string | null;
+            /**
+             * Player Name
+             * @description The agent was played in the open game.
+             */
+            player_name?: string | null;
             /** Text */
             text: string;
         };
