@@ -9,30 +9,40 @@ from dataclasses import dataclass, field
 
 from ..abilities import ability_texts
 from ..models import Side
-from .checker import SIDE_WORDS
+from .checker import ABILITY_THINGS, SIDE_WORDS
 from .scope import BOTH_SIDES, NEXT_TO_A_BUY, buys_in
 
 NO_CASE = re.IGNORECASE
 AGAINST = r"\b(?:against|vs\.?|versus|facing)\s+(?:the\s+)?"
-# "Do we know what they usually do?" asks about them.
-LEAD_IN = re.compile(
-    r"^\W*(?:can|could|do|did)\s+(?:we|you|i)\s+(?:know|see|look|check|tell|find|show|say)\b.*?"
-    r"(?=\b(?:what|where|how|which|when|who|if|whether)\b)",
-    NO_CASE,
-)
 # "When we save, ..." and "... when we save". Not the question word in "When do they save?".
 CONDITION = re.compile(
     r"\b(?:when(?:ever)?|while|if|once|after|before|as\s+soon\s+as)\b(?!\s+(?:do|does|did|are|will|would)\b)[^,?]*",
     NO_CASE,
 )
+# "Do we know what they usually do?" and "what should we expect from them?" are about them: we only look on.
+LOOKING_ON = (
+    r"(?!(?:['’]\w+)?\s+(?:(?:need|want|like|love|have|would|should|can|really|already|ever|to|usually)\s+)*"
+    r"(?:know|see|seen|look|check|tell|find|show|say|expect|think|learn|notice|watch|hear|understand)\b)"
+)
 # A question about what we should do is answered with what the other team does, as in the open game.
 HABIT_OF_OURS = r"(?!\s+(?:\w+\s+)?(?:usually|always|tend|normally|typically|generally)\b)"
+US = r"(?:we|i|(?:our|my)\s+team)"
 ADVICE = re.compile(
-    rf"\b(?:(?:should|can|could|might|must)\s+we|how\s+(?:do|would)\s+we|how\s+to)\b{HABIT_OF_OURS}", NO_CASE
+    rf"\b(?:(?:should|can|could|might|must)\s+{US}|how\s+(?:do|would)\s+{US}|how\s+to)\b{HABIT_OF_OURS}{LOOKING_ON}",
+    NO_CASE,
 )
-# Not "us" or "them": "how do they stop us on defense" is about their defense.
-WE = re.compile(r"\b(?:we|ours?|i|my|mine)\b", NO_CASE)
-THEY = re.compile(r"\b(?:they|theirs?|(?:our|the)\s+(?:opponents?|opposition|enem(?:y|ies)|other\s+team))\b", NO_CASE)
+# Not "us" or "them": "how do they stop us on defense" is about their defense. "I" is the coach, not a team.
+WE = re.compile(rf"\b(?:we{LOOKING_ON}|ours?|my\s+team|(?<=expect\s)us)\b", NO_CASE)
+COACH = re.compile(r"\b(?:i|my|mine)\b", NO_CASE)
+THEY = re.compile(
+    r"\b(?:they|theirs?|(?:(?:our|the)\s+)?(?:opponents?|opposition|enem(?:y|ies))|the\s+other\s+team|"
+    r"(?:(?<=from\s)|(?<=for\s)|(?<=by\s))them|them(?=\s+to\b))\b",
+    NO_CASE,
+)
+# "We struggle on B, how do they hold it?" asks about them.
+ASKS = re.compile(r"\b(?:what|where|how|which|who|why|when|do|does|did)\b", NO_CASE)
+# "How do teams get onto B against Sentinels?" is answered with what Sentinels do there.
+ANYONE = re.compile(r"\b(?:(?:other|most)\s+)?(?:teams|people)\b", NO_CASE)
 
 A_SITE = r"(?:(?:the\s+)?(?:bomb\s*)?site|(?-i:[ABC])\b)"
 SIDE_VERBS: dict[Side, re.Pattern[str]] = {
@@ -40,6 +50,7 @@ SIDE_VERBS: dict[Side, re.Pattern[str]] = {
         r"\b(?:attack(?:s|ed|ing)?|offen[cs]e|execut\w+|rush\w*|"
         r"(?:get|gets|getting|got|take|takes|taking|took|hit|hits|hitting|enter|enters|entering|split|splits|splitting)"
         rf"\s+(?:(?:on|onto|into|to|up)\s+)*{A_SITE}|"
+        r"(?:hold(?:s|ing)?|held)\s+(?:\w+\s+){0,3}?(?:post[- ]?plant|after\s+(?:the\s+|a\s+)?plant)|"
         r"(?<!the\s)(?<!a\s)(?<!post\s)(?<!post-)(?<!after\s)(?<!before\s)plant|plants|planted|planting)\b",
         NO_CASE,
     ),
@@ -49,11 +60,16 @@ SIDE_VERBS: dict[Side, re.Pattern[str]] = {
         NO_CASE,
     ),
 }
-ANTI_ECO = re.compile(r"\banti[- ]?ecos?\b", NO_CASE)
+# "How do they play against ecos?" is about what the other team bought.
+AGAINST_A_BUY = re.compile(
+    r"\b(?:anti[- ]?ecos?|(?:against|vs\.?|versus|facing|handl\w+|punish\w*|beat|los(?:e|es|ing)\s+to|deal\s+with)\s+"
+    r"(?:(?:an?|the)\s+)?(?:teams?\s+on\s+(?:an?\s+)?)?(?:ecos?|saves?|forces?|(?:half|full|force)[ -]?buys?))\b",
+    NO_CASE,
+)
 # "Force us off B" and "save their ult" aren't buys.
 NOT_A_BUY = re.compile(
     r"\bforc\w+\s+(?:(?:us|them|the|an?|our|their|people|players?|fights?|rotat\w+)\b|\w+\s+(?:off|out|into|to)\b)|"
-    r"\bsav\w+\s+(?:us|them|the|an?|our|their|util\w*|ult\w*)\b",
+    rf"\bsav\w+\s+(?:us|them|the|an?|our|their|{ABILITY_THINGS})\b",
     NO_CASE,
 )
 GENERIC_WORDS = {"team", "gaming", "esports", "club", "squad", "clan"}
@@ -135,7 +151,7 @@ def read_whose(
     players: Mapping[str, str],
 ) -> Whose:
     """`names` are the teams to know by id, and `players` the open game's players, each with their team's id."""
-    text = _full_names(LEAD_IN.sub("", question, count=1), names)
+    text = _full_names(question, names)
     by_length = sorted(names.items(), key=lambda item: -len(item[1]))
     opponent_id = None
     for team_id, name in by_length:
@@ -160,7 +176,12 @@ def read_whose(
     first_they = opponent_id if advice and opponent_id not in (None, coach_team_id) else their_id
     for found in THEY.finditer(rest):
         said.append((found.start(), next((team for at, team in reversed(others) if at < found.start()), first_they)))
-    said += [(found.start(), coach_team_id) for found in WE.finditer(_blank(rest, THEY))]
+    rest_of_us = _blank(rest, THEY)
+    said += [(found.start(), coach_team_id) for found in WE.finditer(rest_of_us)]
+    if advice or not said:
+        said += [(found.start(), coach_team_id) for found in COACH.finditer(rest_of_us)]
+    if opponent_id not in (None, coach_team_id) and not said and (anyone := ANYONE.search(rest)):
+        advice, said = True, [(anyone.start(), coach_team_id)]
     said.sort()
     # "Paper Rex and Sentinels" share what follows, so it counts as the first one's.
     said = [
@@ -170,7 +191,9 @@ def read_whose(
     ]
 
     main = _blank(text, CONDITION)
-    outside = [team for at, team in said if main[at] != " "]
+    asks = ASKS.search(main)
+    outside = [(asks is not None and at < asks.start(), team) for at, team in said if main[at] != " "]
+    outside = [team for _, team in sorted(outside, key=lambda item: item[0])]
     team_id = next(iter(outside), said[0][1] if said else their_id)
     if advice:
         team_id = next((team for team in outside if team != coach_team_id), opponent_id or their_id)
@@ -194,8 +217,8 @@ def read_whose(
 
     # The same length throughout, so each word keeps its place and its team.
     bought = _blank(_blank(text, NEXT_TO_A_BUY), NOT_A_BUY)
-    anti = ANTI_ECO.search(bought) is not None
-    bought = _blank(bought, ANTI_ECO)
+    anti = AGAINST_A_BUY.search(bought) is not None
+    bought = _blank(bought, AGAINST_A_BUY)
     ends = [at for at, _ in said[1:]] + [len(bought)]
     parts = [(bought[: said[0][0]], team_id)] if said else [(bought, team_id)]
     parts += [(bought[at:end], team) for (at, team), end in zip(said, ends, strict=False)]
@@ -219,7 +242,8 @@ def _unknown(text: str, names: Mapping[str, str], players: Mapping[str, str]) ->
     for found in DOER.finditer(text):
         name = found["name"]
         words = name.casefold().split()
-        if words[0] in NOBODY_NAMED | {"the", "a", "an", "our", "their", "my", "your", "his", "her"}:
+        # Only a name in capitals is sure to be one: "where do fights usually happen?" names nobody.
+        if name.islower() or words[0] in NOBODY_NAMED | {"the", "a", "an", "our", "their", "my", "your", "his", "her"}:
             continue
         # One letter is a site, as in "how does B usually get held".
         if len(words[0]) == 1 or ability_texts(name) or name.casefold() in {player.casefold() for player in players}:

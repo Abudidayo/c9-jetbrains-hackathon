@@ -114,7 +114,8 @@ def read_setup(question: str, highlighted: Sequence[str], places: Sequence[str])
         return None
     area = named if named in highlighted or not highlighted else highlighted[0]
     part = "after_plant" if RETAKES.search(question) or HEAT_PARTS["after_plant"].search(question) else "before_plant"
-    # The first verb after "teams" is what they do, as in "get onto B when they hold it like this".
+    # The first verb after "teams" is what they do, as in "get onto B when they hold it like this". On a tie it is the
+    # attack, as "hold B after the plant" is a hold too.
     does = [
         (found.start(), side)
         for side in ("attacker", "defender")

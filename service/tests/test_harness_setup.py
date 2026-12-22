@@ -514,6 +514,7 @@ def test_the_checker_turns_down_a_row_that_was_not_counted_so(library):
         ("How do teams stop others who take B like this?", [], "B Site", "attacker", "before_plant"),
         ("How do teams get onto B when they hold it like this?", [], "B Site", "defender", "before_plant"),
         ("When they hold B like this, how do teams take it?", [], "B Site", "defender", "before_plant"),
+        ("How do teams hold B after the plant against this?", [], "B Site", "defender", "after_plant"),
         ("How do teams plant on B against this?", [], "B Site", "defender", "before_plant"),
     ],
 )
