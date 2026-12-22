@@ -27,7 +27,7 @@ from .ability_count import AbilityCount, AbilityRow, CastMention
 from .count import DuelRow, EconomyRow, HeatCount, HeatRow
 from .draft import Option
 from .results import CountResult, CountRow, RoundMention, RoundSet
-from .sentences import claim_rounds
+from .sentences import claim_events
 from .spike_count import SpikeRow
 from .weapon_count import WeaponRow
 
@@ -38,6 +38,9 @@ FACING = 700.0
 AROUND = 1800.0
 # Uses drawn for one fact. The ticks and the panel have the rest.
 MAX_USES = 5
+
+# What the maps call the attackers' way in to an area, the closest to it first.
+WAYS_IN = ("Main", "Long", "Garage", "Lobby")
 
 type Sides = Mapping[tuple[str, int], Side]
 # The layer the Heatmap calls each of its units.
@@ -78,9 +81,7 @@ def draw_on_map(marks: Sequence[Mark], casts: Sequence[CastMention] = ()) -> lis
 
 def jump_to_round(row: CountRow) -> list[RoundTick]:
     """Every round the row was counted over, in order, with the moment to open the ones its sentence is about."""
-    about = {(ref.game_id, ref.round_number) for ref in claim_rounds(row)} if row.count else set()
-    fights_or_rounds = row.fights if isinstance(row, DuelRow) else row.rounds
-    events = [event for event in fights_or_rounds if (event.game_id, event.round_number) in about]
+    events = claim_events(row) if row.count else []
     first: dict[RoundRef, float | None] = {}
     for event in events:
         ref = RoundRef(game_id=event.game_id, round_number=event.round_number)
@@ -93,15 +94,20 @@ def jump_to_round(row: CountRow) -> list[RoundTick]:
     ]
 
 
-def side_of(row_team: str | None, round_set: RoundSet, ticks: list[RoundTick], sides: Sides) -> Side | None:
-    """The side of the row's team. When the rounds are of both sides, the side in the first round it is about."""
+def side_of(
+    row_team: str | None, round_set: RoundSet, ticks: list[RoundTick], sides: Sides, open_game_id: str
+) -> Side | None:
+    """The side of the row's team, for a panel that shows one side at a time. When the rounds are of both sides, it is
+    the side in the first round the fact is about, or in the first one counted when it happened in none."""
     if round_set.side is not None:
         if row_team is None or round_set.team_id in (None, row_team):
             return round_set.side
         return "attacker" if round_set.side == "defender" else "defender"
     if row_team is None:
         return None
-    return next((side for tick in ticks if tick.found and (side := sides.get((row_team, tick.round_number)))), None)
+    here = [tick for tick in ticks if tick.game_id == open_game_id]
+    in_order = sorted(here, key=lambda tick: not tick.found)
+    return next((side for tick in in_order if (side := sides.get((row_team, tick.round_number)))), None)
 
 
 def region_around(place: MapPlace | None) -> MapRegion | None:
@@ -132,7 +138,7 @@ def open_view(
     # zero-ok: a moment on the round bar, not a count. A round with no recorded time opens at its start.
     moment = RoundMoment(round_number=start.round_number, seconds=max(0.0, start.seconds or 0.0)) if start else None
     team_id = getattr(row, "team_id", None)
-    side = side_of(team_id, round_set, ticks, sides)
+    side = side_of(team_id, round_set, ticks, sides, open_game_id)
     if isinstance(result, HeatCount) and isinstance(row, HeatRow) and side is not None:
         narrowed = any(
             value is not None
@@ -207,7 +213,8 @@ def fact_marks(row: CountRow, places: Sequence[MapPlace], open_game_id: str) -> 
                 Mark(shows="cast", kind="Text", points=[uses[0].cast_position], label=f"{row.subject}: {row.ability}")
             )
         return draw_on_map(marks, uses)
-    if isinstance(row, HeatRow | SpikeRow) and row.count and (place := place_named(places, row.area)):
+    here = any(ref.game_id == open_game_id for ref in row.rounds)
+    if isinstance(row, HeatRow | SpikeRow) and here and (place := place_named(places, row.area)):
         middle = Position(x=place.x, y=place.y)
         return draw_on_map(
             [
@@ -219,24 +226,31 @@ def fact_marks(row: CountRow, places: Sequence[MapPlace], open_game_id: str) -> 
 
 
 def plan_marks(option: Option, target: MapPlace | None, places: Sequence[MapPlace], our_side: Side) -> list[Mark]:
-    """An option as a plan for the coach's team: an arrow into the place the answer is about, from the nearest named
-    place on our side of it. It says who and which ability, never where the ability lands."""
+    """An option as a plan for the coach's team: an arrow into the place the answer is about, from the attackers' way in
+    to that area, or else from the nearest named place on our half of the map. It says who and which ability, never
+    where the ability lands."""
     if target is None:
         return []
-    ours = "Attacker Side" if our_side == "attacker" else "Defender Side"
-    spawn = next((place for place in places if place.region == "Spawn" and place.super_region == ours), None)
+    spawns = {place.super_region: place for place in places if place.region == "Spawn"}
+    attackers, defenders = spawns.get("Attacker Side"), spawns.get("Defender Side")
+    if attackers is None or defenders is None:
+        return []
+    ours, theirs = (attackers, defenders) if our_side == "attacker" else (defenders, attackers)
 
     def away(a: MapPlace, b: MapPlace) -> float:
         return math.hypot(a.x - b.x, a.y - b.y)
 
-    nearer = [
+    before = [place for place in places if place.name != target.name and away(place, ours) < away(target, ours)]
+    ways_in = [
         place
-        for place in places
-        if spawn is not None and place.name != target.name and away(place, spawn) < away(target, spawn)
+        for region in (WAYS_IN if our_side == "attacker" else ())
+        for place in before
+        if place.super_region == target.super_region and place.region == region
     ]
-    if not nearer:
+    our_half = [place for place in before if away(place, ours) < away(place, theirs)]
+    start = next(iter(ways_in), None) or min(our_half, key=lambda place: away(place, target), default=None)
+    if start is None:
         return []
-    start = min(nearer, key=lambda place: away(place, target))
     from_, to = Position(x=start.x, y=start.y), Position(x=target.x, y=target.y)
     return draw_on_map(
         [
@@ -246,10 +260,10 @@ def plan_marks(option: Option, target: MapPlace | None, places: Sequence[MapPlac
     )
 
 
-def our_side(row_team: str | None, side: Side | None, coach_team_id: str) -> Side:
-    """The side the coach's team plays against the fact. A fact with no one side is planned for on attack."""
-    if side is None:
+def our_side(round_set: RoundSet, coach_team_id: str) -> Side:
+    """The side the coach's team plays in the counted rounds. Rounds of both sides are planned for on attack."""
+    if round_set.side is None:
         return "attacker"
-    if row_team == coach_team_id:
-        return side
-    return "attacker" if side == "defender" else "defender"
+    if round_set.team_id == coach_team_id:
+        return round_set.side
+    return "attacker" if round_set.side == "defender" else "defender"

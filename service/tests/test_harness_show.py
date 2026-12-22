@@ -1,16 +1,20 @@
 """What the app shows for a checked fact, on the invented sample."""
 
+from functools import cache
+
 import pytest
 from test_harness_answer import CASES, scripted
 
 from scouter.harness.ability_count import CastMention
+from scouter.harness.count import DuelEvent, DuelRow
 from scouter.harness.draft import Option
-from scouter.harness.results import RoundSet
-from scouter.harness.show import Mark, draw_on_map, our_side, plan_marks, side_of
-from scouter.models import Position
+from scouter.harness.results import RoundSet, Sample
+from scouter.harness.show import Mark, RoundTick, draw_on_map, jump_to_round, our_side, place_named, plan_marks, side_of
+from scouter.models import Position, RoundRef
 from scouter.places import places_for_map
 
 
+@cache
 def shown(case):
     answer, _ = scripted(CASES[case])
     return answer
@@ -100,15 +104,66 @@ def test_an_option_with_no_place_has_no_plan():
     assert plan_marks(option, None, places_for_map("ascent"), "attacker") == []
 
 
-def test_sides():
+@pytest.mark.parametrize(
+    ("map_name", "area", "side", "start"),
+    [
+        ("ascent", "B Site", "attacker", "B Main"),
+        ("ascent", "B Main", "attacker", "B Lobby"),
+        ("ascent", "B Site", "defender", "Mid Market"),
+        # The nearest place to these sites is where the defenders stand.
+        ("split", "A Site", "attacker", "A Main"),
+        ("split", "B Site", "attacker", "B Garage"),
+        ("haven", "B Site", "attacker", "Mid Courtyard"),
+        ("haven", "C Site", "attacker", "C Long"),
+        ("lotus", "B Site", "attacker", "B Main"),
+    ],
+)
+def test_a_plan_starts_on_our_side(map_name, area, side, start):
+    places = places_for_map(map_name)
+    option = Option(agent="Fade", ability="Haunt", text="Haunt can reveal them.")
+    arrow, _ = plan_marks(option, place_named(places, area), places, side)
+    begin = place_named(places, start)
+    assert arrow.points[0] == Position(x=begin.x, y=begin.y)
+
+
+def test_our_side_follows_the_rounds_counted():
+    ours = RoundSet.model_construct(side="attacker", team_id="blue")
+    theirs = RoundSet.model_construct(side="attacker", team_id="sentinels")
+    both = RoundSet.model_construct(side=None, team_id="sentinels")
+    assert our_side(ours, "blue") == "attacker"
+    assert our_side(theirs, "blue") == "defender"
+    assert our_side(both, "blue") == "attacker"
+
+
+def test_the_side_a_panel_opens_on():
     defense = RoundSet.model_construct(side="defender", team_id="sentinels")
     both = RoundSet.model_construct(side=None, team_id=None)
-    assert side_of("sentinels", defense, [], {}) == "defender"
-    assert side_of("blue", defense, [], {}) == "attacker"
-    assert side_of("blue", both, [], {}) is None
-    ticks = shown("kills-by-place").claims[0].ticks
-    first = next(tick for tick in ticks if tick.found)
-    assert side_of("blue", both, ticks, {("blue", first.round_number): "attacker"}) == "attacker"
-    assert our_side("sentinels", "defender", "blue") == "attacker"
-    assert our_side("blue", "defender", "blue") == "defender"
-    assert our_side("blue", None, "blue") == "attacker"
+    sides = {("blue", 1): "defender", ("blue", 2): "attacker"}
+
+    def tick(number, *, found, game="open"):
+        return RoundTick(game_id=game, round_number=number, seconds=None, found=found)
+
+    assert side_of("sentinels", defense, [], {}, "open") == "defender"
+    assert side_of("blue", defense, [], {}, "open") == "attacker"
+    assert side_of("blue", both, [tick(1, found=False), tick(2, found=True)], sides, "open") == "attacker"
+    # It happened in none of the rounds, so it opens on the side of the first one counted.
+    assert side_of("blue", both, [tick(1, found=False), tick(2, found=False)], sides, "open") == "defender"
+    # Another game's rounds don't say which side a team was on in the open game.
+    assert side_of("blue", both, [tick(1, found=True, game="other")], sides, "open") is None
+
+
+def test_a_duel_round_opens_at_the_fight_the_named_player_won():
+    def fight(number, seconds, killer, victim):
+        return DuelEvent.model_construct(
+            game_id="open", round_number=number, seconds=seconds, killer_id=killer, victim_id=victim
+        )
+
+    row = DuelRow.model_construct(
+        count=2,
+        player_ids=("a", "b"),
+        fight_count=3,
+        wins_by_player={"a": 2, "b": 1},
+        fights=[fight(1, 20.0, "b", "a"), fight(1, 50.0, "a", "b"), fight(2, 30.0, "a", "b")],
+        sample=Sample.model_construct(rounds=[RoundRef(game_id="open", round_number=number) for number in (1, 2)]),
+    )
+    assert [(tick.round_number, tick.seconds) for tick in jump_to_round(row)] == [(1, 50.0), (2, 30.0)]

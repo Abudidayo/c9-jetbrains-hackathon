@@ -103,6 +103,9 @@ npx playwright test --project=checks   # only the checks' own tests, on small in
 npx playwright test hosted.screens -g Heatmap   # one screen
 ```
 
+Every state little homie can be in is on a test page, `/little-homie.html` on the web app's dev server (`npm run dev`).
+The app does not link to it, the build leaves it out, and `web/e2e/hosted.little-homie.spec.ts` checks it.
+
 A failure names the screen, the width, the rule, the element and how to fix it. `web/test-results/` keeps a trace of
 each failed test (`npx playwright show-trace <trace.zip>`); CI keeps it as the `browser-checks-report` artifact.
 
