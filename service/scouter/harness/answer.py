@@ -661,6 +661,8 @@ def answer_question(
     try:
         review = runner.review_context(asked.view, highlighted, game, other_id) if asked.view is not None else None
         their_side = review.opponent_side if review is not None else None
+        from .setup_answer import SetupQuestion, read_setup  # It and WideQuestion build on this module.
+
         players = {
             player.player_name: player.team_id for player in game.players or [] if player.player_name and player.team_id
         }
@@ -668,12 +670,16 @@ def answer_question(
         def reach_for(look: Look | None) -> Reach | None:
             return read_reach(asked.question, look, source.entries, open_game_id, coach_team_id, their_side, players)
 
-        if (reach := reach_for(asked.look)) is not None:
+        setup, reach = read_setup(asked.question, highlighted, places), None
+        if setup is not None:
+            question = SetupQuestion(asked, source, setup, game, coach_team_id, runner, clock)
+        elif (reach := reach_for(asked.look)) is not None:
             if reach.problem:
                 return question.no_answer().model_copy(update={"message": reach.problem})
-            from .wide import WideQuestion  # It builds on this module.
+            from .wide import WideQuestion
 
             question = WideQuestion(asked, source, reach, game, coach_team_id, runner, clock)
+        if setup is not None or reach is not None:
             runner = question.runner
             if (started := question.start(highlighted, review)) is None:
                 return question.no_answer()
