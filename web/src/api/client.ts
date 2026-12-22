@@ -641,12 +641,19 @@ export function getGameUtility(
 export type Answer = SuccessBody<operations["askLittleHomie"]["responses"]>;
 export type AskRequest = operations["askLittleHomie"]["requestBody"]["content"]["application/json"];
 
+// The sign-in still on its way, if there is one. A question waits for it, so it isn't asked before the judge is signed in.
+let signingIn: Promise<unknown> = Promise.resolve();
+
 /** Little homie's checked answer about the open game. The service on this machine answers one question at a time. */
-export function askLittleHomie(
+export async function askLittleHomie(
   gameId: operations["askLittleHomie"]["parameters"]["path"]["game_id"],
   question: AskRequest,
   signal?: AbortSignal,
 ) {
+  await new Promise<void>((resolve, reject) => {
+    void signingIn.then(() => resolve());
+    signal?.addEventListener("abort", () => reject(signal.reason as Error), { once: true });
+  });
   return request<"askLittleHomie">(`/games/${encodeURIComponent(gameId)}/ask`, postJson(question, signal));
 }
 
@@ -813,7 +820,9 @@ export function getSession(signal?: AbortSignal) {
 }
 
 export function signIn(details: AuthBody<"signIn">) {
-  return request<"signIn">("/auth/sign-in", postJson(details));
+  const signedIn = request<"signIn">("/auth/sign-in", postJson(details));
+  signingIn = signedIn.catch(() => undefined);
+  return signedIn;
 }
 
 export function createAccount(details: AuthBody<"createAccount">) {

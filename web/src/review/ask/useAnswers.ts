@@ -56,7 +56,8 @@ export function useAnswers(gameId: string) {
     // One sign-in form at a time: a question left at an earlier one can be tried again instead.
     setReplies(now => ({
       ...Object.fromEntries(Object.entries(now).map(([asked, reply]) => [asked, reply.state === "signed-out"
-        ? { state: "failed", message: "This question wasn't asked.", request: reply.request, before: reply.before } : reply])),
+        ? { state: "failed", message: reply.before ? "This answer wasn't counted again." : "This question wasn't asked.",
+          request: reply.request, before: reply.before } : reply])),
       [key]: { state: "asking" },
     }));
     let reply: Reply;

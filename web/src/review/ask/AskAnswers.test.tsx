@@ -47,7 +47,7 @@ afterEach(() => {
 type Reply = (signal: AbortSignal) => Response | Promise<Response>;
 
 /** Opens the review with Ask open. Each question is given to `reply`. */
-async function openAsk(reply: Reply, saved?: { text: string; asked_at: string }[], signIn?: () => Response) {
+async function openAsk(reply: Reply, saved?: { text: string; asked_at: string }[], signIn?: () => Response | Promise<Response>) {
   const service = { asked: [] as AskRequest[], signals: [] as AbortSignal[], signIns: 0, saved: undefined as unknown };
   const nothing = () => Response.json({ detail: "No saved work here yet." }, { status: 404 });
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
@@ -221,7 +221,7 @@ const signInFirst = () => Response.json({ detail: "Sign in to use Team Scouter."
 const judge = () => Response.json({ name: "Judge", email: "judge@example.test" });
 
 /** The same on the hosted sample site, without the questions an earlier test left in the tab. */
-async function openHosted(reply: Reply, signIn: () => Response = judge) {
+async function openHosted(reply: Reply, signIn: () => Response | Promise<Response> = judge) {
   vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
   const opened = await openAsk(reply, undefined, signIn);
   const reset = within(opened.panel).queryByRole("button", { name: "New question" });
@@ -248,13 +248,15 @@ it("asks a judge to sign in on the hosted site, then asks the same question once
   expect(within(panel).getAllByText(question)).toHaveLength(1);
 });
 
+/** The answer over this game and another one, which can be left out to count again. */
+const label = (game_id: string) =>
+  ({ game_id, date: "2030-01-01", map: "Ascent", team_one: "North", team_two: "South", source: "invented" as const, missing: {} });
+const looked = { opponent: "South", weaker: false, round_count: 2 };
+const wide: Answer = { ...answer, looked_at: [
+  { ...looked, game: label(inventedGame.id), this_game: true }, { ...looked, game: label("other"), this_game: false },
+] };
+
 it("keeps the answer while a judge whose sign-in has run out signs in to count again", async () => {
-  const label = (game_id: string) =>
-    ({ game_id, date: "2030-01-01", map: "Ascent", team_one: "North", team_two: "South", source: "invented" as const, missing: {} });
-  const looked = { opponent: "South", weaker: false, round_count: 2 };
-  const wide: Answer = { ...answer, looked_at: [
-    { ...looked, game: label(inventedGame.id), this_game: true }, { ...looked, game: label("other"), this_game: false },
-  ] };
   const reply = vi.fn<Reply>(() => Response.json(answer)).mockImplementationOnce(() => Response.json(wide))
     .mockImplementationOnce(signInFirst);
   const { service, user, panel, field } = await openHosted(reply);
@@ -265,6 +267,41 @@ it("keeps the answer while a judge whose sign-in has run out signs in to count a
   await user.type(email, "judge@example.test");
   await user.type(within(panel).getByLabelText("Password"), "invented password{Enter}");
   await waitFor(() => expect(service.asked.map(({ leave_out }) => leave_out ?? [])).toEqual([[], ["other"], ["other"]]));
+});
+
+it("says an answer wasn't counted again, not that its question wasn't asked, when another question takes the form", async () => {
+  const reply = vi.fn<Reply>(signInFirst).mockImplementationOnce(() => Response.json(wide));
+  const { user, panel, field } = await openHosted(reply);
+  await user.type(field, `${question}{Enter}`);
+  await user.click(await within(panel).findByRole("button", { name: /^Leave out vs South/ }));
+  await within(panel).findByLabelText("Email");
+  await user.type(field, "Another one?{Enter}");
+  expect(await within(panel).findByText("This answer wasn't counted again.")).toBeVisible();
+  expect(within(panel).queryByText("This question wasn't asked.")).not.toBeInTheDocument();
+  expect(within(panel).getByText(answer.claims![0].text)).toBeVisible();
+});
+
+it.each(["another question", "counting again"])("signs in once when %s comes while a slow sign-in is on its way", async what => {
+  let letIn!: () => void;
+  const slow = new Promise<Response>(resolve => { letIn = () => resolve(judge()); });
+  let signedIn = false;
+  void slow.then(() => { signedIn = true; });
+  const reply = vi.fn<Reply>(() => signedIn ? Response.json(answer) : signInFirst())
+    .mockImplementationOnce(() => Response.json(wide));
+  const { service, user, panel, field } = await openHosted(reply, () => slow);
+  await user.type(field, `${question}{Enter}`);
+  const leaveOut = { name: /^Leave out vs South/ };
+  await user.click(await within(panel).findByRole("button", leaveOut));
+  await user.type(await within(panel).findByLabelText("Email"), "judge@example.test");
+  await user.type(within(panel).getByLabelText("Password"), "invented password{Enter}");
+  if (what === "counting again") await user.click(within(panel).getByRole("button", leaveOut));
+  else await user.type(field, "Another one?{Enter}");
+  expect(await within(panel).findByText("Little homie is working on it...")).toBeVisible();
+  expect(service.asked).toHaveLength(2);
+  letIn();
+  await waitFor(() => expect(within(panel).queryByText("Little homie is working on it...")).not.toBeInTheDocument());
+  expect(within(panel).queryByLabelText("Email")).not.toBeInTheDocument();
+  expect([service.signIns, service.asked.length]).toEqual([1, 3]);
 });
 
 it("asks nothing after a wrong password", async () => {
