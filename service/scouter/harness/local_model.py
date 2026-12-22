@@ -79,7 +79,7 @@ class LocalModel:
         """Hold the server open for a question, including the time spent running tools."""
         with self._lock:
             self._cancel_idle()
-            if self._guard is None or self._guard.poll() is not None:
+            if self._guard is None or not _running(self._guard):
                 self._stop()
                 try:
                     self._start()
@@ -120,17 +120,26 @@ class LocalModel:
             return
         assert guard.stdin is not None
         guard.stdin.close()
-        guard.terminate()
-        try:
-            guard.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            pass
+        if _running(guard):
+            # Not Popen.terminate: it collects a guard that has just finished, and with it the group's ID.
+            os.kill(guard.pid, signal.SIGTERM)
+            deadline = monotonic() + 10
+            while _running(guard) and monotonic() < deadline:
+                sleep(0.02)
         # The guard and its server share a process group. This also stops a server whose guard was killed on its own.
+        # The guard is collected only afterwards, so the group's ID can't have passed to another program.
         try:
             os.killpg(guard.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except ProcessLookupError, PermissionError:
+            # Nothing is left in the group but the finished guard, which macOS refuses to signal.
             pass
         guard.wait()
+
+    def _stop_if_current(self, guard: subprocess.Popen):
+        """Stop a server that failed during a reply, so the next question starts a new one at once."""
+        with self._lock:
+            if self._guard is guard:
+                self._stop()
 
     def _start(self):
         settings = self.settings
@@ -215,7 +224,7 @@ class LocalModel:
 
     def _check_starting(self):
         assert self._guard is not None
-        if self._guard.poll() is None:
+        if _running(self._guard):
             return
         tail = ""
         try:
@@ -241,7 +250,9 @@ class LocalModel:
             raise ModelTimeout()
         try:
             guard, port, key = self._guard, self._port, self._key
-            if guard is None or guard.poll() is not None:
+            if guard is None or not _running(guard):
+                if guard is not None:
+                    self._stop()
                 raise ModelUnavailable(_MODEL_STOPPED)
         finally:
             self._lock.release()
@@ -270,13 +281,16 @@ class LocalModel:
                 status = response.status
                 payload = response.read() if status in (200, 400) else b""
         except TimeoutError:
-            if guard.poll() is not None:
+            if not _running(guard):
+                self._stop_if_current(guard)
                 raise ModelUnavailable(_MODEL_STOPPED) from None
             raise ModelTimeout() from None
         except OSError, http.client.RemoteDisconnected:
+            self._stop_if_current(guard)
             raise ModelUnavailable(_MODEL_STOPPED) from None
         except http.client.HTTPException:
-            if guard.poll() is not None:
+            if not _running(guard):
+                self._stop_if_current(guard)
                 raise ModelUnavailable(_MODEL_STOPPED) from None
             return ModelReply(None, [])
         finally:
@@ -291,6 +305,17 @@ class LocalModel:
         except ValueError, TypeError, KeyError, IndexError, AttributeError:
             pass
         return ModelReply(None, [])
+
+
+def _running(guard: subprocess.Popen) -> bool:
+    """Whether the guard still runs. A guard that has finished is left uncollected until `_stop` has stopped its
+    process group: its ID names the group, and once collected it could pass to another program."""
+    if guard.returncode is not None:
+        return False
+    try:
+        return os.waitid(os.P_PID, guard.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None
+    except ChildProcessError:
+        return False
 
 
 def _parse_reply(payload: dict) -> ModelReply:

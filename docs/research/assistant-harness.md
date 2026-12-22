@@ -219,7 +219,9 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
    joined to a habit as its cause: "took the site in 3 of those 4" is a count of its own, never "so they took the
    site". The checker sends back a draft with words of cause or promise, such as because, so they won, led to,
    counters, beats, wins the fight or will work. A question that asks why a round or the game was won or lost gets no
-   answer, from code before the model is asked, and a question it can answer instead (D-054). Options use the agents
+   answer, from code before the model is asked, and a question it can answer instead (D-054); one about fights won or
+   lost, a loss right after a when word, which only says which rounds, or a question beside a remark on a loss goes
+   on to the model; in doubt, code turns the question away. Options use the agents
    the coach's team played in this game; an option with another agent names the game where one of their players
    played it.
 6. **Read-only on match data.** Tools can only read.
@@ -237,7 +239,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 13. **Only games on this machine.** A wider look reads the local library only. Nothing is fetched from outside.
 14. **Like for like.** A round from another game counts only under the same definition: same side, same buy level.
     Sides are never mixed. The answer states the definition once. Only `compare` puts two buy levels side by side, for
-    one team in the same games, and then each claim states its own (D-048).
+    one team in the same games, and then each claim states its own (D-048). `economy` counts the buy levels
+    themselves, so its rounds share a side only.
 15. **Every claim names its game.** Each pattern cites opponent, date, map and round numbers. "In this game" and "in
     their other games" are kept apart, and a pattern that differs by opponent is shown per opponent. Counts are
     "n of m rounds across k games", with fight counts on `duels` given in fights over the rounds counted, as in "2 of 3
@@ -460,8 +463,8 @@ each count with its sample and round chips that open the round. They go through 
 The coach takes a snapshot with the camera: a block of a panel or a box on the map. The snapshot keeps the game state
 from that moment (section 4): the round and replay time, who is alive and the game's details. In the snapshot pop-up
 they can click "Let little homie write it". Little homie is given what the snapshot shows, as our code counted it, and
-its game state, may run Count tools for more, and writes a short note. The note goes through the checker like an
-answer, with the snapshot counted as a result, so its numbers can be used. The coach can edit the note, then clicks
+its game state, and picks which one to three of those counted rows the note says. Code writes the sentences and the
+checker checks them like an answer. The coach can edit the note, then clicks
 "Save to Evaluations". In the evaluation it is marked "Written by little homie". Nothing is saved without that click.
 
 ## 11. Examples

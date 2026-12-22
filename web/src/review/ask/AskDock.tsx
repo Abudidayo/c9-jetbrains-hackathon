@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
-import { LittleHomieFace } from "../evaluation/LittleHomieFace";
+import type { HomieState } from "../littleHomie/art";
+import { LittleHomie } from "../littleHomie/LittleHomie";
 import { askPanelId } from "./AskPanel";
 
 const margin = 8;
@@ -15,8 +16,10 @@ function dockStyle({ x, y }: Point) {
   };
 }
 
-export function AskDock({ ref, children, open, toggle }: {
+export function AskDock({ ref, children, open, toggle, state = "idle" }: {
   ref: Ref<HTMLButtonElement>; children: ReactNode; open: boolean; toggle: () => void;
+  /** What little homie is doing. Drawing and writing are not for the dock: they hang from the place it marks. */
+  state?: Exclude<HomieState, "drawing" | "writing">;
 }) {
   const dock = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<Point>();
@@ -73,7 +76,7 @@ export function AskDock({ ref, children, open, toggle }: {
         aria-controls={askPanelId} aria-expanded={open} onKeyDown={nudge}
         onPointerDown={start} onPointerMove={follow} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
         onClick={event => { if (!dragged.current || event.detail === 0) toggle(); }}>
-        <LittleHomieFace />
+        <LittleHomie state={state} />
       </button>
     </div>
   );
