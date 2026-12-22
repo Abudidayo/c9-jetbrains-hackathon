@@ -259,6 +259,22 @@ it("shows one sign-in form at a time", async () => {
   expect(await within(panel).findAllByLabelText("Email")).toHaveLength(1);
 });
 
+it("says little homie can't answer yet where the site isn't set up for questions", async () => {
+  const { user, panel, field } = await openHosted(() => Response.json({ detail: "Not Found" }, { status: 404 }));
+  await user.type(field, `${question}{Enter}`);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Little homie can't answer questions yet.");
+});
+
+it("leaves the focus in the next question while the judge types it", async () => {
+  let refuse!: (response: Response) => void;
+  const { user, panel, field } = await openHosted(() => new Promise(resolve => { refuse = resolve; }));
+  await user.type(field, `${question}{Enter}`);
+  await user.type(field, "And the next");
+  refuse(signInFirst());
+  expect(await within(panel).findByLabelText("Email")).toBeVisible();
+  expect(field).toHaveFocus();
+});
+
 it.each([
   [409, "Little homie is still answering the last question."],
   [429, "You have reached today's limit of 2 questions. You can ask again from midnight UTC, the start of 1 January."],

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { signIn } from "../../api/client";
 
 /** Signs a judge in on the hosted sample site, in the place of the question that needs it. */
@@ -18,12 +18,20 @@ export function AskSignIn({ refused = "", signedIn }: {
   const passwordField = useRef<HTMLInputElement>(null);
   const shown = useRef(false);
 
+  /** The judge can be typing the next question meanwhile, which isn't cut off. */
+  const focusOn = useCallback((field: HTMLInputElement | null) => {
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement && active.value && !form.current?.contains(active)) return;
+    field?.focus();
+  }, []);
+
   useEffect(() => {
     shown.current = true;
-    emailField.current?.focus();
-    form.current?.scrollIntoView?.({ block: "nearest" });
+    focusOn(emailField.current);
     return () => { shown.current = false; };
-  }, []);
+  }, [focusOn]);
+  // The message makes the form longer.
+  useEffect(() => form.current?.scrollIntoView?.({ block: "nearest" }), [message]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -38,7 +46,7 @@ export function AskSignIn({ refused = "", signedIn }: {
       setMessage(cause instanceof Error ? cause.message : "Could not sign in. Try again.");
       setPassword("");
       setBusy(false);
-      passwordField.current?.focus();
+      focusOn(passwordField.current);
     }
   }
 

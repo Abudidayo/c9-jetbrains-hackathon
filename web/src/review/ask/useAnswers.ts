@@ -20,6 +20,10 @@ function failure(cause: unknown, request: AskRequest): Reply {
   if (isHosted() && cause instanceof ApiError && cause.fromService) {
     if (cause.status === 401) return { state: "signed-out", request };
     if (cause.status === 403) return { state: "signed-out", refused: cause.message, request };
+    // The route is there only once the site is set up for questions. A game that isn't found has its own words.
+    if (cause.status === 404 && cause.message === "Not Found") {
+      return { state: "failed", message: "Little homie can't answer questions yet.", request };
+    }
   }
   return { state: "failed", message: cause instanceof Error ? cause.message : "Little homie could not answer.", request };
 }

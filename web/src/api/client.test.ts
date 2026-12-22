@@ -15,6 +15,7 @@ import {
   listLibraryTeams,
   listTeamGames,
   sampleWaiting,
+  signIn,
   saveGameWork,
   saveMyTeam,
 } from "./client";
@@ -268,6 +269,23 @@ describe("hosted sample requests", () => {
     await expect(askLittleHomie(inventedGame.id, question)).rejects.toThrow(lost);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't say the sample game is getting ready while little homie answers", async () => {
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(Response.json({ status: "answered" })), 8_000)));
+    const asked = askLittleHomie(inventedGame.id, { question: "Invented?", team_id: "invented-blue" });
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(sampleWaiting.getSnapshot()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(asked).resolves.toEqual({ status: "answered" });
+  });
+
+  it("never tells a judge to reload, which would lose their questions", async () => {
+    fetchMock.mockImplementation(async () => new Response("Internal Server Error", { status: 500 }));
+    await expect(askLittleHomie(inventedGame.id, { question: "Invented?", team_id: "invented-blue" }))
+      .rejects.toThrow("Little homie can't be reached right now. Try again in a minute.");
+    await expect(signIn({ email: "judge@example.test", password: "invented password" }))
+      .rejects.toThrow("Could not sign in. Try again in a minute.");
   });
 
   it("aborts during a retry wait and clears the waiting count", async () => {

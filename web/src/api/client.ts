@@ -37,6 +37,10 @@ const sampleRetryBudget = 120_000;
 const sampleNoticeDelay = 3_000;
 const sampleRetryStatuses = new Set([502, 503, 504]);
 const askLost = "The connection was lost before little homie answered. Try again in a minute.";
+const isAsk = (path: string) => path.endsWith("/ask");
+/** What the hosted site says when it can't be reached. A reload would lose a judge's questions, so they aren't told to. */
+const unavailableFor = (path: string) => isAsk(path) ? "Little homie can't be reached right now. Try again in a minute."
+  : path.startsWith("/auth/") ? "Could not sign in. Try again in a minute." : sampleUnavailable;
 
 let waitingRequests = 0;
 const waitingListeners = new Set<() => void>();
@@ -96,13 +100,17 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
   }
 
   let waiting = false;
-  const noticeTimer = setTimeout(() => {
+  // An answer takes little homie longer than this, and Ask says so itself.
+  const noticeTimer = isAsk(path) ? undefined : setTimeout(() => {
     waiting = true;
     changeWaitingRequests(1);
   }, sampleNoticeDelay);
 
   try {
     return await retryHosted(path, options);
+  } catch (error) {
+    if (error instanceof ApiError && error.message === sampleUnavailable) throw new ApiError(unavailableFor(path), error.status);
+    throw error;
   } finally {
     clearTimeout(noticeTimer);
     if (waiting) changeWaitingRequests(-1);
@@ -123,7 +131,7 @@ async function retryHosted(path: string, options: RequestInit): Promise<unknown>
   const { signal } = options;
   // A lost connection or a late answer can mean the question was asked, and a judge has only so many a day. So it is
   // sent again only while the service isn't up.
-  const asks = path.endsWith("/ask");
+  const asks = isAsk(path);
   const deadline = Date.now() + sampleRetryBudget;
   let delay = 1_000;
   while (true) {
