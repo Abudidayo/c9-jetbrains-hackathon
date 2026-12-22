@@ -84,7 +84,8 @@ def test_only_the_open_games_claim_opens_a_panel_and_it_shows_that_game_alone(li
         == [ref.round_number for ref in here.ticks]
         == [ref.round_number for ref in here.rounds]
     )
-    assert [claim.view for claim in others] == [None] * 3
+    assert [(claim.view, claim.marks, claim.opens_in) for claim in others] == [(None, [], "chat")] * 3
+    assert here.marks
     assert {tick.game_id for tick in others[-1].ticks} == {PAPER_1, PAPER_2}
     # A place on another map is never drawn on the open one.
     answer, _ = ask(library, "What do Sentinels usually do on Haven?", ABILITIES)
@@ -256,6 +257,8 @@ def reach(library, question, look=None, their_side=None, coach="100-thieves"):
         ("How did Sentinels play against Paper Rex?", "sentinels", "paper-rex"),
         ("How would Paper Rex play defense here?", "paper-rex", None),
         ("What do they usually do against other teams?", "sentinels", None),
+        ("What should we expect against Paper Rex?", "paper-rex", None),
+        ("What should we look out for against Paper Rex?", "paper-rex", None),
     ],
 )
 def test_the_question_says_whose_games_are_read(library, question, team, opponent):
@@ -321,6 +324,18 @@ def test_the_open_round_gives_the_side_the_question_leaves_out(library):
         ("What can we expect from them on defense usually?", "sentinels", "defender"),
         ("What should we expect from them on defense in their other games?", "sentinels", "defender"),
         ("How do retakes usually go on B?", "sentinels", "defender"),
+        ("What should we expect when we attack B against Paper Rex?", "paper-rex", "defender"),
+        ("What should we usually expect when we attack B?", "sentinels", "defender"),
+        ("Where should I expect them on defense, usually?", "sentinels", "defender"),
+        ("Tell me about their usual B hold and how we can beat it", "sentinels", "defender"),
+        ("Where do we usually get killed by them on attack?", "100-thieves", "attacker"),
+        ("Where do we usually kill enemies on defense?", "100-thieves", "defender"),
+        ("Do we usually look for picks on attack?", "100-thieves", "attacker"),
+        ("Can we see how we usually attack B?", "100-thieves", "attacker"),
+        ("Where do my players usually die when they stack B?", "100-thieves", "attacker"),
+        ("We struggle on B how do they usually hold it?", "sentinels", "defender"),
+        ("How does attack usually go on B?", "sentinels", "attacker"),
+        ("How does defense usually go on B?", "sentinels", "defender"),
         ("How do teams usually get onto B against Paper Rex?", "paper-rex", "defender"),
         ("How do Paper Rex and Sentinels usually differ on defense?", "paper-rex", "defender"),
     ],
