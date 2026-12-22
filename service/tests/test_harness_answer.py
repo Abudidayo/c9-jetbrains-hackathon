@@ -453,7 +453,7 @@ def test_unknown_row_gets_a_hint(row, feedback):
     assert [(claim.text, claim.opens_in) for claim in answer.claims] == [(GOOD_TEXT, "Heatmap")]
 
 
-def between_sites(*, side="attacker", names=("Cloud9", "Team Liquid"), kite="Kite"):
+def between_sites(*, side="attacker", names=("Cloud9", "Team Liquid"), players=None, agent="Jett"):
     """An invented game where our team plays one side in both rounds and each plant was as close to one site as the
     other, so none can be counted at a site."""
     detail, data = drill()
@@ -462,7 +462,11 @@ def between_sites(*, side="attacker", names=("Cloud9", "Team Liquid"), kite="Kit
         team.name = name
 
     def named(player):
-        return player.model_copy(update={"name": kite}) if player.player_id == "kite" else player
+        """With another name for some players, by id, and another agent for Kite."""
+        update = {"name": players[player.player_id]} if player.player_id in (players or {}) else {}
+        if player.player_id == "kite" and hasattr(player, "agent"):
+            update["agent"] = agent
+        return player.model_copy(update=update)
 
     start, planter = (0, "kite") if side == "attacker" else (1, "fern")
     detail.rounds = [
@@ -515,19 +519,49 @@ def test_a_reason_never_shows_a_team_id(names, ours, theirs):
     ]
     left_out = f"no round could be counted. Left out rounds 1-2: {BETWEEN}."
     assert no_answer_notes(between_sites(names=names), *calls) == [
-        f"Plants at B Site - {ours} on attack: {left_out}",
-        f"Kills - {ours} on attack, with the spike planted at B Site: {left_out}",
-        f"Kills by {theirs} - {ours} on attack, with the spike planted at B Site: {left_out}",
+        # Counts with the same reason say it once.
+        f"Plants at B Site - {ours} on attack; Kills - {ours} on attack, with the spike planted at B Site; Kills by "
+        f"{theirs} - {ours} on attack, with the spike planted at B Site: {left_out}",
     ]
 
 
-@pytest.mark.parametrize("name, said", [("Kite", "Kite"), (None, "the Jett player")])
-def test_a_reason_never_shows_a_player_id(name, said):
-    source = between_sites(kite=name)
-    (note,) = no_answer_notes(
-        source, call("spike", round_set=OUR_ATTACK, action="plant", area="B Site", player=name or "kite")
-    )
+@pytest.mark.parametrize(
+    "name, agent, said",
+    [
+        ("Kite", "Jett", "Kite"),
+        (None, "Jett", "the Jett player"),
+        # An agent the app doesn't list, recorded by an id.
+        (None, "deadbeef-4950-5125-93e9-a0aee9f98746", "a player the records don't name"),
+    ],
+)
+def test_a_reason_never_shows_a_player_or_agent_id(name, agent, said):
+    source = between_sites(players={"kite": name}, agent=agent)
+    plants = call("spike", round_set=OUR_ATTACK, action="plant", area="B Site", player=name or "kite")
+    (note,) = no_answer_notes(source, plants)
     assert note.startswith(f"Plants by {said} at B Site - Cloud9 on attack: no round could be counted.")
+
+
+@pytest.mark.parametrize("players", [{"kite": "Ace", "fern": "Ace"}, {"kite": "Ace", "fern": "KITE"}])
+def test_a_reason_names_the_player_of_the_team_that_was_counted(players):
+    calls = [
+        call("find_rounds", team="Cloud9", side="attack", plant_site="B Site"),
+        call("count_kills", round_set="R7", kind="kills", player=players["kite"]),
+        call("count_kills", round_set="R7", kind="kills", player=players["fern"], team="Team Liquid"),
+    ]
+    (note,) = no_answer_notes(between_sites(players=players), *calls)
+    ours, theirs = ("Ace of Cloud9", "Ace of Team Liquid") if players["fern"] == "Ace" else ("Ace", "KITE")
+    rounds = "Cloud9 on attack, with the spike planted at B Site"
+    assert note.startswith(f"Kills by {ours} - {rounds}; Kills by {theirs} - {rounds}: no round could be counted.")
+
+
+def test_a_site_nobody_planted_at_is_no_reason():
+    # Every plant and its site is recorded in the sample, so the rounds of the filter are known: there are none.
+    calls = [
+        call("find_rounds", team="Sentinels", side="attack", buy_level="eco", plant_site="A Site"),
+        call("count_kills", round_set="R7", kind="kills"),
+    ]
+    answer = ask(ScriptedModel([*calls, GIVE_UP, GIVE_UP]), question="Who gets their kills after an A plant?")
+    assert (answer.status, answer.notes) == ("no_answer", [])
 
 
 def test_both_counts_of_a_comparison_give_their_reason():
@@ -553,9 +587,8 @@ def test_different_counts_read_differently_and_the_same_count_is_said_once():
     ]
     left_out = f"no round could be counted. Left out rounds 1-2: {BETWEEN}."
     assert no_answer_notes(between_sites(side="defender"), *calls) == [
-        f"Defuses - Cloud9 on defense, with the spike planted at A Site: {left_out}",
-        f"Defuses - Cloud9 on defense, with the spike planted at B Site: {left_out}",
-        f"Defuses at A Site - Cloud9 on defense, with the spike planted at A Site: {left_out}",
+        "Defuses - Cloud9 on defense, with the spike planted at A Site; Defuses - Cloud9 on defense, with the spike "
+        f"planted at B Site; Defuses at A Site - Cloud9 on defense, with the spike planted at A Site: {left_out}",
     ]
 
 

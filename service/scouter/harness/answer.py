@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field
 
+from ..agents import NAMES_BY_KEY, agent_name, name_key
 from ..models import Observation
 from ..places import MapPlace, places_for_map
 from ..store import SnapshotView
@@ -18,7 +19,7 @@ from .briefing import Briefing, briefing_card
 from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
 from .compare import Comparison
 from .draft import Claim, Draft, NotInData, Option
-from .find import DOES_NOT_HAVE, side_label
+from .find import DOES_NOT_HAVE, NO_PLANT, OTHER_SITE, side_label
 from .model import Model, ModelReply, ModelTimeout
 from .other_agents import ONE_OTHER, OtherAgents, find_other_agents
 from .prompt import Asked, first_messages
@@ -67,6 +68,7 @@ MAX_HIGHLIGHTS = 2
 MAX_TURNS = MAX_TOOL_CALLS + MAX_DRAFTS
 NO_ANSWER = "I couldn't find an answer in this game."
 RAN_OUT = "I ran out of time or steps before I could finish the answer."
+UNNAMED_PLAYER = "a player the records don't name"
 ONE_GAME = "This is one game only, so it can't say what a team usually does."
 UNREADABLE = "I couldn't read the open game."
 NO_FACT = (
@@ -328,29 +330,34 @@ class _Question:
         )
 
     def _nothing_counted(self) -> list[str]:
-        """Each count the model ran that had no round to count, with why. A count that had rounds and found nothing in
-        them isn't one."""
-        notes = []
+        """The counts the model ran that had no round to count, with why. Counts with the same reason say it once. A
+        count that had rounds and found nothing in them isn't one."""
+        whats: dict[str, dict[str, None]] = defaultdict(dict)
         for result in self.model_counts:
             if any(row.count is not None for row in result.rows) or (result.sample.rounds and not result.rows):
                 continue
             rounds = round_set_for(result, self.runner.results)
+            # Rounds without a plant at the site asked for aren't left out: they are other rounds.
+            unsure = [ref for ref in rounds.excluded_rounds if ref.reason not in (NO_PLANT, OTHER_SITE)]
             # A row can give its own reason for a round the whole count left out.
             said = {(ref.game_id, ref.round_number) for ref in result.excluded_rounds}
             refs = [ref for row in result.rows for ref in row.left_out if (ref.game_id, ref.round_number) not in said]
             # Without a reason, the game has no such rounds, so none was left out.
-            if reasons := self._left_out(refs, result, rounds):
+            if reasons := self._left_out(refs, result, rounds.model_copy(update={"excluded_rounds": unsure})):
                 why = " ".join(f"{reason.rstrip('.')}." for reason in reasons)
-                notes.append(f"{self._what_was_counted(result, rounds)}: no round could be counted. {why}")
-        return list(dict.fromkeys(notes))
+                whats[why][self._what_was_counted(result, rounds)] = None
+        return [f"{'; '.join(counts)}: no round could be counted. {why}" for why, counts in whats.items()]
 
     def _left_out(self, refs: list[ExcludedRound], result: CountResult, rounds: RoundSet) -> list[str]:
         return not_counted(refs, result, rounds)
 
     def _what_was_counted(self, result: CountResult, rounds: RoundSet) -> str:
         """Such as "Plants at B Site - Cloud9 on attack"."""
-        player, against = (self._player(result.filters.get(key)) for key in ("player", "against"))
-        team = self._team(result.filters.get("team") or rounds.team_id)
+        asked_team = result.filters.get("team") or rounds.team_id
+        # A duel's players are looked up on both teams, any other count's only on its own.
+        of_team = None if result.tool == "duels" else self._team_id(asked_team)
+        player, against = (self._player(result.filters.get(key), of_team) for key in ("player", "against"))
+        team = self._team(asked_team)
         # The rounds already name their own team.
         other = team if "team" in result.filters and team != self._rounds_team(rounds) else None
         return f"{counted_words(result, player or other, against)} - {self._which_rounds(rounds)}"
@@ -364,14 +371,17 @@ class _Question:
 
     def _team(self, asked: str | None) -> str:
         """The team a count was asked for, by id or by name."""
-        if asked in self.team_words:
-            return self.team_words[asked]
-        named = (words for words in self.team_words.values() if plain_text(words) == plain_text(asked or ""))
-        return next(named, "an unknown team")
+        return self.team_words.get(self._team_id(asked), "an unknown team")
 
-    def _player(self, asked: str | None) -> str | None:
-        """The player a count was asked for, by name or by id. One the records don't name is called by their agent, and
-        two who would be called the same also by their team."""
+    def _team_id(self, asked: str | None) -> str | None:
+        if asked in self.team_words:
+            return asked
+        named = (key for key, words in self.team_words.items() if plain_text(words) == plain_text(asked or ""))
+        return next(named, None)
+
+    def _player(self, asked: str | None, team_id: str | None) -> str | None:
+        """The player a count was asked for, by name or by id, on this team when the count is of one. One the records
+        don't name is called by their agent. With another who would be called the same, their team is said too."""
         if asked is None:
             return None
         people = {
@@ -383,15 +393,22 @@ class _Question:
         }
 
         def spoken(player: PlayerAgent) -> str:
-            agent = f"the {player.agent} player" if player.agent else "a player the records don't name"
-            return nonblank_text(player.player_name) or agent
+            # An agent the app doesn't list can be recorded by an id.
+            agent = NAMES_BY_KEY.get(name_key(agent_name(player.agent))) if player.agent else None
+            return nonblank_text(player.player_name) or (f"the {agent} player" if agent else UNNAMED_PLAYER)
 
         key = asked.strip().casefold()
-        for player in people.values():
-            if key in ((player.player_name or "").strip().casefold(), (player.player_id or "").casefold()):
-                shared = [spoken(other) for other in people.values()].count(spoken(player)) > 1
-                return f"{spoken(player)} of {self._team(player.team_id)}" if shared else spoken(player)
-        return "a player the records don't name"
+        found = [
+            player
+            for player in people.values()
+            if key in ((player.player_name or "").strip().casefold(), (player.player_id or "").casefold())
+        ]
+        player = next((player for player in found if player.team_id == team_id), found[0] if found else None)
+        if player is None:
+            return UNNAMED_PLAYER
+        shared = [spoken(other) for other in people.values()].count(spoken(player)) > 1
+        known = player.team_id in self.team_words and (len(found) == 1 or player.team_id == team_id)
+        return f"{spoken(player)} of {self._team(player.team_id)}" if shared and known else spoken(player)
 
     def _for_the_coach(self, text: str, team_id: str | None) -> str:
         """The text without a team's id, which the records add to a name two teams share and use when there is none."""

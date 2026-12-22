@@ -68,6 +68,9 @@ DOES_NOT_HAVE = (
 )
 # A spike action that needs a planted spike: any step of a defuse, such as "player-completed-beginDefuseBomb" in
 # GRID's event list, or the explosion. Compared in lower case.
+# Why a round isn't one with a plant at the site asked for.
+NO_PLANT = "no plant"
+OTHER_SITE = "different plant site"
 TEAM_NOT_IN_GAME = "team not found in this game"
 AFTER_PLANT = re.compile(r"defusebomb|explodebomb")
 # The words the Replay reads a round's end reason from (web/src/review/roundResult.ts).
@@ -307,11 +310,11 @@ def match_plant_site(
             return None, "spike plant not recorded"
         if reason := unsure_end(data):
             return None, reason
-        return False, "no plant"
+        return False, NO_PLANT
     site, status = site_at_position(places, plant.actor_position)
     if status != "named":
         return None, site_reason(status)
-    return (True, None) if site == asked else (False, "different plant site")
+    return (True, None) if site == asked else (False, OTHER_SITE)
 
 
 @dataclass
