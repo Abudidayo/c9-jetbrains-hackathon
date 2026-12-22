@@ -22,7 +22,7 @@ from .prompt import Asked, first_messages
 from .reach import HABIT, Look, Reach, other_games, read_reach
 from .results import CountResult, CountRow, ExcludedRound, GameLabel, RoundMention, RoundSet
 from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
-from .scope import AskedRounds, asks_about_the_open_round, buy_filter, buys_in, sides_in
+from .scope import AskedRounds, asks_about_the_open_round, asks_why_won_or_lost, buy_filter, buys_in, sides_in
 from .sentences import claim_rounds, sentence
 from .source import GameSource
 from .tables import not_counted, round_ranges, round_set_for, shown_rows, table
@@ -141,10 +141,26 @@ def _assistant_message(reply: ModelReply) -> dict:
         message["reasoning_content"] = reply.reasoning
     if reply.calls:
         message["tool_calls"] = [
-            {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": call.arguments}}
+            {
+                "id": call.id,
+                "type": "function",
+                "function": {"name": call.name, "arguments": _sent_back(call.arguments)},
+            }
             for call in reply.calls
         ]
     return message
+
+
+def _sent_back(arguments: str) -> str:
+    """A call's arguments as they go back to the model. Arguments that aren't a JSON object, such as a call cut off at
+    the reply's length limit, go back as an empty object: the model server reads earlier calls again, and fails every
+    later request if one can't be read. The tool's answer still says what was wrong."""
+    try:
+        if isinstance(json.loads(arguments), dict):
+            return arguments
+    except ValueError, RecursionError:
+        pass
+    return "{}"
 
 
 class _Question:
@@ -383,8 +399,18 @@ class _Question:
                     counts.append(self.show(result))
                     if any(row.count for row in result.rows):
                         break
-        ready = "Already counted: what they do in the highlighted places, which is what waits for us there."
+        ready = (
+            "Already counted: what they do in the highlighted places, which is what waits for us there. Send these "
+            "rows rather than counting them again."
+        )
         return ["\n".join([ready, *counts])] if counts else []
+
+    def our_abilities(self, agents: list[str]) -> list[str]:
+        """What our agents' abilities do, which options for getting past a highlighted place are written from."""
+        if not agents:
+            return []
+        result = self.prepare("agent_abilities", {"agents": agents})
+        return ["Our agents' abilities, for options:\n" + self.show(result)]
 
     def show(self, result: ToolResult) -> str:
         return table(result, self.runner.results, **self.context)
@@ -527,13 +553,17 @@ def answer_question(
                 ask_instead=question.suggestion(instead),
                 calls=question.calls,
             )
+    if asks_why_won_or_lost(asked.question):
+        return question.no_answer()
     sent_back = False
     drafts = 0
     limit_announced = False
     try:
         review = runner.review_context(asked.view, highlighted, game, other_id) if asked.view is not None else None
         their_side = review.opponent_side if review is not None else None
-        players = {player.player_name: player.team_id for player in game.players or [] if player.player_name}
+        players = {
+            player.player_name: player.team_id for player in game.players or [] if player.player_name and player.team_id
+        }
 
         def reach_for(look: Look | None) -> Reach | None:
             return read_reach(asked.question, look, source.entries, open_game_id, coach_team_id, their_side, players)
@@ -555,6 +585,11 @@ def answer_question(
                 review is not None and review.opponent_side == "attacker" and asks_about_the_open_round(asked.question)
             )
             opening.extend(question.highlights(highlighted, attack_first=attack_first))
+            if highlighted:
+                ours = [
+                    player.agent for player in game.players or [] if player.team_id == coach_team_id and player.agent
+                ]
+                opening.extend(question.our_abilities(list(dict.fromkeys(ours))))
             messages = first_messages(asked, game, teams, coach_team_id, opening, review)
             tools = ToolList(game, coach_team_id, teams)
             question.name_wider_look(asked, source, reach_for("same_map"))

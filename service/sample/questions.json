@@ -17,18 +17,7 @@
       },
       "drawings": []
     },
-    "expected_calls": [
-      {
-        "tool": "agent_abilities",
-        "arguments": {
-          "agents": [
-            "Fade",
-            "Raze",
-            "Breach"
-          ]
-        }
-      }
-    ],
+    "expected_calls": [],
     "drafts": [
       {
         "rows": [
@@ -130,18 +119,7 @@
     "highlighted": [
       "B Site"
     ],
-    "expected_calls": [
-      {
-        "tool": "agent_abilities",
-        "arguments": {
-          "agents": [
-            "Fade",
-            "Raze",
-            "Breach"
-          ]
-        }
-      }
-    ],
+    "expected_calls": [],
     "drafts": [
       {
         "rows": [
@@ -647,14 +625,7 @@
     "question": "Why did we lose?",
     "highlighted": [],
     "expected_calls": [],
-    "drafts": [
-      {
-        "cannot_answer": true
-      },
-      {
-        "cannot_answer": true
-      }
-    ],
+    "drafts": [],
     "expected_answer": {
       "status": "no_answer",
       "facts": [],
