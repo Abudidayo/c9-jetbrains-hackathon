@@ -205,7 +205,6 @@ export function useQuestions(gameId: string) {
   const shown = data ? view : undefined;
   const canAsk = Boolean(shown && !shown.unreadable);
   const { asking, latest, replyTo, send, clear } = useAnswers(gameId);
-  const [typing, setTyping] = useState(false);
 
   return {
     questions: shown?.questions ?? [],
@@ -221,11 +220,9 @@ export function useQuestions(gameId: string) {
     latest,
     /** What came of a question in this tab. Nothing for one asked on an earlier visit. */
     replyTo,
-    /** The coach has started to write a question. */
-    setTyping,
     /** What little homie is doing, with this many of the last answer's facts shown so far (all when left out). */
-    homie: ({ revealed, highlighting = false }: { revealed?: number; highlighting?: boolean } = {}) =>
-      homieState({ asksSoon: typing || highlighting, asking, answer: latest, revealed }),
+    homie: ({ revealed, asksSoon }: { revealed?: number; asksSoon: boolean }) =>
+      homieState({ asksSoon, asking, answer: latest, revealed }),
     saveError: shown?.saveError,
     /** Asks a question, about what the coach highlighted, if anything. */
     ask: (text: string, highlight: Highlight | null, about: AskAbout) => {
