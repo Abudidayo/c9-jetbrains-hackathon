@@ -19,11 +19,11 @@ ASKS = re.compile(
 # Who asks, and which game it is for, which say nothing about whom the card is about. A team's name is "our" or "their"
 # by the time this is read. The side in "before we play defense" is ours, not the side of the team the card is about.
 WHO_ASKS = re.compile(
-    r"\b(?:(?:for|give|write|make|get|show|send|tell)\s+(?:me|us|our\s+(?:team|side|players?))|(?:can|could|would|will)\s+you|"
+    r"\b(?:(?:for|give|write|make|get|show|send|tell|prepare|create)\s+(?:me|us|our\s+(?:team|side|players?)|our(?=\s+an?\b))|(?:can|could|would|will)\s+you|"
     r"(?:can|could|may)\s+(?:i|we)\s+(?:have|get|see)|(?:i|we)(?:'d|\s+would)?\s+(?:need|want|like)(?=\s+an?\b)|"
     r"before\s+we\s+(?:play|face|meet|attack|defend)(?:\s+(?:on\s+)?(?:attack|defen[cs]e))?|the\s+other\s+team|"
     r"(?:our|the)\s+(?:next\s+)?(?:games?|match(?:es)?|opponents?|enem(?:y|ies))|"
-    r"(?:our|their)\s+(?:vs\.?|versus)\s+(?:our|their)|(?:against|vs\.?|versus)\s+(?:us|our|them|their)(?!\s+(?:attack|defen)))\b",
+    r"(?:our|their)\s+(?:vs\.?|versus)\s+(?:our|their)|(?:against|vs\.?|versus)\s+(?:us|our|them|their)(?!\s+(?:\w\s+)?(?:attack|defen)))\b",
     re.IGNORECASE,
 )
 # Everything else a question for a card may say. One word more, such as "retakes", "should", a player or a team that
@@ -37,10 +37,12 @@ WORDS = set(
 FOR_US = re.compile(r"\bfor\s+our\b|(?<!\bhow\s)\bwe\b", re.IGNORECASE)
 OURS = re.compile(r"\b(?:we|us|ours?)\b", re.IGNORECASE)
 THEIRS = re.compile(r"\b(?:they|them|theirs?)\b", re.IGNORECASE)
-# "A" is an article before the card, the game or the team, as in "a quick summary", and the site everywhere else.
+# "A" is an article when it leads to the card, the game or the team, as in "a quick Sentinels summary", and the site
+# everywhere else, as in "their a defense" and "on a please".
 SITE_LETTER = re.compile(
-    rf"\b(?:site\s+)?(?:([bc])|(?:(?<=\ban\s)|(?<=\bthe\s))(a)|"
-    rf"(a)(?!\s+(?:(?:short|quick|brief)\s+)*(?:{ASKS.pattern}|brief|card|game|match|team)\b))\b",
+    rf"\b(?:site\s+)?(?:([bc])|(?:(?<=\ban\s)|(?<=\bthe\s)|(?<=\bour\s)|(?<=\btheir\s))(a)|"
+    rf"(a)(?!\s+(?:(?:short|quick|brief|little|their|our|attack|defen[cs]e|map|game|match|[bc])\s+)*"
+    rf"(?:{ASKS.pattern}|brief|card|game|match|team)\b))\b",
     re.IGNORECASE,
 )
 
@@ -140,7 +142,7 @@ def briefing_card(
     by_name = {place.name.casefold(): place for place in places}
     named_place = _named(by_name)
     wanted = {name.casefold() for name in named_place.findall(text)}
-    text = named_place.sub(" ", text)
+    text = WHO_ASKS.sub(" ", named_place.sub(" ", text))
     wanted |= {f"{''.join(filter(None, letters))} site".casefold() for letters in SITE_LETTER.findall(text)}
     text = SITE_LETTER.sub(" ", text)
     if not wanted:
@@ -151,7 +153,7 @@ def briefing_card(
     if len(wanted) > 1 or not wanted <= by_name.keys():
         return None
 
-    text = ASKS.sub(" ", WHO_ASKS.sub(" ", _named([map_name]).sub(" ", text)))
+    text = ASKS.sub(" ", _named([map_name]).sub(" ", text))
     if set(re.findall(r"\w+", text.casefold())) - WORDS or FOR_US.search(" ".join(text.split())):
         return None
     ours, theirs = bool(OURS.search(text)), bool(THEIRS.search(text))
