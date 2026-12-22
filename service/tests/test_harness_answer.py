@@ -34,9 +34,9 @@ GOOD_TEXT = KILLS["expected_answer"]["facts"][0]
 GIVE_UP = call("write_answer", cannot_answer=True)
 
 
-def ask(model, *, question=KILLS["question"], highlighted=(), view=None, source=None, game=GAME, **kwargs):
+def ask(model, *, question=KILLS["question"], highlighted=(), view=None, source=None, look=None, game=GAME, **kwargs):
     return answer_question(
-        Asked(question=question, highlighted=list(highlighted), view=view),
+        Asked(question=question, highlighted=list(highlighted), view=view, look=look),
         model,
         source if source is not None else CatalogGameSource(sample_catalog()),
         game,

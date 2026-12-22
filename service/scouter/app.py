@@ -193,7 +193,7 @@ def create_app(
                         raise HTTPException(404, "Team not found.")
                 # The harness reads the game itself and tells the coach when it can't, even mid-question.
                 source = CatalogGameSource(listing)
-                asked = Asked(question=request.question, highlighted=request.highlighted, view=request.view)
+                asked = Asked(**dict(request))
                 with HeldModel(question_model) as model:
                     return answer_question(asked, model, source, game_id, request.team_id, clock=model.clock)
             except ModelUnavailable as error:
