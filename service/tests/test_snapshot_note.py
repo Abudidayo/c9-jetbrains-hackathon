@@ -16,6 +16,7 @@ from test_harness_runner import Clock
 
 from scouter.app import create_app
 from scouter.catalog import sample_catalog
+from scouter.feed import RoundData
 from scouter.harness import tables
 from scouter.harness.answer import UNREADABLE
 from scouter.harness.model import ModelTimeout, ModelUnavailable
@@ -24,6 +25,7 @@ from scouter.harness.note import (
     NO_PLACE,
     NO_PLANT,
     NO_ROUNDS_PICKED,
+    NO_TEAM,
     NOT_ON_RECORD,
     NOTHING_COUNTED,
     OTHER_GAMES,
@@ -273,6 +275,33 @@ def test_replay_box_finds_a_player_whose_place_was_recorded_again_on_the_way():
 def test_replay_box_never_says_a_team_it_shows_was_never_there():
     note, _ = write(replay_box(17, 84.3, 2246, -4867, 300), [GIVE_UP])
     assert (note.text, note.reason) == (None, "Little homie found nothing it can count in this snapshot.")
+
+
+def test_replay_box_counts_a_player_between_two_places_once():
+    # The feed's last place for this player is in B Site, and on the way to the next the map draws them in B Boat House.
+    # They are alone in the box.
+    region = {"x_min": -3722, "x_max": -2280, "y_min": -7580, "y_max": -7308}
+    _, model = write(CASE["view"] | {"round_number": 1, "seconds": 48, "region": region}, [GIVE_UP])
+    given = model.turns[0].messages[0]["content"]
+    assert "recorded in B Site" in given
+    assert "recorded in B Boat House" not in given
+
+
+def test_replay_box_never_gives_the_opponent_an_ability_of_no_known_team(monkeypatch):
+    def without_tamsin(self, game_id, **kwargs):
+        found = timeline(self, game_id, **kwargs)
+        if self.number != 1:
+            return found
+        return found.model_copy(update={"players": [item for item in found.players if item.player_id != "tamsin"]})
+
+    timeline = RoundData.timeline
+    monkeypatch.setattr(RoundData, "timeline", without_tamsin)
+    # Only a Spycam of the coach's own Tamsin, who has no other record in this round.
+    note, model = write(replay_box(1, 42, -1100, -1610, 100), [GIVE_UP])
+    assert (note.reason, model.turns) == (NO_TEAM, [])
+    # With other players in the box, the note is about them and says what it left out.
+    note, _ = write(replay_box(1, 42, -1100, -1610, 3000), [GIVE_UP])
+    assert "Left out 1 mark in the box: the match data doesn't say which team it belongs to." in note.text
 
 
 def test_spawn_is_counted_only_when_the_snapshot_is_of_it():

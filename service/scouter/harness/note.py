@@ -59,6 +59,7 @@ CAST_SECONDS = 3
 NOTHING_COUNTED = "Little homie found nothing it can count in this snapshot."
 EMPTY_BOX = "There is nothing in this box for little homie to count."
 NO_PLACE = "Little homie can only count what is at a named place on the map."
+NO_TEAM = "The match data doesn't say which team what is in this box belongs to, so little homie can't count it."
 WHOLE_MAP_ONLY = "Little homie can't count fights in one part of the map. Take the whole map for a note on them."
 NO_PLANT = "The spike wasn't planted in these rounds, so there is nothing after the plant to count."
 OTHER_GAMES = "This heat map has other games added. Little homie can only write about the open game."
@@ -139,9 +140,8 @@ def rounds_shown(view: SnapshotView) -> frozenset[int] | None:
 
 @dataclass(frozen=True)
 class _Mark:
-    at: Position
-    # The place the counts name it by. None when they can't.
-    place: str | None
+    # Where the picture may draw it, each with the place the counts name it by, or None when they can't.
+    spots: list[tuple[Position, str | None]]
     team_id: str | None
     kind: str | None = None
     times: int = 1
@@ -192,14 +192,14 @@ def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team
                         y=last.position.y + (to.position.y - last.position.y) * way,
                     )
                 )
-            for spot in spots:
-                yield _Mark(spot, heat_area(cell_of(spot), places), last.team_id)
+            yield _Mark([(spot, heat_area(cell_of(spot), places)) for spot in spots], last.team_id)
         for cast in timeline.events or []:
             if not isinstance(cast, Cast) or cast.cast_position is None or cast.at > moment:
                 continue
             stays = cast.screen_deploy or name_key(cast.ability_id) == "turret"
             if stays or moment - cast.at < timedelta(seconds=CAST_SECONDS):
-                yield _Mark(cast.cast_position, nearest_place(places, cast.cast_position)[0], teams.get(cast.player_id))
+                place = nearest_place(places, cast.cast_position)[0]
+                yield _Mark([(cast.cast_position, place)], teams.get(cast.player_id))
         return
     if isinstance(view, UtilityMapView):
         choice = view.utility
@@ -213,7 +213,7 @@ def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team
                 and choice.part in (None, use.part)
                 and choice.place in (None, f"named:{use.place}")
             ):
-                yield _Mark(use.cast_position, use.place, use.team_id)
+                yield _Mark([(use.cast_position, use.place)], use.team_id)
         return
     query = HeatQuery(show=("kills", "deaths"))
     if not isinstance(view, StatsMapView):
@@ -230,7 +230,27 @@ def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team
             for cell in getattr(team, kind).cells:
                 middle = Position(x=(cell.cell_x + 0.5) * CELL_SIZE, y=(cell.cell_y + 0.5) * CELL_SIZE)
                 area = heat_area((cell.cell_x, cell.cell_y), places)
-                yield _Mark(middle, area, team.team_id, kind, cell.count, CELL_SIZE / 2)
+                yield _Mark([(middle, area)], team.team_id, kind, cell.count, CELL_SIZE / 2)
+
+
+def _in_box(
+    view: SnapshotView, game: GameRow, replay: GameReplay, coach_team_id: str
+) -> Iterator[tuple[_Mark, str | None]]:
+    """The marks in the snapshot's box, each once, with a place it is at there. A player on the way between two places
+    can have both in the box: the recorded one comes first, then the estimated one."""
+    region = getattr(view, "region", None)
+    if region is None:
+        return
+    places = [place for place in places_for_map(game.label.map) if place.name.strip()]
+    for mark in _marks(view, replay, places, coach_team_id):
+        here = [
+            place
+            for at, place in mark.spots
+            if region.x_min - mark.reach <= at.x <= region.x_max + mark.reach
+            and region.y_min - mark.reach <= at.y <= region.y_max + mark.reach
+        ]
+        if here:
+            yield mark, next((place for place in here if place is not None), None)
 
 
 def _areas(
@@ -244,23 +264,19 @@ def _areas(
     """The places to count: the ones with the most marks in the box, or None for the whole map. A picture that draws
     both teams, or both ends of a kill, is asked for the marks of one. A spawn is counted only when the box shows no
     other place, since every round starts there."""
-    region = getattr(view, "region", None)
-    if region is None:
+    if getattr(view, "region", None) is None:
         return [None]
-    places = [place for place in places_for_map(game.label.map) if place.name.strip()]
-    if not places:
+    if not any(place.name.strip() for place in places_for_map(game.label.map)):
         raise CannotWrite(NO_PLACE)
     inside: Counter[str | None] = Counter()
-    for mark in _marks(view, replay, places, coach_team_id):
-        if own not in (None, mark.team_id == coach_team_id) or kind not in (None, mark.kind):
-            continue
-        if (
-            region.x_min - mark.reach <= mark.at.x <= region.x_max + mark.reach
-            and region.y_min - mark.reach <= mark.at.y <= region.y_max + mark.reach
-        ):
-            inside[mark.place] += mark.times
+    no_team = False
+    for mark, place in _in_box(view, game, replay, coach_team_id):
+        if not mark.team_id:
+            no_team = True
+        elif own in (None, mark.team_id == coach_team_id) and kind in (None, mark.kind):
+            inside[place] += mark.times
     if not inside:
-        raise CannotWrite(EMPTY_BOX)
+        raise CannotWrite(NO_TEAM if no_team else EMPTY_BOX)
     names = [name for name, _ in inside.most_common() if name is not None]
     if not names:
         raise CannotWrite(NO_PLACE)
@@ -438,8 +454,9 @@ def _checked(question: _Question, facts: Iterable[CitedClaim]) -> list[CitedClai
     return good
 
 
-def note_text(answer: Answer, numbers: frozenset[int] | None) -> str:
-    """The checked sentences, then what they can't say about the rounds counted. A note has nowhere else to say it."""
+def note_text(answer: Answer, numbers: frozenset[int] | None, no_team: int) -> str:
+    """The checked sentences, then what they can't say about the rounds counted, and how many marks in the box have no
+    team. A note has nowhere else to say it."""
     claims = answer.claims
     lines = [claim.text for claim in claims]
     ticks = [tick for claim in claims for tick in claim.ticks]
@@ -451,6 +468,9 @@ def note_text(answer: Answer, numbers: frozenset[int] | None) -> str:
         lines.append(f"Counted over {round_ranges(ticks)} only.")
     for claim in claims:
         lines.extend(claim.not_counted)
+    if no_team:
+        marks, they = ("1 mark", "it belongs") if no_team == 1 else (f"{no_team} marks", "they belong")
+        lines.append(f"Left out {marks} in the box: the match data doesn't say which team {they} to.")
     # The answer's other notes suggest a next question, which a note has no use for.
     lines.extend(note for note in answer.notes if note.startswith("Small sample"))
     return " ".join(dict.fromkeys(lines))
@@ -506,4 +526,5 @@ def write_note(
         question, facts.values()
     )
     answer = question.answered(question.check(question.good_claims))
-    return SnapshotNote(text=note_text(answer, numbers), reason=None)
+    no_team = sum(not mark.team_id for mark, _ in _in_box(view, game, replay, coach_team_id))
+    return SnapshotNote(text=note_text(answer, numbers, no_team), reason=None)
