@@ -35,7 +35,6 @@ from .show import (
     our_side,
     place_named,
     plan_marks,
-    side_of,
 )
 from .source import GameSource
 from .tables import not_counted, round_ranges, round_set_for, shown_rows, table
@@ -243,14 +242,11 @@ class _Question:
         highlighted."""
         placed = next((item for item in self.good_claims if getattr(item.row, "area", None)), None)
         area = placed.row.area if placed else next(iter(self.places), None)
-        side = None
-        if fact := placed or next(iter(self.good_claims), None):
-            team_id = getattr(fact.row, "team_id", None)
-            rounds = round_set_for(fact.result, self.runner.results)
-            side = side_of(team_id, rounds, jump_to_round(fact.row), self.sides)
-            side = our_side(team_id, side, self.runner.coach_team_id)
-        target = place_named(self.map_places, area)
-        plan = plan_marks(option, target, self.map_places, side or "attacker")
+        fact = placed or next(iter(self.good_claims), None)
+        side = (
+            our_side(round_set_for(fact.result, self.runner.results), self.runner.coach_team_id) if fact else "attacker"
+        )
+        plan = plan_marks(option, place_named(self.map_places, area), self.map_places, side)
         return AnswerOption(**option.model_dump(), plan=plan)
 
     def answered(self, verdict: Verdict, *, left_out: bool = False, ran_out: bool = False) -> Answer:

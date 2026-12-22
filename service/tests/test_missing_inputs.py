@@ -317,12 +317,16 @@ def comparable(before, after):
 COMPANIONS = {"GET /teams?": "GET /games", "GET /teams/games?": "GET /games", "GET /teams/overview?": "GET /games"}
 # Answers whose job is to count what is recorded, so taking a record away lowers them. Coverage says how many rounds
 # record kills, casts, positions, loadout values and plants: fewer is its answer, not a zero posing as known.
-COUNTS_RECORDS = (
-    ("harness check_coverage", r"^\.result\.\w+\.(count|rounds)\b"),
-    # Where a link opens the round: a moment the records show the player there. Without an earlier report it is a later
-    # recorded moment, still a true one, and the app never says it was the first (D-059).
-    ("harness position_heat", r"\.rounds\[[^\]]*\]\.seconds$"),
-)
+COUNTS_RECORDS = (("harness check_coverage", r"^\.result\.\w+\.(count|rounds)\b"),)
+
+
+def opens_later(read: str, change: tuple[str, object, object]) -> bool:
+    """A link to a round opens at a moment the records show the player there. Without an earlier report it is a later
+    recorded moment, still a true one, and the app never says it was the first (D-059). An earlier time would be
+    wrong."""
+    where, old, new = change
+    opens_at = read.startswith("harness position_heat") and re.search(r"\.rounds\[[^\]]*\]\.seconds$", where)
+    return bool(opens_at) and new > old
 
 
 def judge(full: dict[str, Outcome], variant: dict[str, Outcome]) -> list[tuple[str, str]]:
@@ -343,6 +347,7 @@ def judge(full: dict[str, Outcome], variant: dict[str, Outcome]) -> list[tuple[s
             change
             for change in known_changes(old, new)
             if not any(read.startswith(prefix) and re.search(where, change[0]) for prefix, where in COUNTS_RECORDS)
+            and not opens_later(read, change)
         ]
         marks = unknown_marks(outcome.body) - unknown_marks(before.body)
         for prefix, companion in COMPANIONS.items():
