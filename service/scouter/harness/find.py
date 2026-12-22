@@ -684,7 +684,7 @@ class FindTools:
                 raise ValueError(f"Choose a plant site on {map_name}: {', '.join(sorted(sites.values()))}.")
             plant_site = sites[name_key(plant_site)]
         filters = [
-            f"buy level {buy_level}" if buy_level else None,
+            f"{buy_level} rounds" if buy_level else None,
             "pistol rounds" if pistol else "non-pistol rounds" if pistol is False else None,
             f"plant site {plant_site}" if plant_site is not None else None,
             f"won by the {winner}" if winner else None,
@@ -743,7 +743,8 @@ class FindTools:
         definition = display_team or definition
         if chosen_side is not None:
             definition += f" on {side_label(chosen_side)}"
-        definition = ", ".join([definition, *(item for item in filters if item)])
+        # A pistol buy level and the pistol filter say the same words.
+        definition = ", ".join([definition, *dict.fromkeys(item for item in filters if item)])
         sample = Sample(rounds=refs, game_ids=[])
         return RoundSet(
             name=name,

@@ -64,7 +64,7 @@ def test_example_2_counts_this_game_and_each_opponent_on_their_own(library):
     ]
     for claim in answer.claims:
         assert {ref.game_id for ref in claim.rounds} <= {game.game_id for game in claim.scope.games}
-        assert claim.counted_over == "Sentinels on defense, buy level eco"
+        assert claim.counted_over == "Sentinels on defense, eco rounds"
     assert looked(answer) == [(OPEN, 2), (PAPER_1, 3), (THIEVES, 2), (PAPER_2, 2)]
     assert left(answer) == [("other_maps", [HAVEN], "other_maps")]
     assert answer.not_looked_at[0].text == "Sentinels on other maps"
@@ -200,7 +200,7 @@ def test_no_round_that_fits_says_what_it_looked_for(library):
     only = Catalog({OPEN: library.entries[OPEN]}, [])
     answer, _ = ask(CatalogGameSource(only, reader), EXAMPLE_2, rows=[])
     assert answer.status == "no_answer"
-    assert answer.message == "I found no rounds of Sentinels on defense, buy level eco in the games I looked at."
+    assert answer.message == "I found no rounds of Sentinels on defense, eco rounds in the games I looked at."
 
 
 def test_removing_every_game_says_so(library):

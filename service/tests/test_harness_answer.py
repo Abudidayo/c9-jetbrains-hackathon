@@ -173,7 +173,7 @@ def test_answer_about_other_rounds_than_the_question_names_goes_back():
     case = CASES["defense-eco"]
     answer, model = scripted(case)
     assert "The question is about defense eco rounds for Sentinels" in last_reply(model)
-    assert answer.claims[0].counted_over == "Sentinels on defense, buy level eco"
+    assert answer.claims[0].counted_over == "Sentinels on defense, eco rounds"
     # Every draft about the wrong rounds, so the true but unasked count isn't shown either.
     stubborn = ScriptedModel([case["expected_calls"][0], *[call("write_answer", rows=["C1.1"])] * MAX_DRAFTS])
     answer = ask(stubborn, question=case["question"])
@@ -335,7 +335,7 @@ def test_a_team_without_a_name_is_never_shown_by_its_id(team, words, name):
     "question, sets",
     [
         ("What do they do?", []),
-        ("What do they do on ecos?", ["Sentinels on defense, buy level eco", "Sentinels on attack, buy level eco"]),
+        ("What do they do on ecos?", ["Sentinels on defense, eco rounds", "Sentinels on attack, eco rounds"]),
         ("Where are they on the defense pistol?", ["Sentinels on defense, pistol rounds"]),
         ("Where are they on the attack pistol?", ["Sentinels on attack, pistol rounds"]),
         ("Where are they on attack in the first pistol?", ["Sentinels on attack, pistol rounds"]),
@@ -353,8 +353,8 @@ def test_a_team_without_a_name_is_never_shown_by_its_id(team, words, name):
         ("Where are they after a pistol?", []),
         ("How do they play their pistol on attack?", ["Sentinels on attack, pistol rounds"]),
         ("Where are they on defense except for the pistol?", ["Sentinels on defense, non-pistol rounds"]),
-        ("What changes when they're saving on defense?", ["Sentinels on defense, buy level eco"]),
-        ("Did they force on attack?", ["Sentinels on attack, buy level half buy"]),
+        ("What changes when they're saving on defense?", ["Sentinels on defense, eco rounds"]),
+        ("Did they force on attack?", ["Sentinels on attack, half buy rounds"]),
         ("Where are they on defense in non-pistol rounds?", ["Sentinels on defense, non-pistol rounds"]),
         ("Where are they in the rounds we won?", ["Sentinels, won by the opponent", "Cloud9, won by the team"]),
     ],
