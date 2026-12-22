@@ -1,6 +1,8 @@
 """Little homie's note on a snapshot, on the invented sample and a scripted model."""
 
+import math
 from concurrent.futures import ThreadPoolExecutor
+from itertools import pairwise
 from threading import Event
 
 import pytest
@@ -220,6 +222,48 @@ def test_box_is_counted_at_the_places_of_the_marks_in_it():
     assert note.text == "Tamsin used Spycam from A Site, facing A Main, in 10 of 10 defense rounds."
 
 
+def replay_box(round_number, seconds, x, y, reach):
+    """A box round a point of the Replay's map."""
+    region = {"x_min": x - reach, "x_max": x + reach, "y_min": y - reach, "y_max": y + reach}
+    return CASE["view"] | {"round_number": round_number, "seconds": seconds, "region": region}
+
+
+def replay_samples(round_number):
+    data = CatalogGameSource(sample_catalog()).read_game(GAME)[1][round_number]
+    return data.started_at, data.timeline(GAME).players
+
+
+@pytest.mark.parametrize("round_number", [2, 6, 14, 20])
+def test_replay_box_is_about_the_team_whose_players_are_in_it(round_number):
+    started, samples = replay_samples(round_number)
+    last = {sample.player_id: sample for sample in samples if (sample.at - started).total_seconds() <= 36}
+    for sample in last.values():
+        x, y = sample.position.x, sample.position.y
+        near = {
+            other.team_id
+            for other in last.values()
+            if abs(other.position.x - x) < 900 and abs(other.position.y - y) < 900
+        }
+        if len(near) == 2:
+            continue
+        note, _ = write(replay_box(round_number, 36, x, y, 300), [GIVE_UP])
+        if note.text is not None:
+            assert ("Cloud9" in note.text) == (sample.team_id == "blue")
+            assert " in 0 of " not in note.text
+
+
+def test_replay_box_finds_a_player_on_the_way_between_two_recorded_places():
+    started, samples = replay_samples(7)
+    own = [sample for sample in samples if sample.player_id == samples[0].player_id]
+    first, second = max(
+        pairwise(own), key=lambda pair: math.dist(*((item.position.x, item.position.y) for item in pair))
+    )
+    halfway = (first.at + (second.at - first.at) / 2 - started).total_seconds()
+    x, y = (first.position.x + second.position.x) / 2, (first.position.y + second.position.y) / 2
+    note, _ = write(replay_box(7, halfway, x, y, 100), [GIVE_UP])
+    assert note.text
+
+
 def test_spawn_is_counted_only_when_the_snapshot_is_of_it():
     note, model = write(HEAT_MAP, [GIVE_UP])
     assert "Spawn" not in model.turns[0].messages[0]["content"]
@@ -243,6 +287,12 @@ def test_economy_map_counts_both_ends_of_each_kill_and_only_what_happened(round_
     note, model = write(economy_map(round_number, around("B Main")), [GIVE_UP])
     assert note.text == text
     assert " in 0 of " not in model.turns[0].messages[0]["content"]
+
+
+def test_economy_box_says_only_whose_kills_and_deaths_are_in_it():
+    box = {"x_min": -3211, "x_max": -2650, "y_min": -7886, "y_max": -7497}
+    note, _ = write(economy_map(6, box), [GIVE_UP])
+    assert "Sentinels died" not in note.text
 
 
 def test_model_picks_the_rows_and_code_writes_them():

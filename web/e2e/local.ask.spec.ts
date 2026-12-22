@@ -139,6 +139,12 @@ test("marks each fact as it appears and draws an option as a plan, on its own la
   await page.setViewportSize({ width: 820, height: 1180 });
   await panel(page).getByRole("button", { name: /^Show on map/ }).first().click();
   await expect(map.locator('[data-homie-marks="plan"]')).toBeInViewport({ ratio: 0.9 });
+  // A round opened from another tab brings the whole of Replay's map back.
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.getByRole("tab", { name: "Stats" }).click();
+  await panel(page).getByRole("button", { name: "Round 4: yes" }).first().click();
+  await expect(page.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
+  await expect(map).toBeInViewport({ ratio: 0.99 });
 });
 
 test("gives a briefing card its title, and New question takes its marks off the map", async ({ page }) => {
@@ -155,6 +161,16 @@ test("gives a briefing card its title, and New question takes its marks off the 
   await page.getByRole("button", { name: "Ask little homie" }).click();
   await expect.poll(fromTop).toBeLessThan(40);
   expect(await fromTop()).toBeGreaterThan(-5);
+  // On a tablet the whole panel scrolls instead of the conversation in it.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await ask(page, "Give me a briefing on Sentinels");
+  await expect(panel(page).locator(".ask-entry")).toHaveCount(3);
+  await expect(panel(page).locator(".ask-entry").last().locator(".ask-fact")).toHaveCount(5, answerTime);
+  const inPanel = () => page.evaluate(() => [...document.querySelectorAll(".ask-question")].at(-1)!.getBoundingClientRect().top
+    - document.querySelector(".ask-panel")!.getBoundingClientRect().top);
+  await expect.poll(inPanel).toBeLessThan(40);
+  expect(await inPanel()).toBeGreaterThan(-5);
+  await page.setViewportSize({ width: 1440, height: 900 });
   // Two of its facts are about B Site, which is named on the map once.
   await expect(page.locator(".homie-layer").getByText("B Site", { exact: true })).toHaveCount(1);
   await picture(page, "13-briefing");
