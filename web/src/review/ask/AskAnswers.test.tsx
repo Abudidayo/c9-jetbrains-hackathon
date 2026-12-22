@@ -47,8 +47,8 @@ afterEach(() => {
 type Reply = (signal: AbortSignal) => Response | Promise<Response>;
 
 /** Opens the review with Ask open. Each question is given to `reply`. */
-async function openAsk(reply: Reply, saved?: { text: string; asked_at: string }[]) {
-  const service = { asked: [] as AskRequest[], signals: [] as AbortSignal[], saved: undefined as unknown };
+async function openAsk(reply: Reply, saved?: { text: string; asked_at: string }[], signIn?: () => Response) {
+  const service = { asked: [] as AskRequest[], signals: [] as AbortSignal[], signIns: 0, saved: undefined as unknown };
   const nothing = () => Response.json({ detail: "No saved work here yet." }, { status: 404 });
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     if (url === `/api${path}`) return Response.json(detail);
@@ -56,6 +56,10 @@ async function openAsk(reply: Reply, saved?: { text: string; asked_at: string }[
       service.asked.push(JSON.parse(String(options?.body)) as AskRequest);
       service.signals.push(options!.signal!);
       return reply(options!.signal!);
+    }
+    if (url === "/api/auth/sign-in" && signIn) {
+      service.signIns++;
+      return signIn();
     }
     if (url === `/api/work${path}/questions` && options?.method === "PUT") {
       service.saved = JSON.parse(String(options.body));
@@ -186,12 +190,90 @@ it.each([
   expect(service.asked[1]).toEqual(service.asked[0]);
 });
 
-it("sends nothing from the hosted sample site, which says little homie can't answer yet", async () => {
+const signInFirst = () => Response.json({ detail: "Sign in to use Team Scouter." }, { status: 401 });
+const judge = () => Response.json({ name: "Judge", email: "judge@example.test" });
+
+/** The same on the hosted sample site, without the questions an earlier test left in the tab. */
+async function openHosted(reply: Reply, signIn: () => Response = judge) {
   vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
-  const { service, user, panel, field } = await openAsk(() => Response.json(answer));
+  const opened = await openAsk(reply, undefined, signIn);
+  const reset = within(opened.panel).queryByRole("button", { name: "New question" });
+  if (reset) await opened.user.click(reset);
+  return opened;
+}
+
+it("asks a judge to sign in on the hosted site, then asks the same question once more", async () => {
+  const reply = vi.fn<Reply>(() => Response.json(answer)).mockImplementationOnce(signInFirst);
+  const { service, user, panel, field } = await openHosted(reply);
   await user.type(field, `${question}{Enter}`);
-  expect(within(panel).getByText("Little homie can't answer questions yet.")).toBeVisible();
-  expect(service.asked).toEqual([]);
+  const email = await within(panel).findByLabelText("Email");
+  expect(email).toHaveFocus();
+  expect(panel).toHaveAttribute("data-state", "idle");
+  expect(within(panel).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  await user.type(email, "judge@example.test");
+  await user.type(within(panel).getByLabelText("Password"), "invented password{Enter}");
+  expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
+  expect(within(panel).queryByLabelText("Email")).not.toBeInTheDocument();
+  expect(field).toHaveFocus();
+  expect(service.signIns).toBe(1);
+  expect(service.asked).toHaveLength(2);
+  expect(service.asked[1]).toEqual(service.asked[0]);
+  expect(within(panel).getAllByText(question)).toHaveLength(1);
+});
+
+it("asks nothing after a wrong password", async () => {
+  const { service, user, panel, field } = await openHosted(signInFirst,
+    () => Response.json({ detail: "Wrong email or password." }, { status: 401 }));
+  await user.type(field, `${question}{Enter}`);
+  await user.type(await within(panel).findByLabelText("Email"), "judge@example.test");
+  await user.type(within(panel).getByLabelText("Password"), "wrong{Enter}");
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Wrong email or password.");
+  expect(within(panel).getByLabelText("Email")).toHaveValue("judge@example.test");
+  expect(service.asked).toHaveLength(1);
+});
+
+it("lets a judge who signed in with another login sign in with the right one", async () => {
+  const detail = "This login can't ask little homie. Sign in with the login you were given for judging.";
+  const reply = vi.fn<Reply>(() => Response.json(answer))
+    .mockImplementationOnce(() => Response.json({ detail }, { status: 403 }));
+  const { user, panel, field } = await openHosted(reply);
+  await user.type(field, `${question}{Enter}`);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(detail);
+  await user.type(within(panel).getByLabelText("Email"), "judge@example.test");
+  await user.type(within(panel).getByLabelText("Password"), "invented password{Enter}");
+  expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
+});
+
+it("shows one sign-in form at a time", async () => {
+  const { user, panel, field } = await openHosted(signInFirst);
+  await user.type(field, `${question}{Enter}`);
+  await within(panel).findByLabelText("Email");
+  await user.type(field, "Another one?{Enter}");
+  expect(await within(panel).findByRole("button", { name: "Try again" })).toBeEnabled();
+  expect(await within(panel).findAllByLabelText("Email")).toHaveLength(1);
+});
+
+it.each([
+  [409, "Little homie is still answering the last question."],
+  [429, "You have reached today's limit of 2 questions. You can ask again from midnight UTC, the start of 1 January."],
+  [503, "Little homie is busy right now. Wait a minute and ask again."],
+])("shows the hosted service's own sentence for %i, and tries again without a sign-in", async (status, detail) => {
+  const reply = vi.fn<Reply>(() => Response.json(answer))
+    .mockImplementationOnce(() => Response.json({ detail }, { status }));
+  const { service, user, panel, field } = await openHosted(reply);
+  await user.type(field, `${question}{Enter}`);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent(detail);
+  expect(within(panel).queryByLabelText("Email")).not.toBeInTheDocument();
+  await user.click(within(panel).getByRole("button", { name: "Try again" }));
+  expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
+  expect(service.asked[1]).toEqual(service.asked[0]);
+});
+
+it.each([401, 403])("shows no sign-in form in the coach's own app for %i", async status => {
+  const { user, panel, field } = await openAsk(() => Response.json({ detail: "Not allowed here." }, { status }));
+  await user.type(field, `${question}{Enter}`);
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Not allowed here.");
+  expect(within(panel).queryByLabelText("Email")).not.toBeInTheDocument();
 });
 
 it("tells onAnswer once about each answer that arrives", () => {

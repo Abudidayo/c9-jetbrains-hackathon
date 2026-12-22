@@ -1,16 +1,27 @@
 import { useEffect, useRef, useState } from "react";
-import { askLittleHomie, isHosted, type Answer, type AskRequest } from "../../api/client";
+import { ApiError, askLittleHomie, isHosted, type Answer, type AskRequest } from "../../api/client";
 
 export type Reply =
   | { state: "asking" }
   | { state: "answered"; answer: Answer }
-  | { state: "failed"; message: string; request: AskRequest };
+  | { state: "failed"; message: string; request: AskRequest }
+  /** Hosted sample site only: a judge has to sign in first. `refused` says why the login that asked can't. */
+  | { state: "signed-out"; refused?: string; request: AskRequest };
 type Replies = Readonly<Record<string, Reply>>;
 type Asked = { text: string; asked_at: string };
 
 // Each game's answers stay with this tab. The saved questions never hold one (docs/API_CONTRACT.md, "Coach work").
 const kept = new Map<string, Replies>();
 const keyOf = ({ text, asked_at }: Asked) => `${asked_at} ${text}`;
+
+function failure(cause: unknown, request: AskRequest): Reply {
+  // In the coach's own app the whole page is behind sign-in, so only the hosted site asks for it here.
+  if (isHosted() && cause instanceof ApiError && cause.fromService) {
+    if (cause.status === 401) return { state: "signed-out", request };
+    if (cause.status === 403) return { state: "signed-out", refused: cause.message, request };
+  }
+  return { state: "failed", message: cause instanceof Error ? cause.message : "Little homie could not answer.", request };
+}
 
 /** Little homie's answers to this game's questions, one question at a time. Leaving the review stops the one running. */
 export function useAnswers(gameId: string) {
@@ -25,17 +36,22 @@ export function useAnswers(gameId: string) {
   useEffect(() => stop, []);
 
   async function send(question: Asked, request: AskRequest) {
-    if (running.current || isHosted()) return;
+    if (running.current) return;
     const controller = new AbortController();
     running.current = controller;
     const key = keyOf(question);
     setLatest(null);
-    setReplies(now => ({ ...now, [key]: { state: "asking" } }));
-    let reply: Exclude<Reply, { state: "asking" }>;
+    // One sign-in form at a time: a question left at an earlier one can be tried again instead.
+    setReplies(now => ({
+      ...Object.fromEntries(Object.entries(now).map(([asked, reply]) => [asked, reply.state === "signed-out"
+        ? { state: "failed", message: "This question wasn't asked.", request: reply.request } : reply])),
+      [key]: { state: "asking" },
+    }));
+    let reply: Reply;
     try {
       reply = { state: "answered", answer: await askLittleHomie(gameId, request, controller.signal) };
     } catch (cause) {
-      reply = { state: "failed", message: cause instanceof Error ? cause.message : "Little homie could not answer.", request };
+      reply = failure(cause, request);
     }
     if (controller.signal.aborted) return;
     running.current = null;

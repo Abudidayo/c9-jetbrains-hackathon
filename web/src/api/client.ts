@@ -36,6 +36,7 @@ const unreadableResponse = "The match service returned an unreadable response.";
 const sampleRetryBudget = 120_000;
 const sampleNoticeDelay = 3_000;
 const sampleRetryStatuses = new Set([502, 503, 504]);
+const askLost = "The connection was lost before little homie answered. Try again in a minute.";
 
 let waitingRequests = 0;
 const waitingListeners = new Set<() => void>();
@@ -120,6 +121,9 @@ function requestResponse(path: string, options: RequestInit) {
  */
 async function retryHosted(path: string, options: RequestInit): Promise<unknown> {
   const { signal } = options;
+  // A lost connection or a late answer can mean the question was asked, and a judge has only so many a day. So it is
+  // sent again only while the service isn't up.
+  const asks = path.endsWith("/ask");
   const deadline = Date.now() + sampleRetryBudget;
   let delay = 1_000;
   while (true) {
@@ -138,6 +142,8 @@ async function retryHosted(path: string, options: RequestInit): Promise<unknown>
       return response.status === 204 ? undefined : await readSampleJson(response, attempt.signal);
     } catch (error) {
       signal?.throwIfAborted();
+      if (asks && (overdue || (error instanceof ApiError && (error.status === null || error.status === 504)
+        && !error.fromService))) throw new ApiError(askLost);
       if (overdue) throw new ApiError(sampleUnavailable);
       if (!(error instanceof ApiError) || error.fromService
         || (error.status !== null && !sampleRetryStatuses.has(error.status))) {
@@ -636,7 +642,7 @@ export function askLittleHomie(
   return request<"askLittleHomie">(`/games/${encodeURIComponent(gameId)}/ask`, postJson(question, signal));
 }
 
-/** The hosted sample site has no route to ask little homie. */
+/** The hosted sample site: invented games only, where judges sign in to ask little homie and nobody else signs in. */
 export function isHosted() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
 }

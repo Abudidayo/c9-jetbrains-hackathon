@@ -1,10 +1,11 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { isHosted, type Answer } from "../../api/client";
+import type { Answer } from "../../api/client";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { FormEvent, RefObject } from "react";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
 import type { Mark } from "../homie/HomieMarks";
 import type { SnapshotView } from "../snapshot/snapshotView";
+import { AskSignIn } from "./AskSignIn";
 import { aboutEconomy, onMap, readHighlight, sameHighlight, type Highlight } from "./highlight";
 import { HomieAnswer } from "./HomieAnswer";
 import { suggestionsFor } from "./suggestions";
@@ -128,7 +129,6 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   }
 
   function replyTo(question: Question, highlight: Highlight | null) {
-    if (isHosted()) return <p className="ask-answer">Little homie can't answer questions yet.</p>;
     const reply = work.replyTo(question);
     switch (reply?.state) {
       case "asking": return <p className="ask-answer">Little homie is working on it...</p>;
@@ -138,6 +138,12 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
           <button type="button" className="ask-button" disabled={asking}
             onClick={() => work.askAgain(question, reply.request)}>Try again</button>
         </div>
+      );
+      case "signed-out": return (
+        <AskSignIn refused={reply.refused} signedIn={() => {
+          work.askAgain(question, reply.request);
+          input.current?.focus();
+        }} />
       );
       case "answered": return (
         <HomieAnswer answer={reply.answer} gameId={gameId} mapName={mapName} busy={asking || !canAsk} ask={ask}
