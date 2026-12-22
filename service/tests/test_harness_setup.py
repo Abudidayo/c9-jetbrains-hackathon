@@ -407,17 +407,6 @@ def test_other_maps_are_named_as_places_that_cannot_be_compared(library):
     assert HAVEN not in {item.game.game_id for item in answer.looked_at}
 
 
-def test_a_game_that_cannot_be_read_says_so(library):
-    def reader(entry):
-        if entry.game.id == THIEVES:
-            raise OSError
-        return library.read_game(entry.game.id)
-
-    answer, _ = ask(CatalogGameSource(library._listing, reader))
-    problem = {item.game.game_id: (item.round_count, item.problem) for item in answer.looked_at}[THIEVES]
-    assert problem[0] == 0 and problem[1]
-
-
 # When there is nothing to compare.
 
 
@@ -448,6 +437,21 @@ def test_no_round_like_it_says_so(library):
     assert answer.message == "I found no other round like round 5 in the games I looked at."
     assert LIKE in answer.notes
     assert [(item.game.game_id, item.round_count) for item in answer.looked_at] == [(OPEN, 0), (TWIN, 0)]
+
+
+def test_a_game_that_cant_be_read_has_no_round_count_and_is_named(library):
+    def reader(entry):
+        if entry.game.id == PAPER_1:
+            raise OSError("invented")
+        return library.read_game(entry.game.id)
+
+    answer, model = ask(CatalogGameSource(Catalog(dict(library.entries), []), reader))
+    (unread,) = (item for item in answer.looked_at if item.problem)
+    assert (answer.status, unread.game.game_id, unread.round_count) == ("answered", PAPER_1, None)
+    assert [note for note in answer.notes if "Paper Rex" in note] == [
+        "Not compared, The game's round records could not be read: Paper Rex vs Sentinels, 30 Oct."
+    ]
+    assert "None rounds" not in model.turns[0].messages[0]["content"]
 
 
 def test_running_out_of_calls_or_time_shows_only_checked_rows(library):
@@ -506,6 +510,11 @@ def test_the_checker_turns_down_a_row_that_was_not_counted_so(library):
         ("How do people retake B against this?", [], "B Site", "attacker", "after_plant"),
         ("How do teams get from B Main onto B Site against this?", [], "B Site", "defender", "before_plant"),
         ("How do teams get onto a site like this?", ["B Site"], "B Site", "defender", "before_plant"),
+        ("How do teams stop a push like this?", ["B Main"], "B Main", "attacker", "before_plant"),
+        ("How do teams stop others who take B like this?", [], "B Site", "attacker", "before_plant"),
+        ("How do teams get onto B when they hold it like this?", [], "B Site", "defender", "before_plant"),
+        ("When they hold B like this, how do teams take it?", [], "B Site", "defender", "before_plant"),
+        ("How do teams plant on B against this?", [], "B Site", "defender", "before_plant"),
     ],
 )
 def test_a_question_about_teams_against_a_setup(question, highlighted, area, side, part):
@@ -520,6 +529,8 @@ def test_a_question_about_teams_against_a_setup(question, highlighted, area, sid
         "How do Sentinels usually play B against other teams like this?",
         "How do they hold B?",
         "How do we get onto B against this?",
+        "How do we stop teams that take B like this?",
+        "How do teams usually defend B?",
         "How do teams play B on this map?",
         "What do both teams do on B like this?",
         "How do the teams play B this game?",

@@ -54,8 +54,9 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
   that answer, then writes the sentences from those rows and checks them (D-054). Until the real model is connected,
   the tests run it with scripted replies on invented games.
 - A question about what a team usually does, or about another team, reads that team's games in the library: this game,
-  then the same map, then other maps when asked. `harness/reach.py` reads this from the question and `harness/wide.py`
-  writes each row the model picks once for this game and once for each opponent.
+  then the same map, then other maps when asked. `harness/whose.py` reads whose side and buys the question
+  means, `harness/reach.py` picks the games, and `harness/wide.py` writes each row the model picks once for this game
+  and once for each opponent.
 - A question about how teams play against what the open round shows reads every team's games on that map.
   `harness/similar.py` finds the rounds that look like the open one and counts what the other side did in them, and
   `harness/setup_answer.py` reads the question and writes the answer, each team on its own.

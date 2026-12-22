@@ -21,7 +21,7 @@ from .game_state import ReviewContext
 from .prompt import Asked
 from .reach import MAX_OTHER_GAMES, Reach, other_games
 from .results import CountResult, CountRow, GameLabel, GameRow, GameSet, PlayerAgent, RoundSet
-from .runner import LimitReached, ToolRunner
+from .runner import LimitReached, ToolResult, ToolRunner
 from .scope import buy_filter
 from .sentences import claim_rounds, sentence
 from .source import GameReplay, GameSource
@@ -33,7 +33,7 @@ RULES = """You help a Valorant coach. Their question looks beyond the open game,
 Answer it with counts from those games.
 
 How to work:
-1. Run the counts that fit on R1, which holds {definition} from every game listed. You can ask for several at once.
+1. Run the counts that fit on {rounds}, which holds {definition} from the games listed. You can ask for several at once.
 2. Send write_answer with the rows that answer the question. One or two rows are usually enough. The app writes each \
 row out for this game and for each opponent on its own.
 
@@ -42,8 +42,8 @@ The coach is with {we}. "Here" and "this" mean the highlighted places.
 Counts that fit common questions:
 - Where do they hold or play? position_heat with part before_plant, with that area if the question names one.
 - What utility do they use? ability_use, with split_by area or facing to see where from.
-- How often do they save, force or full buy? economy on R2, which holds their rounds at every buy level. Use R2 only \
-for economy.
+- How often do they save, force or full buy? economy on {every_buy}, which holds their rounds at every buy \
+level. Use {every_buy} only for economy.
 - Where do they plant or defuse? spike with split_by area. Which guns? weapon_use. Which of two abilities came \
 first? ability_order.
 - How do we get past it? The same counts, then agent_abilities for our agents, and up to three options.
@@ -104,17 +104,28 @@ class WideQuestion(_Question):
         self.game = game
         self.we = teams.get(coach_team_id) or "our team"
         self.entries = chosen_games.entries
+        self.source = source
         self.unread = len(source.unreadable)
-        # The question's side and buy level, or the ones this look settled on.
-        self.asked_rounds = replace(self.asked_rounds, sides=[reach.side], buys=[reach.buy] if reach.names_buy else [])
+        # Whose rounds these are, with the question's side and buy level or the ones this look settled on.
+        self.asked_rounds = replace(
+            self.asked_rounds,
+            sides=[reach.side],
+            buys=[reach.buy] if reach.names_buy else [],
+            team_ids={reach.team_id},
+            team_names=[reach.team],
+            doer=reach.team_id,
+            doer_name=reach.team,
+        )
         self.in_open_game = {reach.team_id, reach.opponent_id or reach.team_id} <= teams.keys() and map_key(
             open_game.map
         ) == map_key(reach.map)
-        self.sets: list[tuple[RoundSet, bool]] = []
+        # For each map looked at: the rounds asked about, those at every buy level, and whether it is weaker evidence.
+        self.sets: list[tuple[RoundSet, RoundSet, bool]] = []
         self.map = reach.map
         self.finishing = False
         self.has_places_elsewhere = False
         self.not_on: set[str] = set()
+        self.nothing_on: str | None = None
 
     def start(self, highlighted: list[str], review: ReviewContext | None) -> tuple[ToolList, list[dict]] | None:
         """Climb the ladder and get the rounds ready. None when no game or no round fits."""
@@ -129,13 +140,17 @@ class WideQuestion(_Question):
             "check_coverage", {"team": self.reach.team_id, "map": self.map, "side": side_label(self.reach.side)}
         )
         weaker = map_key(self.map) != map_key(self.reach.map)
-        rounds, every_buy = self._rounds(self.map, weaker, every_buy=True)
+        rounds, every_buy = self._rounds(self.map, weaker)
         beyond = [ref for ref in rounds.rounds if ref.game_id != self.runner.open_game_id]
         if weaker or self.reach.other_maps or not beyond:
             for name in maps:
                 if name != self.map:
                     self._rounds(name, True)
         self._name_what_was_left()
+        if not rounds.rounds and (there := next((item for item in self.sets if item[0].rounds), None)):
+            # This map has none of the rounds asked about, so the counts start from the first map that has some.
+            rounds, _, weaker = there
+            self.map, self.nothing_on = self._label(rounds.rounds[0].game_id).map, self.map
         if not (rounds.rounds or every_buy.rounds):
             return None
         label = self.game.label.model_copy(update={"map": self.map})
@@ -144,7 +159,13 @@ class WideQuestion(_Question):
         for tool in ("find_rounds", "compare"):
             del tools.models[tool]
         facts = [
-            RULES.format(team=self.reach.team, we=self.we, definition=rounds.definition),
+            RULES.format(
+                team=self.reach.team,
+                we=self.we,
+                definition=rounds.definition,
+                rounds=rounds.name,
+                every_buy=every_buy.name,
+            ),
             "Games: " + json.dumps([self._words(item) for item in self.looked_at()], ensure_ascii=False),
             *([review.text] if review is not None else []),
             self.show(coverage),
@@ -168,7 +189,7 @@ class WideQuestion(_Question):
                         players.setdefault((player.player_name, player.agent), player)
         return list(players.values())
 
-    def _rounds(self, map_name: str | None, weaker: bool, *, every_buy: bool = False) -> tuple[RoundSet, ...]:
+    def _rounds(self, map_name: str | None, weaker: bool) -> tuple[RoundSet, RoundSet]:
         opponent = {"opponent": self.reach.opponent_id} if self.reach.opponent_id else {}
         games = self.prepare("find_games", {"team": self.reach.team_id, "map": map_name, **opponent})
         winner = self.asked_rounds.winner
@@ -178,11 +199,17 @@ class WideQuestion(_Question):
             "side": side_label(self.reach.side),
             **({"winner": "team" if winner == self.reach.team_id else "opponent"} if winner else {}),
         }
-        found = [self.prepare("find_rounds", {**shared, **buy_filter(self.reach.buy)})]
-        self.sets.append((found[0], weaker))
-        if every_buy:
-            found.append(self.prepare("find_rounds", shared))
-        return tuple(found)
+        rounds = self.prepare("find_rounds", {**shared, **buy_filter(self.reach.buy)})
+        every_buy = self.prepare("find_rounds", shared)
+        self.sets.append((rounds, every_buy, weaker))
+        return rounds, every_buy
+
+    def run(self, tool: str, args: dict) -> ToolResult:
+        if tool == "economy":
+            # Saves out of the rounds they saved in would always be all of them.
+            every = {rounds.name: every_buy.name for rounds, every_buy, _ in self.sets}
+            args = {**args, "round_set": every.get(args.get("round_set"), args.get("round_set"))}
+        return super().run(tool, args)
 
     def _highlighted(self, rounds: RoundSet, places: list[str]) -> list[str]:
         counts = []
@@ -206,7 +233,11 @@ class WideQuestion(_Question):
 
     def looked_at(self) -> list[LookedAt]:
         looked = []
-        for rounds, weaker in self.sets:
+        every_buys = {every_buy.name for _, every_buy, _ in self.sets}
+        # The rounds the answer's counts are over: at every buy level when that is all it shows.
+        whole = bool(self.good_claims) and all(item.result.round_set in every_buys for item in self.good_claims)
+        for asked_for, every_buy, weaker in self.sets:
+            rounds = every_buy if whole else asked_for
             problems = {item.label.game_id: item.reason for item in rounds.unavailable_games}
             searched = {ref.game_id for ref in [*rounds.rounds, *rounds.excluded_rounds]} | problems.keys()
             looked += [
@@ -215,7 +246,7 @@ class WideQuestion(_Question):
                     opponent=self._opponent(game_id),
                     this_game=game_id == self.runner.open_game_id,
                     weaker=weaker,
-                    round_count=sum(ref.game_id == game_id for ref in rounds.rounds),
+                    round_count=None if game_id in problems else sum(ref.game_id == game_id for ref in rounds.rounds),
                     problem=problems.get(game_id),
                 )
                 for game_id in self.entries
@@ -245,6 +276,13 @@ class WideQuestion(_Question):
             if entries
         ]
 
+    def _games(self) -> str:
+        teams = {
+            team.id: nonblank_text(team.name) for entry in self.source.entries.values() for team in entry.game.teams
+        }
+        against = f" against {teams.get(self.reach.opponent_id)}" if self.reach.opponent_id else ""
+        return f"{self.reach.team} games{against} on {self.reach.map}"
+
     def _about_the_games(self) -> dict[str, object]:
         return {"looked_at": self.looked_at(), "not_looked_at": self.not_looked_at}
 
@@ -254,7 +292,7 @@ class WideQuestion(_Question):
         if rounds is None and self.found.removed:
             message = "Every game I could look at was removed."
         elif rounds is None:
-            message = f"There are no {self.reach.team} games on {self.reach.map} here. Load one to compare."
+            message = f"There are no {self._games()} here. Load one to compare."
         elif not rounds.rounds:
             message = f"I found no rounds of {rounds.definition} in the games I looked at."
         else:
@@ -286,11 +324,14 @@ class WideQuestion(_Question):
             # Only a count of one place says how often each game had nobody there.
             result = self.prepare(result.tool, {"round_set": result.round_set, **filters, "area": row.area})
             (row,) = result.rows
-        base, weaker = self.sets[0]
-        claims = self._parts(result, row, weaker)
-        if result.round_set != base.name:
-            return claims
-        elsewhere = [rounds for rounds, _ in self.sets[1:] if rounds.rounds]
+        at, kind = next(
+            (index, kind)
+            for index, sets in enumerate(self.sets)
+            for kind in (0, 1)
+            if sets[kind].name == result.round_set
+        )
+        claims = self._parts(result, row, self.sets[at][2])
+        elsewhere = [sets[kind] for sets in self.sets[at + 1 :] if sets[kind].rounds]
         if elsewhere and (getattr(row, "area", None) or getattr(row, "facing", None)):
             self.has_places_elsewhere = True
             return claims
@@ -417,9 +458,17 @@ class WideQuestion(_Question):
 
     def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
         notes = self._size_notes(claims)
-        if not self.found.same_map and self.reach.map:
-            notes.append(f"No other {self.reach.team} games on {self.reach.map} here. Load one to compare.")
-        by_buy = any(item.result.round_set in {rounds.name for rounds, _ in self.sets} for item in claims)
+        removed = any(map_key(entry.game.map) == map_key(self.reach.map) for entry in self.found.removed)
+        if self.reach.map and not (self.found.same_map or removed):
+            notes.append(f"No other {self._games()} here. Load one to compare.")
+        by_buy = any(item.result.round_set in {rounds.name for rounds, _, _ in self.sets} for item in claims)
+        if self.nothing_on and by_buy:
+            notes.append(f"I found none of these rounds on {self.nothing_on}, so they are from other maps.")
+        notes += [
+            f"{self._name(item.game.game_id)} could not be read, so it isn't counted."
+            for item in self.looked_at()
+            if item.problem
+        ]
         notes += [note for note in (self.reach.side_note, self.reach.buy_note if by_buy else None) if note]
         if self.not_on:
             notes.append(f"There was nothing to count for this on {' or '.join(sorted(self.not_on))}.")

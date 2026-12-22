@@ -24,6 +24,7 @@ from .scope import sides_in
 from .source import GameSource
 from .tables import FILTERED_OUT
 from .tool_list import ToolList
+from .whose import SIDE_VERBS
 from .wide import ChosenGames, WideQuestion
 
 RULES = """You help a Valorant coach. Their question is about how teams play against a setup: what one side did in \
@@ -49,27 +50,30 @@ Take it from agent_abilities. Use no numbers and promise nothing.
 TEAMS = re.compile(r"\b(?:(?P<other>other\s+)?teams|everyone|everybody|people)\b", re.IGNORECASE)
 TWO_TEAMS = re.compile(r"\b(?:the|both|these|those|two|our|their)\s+$", re.IGNORECASE)
 FACED = re.compile(
-    r"\b(?:against|vs\.?|versus|facing|than|with|from|of)\s+(?:(?:the|any|all|most)\s+)?$", re.IGNORECASE
+    r"\b(?:against|vs\.?|versus|facing|stop|beat|than|with|from|of)\s+(?:(?:the|any|all|most)\s+)?$", re.IGNORECASE
 )
 SETUP = re.compile(
     r"\bthis\b(?!\s+(?:game|match|map|season|event|year|month|week|patch|agent|player|team|gun|weapon)\b)",
     re.IGNORECASE,
 )
-# "Against this push" says which side the setup is, whatever the verb.
+# "Against this push" and "stop a push like this" say which side the setup is, whatever the verb.
 SETUP_IS = {
-    "attacker": re.compile(r"\bthis\s+(?:\w+\s+)?(?:attack|push|execute|rush|post-?plant)\b", re.IGNORECASE),
-    "defender": re.compile(r"\bthis\s+(?:\w+\s+)?(?:defen[cs]e|hold|stack|retake)\b", re.IGNORECASE),
+    side: re.compile(rf"\b(?:this|an?(?=.*\blike\s+this\b))\s+(?:\w+\s+)?(?:{plays})\b", re.IGNORECASE)
+    for side, plays in (
+        ("attacker", "attack|push|execute|rush|post-?plant"),
+        ("defender", "defen[cs]e|hold|stack|retake"),
+    )
 }
 RETAKES = re.compile(r"\b(?:retak(?:e|es|en|ing)|retook)\b", re.IGNORECASE)
-ATTACKS = re.compile(
-    r"\b(?:(?:get|gets|getting|got)\s+(?:on|onto|in|into|past|through|from)|tak(?:e|es|ing)|took|attack(?:s|ing|ed)?|"
-    r"push(?:es|ing|ed)?|break(?:s|ing)?|enter(?:s|ing|ed)?|execut(?:e|es|ing|ed)|rush(?:es|ing|ed)?|hit(?:s|ting)?)\b",
-    re.IGNORECASE,
-)
-DEFENDS = re.compile(
-    r"\b(?:stop(?:s|ping|ped)?|hold(?:s|ing)?|held|defend(?:s|ing|ed)?)\b",
-    re.IGNORECASE,
-)
+# What the teams do, next to SIDE_VERBS. These words say a side only here, where the question points at one place.
+DOES = {
+    "attacker": re.compile(
+        r"\b(?:(?:get|gets|getting|got)\s+(?:on|onto|in|into|past|through|from)|tak(?:e|es|ing)|took|"
+        r"push(?:es|ing|ed)?|break(?:s|ing)?|enter(?:s|ing|ed)?|hit(?:s|ting)?)\b",
+        re.IGNORECASE,
+    ),
+    "defender": re.compile(r"\bstop(?:s|ping|ped)?\b", re.IGNORECASE),
+}
 SITE = re.compile(r"(?<=[a-z] )(?:[ABC]|[bc])\b")
 
 
@@ -95,32 +99,32 @@ def _named_place(question: str, places: Sequence[str]) -> str | None:
 
 def read_setup(question: str, highlighted: Sequence[str], places: Sequence[str]) -> SetupAsked | None:
     """What a question asks to compare, or None when it isn't about how teams in general play against the setup."""
-    asks = any(
-        not FACED.search(question, 0, match.start())
+    doers = [
+        match.end()
+        for match in TEAMS.finditer(question)
+        if not FACED.search(question, 0, match.start())
         and (
             match["other"]
             or not match[0].casefold().endswith("teams")
             or not TWO_TEAMS.search(question[: match.start()])
         )
-        for match in TEAMS.finditer(question)
-    )
+    ]
     named = _named_place(question, places)
-    if not asks or not SETUP.search(question) or not (highlighted or named):
+    if not doers or not SETUP.search(question) or not (highlighted or named):
         return None
     area = named if named in highlighted or not highlighted else highlighted[0]
-    retake = RETAKES.search(question)
-    part = "after_plant" if retake or HEAT_PARTS["after_plant"].search(question) else "before_plant"
-    sides = sides_in(question)
-    if side := next((side for side, words in SETUP_IS.items() if words.search(question)), None):
-        setup = side
-    elif retake or DEFENDS.search(question) and not ATTACKS.search(question):
-        setup = "attacker"
-    elif ATTACKS.search(question):
-        setup = "defender"
-    elif len(sides) == 1:
+    part = "after_plant" if RETAKES.search(question) or HEAT_PARTS["after_plant"].search(question) else "before_plant"
+    # The first verb after "teams" is what they do, as in "get onto B when they hold it like this".
+    does = [
+        (found.start(), side)
+        for side in ("attacker", "defender")
+        for words in (SIDE_VERBS[side], DOES[side])
+        if (found := words.search(question, doers[0]))
+    ]
+    sides = [min(does)[1]] if does else sides_in(question)
+    setup = next((side for side, words in SETUP_IS.items() if words.search(question)), None)
+    if setup is None and len(sides) == 1:
         setup = "attacker" if sides[0] == "defender" else "defender"
-    else:
-        setup = None
     return SetupAsked(area, setup, part, len(highlighted) > 1)
 
 
@@ -159,7 +163,7 @@ class SetupQuestion(WideQuestion):
         self.we = teams.get(coach_team_id) or "our team"
         self.entries = chosen.entries
         self.unread = len(source.unreadable)
-        self.sets: list[tuple[RoundSet, bool]] = []
+        self.alike: list[RoundSet] = []
         self.finishing = False
         self.counted_team: str | None = None
         self.message: str | None = None
@@ -204,7 +208,7 @@ class SetupQuestion(WideQuestion):
             except ValueError as error:
                 self.message = str(error)
                 return None
-            self.sets.append((rounds, False))
+            self.alike.append(rounds)
             if rounds.rounds:
                 counts.append(self.prepare("responses_to", {"round_set": rounds.name, **place}))
         if not counts:
@@ -227,7 +231,7 @@ class SetupQuestion(WideQuestion):
 
     @property
     def like(self) -> str:
-        return self.sets[0][0].like or ""
+        return self.alike[0].like or ""
 
     # What the answer says about its games.
 
@@ -246,13 +250,14 @@ class SetupQuestion(WideQuestion):
         return f"{teams}{f', {label.date.day} {label.date:%b}' if label.date else ''}"
 
     def _words(self, looked: LookedAt) -> str:
-        return f"{self._name(looked.game.game_id)}, {looked.round_count} rounds like it"
+        found = looked.problem if looked.round_count is None else f"{looked.round_count} rounds like it"
+        return f"{self._name(looked.game.game_id)}, {found}"
 
     def looked_at(self) -> list[LookedAt]:
-        if not self.sets:
+        if not self.alike:
             return []
         alike, problems = defaultdict(set), {}
-        for rounds, _ in self.sets:
+        for rounds in self.alike:
             for ref in rounds.rounds:
                 alike[ref.game_id].add(ref.round_number)
             problems |= {item.label.game_id: item.reason for item in rounds.unavailable_games}
@@ -262,7 +267,7 @@ class SetupQuestion(WideQuestion):
                 opponent=None,
                 this_game=game_id == self.open_id,
                 weaker=False,
-                round_count=len(alike[game_id]),
+                round_count=None if game_id in problems else len(alike[game_id]),
                 problem=problems.get(game_id),
             )
             for game_id in self.entries
@@ -286,15 +291,22 @@ class SetupQuestion(WideQuestion):
     def _not_compared(self) -> list[str]:
         """The rounds that may look like the open one, but miss something needed to tell."""
         missing: dict[str, set[RoundRef]] = defaultdict(set)
-        for rounds, _ in self.sets:
+        for rounds in self.alike:
             for ref in rounds.excluded_rounds:
                 if ref.reason not in {*FILTERED_OUT, TEAM_NOT_IN_GAME}:
                     missing[ref.reason].add(RoundRef(game_id=ref.game_id, round_number=ref.round_number))
-        return [f"Not compared, {reason}: {self.ranges(refs)}." for reason, refs in missing.items()]
+        return [
+            *(
+                f"Not compared, {item.problem.rstrip('.')}: {self._name(item.game.game_id)}."
+                for item in self.looked_at()
+                if item.problem
+            ),
+            *(f"Not compared, {reason}: {self.ranges(refs)}." for reason, refs in missing.items()),
+        ]
 
     def _about_the_look(self) -> list[str]:
-        notes = [self.like] if self.sets else []
-        if self.sets:
+        notes = [self.like] if self.alike else []
+        if self.alike:
             notes.append("The open round itself is not counted. Rounds at every buy level are.")
         if self.side_note:
             notes.append(self.side_note)
