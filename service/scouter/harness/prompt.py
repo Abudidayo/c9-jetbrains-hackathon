@@ -1,8 +1,9 @@
 """Tell the model what is open and how to ask for its evidence."""
 
 import json
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from ..store import SnapshotView
 from .game_state import ReviewContext
@@ -50,7 +51,7 @@ Take it from agent_abilities. Use no numbers and promise nothing.
 
 
 class Asked(BaseModel):
-    question: str = Field(min_length=1, max_length=500)
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     highlighted: list[str] = Field(default_factory=list)
     view: SnapshotView | None = None
 
