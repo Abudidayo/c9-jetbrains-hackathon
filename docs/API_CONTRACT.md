@@ -841,9 +841,11 @@ be written. One of the two is always null.
 Plain code first runs the counts that match what the snapshot shows, with its filters: a heat map's side, part, player,
 layer and picked rounds, a Utility snapshot's ability, player and kept place, a Duels pair, both ends of the kills on
 the Economy map, or what a team bought. A box on the map is counted at up to two named places: the ones that the most
-marks drawn in the box belong to. One round says nothing about how a team plays, so a snapshot of the Replay is counted
-over all the rounds with the same side: the opponent's for the map, or the coach's own team's when a box shows only its
-players, and the team's own for its block of the round roster.
+marks drawn in the box belong to. A player on the way between two recorded places counts once. An ability of no known
+team is no one's: it is left out and the note says so, or gives that as the reason when the box holds nothing else. One
+round says nothing about how a team plays, so a snapshot of the Replay is counted over all the rounds with the same
+side: the opponent's for the map, or the coach's own team's when a box shows only its players, and the team's own for
+its block of the round roster.
 Code writes a sentence for each row and the checker checks it, as in an answer. The model reads those rows and the
 snapshot's game state and picks from them. It can't run a count of its own or name another row. A row that found
 nothing is left out when another found something, and so is a spawn unless the box shows only that. When the model
