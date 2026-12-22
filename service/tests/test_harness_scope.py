@@ -6,9 +6,9 @@ from scouter.catalog import sample_catalog
 from scouter.harness.results import RoundSet
 from scouter.harness.runner import ToolRunner
 from scouter.harness.scope import (
-    WHY_WON_OR_LOST,
     AskedRounds,
     asks_about_the_open_round,
+    asks_why_won_or_lost,
     buys_in,
     doer_in,
     sides_in,
@@ -204,13 +204,47 @@ def test_words_that_point_at_the_open_round(question, about_it):
         ("Why do we keep losing pistol rounds?", True),
         ("Why'd they beat us on B?", True),
         ("What's the reason we lost the game?", True),
+        ("Why did we lose after the plant?", True),
+        ("Why did we lose? We had more kills.", True),
+        # A why that is asked itself, a when clause before the loss and a fight word after a when word still ask why.
+        ("Why did we lose? Was it our economy?", True),
+        ("Why did we lose? What went wrong?", True),
+        ("How come when they force buy we lose?", True),
+        ("Why, if we got more kills, did we lose?", True),
+        ("Why did we lose after the trade?", True),
+        ("Why did we lose despite winning more fights?", True),
+        ("Why did we lose even with better trades?", True),
+        ("How come even when they eco we lose?", True),
+        ("How come even after we plant we lose?", True),
+        ("Why is it when we plant we lose?", True),
+        ("Why did we get more kills but still lose?", True),
+        ("Why do we win the first duel but lose the round?", True),
+        ("Tell me why we lost. Was it our economy?", True),
+        ("Why did we lose... was it our economy?", True),
+        ("What was the reason for the loss?", True),
+        ("I don't see why we keep losing B.", True),
+        # In doubt, a question is turned away: telling "rounds they lose" from "our eco rounds lose" needs more.
+        ("Why do they save on rounds they lose?", True),
         ("Where did we get kills in the rounds we won on attack?", False),
         ("Who won more fights between Kite and Juno in this game?", False),
         ("Why does Killjoy put the Turret on B?", False),
         ("How do we win B?", False),
         ("Why won't they push B?", False),
         ("How come they won\u2019t retake B?", False),
+        # Counts answer these: fights won, buys after a loss, and a question beside a remark on a loss.
+        ("How come Kite won so many fights against Juno?", False),
+        ("Why do we lose so many duels on A?", False),
+        ("Why do we lose most of our duels on A?", False),
+        ("Why do they save after they lose the pistol?", False),
+        ("Why do they force buy when they lose the pistol?", False),
+        ("Why do they always save after losing?", False),
+        ("Why does our economy break when we lose the pistol?", False),
+        ("How do they hold B? I don't see why we keep losing it.", False),
+        ("How do they hold B? I don't see why we keep losing it", False),
+        ("Why do they save every time they lose the pistol?", False),
+        ("How come when we lose the pistol we save?", False),
+        ("Why do they save after a loss?", False),
     ],
 )
 def test_questions_that_ask_why_a_round_was_won_or_lost(question, asks_why):
-    assert bool(WHY_WON_OR_LOST.search(question)) is asks_why
+    assert asks_why_won_or_lost(question) is asks_why

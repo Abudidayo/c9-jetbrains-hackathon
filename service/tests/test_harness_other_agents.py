@@ -155,6 +155,14 @@ def test_a_question_that_asks_for_no_advice_reads_no_other_game(question):
     assert set(reads) == {GAME}
 
 
+@pytest.mark.parametrize(
+    "question", ["What do we do here?", "How can our team get past this?", "How to get past this setup?"]
+)
+def test_a_question_for_advice_is_offered_another_agent(question):
+    _, model = ask_for_options([], question=question)
+    assert offered(model)
+
+
 def unreadable(entry):
     if entry.game.id != GAME:
         raise OSError("Invented unreadable game.")

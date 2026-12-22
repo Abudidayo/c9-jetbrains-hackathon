@@ -25,12 +25,12 @@ from .prompt import Asked, first_messages
 from .results import CountResult, CountRow, ExcludedRound, GameRow, RoundMention, RoundSet
 from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
 from .scope import (
-    ASKS_FOR_ADVICE,
-    WHY_WON_OR_LOST,
     AskedRounds,
     asks_about_the_open_round,
+    asks_why_won_or_lost,
     buy_filter,
     buys_in,
+    may_need_options,
     sides_in,
 )
 from .sentences import claim_rounds, sentence
@@ -126,10 +126,26 @@ def _assistant_message(reply: ModelReply) -> dict:
         message["reasoning_content"] = reply.reasoning
     if reply.calls:
         message["tool_calls"] = [
-            {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": call.arguments}}
+            {
+                "id": call.id,
+                "type": "function",
+                "function": {"name": call.name, "arguments": _sent_back(call.arguments)},
+            }
             for call in reply.calls
         ]
     return message
+
+
+def _sent_back(arguments: str) -> str:
+    """A call's arguments as they go back to the model. Arguments that aren't a JSON object, such as a call cut off at
+    the reply's length limit, go back as an empty object: the model server reads earlier calls again, and fails every
+    later request if one can't be read. The tool's answer still says what was wrong."""
+    try:
+        if isinstance(json.loads(arguments), dict):
+            return arguments
+    except ValueError, RecursionError:
+        pass
+    return "{}"
 
 
 class _Question:
@@ -556,7 +572,7 @@ def answer_question(
                 ask_instead=question.suggestion(instead),
                 calls=question.calls,
             )
-    if WHY_WON_OR_LOST.search(asked.question):
+    if asks_why_won_or_lost(asked.question):
         return question.no_answer()
     if card := briefing_card(asked.question, teams, coach_team_id, highlighted, question.map_places, game.label.map):
         nameless = "our team" if card.team_id == coach_team_id else "the other team"
@@ -578,7 +594,7 @@ def answer_question(
             ours = [player.agent for player in game.players or [] if player.team_id == coach_team_id and player.agent]
             opening.extend(question.our_abilities(list(dict.fromkeys(ours))))
             # Only a question for advice needs an option, and the lookup takes some of its time.
-            if ASKS_FOR_ADVICE.search(asked.question):
+            if may_need_options(asked.question, about_us=coach_team_id in question.asked_rounds.team_ids):
                 opening.extend(question.other_agents(tools, game, teams))
         messages = first_messages(asked, game, teams, coach_team_id, opening, review)
         for _ in range(MAX_TURNS):
