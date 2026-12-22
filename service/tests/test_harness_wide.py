@@ -182,7 +182,9 @@ def test_every_count_can_be_split_by_game(library, question, count, row, ending)
     assert len(answer.claims) > 1
 
 
-@pytest.mark.parametrize("question, said", [("in the games we lost", True), ("in our other games", False)])
+@pytest.mark.parametrize(
+    "question, said", [("in the games we lost", True), ("in every match we lost", True), ("in our other games", False)]
+)
 def test_a_question_about_the_games_someone_won_or_lost_says_all_were_counted(library, question, said):
     answer, _ = ask(library, f"How did we hold B {question}?", IN_B_SITE)
     assert (answer.status, len(answer.looked_at) > 1) == ("answered", True)
@@ -282,6 +284,9 @@ def reach(library, question, look=None, their_side=None, coach="100-thieves"):
         ("Is Baxley dying more in this game than usual?", "sentinels", None),
         ("When do they usually push mid, this game and the others?", "sentinels", None),
         ("Every time we play Sentinels, do they rush B?", "sentinels", None),
+        ("Every time we play them they rush B", "sentinels", None),
+        ("Every time we play them, how do we lose pistol?", "sentinels", None),
+        ("When we play them they usually rush B", "sentinels", None),
         ("In the last Paper Rex vs Sentinels match, what did Sentinels do on pistols?", "sentinels", "paper-rex"),
         ("In the last Paper Rex vs Sentinels match, what did Paper Rex do on pistols?", "paper-rex", "sentinels"),
         ("In the last PRX vs SEN match, what did SEN do on pistols?", "sentinels", "paper-rex"),
@@ -310,6 +315,8 @@ def test_the_question_says_whose_games_are_read(library, question, team, opponen
         "What do they usually do in this game and where do they plant?",
         "Did they play mind games with us on B?",
         "What should we change for our next games?",
+        "We have two games on Friday, what should we fix?",
+        "Every time we play slow, what happens?",
         "Is it normal for a team to stack B?",
         "Which round matches this one?",
         "How do they hold the library?",

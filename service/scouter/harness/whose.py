@@ -34,10 +34,12 @@ ADVICE = re.compile(
 )
 # Not "us" or "them": "how do they stop us on defense" is about their defense. "I" is the coach, not a team.
 WE = re.compile(rf"\b(?:we{LOOKING_ON}|ours?|my\s+(?:team|players?)|(?:(?<=expect\s)|(?<=normal\sfor\s))us)\b", NO_CASE)
-# "From the games we have, how often do they save?" is about them. "The games we have lost" are ours.
-GAMES_WE_HAVE = re.compile(
+# Words that say which games, not whose: "from the games we have, how often do they save?" and "every time we play them
+# they rush B" are about them. "The games we have lost" are ours.
+WHICH_GAMES = re.compile(
     r"\b(?:games?|match(?:es)?)\s+(?:that\s+)?we(?:(?:['’]ve|\s+have)?\s+(?:got|loaded|played|watched|added)|\s+have)\b"
-    r"(?!\s+(?:been|won|lost|\w+ed)\b)",
+    r"(?!\s+(?:been|won|lost|\w+ed)\b)|"
+    r"\b(?:when(?:ever)?|(?:every|each|last)\s+time)\s+we\s+(?:play(?:ed)?|faced?|meet|met)\b",
     NO_CASE,
 )
 COACH = re.compile(r"\b(?:i|my|mine)\b", NO_CASE)
@@ -189,7 +191,7 @@ def read_whose(
     first_they = opponent_id if advice and opponent_id not in (None, coach_team_id) else their_id
     for found in THEY.finditer(rest):
         said.append((found.start(), next((team for at, team in reversed(others) if at < found.start()), first_they)))
-    rest_of_us = _blank(_blank(rest, THEY), GAMES_WE_HAVE) if said else rest
+    rest_of_us = _blank(_blank(rest, THEY), WHICH_GAMES) if said else rest
     said += [(found.start(), coach_team_id) for found in WE.finditer(rest_of_us)]
     if advice or not said:
         said += [(found.start(), coach_team_id) for found in COACH.finditer(rest_of_us)]

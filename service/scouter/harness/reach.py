@@ -22,13 +22,26 @@ type Look = Literal["this_game", "same_map", "other_maps"]
 
 HABIT = re.compile(
     r"\b(?:usual(?:ly)?|always|tend(?:s|ed)?\s+to|tendenc(?:y|ies)|habits?|ever|normally|typical(?:ly)?|generally|"
-    r"last\s+time|(?:every|each)\s+time\s+we\s+(?:play|face|meet)|lately|recently|against\s+other\s+teams|"
+    r"last\s+time|lately|recently|against\s+other\s+teams|"
     # Not "normal for a team", which is about every team.
     r"normal\s+for(?!\s+(?:an?|any\w*|every\w*|most|teams|people|pros?|the(?!\s+other\s+team))\b))\b",
     re.IGNORECASE,
 )
 # Nothing here reads who won a whole game, so the answer says it counted them all.
-WON_OR_LOST = re.compile(r"\b(?:games|matches)\s+(?:[\w'\u2019]+\s+){1,4}?(?:won|lost|win|lose)\b", re.IGNORECASE)
+WON_OR_LOST = re.compile(
+    r"\b(?:games?|match(?:es)?)\s+(?:(?!(?:how|what|who|which|where|do|does|did)\b)[\w'\u2019]+\s+){1,4}?"
+    r"(?:won|lost|win|lose)\b|"
+    r"\b(?:won|lost)\s+(?:games?|match(?:es)?)\b",
+    re.IGNORECASE,
+)
+# Not other games to read: the ones still to come, and "mind games".
+NOT_PLAYED = re.compile(
+    r"\b(?:next|coming|upcoming|future)\s+(?:(?:few|couple\s+of|two|three|\d+)\s+)?(?:games?|match(?:es)?)\b|"
+    r"\b(?:games?|match(?:es)?)\s+(?:left|to\s+go|coming\s+up|tomorrow|(?:this|next)\s+(?:week|weekend|month)|"
+    r"on\s+\w+day)\b|"
+    r"\b(?:mind|playing)\s+games\b",
+    re.IGNORECASE,
+)
 # "What do they usually do in this game?" still asks about one game.
 THIS_GAME = re.compile(r"\b(?:this|today's|the\s+open|the\s+current)\s+(?:game|match)\b|\btoday\b", re.IGNORECASE)
 # "Do they always do this, or only this game?" and "more than usual this game?" set this game against the others.
@@ -79,12 +92,12 @@ def _another_game(names: Iterable[str]) -> re.Pattern[str]:
     game = r"game(?![\s-]+(?:plan|point|sense|state|winning|losing|changing|changer|breaking))"
     match = r"match(?:es)?(?![\s-]*(?:up|point))"
     return re.compile(
-        # Any "games" are more than the open one, but not "mind games" or "our next games".
-        r"\b(?:(?<!mind\s)(?<!playing\s)(?<!next\s)(?<!future\s)(?<!upcoming\s)games(?!\s+coming)|"
+        r"\b(?:games|"  # Any "games" are more than the open one.
         rf"(?:(?:an)?other|previous|past|earlier|recent|older|every|each|last(?:\s+\w+)?)\s+{which}(?:{game}|{match})|"
         # Not the verb, as in "what matches this setup".
-        rf"(?:the|their|our|these|those|both|all|many|across|over|in|from|\d+|{name})\s+{which}matches(?![\s-]*(?:up|point))|"
-        r"(?:our|my|your)\s+library)\b",
+        rf"(?:the|their|our|these|those|both|all|many|across|over|in|from|\d+|{name})\s+{which}matches"
+        r"(?![\s-]*(?:up|point))|"
+        rf"(?:our|my|your)\s+library|(?:every|each)\s+time\s+we\s+(?:play|face|meet)\s+(?:them|{name}))\b",
         re.IGNORECASE,
     )
 
@@ -93,7 +106,7 @@ def asks_beyond_the_game(question: str, names: Iterable[str]) -> bool:
     """ "How does this game compare to their other games?" does, though it names this game too."""
     only_this_one = THIS_GAME.search(question) and not AGAINST_THE_REST.search(question)
     habit = HABIT.search(question) is not None and not only_this_one
-    return habit or _another_game(names).search(question) is not None
+    return habit or _another_game(names).search(NOT_PLAYED.sub(" ", question)) is not None
 
 
 def _library_teams(entries: Iterable[Entry], open_entry: Entry) -> dict[str, str]:
