@@ -25,16 +25,16 @@ export function AskSignIn({ refused = "", signedIn }: {
     field?.focus();
   }, []);
 
+  // The message makes the form longer, and in a short window its button is the part that is left out of sight.
+  useEffect(() => {
+    // Not returned: newer browsers give a promise back, which React would take for the effect's clean-up.
+    form.current?.lastElementChild?.scrollIntoView?.({ block: "nearest" });
+  }, [message]);
   useEffect(() => {
     shown.current = true;
     focusOn(emailField.current);
     return () => { shown.current = false; };
   }, [focusOn]);
-  // The message makes the form longer.
-  useEffect(() => {
-    // Not returned: newer browsers give a promise back, which React would take for the effect's clean-up.
-    form.current?.scrollIntoView?.({ block: "nearest" });
-  }, [message]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();

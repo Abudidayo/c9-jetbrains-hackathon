@@ -100,8 +100,8 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
   }
 
   let waiting = false;
-  // An answer takes little homie longer than this, and Ask says so itself.
-  const noticeTimer = isAsk(path) ? undefined : setTimeout(() => {
+  // An answer takes little homie longer than this. Ask says so itself, and the sign-in in it does too.
+  const noticeTimer = isAsk(path) || path.startsWith("/auth/") ? undefined : setTimeout(() => {
     waiting = true;
     changeWaitingRequests(1);
   }, sampleNoticeDelay);

@@ -22,13 +22,16 @@ test("a judge signs in where the question is and gets its answer", async ({ page
 
   await expect(panel.getByLabel("Email")).toBeFocused();
   await sweep(page, "Ask, signing in", async () => {});
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // A short window, where the message leaves the form longer than its place.
+  await page.setViewportSize({ width: 1440, height: 700 });
   await page.keyboard.type(judge.email);
   await page.keyboard.press("Tab");
   await page.keyboard.type("not the password");
   await page.keyboard.press("Enter");
   await expect(panel.getByRole("alert")).toBeVisible();
   await expect(panel.getByLabel("Email")).toHaveValue(judge.email);
+  await expect(panel.getByRole("button", { name: "Sign in" })).toBeInViewport({ ratio: 0.99 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await picture("hosted-1-sign-in");
 
   await expect(panel.getByLabel("Password")).toBeFocused();
