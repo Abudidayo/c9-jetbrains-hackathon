@@ -10,7 +10,7 @@ from ..catalog import Entry
 from ..models import Side
 from ..places import known_maps
 from ..teams import game_date_key, map_key, nonblank_text
-from .whose import names_map, read_whose
+from .whose import full_names, names_map, read_whose
 
 # C9-71 decides both (section 12). A wider look reads at most this many games on the same map besides the open one, and
 # this many on other maps, newest first. No patch or roster change cuts off older games.
@@ -22,19 +22,22 @@ type Look = Literal["this_game", "same_map", "other_maps"]
 
 HABIT = re.compile(
     r"\b(?:usual(?:ly)?|always|tend(?:s|ed)?\s+to|tendenc(?:y|ies)|habits?|ever|normally|typical(?:ly)?|generally|"
-    r"last\s+time|against\s+other\s+teams|normal\s+for(?!\s+(?:an?|teams|people)\b))\b",
+    r"last\s+time|(?:every|each)\s+time\s+we\s+(?:play|face|meet)|lately|recently|against\s+other\s+teams|"
+    # Not "normal for a team", which is about every team.
+    r"normal\s+for(?!\s+(?:an?|any\w*|every\w*|most|teams|people|pros?|the(?!\s+other\s+team))\b))\b",
     re.IGNORECASE,
 )
-# "Games" are always more than the open one, while "all game" and "the game we have open" are this one. A team or a map
-# can come first, as in "the last Paper Rex vs Sentinels match".
-NAMES = r"(?:(?:{names})(?:['\u2019]s?)?\s+(?:(?:vs\.?|versus|against|and)\s+)?){{0,3}}"
-OTHER_GAMES = (
-    r"\b(?:games|(?:the|our|my|your)\s+library|"
-    rf"(?:other|previous|past|earlier|recent|older|every|each|any|last(?:\s+\w+)?)\s+{NAMES}(?:game(?!\s+plan)|match(?:es)?)|"
-    rf"all\s+(?:of\s+)?(?:(?:their|our|the)\s+)?{NAMES}matches)\b"
-)
+# Nothing here reads who won a whole game, so the answer says it counted them all.
+WON_OR_LOST = re.compile(r"\b(?:games|matches)\s+(?:[\w'\u2019]+\s+){1,4}?(?:won|lost|win|lose)\b", re.IGNORECASE)
 # "What do they usually do in this game?" still asks about one game.
 THIS_GAME = re.compile(r"\b(?:this|today's|the\s+open|the\s+current)\s+(?:game|match)\b|\btoday\b", re.IGNORECASE)
+# "Do they always do this, or only this game?" and "more than usual this game?" set this game against the others.
+AGAINST_THE_REST = re.compile(
+    r"\b(?:(?:or|not)\s+(?:\w+\s+){0,2}?(?:only|just)\s+(?:\w+\s+){0,2}?(?:today|this\s+(?:game|match))|"
+    r"than\s+(?:usual|normal)|"
+    r"this\s+(?:game|match)\s+(?:and|or|vs\.?|than)\s+(?:(?:in|the|their|our)\s+){0,2}(?:others?|older|earlier|before))\b",
+    re.IGNORECASE,
+)
 OTHER_MAPS = re.compile(r"\b(?:(?:other|different|all|any|every|across)\s+(?:the\s+)?maps?)\b", re.IGNORECASE)
 
 
@@ -52,6 +55,7 @@ class Reach:
     names_buy: bool = True
     side_note: str | None = None
     buy_note: str | None = None
+    result_note: str | None = None
     # Why the question can't be answered from these games, in words for the coach.
     problem: str | None = None
 
@@ -66,13 +70,30 @@ class OtherGames:
     removed: list[Entry]
 
 
+def _another_game(names: Iterable[str]) -> re.Pattern[str]:
+    """Words for a game besides the open one. `names` are the teams and maps that can come first, as in "the last Paper
+    Rex vs Sentinels match"."""
+    name = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    which = rf"(?:(?:{name}|vs\.?|versus|against|couple|few|of|two|three|\d+)(?:['’]s?)?\s+){{0,5}}"
+    # "Every match point" and "each match-up" are in this game.
+    game = r"game(?![\s-]+(?:plan|point|sense|state|winning|losing|changing|changer|breaking))"
+    match = r"match(?:es)?(?![\s-]*(?:up|point))"
+    return re.compile(
+        # Any "games" are more than the open one, but not "mind games" or "our next games".
+        r"\b(?:(?<!mind\s)(?<!playing\s)(?<!next\s)(?<!future\s)(?<!upcoming\s)games(?!\s+coming)|"
+        rf"(?:(?:an)?other|previous|past|earlier|recent|older|every|each|last(?:\s+\w+)?)\s+{which}(?:{game}|{match})|"
+        # Not the verb, as in "what matches this setup".
+        rf"(?:the|their|our|these|those|both|all|many|across|over|in|from|\d+|{name})\s+{which}matches(?![\s-]*(?:up|point))|"
+        r"(?:our|my|your)\s+library)\b",
+        re.IGNORECASE,
+    )
+
+
 def asks_beyond_the_game(question: str, names: Iterable[str]) -> bool:
-    """ "How does this game compare to their other games?" does, though it names this game too. `names` are the teams
-    and maps a question can name before "games"."""
-    longest_first = sorted(names, key=len, reverse=True)
-    other_games = OTHER_GAMES.format(names="|".join(map(re.escape, longest_first)))
-    habit = HABIT.search(question) is not None and not THIS_GAME.search(question)
-    return habit or re.search(other_games, question, re.IGNORECASE) is not None
+    """ "How does this game compare to their other games?" does, though it names this game too."""
+    only_this_one = THIS_GAME.search(question) and not AGAINST_THE_REST.search(question)
+    habit = HABIT.search(question) is not None and not only_this_one
+    return habit or _another_game(names).search(question) is not None
 
 
 def _library_teams(entries: Iterable[Entry], open_entry: Entry) -> dict[str, str]:
@@ -116,7 +137,7 @@ def read_reach(
         or other_maps
         or named_map not in (None, map_key(open_map))
     )
-    beyond = asks_beyond_the_game(question, [*names.values(), *known_maps()])
+    beyond = asks_beyond_the_game(full_names(question, names), [*names.values(), *known_maps()])
     if not (look or elsewhere or beyond) or team_id not in names:
         return None
 
@@ -150,6 +171,7 @@ def read_reach(
         names_buy=bool(buys),
         side_note=side_note,
         buy_note=buy_note,
+        result_note="This counts every game looked at, won or lost." if WON_OR_LOST.search(question) else None,
         problem=problem,
     )
 

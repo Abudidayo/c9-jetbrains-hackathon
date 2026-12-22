@@ -182,6 +182,13 @@ def test_every_count_can_be_split_by_game(library, question, count, row, ending)
     assert len(answer.claims) > 1
 
 
+@pytest.mark.parametrize("question, said", [("in the games we lost", True), ("in our other games", False)])
+def test_a_question_about_the_games_someone_won_or_lost_says_all_were_counted(library, question, said):
+    answer, _ = ask(library, f"How did we hold B {question}?", IN_B_SITE)
+    assert (answer.status, len(answer.looked_at) > 1) == ("answered", True)
+    assert ("This counts every game looked at, won or lost." in answer.notes) is said
+
+
 def test_a_question_that_only_points_here_names_a_wider_look(library):
     economy = call("economy", round_set="R1")
     answer, _ = ask(library, "How often do Sentinels save on defense?", economy, rows=["C1.2"])
@@ -266,9 +273,20 @@ def reach(library, question, look=None, their_side=None, coach="100-thieves"):
         ("How many of our deaths were on Catwalk over every game we have?", "100-thieves", None),
         ("Do they plant on A or B more, from the games we have?", "sentinels", None),
         ("How did we hold B in the games we lost?", "100-thieves", None),
+        ("In the last few games we have lost pistol, what happened?", "100-thieves", None),
+        ("From the games we've played how often do they save?", "sentinels", None),
+        ("How do they hold B in the matches we have?", "sentinels", None),
         ("Is it normal for Baxley to be in A Main this early?", "sentinels", None),
+        ("Is it normal for us to lose the pistol?", "100-thieves", None),
+        ("Do they always hold B like this, or only this game?", "sentinels", None),
+        ("Is Baxley dying more in this game than usual?", "sentinels", None),
+        ("When do they usually push mid, this game and the others?", "sentinels", None),
+        ("Every time we play Sentinels, do they rush B?", "sentinels", None),
         ("In the last Paper Rex vs Sentinels match, what did Sentinels do on pistols?", "sentinels", "paper-rex"),
         ("In the last Paper Rex vs Sentinels match, what did Paper Rex do on pistols?", "paper-rex", "sentinels"),
+        ("In the last PRX vs SEN match, what did SEN do on pistols?", "sentinels", "paper-rex"),
+        # The two teams of the open game say which match we prepare for, not which games to read.
+        ("100 Thieves vs Sentinels: what do Sentinels usually do on ecos?", "sentinels", None),
     ],
 )
 def test_the_question_says_whose_games_are_read(library, question, team, opponent):
@@ -287,6 +305,14 @@ def test_the_question_says_whose_games_are_read(library, question, team, opponen
         "They have been pushing A Main all game, how do we stop it?",
         "What do they do in the game we have open?",
         "What is the other team's game plan on B? Any game plan for A?",
+        "How did we play every match point?",
+        "Did we win each match-up on B?",
+        "What do they usually do in this game and where do they plant?",
+        "Did they play mind games with us on B?",
+        "What should we change for our next games?",
+        "Is it normal for a team to stack B?",
+        "Which round matches this one?",
+        "How do they hold the library?",
         "What does the other team do this game on ecos?",
     ],
 )

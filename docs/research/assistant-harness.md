@@ -281,8 +281,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 
 A question about a team's habits needs more than the open game. The words in the question set the scope:
 
-- "Usually", "always", "tend to", "ever", "against other teams", "last time", "other games", "every game", "the games we
-  have": look beyond the open game.
+- "Usually", "always", "tend to", "ever", "lately", "against other teams", "last time", "other games", "every game",
+  "the games we have": look beyond the open game.
 - "This round", "here", "just now", "like this": the open game only.
 - Unclear: the open game first, plus one line on what a wider look would add.
 

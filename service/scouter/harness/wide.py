@@ -501,7 +501,8 @@ class WideQuestion(_Question):
         if not self.reach.map:
             notes.append("This game's map isn't recorded, so the other games may be on other maps.")
         notes += [self._gap(item) for item in self.looked_at() if item.problem]
-        notes += [note for note in (self.reach.side_note, self.reach.buy_note if by_buy else None) if note]
+        asked = (self.reach.result_note, self.reach.side_note, self.reach.buy_note if by_buy else None)
+        notes += [note for note in asked if note]
         if self.not_on:
             notes.append(f"There was nothing to count for this on {' or '.join(sorted(self.not_on))}.")
         if self.has_places_elsewhere:

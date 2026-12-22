@@ -489,16 +489,26 @@ def _reports_an_event(text: str, people: Iterable[re.Pattern[str]]) -> bool:
     return False
 
 
-# "This tournament match" is the open game. "Which tournament", "the tournament" or "tournament matches" are not.
-# "Walk me through round 5" and "a walk-through of the pistols" ask what happened, and "before we walk in" is our plan.
-# "How did they walk onto B?" and "did they walk through the smoke?" ask how someone moved.
+TOURNAMENT = r"(?:tournament|playoffs?|qualifiers?|grand\s+finals?)"
+# What a question can say without asking for it. "This tournament match" is the open game, but "which tournament", "the
+# tournament" and "tournament matches" are not. "Walk me through round 5" asks what happened, and "before we walk in" is
+# only when, while "how did they walk onto B?" and "did they walk through the smoke?" ask how someone moved.
 GAP_EXCEPTIONS = _whole(
-    r"(?:this|that|the|our|today's)\s+tournament\s+(?:match|game)|"
-    r"walk(?:s|ed|ing)?\s+(?:me|us|them|(?:the|my|our)\s+(?:team|players?|guys|boys|girls))\s+through|"
-    r"walk-throughs?|walk\s+through\s+of|"
-    r"walk(?:ing)?\s+through\s+(?:(?:the|this|that|each|every|both|all|our|their|my|these|those|first|second|last|"
-    r"whole|entire|key|pistol|eco)\s+){0,3}(?:rounds?|pistols?|half|halves|game|match)|"
-    r"(?:before|when|once|if|as)\s+(?:we|i|my\s+players?|our\s+players?)\s+walk"
+    rf"(?:this|that|the|our|a|today's)\s+{TOURNAMENT}\s+(?:match|game)|"
+    rf"(?:before|ahead\s+of|for)\s+(?:(?:the|our|this|next|a|upcoming)\s+){{1,2}}{TOURNAMENT}|"
+    r"walk(?:s|ed|ing)?\s+(?:me|us|them|him|her|every(?:one|body)|(?:the|my|our)\s+\w+)\s+(?:[\w-]+\s+){0,4}?"
+    r"(?:through|thru)|walk-throughs?|walk\s+through\s+of|"
+    r"(?:(?:can|could|would)\s+(?:you|we|i)|let(?:'|\s+u)?s|please|(?<!how\s)to)\s+(?:(?:just|quickly|please)\s+)?"
+    r"walk\s+(?:through|thru)|(?:^|(?<=[.?!,:;]\s))walk\s+(?:through|thru)|"
+    r"(?:before|after|when(?:ever)?(?!\s+(?:do|does|did|is|are|was|were|will)\b)|once|as|while|(?:every|each)\s+time)\s+"
+    r"(?:[\w']+\s+){0,2}walk(?:s|ed|ing)?|if\s+(?:we|i)\s+walk"
+)
+# The parts of a question that ask something, or say which games it is about.
+ASKING = re.compile(
+    r"\b(?:what|which|who|whose|where|why|how|when\s+(?:do|does|did|is|are|was|were|will))\b|"
+    r"^(?:(?:and|but|so|ok|okay|please)\s+)*(?:do|does|did|is|are|was|were|has|have|had|can|could|should|will|would|any|"
+    r"show|tell|give|list|find|compare|explain|count|look|walk|in|at|during|since|from|over|across)\b",
+    re.IGNORECASE,
 )
 MAP_CHOICE = (
     r"(?:picks?|picked|picking|choices?|choose|chooses|chose|chosen|choosing|selection|selects?|selected|selecting|"
@@ -507,7 +517,9 @@ MAP_CHOICE = (
 MAP_PASSIVE = r"(?:(?:was|were|got)\s+)?(?:picked|vetoed|banned|chosen|selected|removed)"
 MAP_DECISION = r"(?:(?:their|our|the|a)\s+)?(?:(?:first|second|last|next)\s+)?(?:pick|ban|choice|veto)"
 DATA_GAP_PATTERNS = {
-    "Continuous movement": _whole(r"pathing|routes?|movements?|walk|walks|walked|walking|pushed up slowly"),
+    "Continuous movement": _whole(
+        r"pathing|(?<!convergent\s)paths?|routes?|movements?|walk|walks|walked|walking|pushed up slowly"
+    ),
     # The data has kills, so "landed the first kill" is not about where an ability landed. "Hit the wall" is, but
     # "hit his shots" is not.
     "Where an ability landed": _whole(
@@ -525,6 +537,8 @@ DATA_GAP_PATTERNS = {
     ),
     "Who could see whom, sound, or comms": _whole(
         r"lines? of sight|sight ?lines?|could see|couldn't see|could not see|(?:see|saw|seen) each other|"
+        # "Can they see us?" Not "as you can see" or "can you see that round?", which are about the screen.
+        r"(?<!you\s)(?<!we\s)(?<!i\s)(?:can|could|do|does|did)(?:n't|'t)?\s+(?:(?!(?:you|we|i)\b)[\w'-]+\s+)?see|"
         r"visible|visibility|invisible|in\s+view|out\s+of\s+view|in\s+sight|out\s+of\s+sight|spotted|"
         r"hear|hears|heard|hearing|sounds?|footsteps?|audio|comms|voice"
     ),
@@ -552,6 +566,12 @@ def _gaps(text: str, maps: re.Pattern[str], names: re.Pattern[str] | None = None
     ]
 
 
+def _asked(question: str) -> str:
+    """The question without what it only mentions: "We play them in the playoffs. What do they do on pistols?" """
+    parts = re.split(r"(?<=[.,:;!?])\s+", question.strip())
+    return " ".join([part for part in parts if ASKING.search(part)] or parts)
+
+
 @cache
 def _named_map_choice(maps: re.Pattern[str]) -> re.Pattern[str]:
     # Require a map-name object, so "pick Split" is a map choice and "pick a split setup" is ordinary prose.
@@ -567,7 +587,7 @@ def _named_map_choice(maps: re.Pattern[str]) -> re.Pattern[str]:
 
 def data_gap(text: str) -> str | None:
     """Find the first gap in standalone text, including choices that name a known map."""
-    return next(iter(_gaps(text, _names_pattern(set(known_maps())))), None)
+    return next(iter(_gaps(_asked(text), _names_pattern(set(known_maps())))), None)
 
 
 CONTEXT_NUMBERS = {
@@ -4441,7 +4461,7 @@ def check_draft(
         if _reports_an_event(original, people):
             add(part, 5, "Say what the ability can do, not what a team or player did. Only a count can say that.")
 
-    question_gaps = _gaps(question, map_names, _names_pattern(other_names - agents))
+    question_gaps = _gaps(_asked(question), map_names, _names_pattern(other_names - agents))
     if question_gaps and draft.not_in_data is None:
         add(
             "draft",
