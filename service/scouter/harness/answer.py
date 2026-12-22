@@ -14,16 +14,26 @@ from ..models import Observation
 from ..places import MapPlace, places_for_map
 from ..store import SnapshotView
 from ..teams import nonblank_text
+from .briefing import Briefing, briefing_card
 from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
 from .compare import Comparison
 from .draft import Claim, Draft, NotInData, Option
 from .find import DOES_NOT_HAVE, side_label
 from .model import Model, ModelReply, ModelTimeout
+from .other_agents import ONE_OTHER, OtherAgents, find_other_agents
 from .prompt import Asked, first_messages
 from .reach import HABIT, Look, Reach, other_games, read_reach
-from .results import CountResult, CountRow, ExcludedRound, GameLabel, RoundMention, RoundSet
+from .results import CountResult, CountRow, ExcludedRound, GameLabel, GameRow, RoundMention, RoundSet
 from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
-from .scope import AskedRounds, asks_about_the_open_round, asks_why_won_or_lost, buy_filter, buys_in, sides_in
+from .scope import (
+    AskedRounds,
+    asks_about_the_open_round,
+    asks_why_won_or_lost,
+    buy_filter,
+    buys_in,
+    may_need_options,
+    sides_in,
+)
 from .sentences import claim_rounds, sentence
 from .show import (
     AnswerOption,
@@ -132,6 +142,7 @@ class RanTool(BaseModel):
 class Answer(BaseModel):
     status: Literal["answered", "not_in_data", "no_answer", "ran_out"]
     message: str | None = None
+    title: str | None = Field(None, description="Only a briefing card has a title.")
     claims: list[AnswerClaim] = Field(default_factory=list)
     options: list[AnswerOption] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
@@ -202,6 +213,8 @@ class _Question:
         self.sides: Sides = {}
         self.good_claims: list[CitedClaim] = []
         self.good_options: list[Option] = []
+        # Looked up at most once, when an option may be asked for.
+        self.others: OtherAgents | None = None
         self.not_looked_at: list[NotLookedAt] = []
         self.one_game_only = False
 
@@ -220,7 +233,8 @@ class _Question:
 
     def check(self, claims=(), options=(), *, gap: NotInData | None = None) -> Verdict:
         draft = Draft(claims=[item.claim for item in claims], options=list(options), not_in_data=gap)
-        return check_draft(draft, self.runner.results, **self.context)
+        other_games = self.others.results if self.others and any(option.game_id for option in options) else ()
+        return check_draft(draft, (*self.runner.results, *other_games), **self.context)
 
     def name_wider_look(self, asked: Asked, source: GameSource, wider: Reach | None):
         """Name the other games a wider look would read, unless the question is about the open game or round."""
@@ -455,6 +469,37 @@ class _Question:
         result = self.prepare("agent_abilities", {"agents": agents})
         return ["Our agents' abilities, for options:\n" + self.show(result)]
 
+    def other_agents(self, tools: ToolList, game: GameRow, teams: dict[str, str | None]) -> list[str]:
+        """What the abilities of the agents our players played in another game do, for one option."""
+        if self.others is not None:
+            return []
+        coach, seconds = self.runner.coach_team_id, self.runner.remaining_seconds
+        self.others = find_other_agents(self.runner.source, game, coach, seconds=seconds)
+        if not self.others.players:
+            return []
+        self.others.allow_in(tools, game, coach, teams)
+        result = self.prepare("agent_abilities", {"agents": list(self.others.players)})
+        return [f"{self.others.text}\n{self.show(result)}"]
+
+    def brief(self, card: Briefing, team: str) -> Answer:
+        """The briefing card. A fact that doesn't pass the checker is left out."""
+        ran_out = False
+        try:
+            self.prepare("check_coverage", {"team": card.team_id, "game_id": self.runner.open_game_id})
+            self.sides = self.runner.open_sides()
+            for result, row in card.facts(self.prepare, self.game_set):
+                if text := sentence(row, result, round_set_for(result, self.runner.results)):
+                    claim = Claim(text=text, result=result.name, rounds=claim_rounds(row))
+                    item = CitedClaim(claim, result, row)
+                    if self.check([*self.good_claims, item]).passed:
+                        self.good_claims.append(item)
+        except LimitReached:
+            ran_out = True
+        if not self.good_claims:
+            return self.finish(ran_out=ran_out)
+        answer = self.answered(self.check(self.good_claims), ran_out=ran_out)
+        return answer.model_copy(update={"title": card.title(team)})
+
     def show(self, result: ToolResult) -> str:
         return table(result, self.runner.results, **self.context)
 
@@ -500,9 +545,14 @@ class _Question:
             problems.append(Problem(part="options", rule=1, reason=NO_FACT))
         if claims and (reason := self._rounds_not_covered(claims)):
             problems.append(Problem(part="rows", rule=1, reason=reason))
-        options = [Option(**option) for option in args.get("options", [])]
+        others = self.others or OtherAgents()
+        options = [others.option(option) for option in args.get("options", [])]
         verdict = self.check(claims, options)
-        failed = {problem.part for problem in verdict.problems}
+        failed = {problem.part for problem in [*problems, *verdict.problems]}
+        elsewhere = [f"option {i}" for i, option in enumerate(options, 1) if option.game_id]
+        extra = [part for part in elsewhere if part not in failed][1:]
+        problems += [Problem(part=part, rule=5, reason=ONE_OTHER) for part in extra]
+        failed.update(extra)
         good = [item for i, item in enumerate(claims, 1) if f"claim {i}" not in failed]
         if good and not self._rounds_not_covered(good):
             self.good_claims = good
@@ -599,6 +649,12 @@ def answer_question(
             )
     if asks_why_won_or_lost(asked.question):
         return question.no_answer()
+    # A coach who asks to look at other games wants more than a card on this one.
+    if asked.look in (None, "this_game") and (
+        card := briefing_card(asked.question, teams, coach_team_id, highlighted, question.map_places, game.label.map)
+    ):
+        nameless = "our team" if card.team_id == coach_team_id else "the other team"
+        return question.brief(card, teams[card.team_id] or nameless)
     sent_back = False
     drafts = 0
     limit_announced = False
@@ -623,6 +679,7 @@ def answer_question(
                 return question.no_answer()
             tools, messages = started
         else:
+            tools = ToolList(game, coach_team_id, teams)
             opening = question.open(other_id, coach_team_id, games.name)
             # The open round's sides only decide the order for a question about that round, such as "like this".
             attack_first = (
@@ -634,11 +691,12 @@ def answer_question(
                     player.agent for player in game.players or [] if player.team_id == coach_team_id and player.agent
                 ]
                 opening.extend(question.our_abilities(list(dict.fromkeys(ours))))
+                # Only a question for advice needs an option, and the lookup takes some of its time.
+                if may_need_options(asked.question, about_us=coach_team_id in question.asked_rounds.team_ids):
+                    opening.extend(question.other_agents(tools, game, teams))
             messages = first_messages(asked, game, teams, coach_team_id, opening, review)
-            tools = ToolList(game, coach_team_id, teams)
             question.name_wider_look(asked, source, reach_for("same_map"))
         question.sides = runner.open_sides()
-        read_tools, write_tool = tools.schemas(), tools.schemas(only_write=True)
         for _ in range(MAX_TURNS):
             remaining = runner.remaining_seconds
             if not remaining:
@@ -647,7 +705,7 @@ def answer_question(
             if only_write and not limit_announced:
                 messages.append({"role": "user", "content": "Tool calls have run out. Use write_answer."})
                 limit_announced = True
-            reply = model.reply(messages, write_tool if only_write else read_tools, seconds=remaining)
+            reply = model.reply(messages, tools.schemas(only_write=only_write), seconds=remaining)
             if not runner.remaining_seconds:
                 break
             messages.append(_assistant_message(reply))
@@ -676,6 +734,8 @@ def answer_question(
                         if call.name == "find_rounds":
                             args["game_set"] = games.name
                         content = question.show(question.run(call.name, args))
+                        if call.name == "agent_abilities" and reach is None:
+                            content = "\n\n".join([content, *question.other_agents(tools, game, teams)])
                 except ValueError as error:
                     content = str(error)
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
