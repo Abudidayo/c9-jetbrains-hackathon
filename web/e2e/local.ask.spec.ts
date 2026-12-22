@@ -42,9 +42,12 @@ async function ask(page: Page, question: string) {
 
 /** Highlights the area around B Site with the pencil and asks about it from the box beside it. */
 async function askAboutBSite(page: Page) {
+  // The map moves a little until the round's players are on it.
+  await expect(page.locator(".review-map .map-player").first()).toBeVisible();
   const spot = (await page.locator(".review-map .map-areas text", { hasText: /^B Site$/ }).boundingBox())!;
   const middle = { x: spot.x + spot.width / 2, y: spot.y + spot.height / 2 };
   await page.getByRole("button", { name: "Highlight something to ask about" }).click();
+  await expect(page.locator(".ask-opener .little-homie")).toHaveAttribute("data-state", "listening");
   await page.mouse.move(middle.x - 50, middle.y - 50);
   await page.mouse.down();
   await page.mouse.move(middle.x + 50, middle.y + 50, { steps: 5 });
@@ -91,7 +94,8 @@ test("answers a question about a highlighted site with facts, rounds and options
   await ask.getByRole("button", { name: "Open in Heatmap" }).click();
   await expect(page.getByRole("tab", { name: "Heatmap" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("complementary", { name: "Heatmap filters" })).toBeVisible();
-  await expect(page.getByRole("complementary", { name: "Heatmap filters" }).getByText("Killjoy").first()).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Heatmap filters" })
+    .getByRole("button", { name: "Juno, 136 moments over 12 rounds" })).toBeVisible();
   await picture(page, "5-link-opens-heatmap");
 
   // The answer stays in the tab only. After a reload the question is there and can be asked again.

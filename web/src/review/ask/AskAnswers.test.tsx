@@ -102,6 +102,9 @@ it("sends one question at a time, then opens the rounds and the panel behind the
   await user.keyboard("{Enter}");
   expect(within(panel).getByText("Little homie is working on it...")).toBeVisible();
   expect(panel).toHaveAttribute("data-state", "thinking");
+  // The character by the map does the same.
+  const character = document.querySelector(".ask-opener .little-homie");
+  expect(character).toHaveAttribute("data-state", "thinking");
   // The Replay on screen goes with it, without the coach's drawings.
   expect(service.asked).toEqual([{
     question, team_id: "a", highlighted: [], view: expect.objectContaining({ kind: "replay_map", drawings: [] }),
@@ -117,6 +120,7 @@ it("sends one question at a time, then opens the rounds and the panel behind the
   give(Response.json(answer));
   expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
   expect(panel).toHaveAttribute("data-state", "done");
+  expect(character).toHaveAttribute("data-state", "done");
   // The answer is never saved with the question.
   await waitFor(() => expect(service.saved).toMatchObject({
     schema_version: 1, content: [{ text: question, asked_at: expect.any(String) }],

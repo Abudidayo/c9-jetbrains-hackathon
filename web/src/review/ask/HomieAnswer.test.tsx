@@ -124,10 +124,10 @@ it("says why there is no full answer, and asks the question offered instead", as
 it("tells what little homie is doing from the conversation", () => {
   const options = [{ agent: "Fade", ability: "Haunt", text: "Haunt can reveal players on site." }];
   const answer: Answer = { status: "answered", left_out: false, claims: [fact(), fact()], options };
-  const now = { typing: false, asking: false, answer: null };
+  const now = { asksSoon: false, asking: false, answer: null };
   expect(homieState(now)).toBe("idle");
-  expect(homieState({ ...now, typing: true })).toBe("listening");
-  expect(homieState({ ...now, typing: true, asking: true })).toBe("thinking");
+  expect(homieState({ ...now, asksSoon: true })).toBe("listening");
+  expect(homieState({ ...now, asksSoon: true, asking: true })).toBe("thinking");
   expect(homieState({ ...now, answer, revealed: 1 })).toBe("talking");
   expect(homieState({ ...now, answer, revealed: 2 })).toBe("done");
   expect(homieState({ ...now, answer })).toBe("done");

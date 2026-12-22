@@ -143,7 +143,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
 
   return (
     <aside className="ask-panel" id={askPanelId} aria-label="Ask little homie" hidden={!open}
-      data-state={work.homie(revealed)}>
+      data-state={work.homie({ revealed })}>
       <header className="ask-header">
         {/* Little homie's face before the title, as on the board's Ask panel. */}
         <LittleHomieFace />

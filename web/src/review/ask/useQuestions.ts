@@ -224,7 +224,8 @@ export function useQuestions(gameId: string) {
     /** The coach has started to write a question. */
     setTyping,
     /** What little homie is doing, with this many of the last answer's facts shown so far (all when left out). */
-    homie: (revealed?: number) => homieState({ typing, asking, answer: latest, revealed }),
+    homie: ({ revealed, highlighting = false }: { revealed?: number; highlighting?: boolean } = {}) =>
+      homieState({ asksSoon: typing || highlighting, asking, answer: latest, revealed }),
     saveError: shown?.saveError,
     /** Asks a question, about what the coach highlighted, if anything. */
     ask: (text: string, highlight: Highlight | null, about: AskAbout) => {

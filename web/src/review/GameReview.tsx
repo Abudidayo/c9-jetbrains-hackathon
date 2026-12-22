@@ -657,7 +657,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           )}
           {appearanceMenu}
           <EraseArea editor={editor} area={eraseArea} />
-          <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}>
+          <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}
+            state={questions.homie({ highlighting: highlightStep.step !== "idle" })}>
             {cameraButton}
             {pencilButton}
           </AskDock>
