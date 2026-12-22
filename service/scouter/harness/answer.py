@@ -534,11 +534,17 @@ def answer_question(
     try:
         review = runner.review_context(asked.view, highlighted, game, other_id) if asked.view is not None else None
         their_side = review.opponent_side if review is not None else None
+        from .setup_answer import SetupQuestion, read_setup  # It and WideQuestion build on this module.
+
+        setup = read_setup(asked.question, highlighted, places)
         reach = read_reach(asked.question, asked.look, source.entries, open_game_id, coach_team_id, their_side)
-        if reach is not None:
-            from .wide import WideQuestion  # It builds on this module.
+        if setup is not None:
+            question = SetupQuestion(asked, source, setup, game, coach_team_id, runner, clock)
+        elif reach is not None:
+            from .wide import WideQuestion
 
             question = WideQuestion(asked, source, reach, game, coach_team_id, runner, clock)
+        if setup is not None or reach is not None:
             runner = question.runner
             if (started := question.start(highlighted, review)) is None:
                 return question.no_answer()

@@ -1,0 +1,327 @@
+"""Answer a question about how teams play against a setup, such as "How do teams get onto B against this?".
+
+The setup is what one side did in a place in the round open in the review. Plain code finds the other rounds that look
+like it and counts what the other side did in them, for each team on its own. The model only picks rows."""
+
+import json
+import re
+from collections import defaultdict
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+
+from ..models import RoundRef, Side
+from ..round_parts import RoundPart
+from ..teams import nonblank_text
+from .answer import Answer, CitedClaim, LookedAt, NotLookedAt, _Question
+from .checker import HEAT_PARTS, Verdict, _areas_pattern
+from .find import TEAM_NOT_IN_GAME, side_label
+from .game_state import ReviewContext, open_round
+from .prompt import Asked
+from .reach import OTHER_MAPS, OtherGames, other_games
+from .results import GameRow, RoundSet
+from .runner import ToolRunner
+from .scope import sides_in
+from .source import GameSource
+from .tables import FILTERED_OUT
+from .tool_list import ToolList
+from .wide import ChosenGames, WideQuestion
+
+RULES = """You help a Valorant coach. Their question is about how teams play against a setup: what one side did in \
+{area} in the round open in the review. The app found the other rounds that look like it and counted what the other \
+side did in them, for each team on its own.
+
+How to work:
+1. Pick the rows below that answer the question. Take the same kind of row for each team that has one. Up to five.
+2. Send write_answer with those rows. The app writes each row out for this game and for each opponent on its own.
+
+The coach is with {we}. "This" is the setup, and "here" is {area}.
+
+The answer:
+- rows are the facts to show, such as C1.3. The app writes out each row's sentence.
+- An option is one of our agents, one of their abilities and one short sentence on what that ability can do here. \
+Take it from agent_abilities. Use no numbers and promise nothing.
+- The counts can't say why a round was won or lost, or which way is better.
+- Send cannot_answer when no row fits the question.
+"""
+
+# "Teams" in general. "The teams" and "both teams" are the two in the open game, and in "against other teams" they are
+# who a team plays, not who the question is about.
+TEAMS = re.compile(r"\b(?:(?P<other>other\s+)?teams|everyone|everybody|people)\b", re.IGNORECASE)
+TWO_TEAMS = re.compile(r"\b(?:the|both|these|those|two|our|their)\s+$", re.IGNORECASE)
+FACED = re.compile(
+    r"\b(?:against|vs\.?|versus|facing|than|with|from|of)\s+(?:(?:the|any|all|most)\s+)?$", re.IGNORECASE
+)
+SETUP = re.compile(
+    r"\bthis\b(?!\s+(?:game|match|map|season|event|year|month|week|patch|agent|player|team|gun|weapon)\b)",
+    re.IGNORECASE,
+)
+# "Against this push" says which side the setup is, whatever the verb.
+SETUP_IS = {
+    "attacker": re.compile(r"\bthis\s+(?:\w+\s+)?(?:attack|push|execute|rush|post-?plant)\b", re.IGNORECASE),
+    "defender": re.compile(r"\bthis\s+(?:\w+\s+)?(?:defen[cs]e|hold|stack|retake)\b", re.IGNORECASE),
+}
+RETAKES = re.compile(r"\b(?:retak(?:e|es|en|ing)|retook)\b", re.IGNORECASE)
+ATTACKS = re.compile(
+    r"\b(?:(?:get|gets|getting|got)\s+(?:on|onto|in|into|past|through|from)|tak(?:e|es|ing)|took|attack(?:s|ing|ed)?|"
+    r"push(?:es|ing|ed)?|break(?:s|ing)?|enter(?:s|ing|ed)?|execut(?:e|es|ing|ed)|rush(?:es|ing|ed)?|hit(?:s|ting)?)\b",
+    re.IGNORECASE,
+)
+DEFENDS = re.compile(
+    r"\b(?:stop(?:s|ping|ped)?|hold(?:s|ing)?|held|defend(?:s|ing|ed)?)\b",
+    re.IGNORECASE,
+)
+SITE = re.compile(r"(?<=[a-z] )(?:[ABC]|[bc])\b")
+
+
+@dataclass(frozen=True)
+class SetupAsked:
+    area: str
+    # None when the question doesn't say, and then it is the side of the team the coach is not with.
+    setup_side: Side | None
+    part: RoundPart
+    # Whether more than one place was highlighted, as only one of them is compared.
+    more_places: bool
+
+
+def _named_place(question: str, places: Sequence[str]) -> str | None:
+    """The place a question names, a site first, as in "from B Main onto B Site". "B" alone is its site."""
+    spelled = {place.casefold(): place for place in places}
+    named = [spelled[match[0].casefold()] for match in _areas_pattern(frozenset(places)).finditer(question)]
+    if named:
+        return next((place for place in named if place.endswith("Site")), named[0])
+    sites = (f"{match[0].upper()} Site" for match in SITE.finditer(question))
+    return next((site for site in sites if site in places), None)
+
+
+def read_setup(question: str, highlighted: Sequence[str], places: Sequence[str]) -> SetupAsked | None:
+    """What a question asks to compare, or None when it isn't about how teams in general play against the setup."""
+    asks = any(
+        not FACED.search(question, 0, match.start())
+        and (
+            match["other"]
+            or not match[0].casefold().endswith("teams")
+            or not TWO_TEAMS.search(question[: match.start()])
+        )
+        for match in TEAMS.finditer(question)
+    )
+    named = _named_place(question, places)
+    if not asks or not SETUP.search(question) or not (highlighted or named):
+        return None
+    area = named if named in highlighted or not highlighted else highlighted[0]
+    retake = RETAKES.search(question)
+    part = "after_plant" if retake or HEAT_PARTS["after_plant"].search(question) else "before_plant"
+    sides = sides_in(question)
+    if side := next((side for side, words in SETUP_IS.items() if words.search(question)), None):
+        setup = side
+    elif retake or DEFENDS.search(question) and not ATTACKS.search(question):
+        setup = "attacker"
+    elif ATTACKS.search(question):
+        setup = "defender"
+    elif len(sides) == 1:
+        setup = "attacker" if sides[0] == "defender" else "defender"
+    else:
+        setup = None
+    return SetupAsked(area, setup, part, len(highlighted) > 1)
+
+
+class SetupQuestion(WideQuestion):
+    """The wider look of `wide.py` over every team's games, with one count for each responding team."""
+
+    def __init__(
+        self,
+        asked: Asked,
+        source: GameSource,
+        setup: SetupAsked,
+        game: GameRow,
+        coach_team_id: str,
+        runner: ToolRunner,
+        clock: Callable[[], float],
+    ):
+        self.open_id = open_id = runner.open_game_id
+        open_game = source.entries[open_id].game
+        self.found: OtherGames = other_games(source.entries, open_id, None, open_game.map, leave_out=asked.leave_out)
+        self.this_game_only = asked.look == "this_game"
+        others = [] if self.this_game_only else self.found.same_map
+        chosen = ChosenGames(source, [open_id, *(entry.game.id for entry in others)])
+        teams = {team.id: nonblank_text(team.name) for team in open_game.teams}
+        # Not WideQuestion's own start, which is about one team.
+        _Question.__init__(
+            self,
+            asked,
+            ToolRunner(chosen, open_id, coach_team_id, clock=clock, seconds=runner.remaining_seconds),
+            teams,
+        )
+        self.asked = asked
+        self.setup = setup
+        self.game = game
+        self.map = open_game.map
+        self.teams = teams
+        self.we = teams.get(coach_team_id) or "our team"
+        self.entries = chosen.entries
+        self.unread = len(source.unreadable)
+        self.sets: list[tuple[RoundSet, bool]] = []
+        self.finishing = False
+        self.counted_team: str | None = None
+        self.message: str | None = None
+        self.side_note: str | None = None
+
+    def start(self, highlighted: list[str], review: ReviewContext | None) -> tuple[ToolList, list[dict]] | None:
+        """Find each team's rounds and count them. None, with `message` set, when there is nothing to compare."""
+        self._name_what_was_left()
+        number = open_round(self.asked.view)
+        if number is None:
+            self.message = "No round is open, so I can't tell which setup you mean. Open the round and ask again."
+            return None
+        side = self.setup.setup_side
+        if side is None:
+            side = review.opponent_side if review is not None else None
+            if side is None:
+                self.message = f"The records don't say which side each team was on in round {number}."
+                return None
+            their_team = next((name for key, name in self.teams.items() if key != self.runner.coach_team_id), None)
+            self.side_note = (
+                f"The question doesn't say which side it means, so this is {their_team or 'the other team'} on "
+                f"{side_label(side)} in round {number}."
+            )
+        responders: Side = "attacker" if side == "defender" else "defender"
+        # The question's words pick the setup, not rounds of one buy level or team.
+        self.asked_rounds = replace(
+            self.asked_rounds,
+            **dict(sides=[responders], buys=[], team_ids=set(), team_names=[], winner=None, doer=None),
+        )
+        # The setup is read from the open game, so that is the game whose records are checked.
+        coverage = self.prepare("check_coverage", {"team": self.runner.coach_team_id, "game_id": self.open_id})
+        games = self.prepare("find_games", {"map": self.map})
+        place = {"area": self.setup.area, "part": self.setup.part}
+        team_ids = dict.fromkeys(
+            team.id for row in games.games for team in self.entries[row.label.game_id].game.teams if team.id
+        )
+        counts = []
+        for team_id in team_ids:
+            args = {"team": team_id, "side": side_label(responders), "round_number": number, **place}
+            try:
+                rounds = self.prepare("find_similar_rounds", {"game_set": games.name, **args})
+            except ValueError as error:
+                self.message = str(error)
+                return None
+            self.sets.append((rounds, False))
+            if rounds.rounds:
+                counts.append(self.prepare("responses_to", {"round_set": rounds.name, **place}))
+        if not counts:
+            self.message = f"I found no other round like round {number} in the games I looked at."
+            return None
+        tools = ToolList(self.game, self.runner.coach_team_id, self.teams)
+        tools.models = {name: tools.models[name] for name in ("agent_abilities", "write_answer")}
+        facts = [
+            RULES.format(area=self.setup.area, we=self.we),
+            self.like,
+            "Games: " + json.dumps([self._words(item) for item in self.looked_at()], ensure_ascii=False),
+            *([review.text] if review is not None else []),
+            self.show(coverage),
+            *(self.show(count) for count in counts),
+        ]
+        return tools, [
+            {"role": "system", "content": "\n\n".join(facts)},
+            {"role": "user", "content": self.asked.for_the_model()},
+        ]
+
+    @property
+    def like(self) -> str:
+        return self.sets[0][0].like or ""
+
+    # What the answer says about its games.
+
+    def _opponent(self, game_id: str) -> str | None:
+        """The team the counted one played in this game. The games looked at are no one team's."""
+        if self.counted_team is None:
+            return None
+        teams = self.entries[game_id].game.teams
+        return next((nonblank_text(team.name) for team in teams if team.id != self.counted_team), None)
+
+    def _name(self, game_id: str) -> str:
+        if game_id == self.open_id:
+            return "This game"
+        label = self._label(game_id)
+        teams = f"{label.team_one or 'unnamed team'} vs {label.team_two or 'unnamed team'}"
+        return f"{teams}{f', {label.date.day} {label.date:%b}' if label.date else ''}"
+
+    def _words(self, looked: LookedAt) -> str:
+        return f"{self._name(looked.game.game_id)}, {looked.round_count} rounds like it"
+
+    def looked_at(self) -> list[LookedAt]:
+        if not self.sets:
+            return []
+        alike, problems = defaultdict(set), {}
+        for rounds, _ in self.sets:
+            for ref in rounds.rounds:
+                alike[ref.game_id].add(ref.round_number)
+            problems |= {item.label.game_id: item.reason for item in rounds.unavailable_games}
+        return [
+            LookedAt(
+                game=self._label(game_id),
+                opponent=None,
+                this_game=game_id == self.open_id,
+                weaker=False,
+                round_count=len(alike[game_id]),
+                problem=problems.get(game_id),
+            )
+            for game_id in self.entries
+        ]
+
+    def _name_what_was_left(self):
+        same_map = self.found.same_map if self.this_game_only else []
+        named = (
+            ("same_map", same_map, f"Other games on {self.map}", "same_map"),
+            ("older", self.found.older, f"Older games on {self.map}", None),
+            # Their places are other places, so asking again with other maps would not read them.
+            ("other_maps", self.found.other_maps, "Games on other maps", None),
+            ("removed", self.found.removed, "Games you removed", None),
+        )
+        self.not_looked_at = [
+            NotLookedAt(kind=kind, text=text, game_ids=[entry.game.id for entry in entries], look=look)
+            for kind, entries, text, look in named
+            if entries
+        ]
+
+    def _not_compared(self) -> list[str]:
+        """The rounds that may look like the open one, but miss something needed to tell."""
+        missing: dict[str, set[RoundRef]] = defaultdict(set)
+        for rounds, _ in self.sets:
+            for ref in rounds.excluded_rounds:
+                if ref.reason not in {*FILTERED_OUT, TEAM_NOT_IN_GAME}:
+                    missing[ref.reason].add(RoundRef(game_id=ref.game_id, round_number=ref.round_number))
+        return [f"Not compared, {reason}: {self.ranges(refs)}." for reason, refs in missing.items()]
+
+    def _about_the_look(self) -> list[str]:
+        notes = [self.like] if self.sets else []
+        if self.sets:
+            notes.append("The open round itself is not counted. Rounds at every buy level are.")
+        if self.side_note:
+            notes.append(self.side_note)
+        if self.setup.more_places:
+            notes.append(f"Only {self.setup.area} was compared. Ask about another place on its own.")
+        if self.asked.look == "other_maps" or OTHER_MAPS.search(self.asked.question):
+            notes.append(f"Other maps have other places, so {self.setup.area} can only be compared on {self.map}.")
+        if self.unread:
+            notes.append("Some games in the library could not be read, so they are missing here.")
+        return [*notes, *self._not_compared()]
+
+    def no_answer(self, *, unreadable: bool = False) -> Answer:
+        answer = _Question.no_answer(self, unreadable=unreadable)
+        message = self.message or "I couldn't find an answer in these rounds."
+        return answer.model_copy(
+            update={"message": message, "notes": self._about_the_look(), **self._about_the_games()}
+        )
+
+    def _spread(self, item: CitedClaim) -> list[CitedClaim]:
+        self.counted_team = item.row.team_id
+        try:
+            return self._parts(item.result, item.row, False)
+        finally:
+            self.counted_team = None
+
+    def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
+        notes = [*self._size_notes(claims), *self._about_the_look()]
+        if any("the round" in item.row.names[1] for item in claims):
+            notes.append("How a round ended is counted on its own. It doesn't show what decided the round.")
+        return notes

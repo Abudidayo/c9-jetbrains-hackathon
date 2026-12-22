@@ -152,19 +152,19 @@ def read_reach(
 def other_games(
     entries: Mapping[str, Entry],
     open_game_id: str,
-    team_id: str,
+    team_id: str | None,
     map_name: str | None,
     opponent_id: str | None = None,
     leave_out: Iterable[str] = (),
 ) -> OtherGames:
-    """The team's other games in the library, by their details alone: no match file is read."""
+    """The team's other games in the library, or every team's, by their details alone: no match file is read."""
     source, left_out = entries[open_game_id].game.source, set(leave_out)
     games = [
         entry
         for entry in sorted(entries.values(), key=lambda entry: game_date_key(entry.game), reverse=True)
         if entry.game.id != open_game_id
         and entry.game.source == source
-        and {team_id, opponent_id or team_id} <= {team.id for team in entry.game.teams}
+        and (team_id is None or {team_id, opponent_id or team_id} <= {team.id for team in entry.game.teams})
     ]
     kept = [entry for entry in games if entry.game.id not in left_out]
     same_map = [entry for entry in kept if map_key(entry.game.map) == map_key(map_name)]

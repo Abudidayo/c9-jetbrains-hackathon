@@ -12,6 +12,7 @@ from .find import FindTools
 from .game_state import ReviewContext, build_review_context
 from .reference import AgentAbilities, MapAreas, agent_abilities, map_areas
 from .results import CountResult, Coverage, GameRow, GameSet, RoundSet
+from .similar import SimilarTools
 from .source import GameSource
 
 MAX_TOOL_CALLS = 12
@@ -59,10 +60,12 @@ class ToolRunner:
         self._lock = Lock()
         tools = FindTools(source, open_game_id, self._check_time)
         counts = CountTools(tools)
+        similar = SimilarTools(tools, counts)
         self._tools = {
             "check_coverage": ("V", tools.check_coverage),
             "find_games": ("G", tools.find_games),
-            "find_rounds": ("R", self._find_rounds),
+            "find_rounds": ("R", partial(self._from_games, tools.find_rounds)),
+            "find_similar_rounds": ("R", partial(self._from_games, similar.find_similar_rounds)),
             "economy": ("C", partial(self._count_rounds, counts.economy)),
             "duels": ("C", partial(self._count_rounds, counts.duels)),
             "count_kills": ("C", partial(self._count_rounds, counts.count_kills)),
@@ -71,6 +74,7 @@ class ToolRunner:
             "weapon_use": ("C", partial(self._count_rounds, counts.weapon_use)),
             "spike": ("C", partial(self._count_rounds, counts.spike)),
             "ability_order": ("C", partial(self._count_rounds, counts.ability_order)),
+            "responses_to": ("C", partial(self._count_rounds, similar.responses_to)),
             "compare": ("X", self._compare),
             "agent_abilities": (None, agent_abilities),
             "map_areas": (None, map_areas),
@@ -121,11 +125,11 @@ class ToolRunner:
 
         return self._within_time(describe)
 
-    def _find_rounds(self, name: str, /, *, game_set: object = None, **filters) -> RoundSet:
+    def _from_games(self, tool: Callable[..., RoundSet], name: str, /, *, game_set: object = None, **filters):
         games = self._sets.get(game_set) if isinstance(game_set, str) else None
         if not isinstance(games, GameSet):
             raise ValueError(f"Unknown game set: {game_set!r}.")
-        return self._find.find_rounds(name, games, **filters)
+        return tool(name, games, **filters)
 
     def _round_set(self, round_set: object) -> RoundSet:
         rounds = self._sets.get(round_set) if isinstance(round_set, str) else None

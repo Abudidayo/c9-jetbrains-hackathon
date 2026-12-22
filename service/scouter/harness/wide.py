@@ -397,7 +397,7 @@ class WideQuestion(_Question):
         by_game = {ref.game_id: [other for other in refs if other.game_id == ref.game_id] for ref in refs}
         return "; ".join(f"{self._name(game_id)}, {round_ranges(found)}" for game_id, found in by_game.items())
 
-    def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
+    def _size_notes(self, claims: list[CitedClaim]) -> list[str]:
         # Each claim is small on its own, so the note says how small the whole look is.
         base = [item for item in claims if item.scope and not item.scope.weaker] or claims
         counted = {(ref.game_id, ref.round_number) for item in base for ref in item.row.sample.rounds}
@@ -413,6 +413,10 @@ class WideQuestion(_Question):
         every_game = {ref.game_id for item in claims for ref in item.row.sample.rounds}
         if len(every_game) == 1:
             notes.append(ONE_GAME)
+        return notes
+
+    def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
+        notes = self._size_notes(claims)
         if not self.found.same_map and self.reach.map:
             notes.append(f"No other {self.reach.team} games on {self.reach.map} here. Load one to compare.")
         by_buy = any(item.result.round_set in {rounds.name for rounds, _ in self.sets} for item in claims)
