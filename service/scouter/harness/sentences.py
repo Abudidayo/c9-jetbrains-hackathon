@@ -1,5 +1,7 @@
 """Write a count in the form the checker reads."""
 
+from collections.abc import Sequence
+
 from .ability_count import AbilityRow
 from .ability_order import AbilityOrderCount
 from .checker import MIN_ROUNDS
@@ -47,7 +49,8 @@ def _duel(row: DuelRow, rounds: str) -> str:
     )
 
 
-def sentence(row: CountRow, result: CountResult, round_set: RoundSet) -> str | None:
+def sentence(row: CountRow, result: CountResult, round_set: RoundSet, games: str = "") -> str | None:
+    """The row as one line. `games` says which games it is about, such as "in this game" or "against Paper Rex"."""
     if row.count is None or not row.names:
         return None
     rounds = _round_words(row, round_set)
@@ -82,18 +85,26 @@ def sentence(row: CountRow, result: CountResult, round_set: RoundSet) -> str | N
         line = f"{who} used {row.names[1]}{where}{facing}{when} {tail}"
     else:
         return None
+    if row.sample.game_count > 1:
+        line += f" across {row.sample.game_count} games"
+    if games:
+        line += f" {games}"
     return line + (". Only a few rounds." if row.out_of < MIN_ROUNDS else ".")
+
+
+def claim_events(row: CountRow) -> Sequence[RoundMention]:
+    """What the row's sentence is about: the fights the winner won for a duel, otherwise the row's own rounds."""
+
+    if isinstance(row, DuelRow):
+        winner = _winner(row)
+        return [fight for fight in row.fights if winner is None or fight.killer_id == row.player_ids[winner]]
+    return row.rounds
 
 
 def claim_rounds(row: CountRow) -> list[RoundMention]:
     """The rounds the row's sentence is about: the winner's fights for a duel, the checked rounds for a zero."""
 
-    if row.count == 0:
-        refs = row.sample.rounds
-    elif isinstance(row, DuelRow) and (winner := _winner(row)) is not None:
-        refs = [fight for fight in row.fights if fight.killer_id == row.player_ids[winner]]
-    else:
-        refs = row.rounds
+    refs = row.sample.rounds if row.count == 0 else claim_events(row)
     return [
         RoundMention(game_id=game, round_number=number)
         for game, number in dict.fromkeys((ref.game_id, ref.round_number) for ref in refs)

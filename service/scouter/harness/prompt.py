@@ -1,11 +1,13 @@
 """Tell the model what is open and how to ask for its evidence."""
 
 import json
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from ..store import SnapshotView
 from .game_state import ReviewContext
+from .reach import Look
 from .results import GameRow
 from .scope import asks_about_the_open_round
 
@@ -50,9 +52,18 @@ Take it from agent_abilities. Use no numbers and promise nothing.
 
 
 class Asked(BaseModel):
-    question: str = Field(min_length=1, max_length=500)
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     highlighted: list[str] = Field(default_factory=list)
     view: SnapshotView | None = None
+    look: Look | None = Field(
+        None, description="How far the coach chose to look for this answer. Left out, the question's words decide."
+    )
+    leave_out: list[str] = Field(
+        default_factory=list, max_length=50, description="The ids of other games the coach removed from the answer."
+    )
+
+    def for_the_model(self) -> str:
+        return self.model_dump_json(include={"question", "highlighted"})
 
 
 def first_messages(
@@ -95,5 +106,5 @@ def first_messages(
     facts.extend(opening)
     return [
         {"role": "system", "content": "\n\n".join([rules, *facts])},
-        {"role": "user", "content": asked.model_dump_json(exclude={"view"})},
+        {"role": "user", "content": asked.for_the_model()},
     ]

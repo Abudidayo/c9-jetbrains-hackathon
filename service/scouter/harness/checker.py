@@ -3760,7 +3760,8 @@ def _check_claim(
         if (round_set := facts.round_set) is not None:
             if round_set.side is None:
                 report(14, "Use a round set with one side for a claim about other games.")
-            if round_set.buy_level is None and round_set.pistol is not True:
+            # What the economy tool counts is the buy level itself, so its rounds aren't picked by one.
+            if round_set.buy_level is None and round_set.pistol is not True and facts.tool != "economy":
                 report(14, "Use a round set with one buy level or only pistol rounds for a claim about other games.")
         elif not facts.is_find:
             report(14, "Count over a round set with one side and one buy level for a claim about other games.")

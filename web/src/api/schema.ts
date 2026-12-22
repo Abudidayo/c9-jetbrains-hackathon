@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/games/{game_id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask Little Homie */
+        post: operations["askLittleHomie"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/games/{game_id}/rounds/{round_number}": {
         parameters: {
             query?: never;
@@ -620,6 +637,126 @@ export interface components {
             /** Games */
             games: number;
         };
+        /** Answer */
+        Answer: {
+            /** Ask Instead */
+            ask_instead?: string | null;
+            /** Calls */
+            calls?: components["schemas"]["RanTool"][];
+            /** Claims */
+            claims?: components["schemas"]["AnswerClaim"][];
+            /** Item */
+            item?: string | null;
+            /**
+             * Left Out
+             * @default false
+             */
+            left_out: boolean;
+            /** Looked At */
+            looked_at?: components["schemas"]["LookedAt"][];
+            /** Message */
+            message?: string | null;
+            /** Not Looked At */
+            not_looked_at?: components["schemas"]["NotLookedAt"][];
+            /** Notes */
+            notes?: string[];
+            /** Options */
+            options?: components["schemas"]["AnswerOption"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "answered" | "not_in_data" | "no_answer" | "ran_out";
+        };
+        /** AnswerClaim */
+        AnswerClaim: {
+            /**
+             * Count
+             * @description No round was available to count.
+             */
+            count: number | null;
+            /**
+             * Counted Over
+             * @description Which rounds were counted, such as only those a team won. The text can't always say it, so it is shown with the text.
+             */
+            counted_over: string;
+            /** Filters */
+            filters: {
+                [key: string]: unknown;
+            };
+            /**
+             * Marks
+             * @description What little homie draws for this fact. Empty when there is nothing to draw.
+             */
+            marks: components["schemas"]["Mark"][];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Not Counted
+             * @description The rounds the count had to leave out or can't be sure of, each with the reason. Shown with the text, which is only about the rounds that could be counted.
+             */
+            not_counted: string[];
+            /**
+             * Opens In
+             * @enum {string}
+             */
+            opens_in: "Duels" | "Economy" | "Utility" | "Heatmap" | "Replay" | "chat";
+            /** Out Of */
+            out_of: number;
+            /** Rounds */
+            rounds: components["schemas"]["RoundMention"][];
+            /** @description The answer is about the open game alone. */
+            scope?: components["schemas"]["ClaimScope"] | null;
+            /** Text */
+            text: string;
+            /**
+             * Ticks
+             * @description Every round counted, and whether it happened there.
+             */
+            ticks: components["schemas"]["RoundTick"][];
+            /** Tool */
+            tool: string;
+            /** @description No panel shows this, so it is only in the chat. */
+            view: components["schemas"]["SnapshotView"] | null;
+        };
+        /** AnswerOption */
+        AnswerOption: {
+            /** Ability */
+            ability: string;
+            /** Agent */
+            agent: string;
+            /** Game Id */
+            game_id?: string | null;
+            /**
+             * Plan
+             * @description What Show on map draws. Empty when the answer names no place to plan for.
+             */
+            plan?: components["schemas"]["Mark"][];
+            /** Text */
+            text: string;
+        };
+        /** AskRequest */
+        AskRequest: {
+            /** Highlighted */
+            highlighted?: string[];
+            /**
+             * Leave Out
+             * @description The ids of other games the coach removed from the answer.
+             */
+            leave_out?: string[];
+            /** @description How far the coach chose to look for this answer. Left out, the question's words decide. */
+            look?: components["schemas"]["Look"] | null;
+            /** Question */
+            question: string;
+            /**
+             * Team Id
+             * @description The coach's team in this game.
+             */
+            team_id: string;
+            view?: components["schemas"]["SnapshotView"] | null;
+        };
         BlockId: string;
         BlockText: string;
         /** @enum {string} */
@@ -679,6 +816,31 @@ export interface components {
              * @description Whether the feed recorded a readable time for this event.
              */
             time_recorded: boolean;
+        };
+        /**
+         * ClaimScope
+         * @description Which of the games looked at a claim is about, in an answer that looks beyond the open game.
+         */
+        ClaimScope: {
+            /** Games */
+            games: components["schemas"]["GameLabel"][];
+            /** Opponent */
+            opponent: string | null;
+            /**
+             * This Game
+             * @description The claim is about the open game alone.
+             */
+            this_game: boolean;
+            /**
+             * Weaker
+             * @description The games are on another map, and habits are map specific.
+             */
+            weaker: boolean;
+            /**
+             * With This Game
+             * @description The claim adds the open game to the other games against this opponent.
+             */
+            with_this_game: boolean;
         };
         /** @enum {string} */
         ClockShows: "buy_phase" | "round" | "spike" | "spike_defused" | "spike_detonated" | "round_over";
@@ -1049,6 +1211,28 @@ export interface components {
              * @description No round records were available for this game.
              */
             rounds: components["schemas"]["Round"][] | null;
+        };
+        /** GameLabel */
+        GameLabel: {
+            /** Date */
+            date?: string | null;
+            /** Game Id */
+            game_id?: string | null;
+            /** Map */
+            map?: string | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Source
+             * @description The game's details could not be read, so it is not known whether the game is invented.
+             */
+            source?: ("invented" | "local") | null;
+            /** Team One */
+            team_one?: string | null;
+            /** Team Two */
+            team_two?: string | null;
         };
         /** GameList */
         GameList: {
@@ -1552,6 +1736,28 @@ export interface components {
             kind: "little_homie";
             text: components["schemas"]["BlockText"];
         };
+        /** @enum {string} */
+        Look: "this_game" | "same_map" | "other_maps";
+        /**
+         * LookedAt
+         * @description A game an answer read, with how many of its rounds were the ones asked about.
+         */
+        LookedAt: {
+            game: components["schemas"]["GameLabel"];
+            /** Opponent */
+            opponent: string | null;
+            /** Problem */
+            problem?: string | null;
+            /**
+             * Round Count
+             * @description The game could not be read. `problem` says why.
+             */
+            round_count: number | null;
+            /** This Game */
+            this_game: boolean;
+            /** Weaker */
+            weaker: boolean;
+        };
         /**
          * MapRegion
          * @description The box the coach dragged on the map, in game coordinates, the units the drawings are saved in.
@@ -1566,10 +1772,47 @@ export interface components {
             /** Y Min */
             y_min: number;
         };
+        /**
+         * Mark
+         * @description One thing little homie draws, in game coordinates. A `cast` is where a player stood and the way they faced. A
+         *     `plan` is an idea for the coach's team. Neither is where an ability landed: the records don't have that.
+         */
+        Mark: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "Circle" | "Arrow" | "Text";
+            /** Label */
+            label?: string | null;
+            /** Points */
+            points: components["schemas"]["Position"][];
+            /**
+             * Shows
+             * @enum {string}
+             */
+            shows: "place" | "cast" | "plan";
+        };
         /** MyTeam */
         MyTeam: {
             /** Team Id */
             team_id: string;
+        };
+        /**
+         * NotLookedAt
+         * @description Games an answer did not read. `look` is what to ask with to include them, when they can be.
+         */
+        NotLookedAt: {
+            /** Game Ids */
+            game_ids: string[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "same_map" | "other_maps" | "older" | "removed";
+            look?: components["schemas"]["Look"] | null;
+            /** Text */
+            text: string;
         };
         /** Notice */
         Notice: {
@@ -1777,6 +2020,15 @@ export interface components {
             /** Y */
             y: number;
         };
+        /** RanTool */
+        RanTool: {
+            /** Arguments */
+            arguments: {
+                [key: string]: unknown;
+            };
+            /** Tool */
+            tool: string;
+        };
         /** RecentGame */
         RecentGame: {
             /** Game Id */
@@ -1882,6 +2134,22 @@ export interface components {
             stretches: components["schemas"]["ClockStretch"][];
         };
         RoundEvent: components["schemas"]["Cast"] | components["schemas"]["Kill"] | components["schemas"]["Spike"];
+        /** RoundMention */
+        RoundMention: {
+            /** Game Id */
+            game_id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Round Number */
+            round_number: number;
+            /**
+             * Seconds
+             * @description No time within the round is needed or recorded.
+             */
+            seconds?: number | null;
+        };
         /**
          * RoundMoment
          * @description The round and moment the round bar was on, so Open in review goes back to them.
@@ -1934,6 +2202,28 @@ export interface components {
             /** @description Seconds from the start of the round. */
             seconds: components["schemas"]["Seconds"];
             team_id: components["schemas"]["ViewId"];
+        };
+        /**
+         * RoundTick
+         * @description A round a fact was counted over, and whether what the fact says happened in it. `seconds` is a recorded
+         *     moment of it to open the round at, not a claim that it was the first.
+         */
+        RoundTick: {
+            /** Found */
+            found: boolean;
+            /** Game Id */
+            game_id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Round Number */
+            round_number: number;
+            /**
+             * Seconds
+             * @description No time within the round is needed or recorded.
+             */
+            seconds?: number | null;
         };
         Seconds: number;
         /** @enum {string} */
@@ -3012,6 +3302,77 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    askLittleHomie: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Answer"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
