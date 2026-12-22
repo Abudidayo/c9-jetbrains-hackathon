@@ -109,6 +109,7 @@ class RoundSet(BaseModel):
     pistol: bool | None = Field(None, description="Pistol and other rounds alike.")
     winner: Literal["team", "opponent"] | None = Field(None, description="Won and lost rounds alike.")
     plant_site: str | None = Field(None, description="Rounds with a plant at any site or none.")
+    like: str | None = Field(None, description="The rounds weren't picked for looking like the open round.")
     rounds: list[RoundRef]
     excluded_rounds: list[ExcludedRound]
     unavailable_games: list[ExcludedGame] = Field(
