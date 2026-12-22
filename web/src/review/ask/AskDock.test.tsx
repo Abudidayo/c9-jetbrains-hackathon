@@ -128,7 +128,14 @@ it("moves off a control at its resting place when Home puts it back there", asyn
 it("listens towards Ask when it is open, or else towards the middle of the map", () => {
   // The sound waves are on the side it faces.
   const facesLeft = () => document.querySelector(".little-homie g")!.getAttribute("transform")!.startsWith("translate(-");
-  const { rerender } = render(<AskDock ref={null} toggle={vi.fn()} open={false} state="listening">{null}</AskDock>);
+  const { container, rerender } = render(<AskDock ref={null} toggle={vi.fn()} open={false} state="listening">{null}</AskDock>);
+  expect(facesLeft()).toBe(true);
+  // From the left half of the map, the middle is on its right.
+  container.getBoundingClientRect = () => new DOMRect(0, 0, 600, 500);
+  container.querySelector<HTMLElement>(".ask-dock")!.getBoundingClientRect = () => new DOMRect(100, 200, 104, 52);
+  fireEvent.keyDown(screen.getByRole("button", { name: "Ask little homie" }), { key: "ArrowLeft" });
+  expect(facesLeft()).toBe(false);
+  fireEvent.keyDown(screen.getByRole("button", { name: "Ask little homie" }), { key: "Home" });
   expect(facesLeft()).toBe(true);
   rerender(<AskDock ref={null} toggle={vi.fn()} open state="listening">{null}</AskDock>);
   expect(facesLeft()).toBe(false);

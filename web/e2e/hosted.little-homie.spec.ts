@@ -106,6 +106,31 @@ for (const width of [390, 1024, 1440]) {
   });
 }
 
+test("little homie stays where it is let go beside a control", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openReview(page);
+  const button = (await page.getByRole("button", { name: "Appearance" }).boundingBox())!;
+  await page.evaluate(() => {
+    const counted = window as unknown as { moves: number };
+    counted.moves = 0;
+    new MutationObserver((changes) => { counted.moves += changes.length; })
+      .observe(document.querySelector(".ask-dock")!, { attributes: true, attributeFilter: ["style"] });
+  });
+  const moves = () => page.evaluate(() => (window as unknown as { moves: number }).moves);
+  // Close enough below it and to its right that little homie is moved off it. The browser rounds each place differently.
+  for (const [dx, dy] of [[114, 84], [122, 90], [135, 93], [146, 29], [148, 40], [143, 51]] as const) {
+    const from = (await homie(page).boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(button.x + dx, button.y + dy, { steps: 6 });
+    const [before, held] = [await moves(), await homie(page).boundingBox()];
+    await page.mouse.up();
+    await expect(page.locator(".ask-opener .little-homie")).not.toHaveAttribute("data-state", "held");
+    expect(await homie(page).boundingBox(), `let go at ${dx}, ${dy}`).toEqual(held);
+    expect(await moves() - before, `let go at ${dx}, ${dy}`).toBe(0);
+  }
+});
+
 test("little homie shows what is going on in the review", async ({ page }) => {
   await page.clock.install();
   await openReview(page);
@@ -125,6 +150,8 @@ test("little homie shows what is going on in the review", async ({ page }) => {
   await homie(page).click();
   await expect(page.getByRole("heading", { name: "Suggested" })).toBeVisible();
   const field = page.getByRole("textbox", { name: "Ask a question" });
+  await field.fill("   ");
+  await expect(state).not.toHaveAttribute("data-state", "listening");
   await field.fill("Where do they hold?");
   await expect(state).toHaveAttribute("data-state", "listening");
   // It stops when Ask closes on a question not sent, and goes on when Ask opens again.
