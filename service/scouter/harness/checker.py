@@ -3868,7 +3868,8 @@ def _has_numbers(text: str) -> bool:
 
 # An option with an agent the team didn't play in this game is one more option, never the better pick.
 RANKS = _whole(
-    r"better|best|stronger|strongest|superior|improv(?:e|es|ed|ing|ement)|upgrades?|prefer(?:s|red|able)?|should"
+    r"better|best|stronger|strongest|superior|improv(?:e|es|ed|ing|ement)|upgrades?|prefer(?:s|red|able)?|should|"
+    r"must|ideal|perfect|optimal|more\s+\w+\s+than|(?:great|good|right|smart|strong)\s+(?:choice|pick|option|fit|call)"
 )
 
 

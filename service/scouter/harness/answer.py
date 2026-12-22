@@ -24,7 +24,15 @@ from .other_agents import ONE_OTHER, OtherAgents, find_other_agents
 from .prompt import Asked, first_messages
 from .results import CountResult, CountRow, ExcludedRound, GameRow, RoundMention, RoundSet
 from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
-from .scope import WHY_WON_OR_LOST, AskedRounds, asks_about_the_open_round, buy_filter, buys_in, sides_in
+from .scope import (
+    ASKS_FOR_ADVICE,
+    WHY_WON_OR_LOST,
+    AskedRounds,
+    asks_about_the_open_round,
+    buy_filter,
+    buys_in,
+    sides_in,
+)
 from .sentences import claim_rounds, sentence
 from .show import (
     AnswerOption,
@@ -449,10 +457,12 @@ class _Question:
             problems.append(Problem(part="rows", rule=1, reason=reason))
         others = self.others or OtherAgents()
         options = [others.option(option) for option in args.get("options", [])]
-        elsewhere = [f"option {i}" for i, option in enumerate(options, 1) if option.game_id]
-        problems += [Problem(part=part, rule=5, reason=ONE_OTHER) for part in elsewhere[1:]]
         verdict = self.check(claims, options)
         failed = {problem.part for problem in [*problems, *verdict.problems]}
+        elsewhere = [f"option {i}" for i, option in enumerate(options, 1) if option.game_id]
+        extra = [part for part in elsewhere if part not in failed][1:]
+        problems += [Problem(part=part, rule=5, reason=ONE_OTHER) for part in extra]
+        failed.update(extra)
         good = [item for i, item in enumerate(claims, 1) if f"claim {i}" not in failed]
         if good and not self._rounds_not_covered(good):
             self.good_claims = good
@@ -548,9 +558,7 @@ def answer_question(
             )
     if WHY_WON_OR_LOST.search(asked.question):
         return question.no_answer()
-    if card := briefing_card(
-        asked.question, game, teams, coach_team_id, highlighted, question.map_places, source.entries.values()
-    ):
+    if card := briefing_card(asked.question, teams, coach_team_id, highlighted, question.map_places, game.label.map):
         nameless = "our team" if card.team_id == coach_team_id else "the other team"
         return question.brief(card, teams[card.team_id] or nameless)
     tools = ToolList(game, coach_team_id, teams)
@@ -569,8 +577,8 @@ def answer_question(
         if highlighted:
             ours = [player.agent for player in game.players or [] if player.team_id == coach_team_id and player.agent]
             opening.extend(question.our_abilities(list(dict.fromkeys(ours))))
-            # Only a question about us can need an option, and the lookup takes some of its time.
-            if coach_team_id in question.asked_rounds.team_ids:
+            # Only a question for advice needs an option, and the lookup takes some of its time.
+            if ASKS_FOR_ADVICE.search(asked.question):
                 opening.extend(question.other_agents(tools, game, teams))
         messages = first_messages(asked, game, teams, coach_team_id, opening, review)
         for _ in range(MAX_TURNS):

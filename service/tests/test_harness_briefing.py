@@ -55,6 +55,16 @@ def test_every_fact_can_be_shown_and_none_repeats():
         ("Summary of Sentinels\u2019 defence on B", "Briefing on Sentinels at B Site on defense"),
         ("Brief us on Cloud9", "Briefing on Cloud9"),
         ("Summarise how we play against them", "Briefing on Cloud9"),
+        ("Summarise how they play against us", "Briefing on Sentinels"),
+        ("Summarise how we play against them on B", "Briefing on Cloud9 at B Site"),
+        ("give me a briefing on b", "Briefing on Sentinels at B Site"),
+        ("Give me a briefing on A", "Briefing on Sentinels at A Site"),
+        ("GIVE ME A BRIEFING", "Briefing on Sentinels"),
+        ("A quick summary of Sentinels, please", "Briefing on Sentinels"),
+        ("B briefing", "Briefing on Sentinels at B Site"),
+        ("Summarise their B defense", "Briefing on Sentinels at B Site on defense"),
+        ("Summarise how they attack and defend", "Briefing on Sentinels"),
+        ("Give me a summary of their defense and their attack", "Briefing on Sentinels"),
     ],
 )
 def test_the_card_is_about_the_team_place_and_side_asked_for(question, title):
@@ -86,11 +96,37 @@ def test_a_highlighted_place_limits_the_card_unless_the_question_names_one():
         # Teams that aren't in this game: one in the library, one nobody here has.
         "Give me a briefing on Team Liquid",
         "Give me a briefing on Fnatic",
+        "give me a briefing on fnatic",
+        "Fnatic briefing",
+        "c9 briefing",
+        # Advice for us, not a card about us.
+        "How do we get onto B? Give me a short summary",
+        "Give me an overview of our options on B",
+        "Give me a summary of how we should attack B",
+        "Give me a briefing we can use on B",
+        "Give me a briefing on attacking B",
+        # One thing, or one part of the game.
+        "Summarise their smokes",
+        "Summarise their retakes",
+        "Give me a summary of the second half",
+        "Summarise the last few rounds",
+        "Give me a summary with a main focus on Sentinels",
+        # Two places, two teams, or a site this map doesn't have.
+        "Give me a briefing on A and B",
+        "Summarise our attack and their defense",
+        "Give me a briefing on C",
     ],
 )
 def test_other_questions_still_go_to_the_model(question):
     with pytest.raises(AssertionError, match="Unexpected model turn"):
         brief(question)
+
+
+def test_here_is_the_one_place_highlighted():
+    assert "at B Site" in brief("Summarise how they play here", highlighted=["B Site"]).title
+    for highlighted in ((), ["A Site", "B Site"]):
+        with pytest.raises(AssertionError, match="Unexpected model turn"):
+            brief("Summarise how they play here", highlighted=highlighted)
 
 
 def test_sites_with_as_many_plants_are_both_shown():

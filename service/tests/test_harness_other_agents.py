@@ -100,7 +100,15 @@ def test_the_checker_holds_the_option_to_the_player_the_agent_and_the_game(runne
 
 
 @pytest.mark.parametrize(
-    "text", ["Updraft would work better here.", "Updraft is a stronger pick.", "You should use Updraft here."]
+    "text",
+    [
+        "Updraft would work better here.",
+        "Updraft is a stronger pick.",
+        "You should use Updraft here.",
+        "Updraft is ideal here.",
+        "Updraft is a great choice.",
+        "Updraft is more useful than what we have.",
+    ],
 )
 def test_the_option_is_never_called_the_better_pick(text):
     answer, model = ask_for_options([HAUNT, UPDRAFT | {"text": text}], replies=3)
@@ -115,6 +123,13 @@ def test_only_one_option_uses_another_agent():
     assert [option.ability for option in answer.options] == ["Updraft"]
 
 
+def test_a_bad_option_with_another_agent_does_not_take_the_place_of_a_good_one():
+    better = UPDRAFT | {"text": "Updraft is a better way in."}
+    cloudburst = UPDRAFT | {"ability": "Cloudburst", "text": "Cloudburst can hide the entrance."}
+    answer, _ = ask_for_options([better, cloudburst], replies=3)
+    assert [option.ability for option in answer.options] == ["Cloudburst"]
+
+
 def test_without_a_highlight_it_comes_with_the_abilities_the_model_asks_for():
     counts = [
         call("position_heat", round_set="R1", area="B Site", part="before_plant"),
@@ -127,14 +142,15 @@ def test_without_a_highlight_it_comes_with_the_abilities_the_model_asks_for():
     assert [option.player_name for option in answer.options] == [None, "Kite"]
 
 
-def test_a_question_that_is_not_about_us_reads_no_other_game():
+@pytest.mark.parametrize("question", ["What utility do they use here?", "How many kills did we get here?"])
+def test_a_question_that_asks_for_no_advice_reads_no_other_game(question):
     reads = []
 
     def reader(entry):
         reads.append(entry.game.id)
         return read_entry(entry)
 
-    _, model = ask_for_options([], question="What utility do they use here?", source=library(drill(), reader=reader))
+    _, model = ask_for_options([], question=question, source=library(drill(), reader=reader))
     assert not offered(model)
     assert set(reads) == {GAME}
 

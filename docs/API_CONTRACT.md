@@ -769,8 +769,9 @@ an `answered` answer with a `title`, such as "Briefing on Sentinels at B Site - 
 like any other's. It is about the other team unless the question asks about the coach's, and about the place the question
 or the highlight names. For each side it gives where the team was recorded before the plant and the ability it used in
 most rounds from there, then where it planted. A count that found nothing is left out, and a card with no facts is a
-`no_answer`. `title` is null on every other answer. A summary of one thing, such as a team's buys, a player or the rounds
-a team lost, is an ordinary question for the model.
+`no_answer`. `title` is null on every other answer. A card is only for a question that says nothing more than a team, one
+place and a side. Anything else, such as a summary of a team's buys, a player, two places or what we should do, is an
+ordinary question for the model.
 
 Each claim also says how to show it (DECISIONS D-059). Plain code fills this in from the counted records, never the
 model:

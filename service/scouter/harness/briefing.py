@@ -4,38 +4,40 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
-from ..catalog import Entry
 from ..models import Side
 from ..places import MapPlace
-from ..teams import nonblank_text
-from .checker import SIDE_WORDS
 from .find import side_label
-from .results import CountResult, CountRow, GameRow
+from .results import CountResult, CountRow
 from .runner import ToolResult
-from .scope import AskedRounds, buys_in, sides_in
 
 MAX_FACTS = 5
-# "Give me a briefing on Sentinels", "brief us on B", "summarise how they play". Common wordings only, as the checker's.
+# "Give me a briefing on Sentinels", "brief us on B", "summarise how they play".
 ASKS = re.compile(
     r"\b(?:briefings?|brief\s+(?:me|us)|summary|summari[sz]e|sum\s+up|overview|run-?down|scouting\s+(?:report|card))\b",
     re.IGNORECASE,
 )
-# A summary of one thing, such as "a summary of their buys" or "of where they plant", is a question of its own.
-ONE_THING = re.compile(
-    r"\b(?:where|when|which|who|why|how\s+(?:many|much|often)|kills?|deaths?|fights?|duels?|guns?|weapons?|econom\w+|"
-    r"buys?|credits?|abilit(?:y|ies)|utility|plants?|planted|defuses?|players?|won|lost|"
-    r"(?:this|last|first|next)\s+round|rounds?\s+\d+)\b",
-    re.IGNORECASE,
-)
-# "We" and "our" that say who asks, or which game it is, not whom the card is about.
+# Who asks, and which game it is for, which say nothing about whom the card is about. A team's name is "our" or "their"
+# by the time this is read.
 WHO_ASKS = re.compile(
-    r"\b(?:i|my|(?:for|give|write|make|get|show|send|tell|brief)\s+us|(?:can|could|may|before|when|if)\s+we|"
-    r"we(?:'d)?\s+(?:need|want|like)|our\s+(?:\w+\s+)?(?:games?|match(?:es)?|opponents?|enem(?:y|ies)))\b",
+    r"\b(?:(?:for|give|write|make|get|show|send|tell)\s+(?:me|us)|(?:can|could|would|will)\s+you|"
+    r"(?:can|could|may)\s+(?:i|we)\s+(?:have|get|see)|(?:i|we)(?:'d)?\s+(?:need|want|like)|"
+    r"before\s+we\s+(?:play|face|meet|attack|defend)|our\s+(?:next\s+)?(?:games?|match(?:es)?|opponents?|enem(?:y|ies))|"
+    r"(?:our|their)\s+(?:vs\.?|versus)\s+(?:our|their)|(?:against|vs\.?|versus)\s+(?:us|our|them|their)(?!\s+(?:attack|defen)))\b",
     re.IGNORECASE,
 )
-SITE_LETTER = re.compile(r"\b(?i:on|onto|into|at|for|of|about|attack|defend|hold|hit|take)\s+([A-C])\b")
-# What is left after the names this game has, such as a team that isn't in it.
-SOMEONE_ELSE = re.compile(r"\b(?i:on|about|of)\s+(?:the\s+)?[A-Z][\w'-]+")
+# Everything else a question for a card may say. One word more, such as "retakes", "should", a player or a team that
+# isn't in this game, and it asks for something this card doesn't answer.
+WORDS = set(
+    "a an the of on about for at in and how play plays played attack attacks attacked defense defence defend "
+    "defends defended side we us our ours they them their theirs s team opponent opponents enemy other game match map "
+    "this next today write make give show please thanks hi hey little homie short quick brief card".split()
+)
+OURS = re.compile(r"\b(?:we|us|ours?)\b", re.IGNORECASE)
+THEIRS = re.compile(r"\b(?:they|them|theirs?)\b", re.IGNORECASE)
+# "A" is also a word: it is the site inside a sentence as a capital, and before "and" or the end in any case.
+SITE_LETTER = re.compile(r"\b(?:([BCbc])|(?<=\S\s)(A)|([Aa])(?=\s*(?:$|[^\w\s]|(?:and|or)\b)))\b")
+
+BOTH: list[Side] = ["defender", "attacker"]
 
 type Fact = tuple[CountResult, CountRow]
 type Run = Callable[[str, dict], ToolResult]
@@ -44,25 +46,6 @@ type Run = Callable[[str, dict], ToolResult]
 def _named(names: Iterable[str | None]) -> re.Pattern[str]:
     longest_first = sorted({name for name in names if name}, key=len, reverse=True)
     return re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, longest_first)) or '(?!)'})(?!\w)", re.IGNORECASE)
-
-
-def _is_ours(question: str, teams: dict[str, str | None], coach_team_id: str) -> bool:
-    """The card is about the other team, unless the question asks about ours: "on how we play against them"."""
-    question = WHO_ASKS.sub(" ", question)
-    ours = re.escape(teams.get(coach_team_id) or "us")
-    if re.search(
-        rf"\b(?:on|about|of|how)\s+(?:how\s+)?(?:us|we|our|{ours})\b(?!\s+(?:vs|versus|and)\b)", question, re.I
-    ):
-        return True
-    return AskedRounds.of(question, teams, coach_team_id).team_ids == {coach_team_id}
-
-
-def _sides(question: str, teams: dict[str, str | None]) -> list[Side]:
-    """The sides a card is limited to. "Their defense" and "how they attack" say it too in a question for a card."""
-    named = _named(["their", "our", *teams.values()]).pattern
-    side = re.search(rf"(?:{named}(?:'s|')?|\bhow\s+(?:they|we))\s+(?:(attack)|defen(?:[cs]e|d))\b", question, re.I)
-    said = ["attacker" if side[1] else "defender"] if side else []
-    return sides_in(question) or said or ["defender", "attacker"]
 
 
 @dataclass(frozen=True)
@@ -130,37 +113,50 @@ def _found(run: Run, tool: str, args: dict) -> list[Fact]:
 
 def briefing_card(
     question: str,
-    game: GameRow,
     teams: dict[str, str | None],
     coach_team_id: str,
     highlighted: Sequence[str],
     places: Sequence[MapPlace],
-    library: Iterable[Entry],
+    map_name: str | None,
 ) -> Briefing | None:
-    """The card a question asks for, or None when it asks for something else."""
-    question = question.replace("\u2019", "'")
+    """The card a question asks for, or None unless every word of it is about one: a team, a place, a side, or the
+    asking. Anything else is a question for the model."""
+    text = question.replace("\u2019", "'")
     other_id = next((key for key in teams if key != coach_team_id), None)
-    if other_id is None or not ASKS.search(question) or ONE_THING.search(question) or buys_in(question, loosely=True):
+    if other_id is None or not ASKS.search(text):
         return None
-    if _named([name for player in game.players or [] for name in (player.player_name, player.agent)]).search(question):
-        return None
+    if text.isupper():
+        text = text.lower()
+    ids = {name.casefold(): key for key, name in teams.items() if name}
+    if len(ids) == sum(name is not None for name in teams.values()):
+        named = re.compile(rf"{_named(ids).pattern}(?:'s|'(?!\w))?", re.IGNORECASE)
+        ours = teams.get(coach_team_id)
+        text = named.sub(lambda name: " our " if ours and _named([ours]).match(name[0]) else " their ", text)
+
     by_name = {place.name.casefold(): place for place in places}
-    # A team of another game, or a name nobody here has. The card would be about the wrong team.
-    rest = _named([*teams.values(), *by_name, game.label.map]).sub(" ", question)
-    others = _named(nonblank_text(team.name) for entry in library for team in entry.game.teams)
-    if others.search(rest) or SOMEONE_ELSE.search(
-        SIDE_WORDS["attacker"].sub(" ", SIDE_WORDS["defender"].sub(" ", rest))
-    ):
+    named_place = _named(by_name)
+    wanted = {name.casefold() for name in named_place.findall(text)}
+    text = named_place.sub(" ", text)
+    wanted |= {f"{''.join(filter(None, letters))} site".casefold() for letters in SITE_LETTER.findall(text)}
+    text = SITE_LETTER.sub(" ", text)
+    if not wanted:
+        wanted = {name.casefold() for name in highlighted}
+        if wanted:
+            text = re.sub(r"\bhere\b", " ", text, flags=re.IGNORECASE)
+    # A card is about one place, and a site this map doesn't have is none.
+    if len(wanted) > 1 or not wanted <= by_name.keys():
         return None
-    if match := _named(by_name).search(question):
-        place = by_name[match[0].casefold()]
-    elif letter := SITE_LETTER.search(question):
-        place = by_name.get(f"{letter[1]} Site".casefold())
-    else:
-        place = by_name.get(highlighted[0].casefold()) if highlighted else None
+
+    text = ASKS.sub(" ", WHO_ASKS.sub(" ", _named([map_name]).sub(" ", text)))
+    if set(re.findall(r"\w+", text.casefold())) - WORDS:
+        return None
+    ours, theirs = bool(OURS.search(text)), bool(THEIRS.search(text))
+    if ours and theirs:
+        return None
+    attack, defense = (re.search(rf"\b{word}", text, re.IGNORECASE) for word in ("attack", "defen"))
     return Briefing(
-        team_id=coach_team_id if _is_ours(question, teams, coach_team_id) else other_id,
-        place=place,
-        sides=_sides(question, teams),
+        team_id=coach_team_id if ours else other_id,
+        place=next((by_name[name] for name in wanted), None),
+        sides=["attacker"] if attack and not defense else ["defender"] if defense and not attack else BOTH,
         spawns=frozenset(place.name for place in places if place.region == "Spawn"),
     )
