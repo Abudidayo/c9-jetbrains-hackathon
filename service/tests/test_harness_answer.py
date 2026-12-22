@@ -516,8 +516,8 @@ def test_a_reason_never_shows_a_team_id(names, ours, theirs):
     left_out = f"no round could be counted. Left out rounds 1-2: {BETWEEN}."
     assert no_answer_notes(between_sites(names=names), *calls) == [
         f"Plants at B Site - {ours} on attack: {left_out}",
-        f"Kills - {ours} on attack, plant site B Site: {left_out}",
-        f"Kills by {theirs} - {ours} on attack, plant site B Site: {left_out}",
+        f"Kills - {ours} on attack, with the spike planted at B Site: {left_out}",
+        f"Kills by {theirs} - {ours} on attack, with the spike planted at B Site: {left_out}",
     ]
 
 
@@ -553,9 +553,9 @@ def test_different_counts_read_differently_and_the_same_count_is_said_once():
     ]
     left_out = f"no round could be counted. Left out rounds 1-2: {BETWEEN}."
     assert no_answer_notes(between_sites(side="defender"), *calls) == [
-        f"Defuses - Cloud9 on defense, plant site A Site: {left_out}",
-        f"Defuses - Cloud9 on defense, plant site B Site: {left_out}",
-        f"Defuses at A Site - Cloud9 on defense, plant site A Site: {left_out}",
+        f"Defuses - Cloud9 on defense, with the spike planted at A Site: {left_out}",
+        f"Defuses - Cloud9 on defense, with the spike planted at B Site: {left_out}",
+        f"Defuses at A Site - Cloud9 on defense, with the spike planted at A Site: {left_out}",
     ]
 
 
@@ -590,7 +590,7 @@ def test_each_count_says_what_it_counted(tool, filters, said):
     picked = call("find_rounds", team="Cloud9", side="attack", plant_site="B Site")
     (note,) = no_answer_notes(between_sites(), picked, call(tool, round_set="R7", **filters))
     left_out = f"no round could be counted. Left out rounds 1-2: {BETWEEN}."
-    assert note == f"{said} - Cloud9 on attack, plant site B Site: {left_out}"
+    assert note == f"{said} - Cloud9 on attack, with the spike planted at B Site: {left_out}"
 
 
 def test_counts_that_had_rounds_and_counts_the_app_ran_give_no_reason():

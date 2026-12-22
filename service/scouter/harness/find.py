@@ -686,7 +686,7 @@ class FindTools:
         filters = [
             f"{buy_level} rounds" if buy_level else None,
             "pistol rounds" if pistol else "non-pistol rounds" if pistol is False else None,
-            f"plant site {plant_site}" if plant_site is not None else None,
+            f"with the spike planted at {plant_site}" if plant_site is not None else None,
             f"won by the {winner}" if winner else None,
             f"ended by {end_reason}" if end_reason else None,
         ]

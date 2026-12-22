@@ -143,6 +143,13 @@ it("waits with the options and notes until every fact is shown", () => {
   expect(screen.getByRole("heading", { name: "Options to try" })).toBeVisible();
 });
 
+it("says beside a no-answer why no round could be counted", () => {
+  const why = "Plants at B Site - South on attack: no round could be counted. Left out round 1: the plant wasn't recorded.";
+  show({ status: "no_answer", message: "I couldn't find an answer in this game.", notes: [why] });
+  expect(screen.getByText("I couldn't find an answer in this game.")).toBeVisible();
+  expect(screen.getByText(why)).toBeVisible();
+});
+
 it("says why there is no full answer, and asks the question offered instead", async () => {
   const instead = "Where were South recorded before the plant?";
   const { user, ask } = show({ status: "not_in_data", message: "This isn't in the data.", item: "Video", ask_instead: instead });
