@@ -1,7 +1,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
-import { animations, palette, pictures, type HomieState } from "./art";
+import { animations, palette, pictures, type HomieSide, type HomieState, type Track } from "./art";
 import { LittleHomie } from "./LittleHomie";
 
 const drawing = (html: string) => html.replace(/^<svg[^>]*>/, "");
@@ -34,23 +34,62 @@ describe("the art", () => {
 });
 
 describe("LittleHomie", () => {
-  it.each(Object.keys(animations))("moves when %s, and starts again from its first picture", (name) => {
+  const length = ({ steps }: Track) => steps.reduce((total, [, ms]) => total + ms, 0);
+  const named = (name: string) => name.split(" ") as [HomieState, HomieSide | undefined];
+
+  it.each(Object.entries(animations))("plays %s through, and again unless it plays once", (name, { body, effect }) => {
     allowMotion(true);
-    const [state, side] = name.split(" ") as [HomieState, "left" | undefined];
+    const [state, side] = named(name);
     const { container } = render(<LittleHomie state={state} side={side} />);
-    const first = container.innerHTML;
-    const seen = new Set([first]);
-    pass(3_000, () => seen.add(container.innerHTML));
-    expect(seen.size).toBeGreaterThan(1);
-    cleanup();
-    const again = render(<LittleHomie state="idle" />);
+    const shown = () => ({
+      body: [...container.querySelectorAll("svg > path")].map((path) => path.outerHTML).join(""),
+      effect: container.querySelector("g")?.innerHTML,
+    });
+    const first = shown();
+    const longest = Math.max(length(body), effect ? length(effect) : 0) + 200;
+    const seen = () => {
+      const pictures = { body: new Set([shown().body]), effect: new Set([shown().effect]) };
+      pass(longest, () => { pictures.body.add(shown().body); pictures.effect.add(shown().effect); });
+      return pictures;
+    };
+    expect(seen().body.size).toBeGreaterThan(1);
+    const later = seen();
+    expect(later.body.size > 1).toBe(!body.once);
+    if (effect && effect.steps.length > 1) expect(later.effect.size > 1).toBe(!effect.once);
+    // A state with an opening (hover) goes back to the step after it.
+    if (body.loop) expect(later.body).not.toContain(first.body);
+    // Coming back to a state starts it again.
+    const again = render(<LittleHomie state={state === "idle" ? "held" : "idle"} />);
     again.rerender(<LittleHomie state={state} side={side} />);
-    expect(again.container.innerHTML).toBe(first);
+    expect(again.container.querySelector("svg > path")!.outerHTML).toBe(first.body.slice(0, first.body.indexOf("</path>") + 7));
+  });
+
+  it("stops and starts when reduced motion is turned on and off", () => {
+    let matches = true;
+    let change = () => undefined as void;
+    vi.stubGlobal("matchMedia", () => ({
+      get matches() { return matches; },
+      addEventListener: (_: string, changed: () => void) => { const before = change; change = () => { before(); changed(); }; },
+      removeEventListener: () => undefined,
+    }));
+    const { container } = render(<LittleHomie state="held" />);
+    const moves = () => {
+      const seen = new Set([container.innerHTML]);
+      pass(500, () => seen.add(container.innerHTML));
+      return seen.size > 1;
+    };
+    expect(moves()).toBe(true);
+    matches = false;
+    act(() => change());
+    expect(moves()).toBe(false);
+    matches = true;
+    act(() => change());
+    expect(moves()).toBe(true);
   });
 
   it.each(Object.keys(animations))("changes to its %s picture and stays still with reduced motion", (name) => {
     allowMotion(false);
-    const [state, side] = name.split(" ") as [HomieState, "left" | undefined];
+    const [state, side] = named(name);
     const { container } = render(<LittleHomie state={state} side={side} />);
     const first = container.innerHTML;
     expect(first).toContain("<path");

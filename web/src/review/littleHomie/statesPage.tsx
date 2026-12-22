@@ -28,7 +28,7 @@ createRoot(document.getElementById("root")!).render(
     <ul style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 16, padding: 0 }}>
       {Object.entries(states).flatMap(([state, { when, sides = [] }]) => [undefined, ...sides].map((side) => (
         <li key={`${state} ${side}`} style={{ listStyle: "none" }}>
-          <div style={{ padding: "44px 60px 24px" }}><LittleHomie state={state as HomieState} side={side} /></div>
+          <div style={{ padding: "44px 60px" }}><LittleHomie state={state as HomieState} side={side} /></div>
           <b>{state}{side && `, ${side}`}</b>
           <p style={{ margin: 0 }}>{when}</p>
         </li>

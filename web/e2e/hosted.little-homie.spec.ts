@@ -46,6 +46,8 @@ async function dropOn(page: Page, x: number, y: number) {
   await page.mouse.down();
   await page.mouse.move(x, y, { steps: 6 });
   await expect(page.locator(".ask-opener .little-homie")).toHaveAttribute("data-state", "held");
+  // Its tools step away while it is carried.
+  await expect(page.getByRole("button", { name: "Take a snapshot" })).toHaveCSS("opacity", "0");
   await page.mouse.up();
 }
 /** The map's controls that the dock, its two tools or a bubble over its head would cover. */

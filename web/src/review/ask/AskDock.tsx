@@ -24,8 +24,11 @@ function dockStyle({ x, y }: Point) {
 
 export function AskDock({ ref, children, open, toggle, state = "idle" }: {
   ref: Ref<HTMLButtonElement>; children: ReactNode; open: boolean; toggle: () => void;
-  /** What little homie is doing for the coach. While it is "idle", the dock shows its own states: asleep, hover. */
-  state?: HomieState;
+  /**
+   * What little homie is doing for the coach. While it is "idle", the dock shows its own states: asleep, hover.
+   * Drawing and writing are not for the dock: they hang from the place it marks.
+   */
+  state?: Exclude<HomieState, "drawing" | "writing">;
 }) {
   const dock = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<Point>();
@@ -79,8 +82,7 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
     const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => keepClear());
     resized?.observe(map);
     const added = new MutationObserver((changes) => {
-      const news = changes.flatMap(({ addedNodes }) => [...addedNodes]).filter((node) => node instanceof HTMLElement);
-      if (news.some((node) => [node, ...node.querySelectorAll(controlTags)].some((item) => item.matches(controlTags) && isControl(item)))) keepClear();
+      if (changes.some(({ addedNodes }) => [...addedNodes].some((node) => node instanceof HTMLElement))) keepClear();
     });
     added.observe(map, { childList: true, subtree: true });
     return () => {
