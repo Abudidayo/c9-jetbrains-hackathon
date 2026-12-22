@@ -1,8 +1,9 @@
 """Tell the model what is open and how to ask for its evidence."""
 
 import json
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from ..store import SnapshotView
 from .game_state import ReviewContext
@@ -50,7 +51,7 @@ Take it from agent_abilities. Use no numbers and promise nothing.
 
 
 class Asked(BaseModel):
-    question: str = Field(min_length=1, max_length=500)
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
     highlighted: list[str] = Field(default_factory=list)
     view: SnapshotView | None = None
 
@@ -86,8 +87,8 @@ def first_messages(
         rules += "\nUse the game state to choose counts. Only count rows can be answer facts.\n"
         if review.opponent_side in OPEN_ROUND_SETS and asks_about_the_open_round(asked.question):
             theirs, ours = OPEN_ROUND_SETS[review.opponent_side]
-            side = "defend" if review.opponent_side == "defender" else "attack"
-            rules += f"The question is about the open round, where {they} {side}. "
+            played = "defend" if review.opponent_side == "defender" else "attack"
+            rules += f"The question is about the open round, where {they} {played}. "
             if theirs != "R1":
                 rules += f"Where the counts above say R1, count {they} on {theirs}. "
             rules += f"Count {we} only if the question needs it, on {ours}.\n"
