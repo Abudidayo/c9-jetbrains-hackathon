@@ -5,6 +5,7 @@ from functools import partial
 from threading import Lock, Thread
 from time import monotonic
 
+from ..models import Side
 from ..store import SnapshotView
 from .compare import Comparison, compare_counts
 from .count import CountTools
@@ -124,6 +125,21 @@ class ToolRunner:
             return build_review_context(view, highlighted, game, replay, opponent_id)
 
         return self._within_time(describe)
+
+    def open_sides(self) -> dict[tuple[str, int], Side]:
+        """Each team's side in each round of the open game, where the records give one."""
+
+        def read() -> dict[tuple[str, int], Side]:
+            replay, _ = self._find.read(self.open_game_id)
+            rounds = replay[0].rounds if replay else None
+            return {
+                (team.team_id, record.number): team.side
+                for record in rounds or []
+                for team in record.teams
+                if team.side in ("attacker", "defender")
+            }
+
+        return self._within_time(read)
 
     def _from_games(self, tool: Callable[..., RoundSet], name: str, /, *, game_set: object = None, **filters):
         games = self._sets.get(game_set) if isinstance(game_set, str) else None

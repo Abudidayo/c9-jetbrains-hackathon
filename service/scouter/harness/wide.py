@@ -10,6 +10,7 @@ from functools import cache
 
 from ..catalog import Entry
 from ..models import RoundRef, UnreadableGame
+from ..places import places_for_map
 from ..teams import map_key, nonblank_text
 from .ability_count import AbilityRow
 from .answer import ONE_GAME, Answer, AnswerClaim, CitedClaim, ClaimScope, LookedAt, NotLookedAt, _Question
@@ -153,6 +154,9 @@ class WideQuestion(_Question):
             self.map, self.nothing_on = self._label(rounds.rounds[0].game_id).map, self.map
         if not (rounds.rounds or every_buy.rounds):
             return None
+        # What is drawn goes on the open game's map, so only its own places can be.
+        if map_key(self.map) == map_key(self.game.label.map):
+            self.map_places = places_for_map(self.map)
         label = self.game.label.model_copy(update={"map": self.map})
         everyone = self.game.model_copy(update={"label": label, "players": self._players()})
         tools = ToolList(everyone, self.runner.coach_team_id, {self.reach.team_id: self.reach.team})
@@ -405,7 +409,10 @@ class WideQuestion(_Question):
 
     def fact(self, item: CitedClaim) -> AnswerClaim:
         """Name the game of each round the count left out, as a round number alone fits every game."""
-        fact = super().fact(item)
+        # The panels show the open game, so only a claim about it alone has one to open.
+        fact = super().fact(replace(item, result=item.result.model_copy(update={"sample": item.row.sample})))
+        if not (item.scope and item.scope.this_game):
+            fact.view = None
         rounds = round_set_for(item.result, self.runner.results)
         gaps = []
         for label in item.scope.games if item.scope else []:

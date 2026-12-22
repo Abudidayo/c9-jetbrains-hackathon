@@ -661,7 +661,7 @@ export interface components {
             /** Notes */
             notes?: string[];
             /** Options */
-            options?: components["schemas"]["Option"][];
+            options?: components["schemas"]["AnswerOption"][];
             /**
              * Status
              * @enum {string}
@@ -684,6 +684,11 @@ export interface components {
             filters: {
                 [key: string]: unknown;
             };
+            /**
+             * Marks
+             * @description What little homie draws for this fact. Empty when there is nothing to draw.
+             */
+            marks: components["schemas"]["Mark"][];
             /** Missing */
             readonly missing: {
                 [key: string]: string;
@@ -706,8 +711,31 @@ export interface components {
             scope?: components["schemas"]["ClaimScope"] | null;
             /** Text */
             text: string;
+            /**
+             * Ticks
+             * @description Every round counted, and whether it happened there.
+             */
+            ticks: components["schemas"]["RoundTick"][];
             /** Tool */
             tool: string;
+            /** @description No panel shows this, so it is only in the chat. */
+            view: components["schemas"]["SnapshotView"] | null;
+        };
+        /** AnswerOption */
+        AnswerOption: {
+            /** Ability */
+            ability: string;
+            /** Agent */
+            agent: string;
+            /** Game Id */
+            game_id?: string | null;
+            /**
+             * Plan
+             * @description What Show on map draws. Empty when the answer names no place to plan for.
+             */
+            plan?: components["schemas"]["Mark"][];
+            /** Text */
+            text: string;
         };
         /** AskRequest */
         AskRequest: {
@@ -1744,6 +1772,27 @@ export interface components {
             /** Y Min */
             y_min: number;
         };
+        /**
+         * Mark
+         * @description One thing little homie draws, in game coordinates. A `cast` is where a player stood and the way they faced. A
+         *     `plan` is an idea for the coach's team. Neither is where an ability landed: the records don't have that.
+         */
+        Mark: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "Circle" | "Arrow" | "Text";
+            /** Label */
+            label?: string | null;
+            /** Points */
+            points: components["schemas"]["Position"][];
+            /**
+             * Shows
+             * @enum {string}
+             */
+            shows: "place" | "cast" | "plan";
+        };
         /** MyTeam */
         MyTeam: {
             /** Team Id */
@@ -1782,17 +1831,6 @@ export interface components {
             };
             /** Name */
             name: string | null;
-        };
-        /** Option */
-        Option: {
-            /** Ability */
-            ability: string;
-            /** Agent */
-            agent: string;
-            /** Game Id */
-            game_id?: string | null;
-            /** Text */
-            text: string;
         };
         /** @enum {string} */
         Outcome: "win" | "loss";
@@ -2164,6 +2202,28 @@ export interface components {
             /** @description Seconds from the start of the round. */
             seconds: components["schemas"]["Seconds"];
             team_id: components["schemas"]["ViewId"];
+        };
+        /**
+         * RoundTick
+         * @description A round a fact was counted over, and whether what the fact says happened in it. `seconds` is a recorded
+         *     moment of it to open the round at, not a claim that it was the first.
+         */
+        RoundTick: {
+            /** Found */
+            found: boolean;
+            /** Game Id */
+            game_id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Round Number */
+            round_number: number;
+            /**
+             * Seconds
+             * @description No time within the round is needed or recorded.
+             */
+            seconds?: number | null;
         };
         Seconds: number;
         /** @enum {string} */
