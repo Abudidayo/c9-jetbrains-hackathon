@@ -4,7 +4,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 /**
  * Browser checks on invented data only (docs/TESTING.md, "Browser checks"). Two copies of the app run side by side:
- * - hosted: the public sample site, as Render runs it (SCOUTER_HOSTED=1, VITE_SCOUTER_HOSTED=1, VITE_SCOUTER_DEMO=1);
+ * - hosted: the public sample site (VITE_SCOUTER_HOSTED=1, VITE_SCOUTER_DEMO=1), served by `e2e/hosted_service.py`
+ *   with stand-ins for Auth0 and OpenAI;
  * - local: the coach's own app with sign-in, served by `e2e/local_service.py` with a stand-in for Auth0.
  * The ports stay clear of the usual 8000 and 5173, so a running copy of the app is never read.
  */
@@ -49,9 +50,9 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: "uv run --locked --directory ../service python server.py",
+      command: "uv run --locked --directory ../service python ../web/e2e/hosted_service.py",
       url: `http://127.0.0.1:${ports.hostedApi}/games`,
-      env: { SCOUTER_HOSTED: "1", PORT: String(ports.hostedApi) },
+      env: { PORT: String(ports.hostedApi) },
       reuseExistingServer: false,
       timeout: 60_000,
     },

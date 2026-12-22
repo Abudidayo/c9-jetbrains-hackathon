@@ -36,6 +36,11 @@ const unreadableResponse = "The match service returned an unreadable response.";
 const sampleRetryBudget = 120_000;
 const sampleNoticeDelay = 3_000;
 const sampleRetryStatuses = new Set([502, 503, 504]);
+const askLost = "The connection was lost before little homie answered. Try again in a minute.";
+const isAsk = (path: string) => path.endsWith("/ask");
+/** What the hosted site says when it can't be reached. A reload would lose a judge's questions, so they aren't told to. */
+const unavailableFor = (path: string) => isAsk(path) ? "Little homie can't be reached right now. Try again in a minute."
+  : path.startsWith("/auth/") ? "Could not sign in. Try again in a minute." : sampleUnavailable;
 
 let waitingRequests = 0;
 const waitingListeners = new Set<() => void>();
@@ -95,13 +100,17 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
   }
 
   let waiting = false;
-  const noticeTimer = setTimeout(() => {
+  // An answer takes little homie longer than this. Ask says so itself, and the sign-in in it does too.
+  const noticeTimer = isAsk(path) || path.startsWith("/auth/") ? undefined : setTimeout(() => {
     waiting = true;
     changeWaitingRequests(1);
   }, sampleNoticeDelay);
 
   try {
     return await retryHosted(path, options);
+  } catch (error) {
+    if (error instanceof ApiError && error.message === sampleUnavailable) throw new ApiError(unavailableFor(path), error.status);
+    throw error;
   } finally {
     clearTimeout(noticeTimer);
     if (waiting) changeWaitingRequests(-1);
@@ -120,6 +129,9 @@ function requestResponse(path: string, options: RequestInit) {
  */
 async function retryHosted(path: string, options: RequestInit): Promise<unknown> {
   const { signal } = options;
+  // A lost connection or a late answer can mean the question was asked, and a judge has only so many a day. So it is
+  // sent again only while the service isn't up.
+  const asks = isAsk(path);
   const deadline = Date.now() + sampleRetryBudget;
   let delay = 1_000;
   while (true) {
@@ -138,6 +150,8 @@ async function retryHosted(path: string, options: RequestInit): Promise<unknown>
       return response.status === 204 ? undefined : await readSampleJson(response, attempt.signal);
     } catch (error) {
       signal?.throwIfAborted();
+      if (asks && (overdue || (error instanceof ApiError && (error.status === null || error.status === 504)
+        && !error.fromService))) throw new ApiError(askLost);
       if (overdue) throw new ApiError(sampleUnavailable);
       if (!(error instanceof ApiError) || error.fromService
         || (error.status !== null && !sampleRetryStatuses.has(error.status))) {
@@ -627,16 +641,23 @@ export function getGameUtility(
 export type Answer = SuccessBody<operations["askLittleHomie"]["responses"]>;
 export type AskRequest = operations["askLittleHomie"]["requestBody"]["content"]["application/json"];
 
+// The sign-in still on its way, if there is one. A question waits for it, so it isn't asked before the judge is signed in.
+let signingIn: Promise<unknown> = Promise.resolve();
+
 /** Little homie's checked answer about the open game. The service on this machine answers one question at a time. */
-export function askLittleHomie(
+export async function askLittleHomie(
   gameId: operations["askLittleHomie"]["parameters"]["path"]["game_id"],
   question: AskRequest,
   signal?: AbortSignal,
 ) {
+  await new Promise<void>((resolve, reject) => {
+    void signingIn.then(() => resolve());
+    signal?.addEventListener("abort", () => reject(signal.reason as Error), { once: true });
+  });
   return request<"askLittleHomie">(`/games/${encodeURIComponent(gameId)}/ask`, postJson(question, signal));
 }
 
-/** The hosted sample site has no route to ask little homie. */
+/** The hosted sample site: invented games only, where judges sign in to ask little homie and nobody else signs in. */
 export function isHosted() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
 }
@@ -799,7 +820,9 @@ export function getSession(signal?: AbortSignal) {
 }
 
 export function signIn(details: AuthBody<"signIn">) {
-  return request<"signIn">("/auth/sign-in", postJson(details));
+  const signedIn = request<"signIn">("/auth/sign-in", postJson(details));
+  signingIn = signedIn.catch(() => undefined);
+  return signedIn;
 }
 
 export function createAccount(details: AuthBody<"createAccount">) {

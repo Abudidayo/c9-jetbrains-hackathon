@@ -447,3 +447,21 @@ button.ask-tick:hover, a.ask-tick:hover { border-color: var(--color-ink); }
 @media (prefers-reduced-motion: reduce) {
   .ask-panel, .ask-button, .ask-tick, .ask-reply, .ask-highlight, .ask-picked, .ask-composer, .ask-composer-question { animation: none; transition: none; }
 }
+
+/* ---- Signing in to ask, on the hosted sample site ---- */
+.ask-sign-in { display: grid; justify-items: start; margin: 10px 0 14px; color: #b7c1c8; font-size: 13px; overflow-wrap: anywhere; }
+.ask-sign-in label { margin: 10px 0 4px; }
+.ask-sign-in input {
+  width: 100%;
+  max-width: 320px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0;
+  background: var(--color-header);
+  color: var(--color-ink);
+  font-size: 13.5px;
+}
+.ask-sign-in input:focus { border-color: var(--color-accent); outline: none; }
+.ask-sign-in [role="alert"] { margin-top: 10px; color: var(--color-ink); }
+.ask-sign-in .ask-button { min-height: 38px; margin-top: 12px; padding-inline: 14px; }

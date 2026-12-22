@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { askLittleHomie, isHosted, type Answer, type AskRequest } from "../../api/client";
+import { ApiError, askLittleHomie, isHosted, type Answer, type AskRequest } from "../../api/client";
 
 type Answered = { state: "answered"; answer: Answer; request: AskRequest };
 export type Reply =
   | { state: "asking" }
   | Answered
   /** `before` is the answer the coach already had, when asking the same question again failed. */
-  | { state: "failed"; message: string; request: AskRequest; before?: Answered };
+  | { state: "failed"; message: string; request: AskRequest; before?: Answered }
+  /** Hosted sample site only: a judge has to sign in first. `refused` says why the login that asked can't. */
+  | { state: "signed-out"; refused?: string; request: AskRequest; before?: Answered };
 type Replies = Readonly<Record<string, Reply>>;
 type Asked = { text: string; asked_at: string };
 
@@ -14,6 +16,19 @@ type Asked = { text: string; asked_at: string };
 const kept = new Map<string, Replies>();
 const left = new DOMException("The coach left the review.", "AbortError");
 const keyOf = ({ text, asked_at }: Asked) => `${asked_at} ${text}`;
+
+function failure(cause: unknown, request: AskRequest): Exclude<Reply, { state: "asking" } | Answered> {
+  // In the coach's own app the whole page is behind sign-in, so only the hosted site asks for it here.
+  if (isHosted() && cause instanceof ApiError && cause.fromService) {
+    if (cause.status === 401) return { state: "signed-out", request };
+    if (cause.status === 403) return { state: "signed-out", refused: cause.message, request };
+    // The route is there only once the site is set up for questions. A game that isn't found has its own words.
+    if (cause.status === 404 && cause.message === "Not Found") {
+      return { state: "failed", message: "Little homie can't answer questions yet.", request };
+    }
+  }
+  return { state: "failed", message: cause instanceof Error ? cause.message : "Little homie could not answer.", request };
+}
 
 /**
  * Little homie's answers to this game's questions, one question at a time. Leaving the review stops the one running,
@@ -31,19 +46,25 @@ export function useAnswers(gameId: string) {
   useEffect(() => () => stop(left), []);
 
   async function send(question: Asked, request: AskRequest) {
-    if (running.current || isHosted()) return;
+    if (running.current) return;
     const controller = new AbortController();
     running.current = controller;
     const key = keyOf(question);
     const last = replies[key];
-    const before = last?.state === "answered" ? last : last?.state === "failed" ? last.before : undefined;
+    const before = last?.state === "answered" ? last : last && last.state !== "asking" ? last.before : undefined;
     setLatest(null);
-    setReplies(now => ({ ...now, [key]: { state: "asking" } }));
-    let reply: Exclude<Reply, { state: "asking" }>;
+    // One sign-in form at a time: a question left at an earlier one can be tried again instead.
+    setReplies(now => ({
+      ...Object.fromEntries(Object.entries(now).map(([asked, reply]) => [asked, reply.state === "signed-out"
+        ? { state: "failed", message: reply.before ? "This answer wasn't counted again." : "This question wasn't asked.",
+          request: reply.request, before: reply.before } : reply])),
+      [key]: { state: "asking" },
+    }));
+    let reply: Reply;
     try {
       reply = { state: "answered", answer: await askLittleHomie(gameId, request, controller.signal), request };
     } catch (cause) {
-      reply = { state: "failed", message: cause instanceof Error ? cause.message : "Little homie could not answer.", request, before };
+      reply = { ...failure(cause, request), before };
     }
     if (controller.signal.reason === left) {
       kept.set(gameId, { ...kept.get(gameId), [key]: { state: "failed", message: "You left before little homie answered.", request, before } });

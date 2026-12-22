@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "v
 import {
   addLibraryGame,
   ApiError,
+  askLittleHomie,
   checkLibraryGame,
   getEconomy,
   getGame,
@@ -14,6 +15,7 @@ import {
   listLibraryTeams,
   listTeamGames,
   sampleWaiting,
+  signIn,
   saveGameWork,
   saveMyTeam,
 } from "./client";
@@ -250,6 +252,40 @@ describe("hosted sample requests", () => {
     fetchMock.mockResolvedValue(Response.json({ detail: "Could not read the game." }, { status }));
     await expect(listGames()).rejects.toMatchObject({ message: "Could not read the game.", status, fromService: true });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a question again while the service isn't up, but never once it may have been asked", async () => {
+    const question = { question: "Invented?", team_id: "invented-blue" };
+    const answer = { status: "answered", left_out: false };
+    fetchMock.mockResolvedValueOnce(new Response("Bad Gateway", { status: 502 })).mockResolvedValueOnce(Response.json(answer));
+    const asked = askLittleHomie(inventedGame.id, question);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(asked).resolves.toEqual(answer);
+
+    const lost = "The connection was lost before little homie answered. Try again in a minute.";
+    fetchMock.mockReset().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(askLittleHomie(inventedGame.id, question)).rejects.toThrow(lost);
+    fetchMock.mockResolvedValueOnce(new Response("Gateway Timeout", { status: 504 }));
+    await expect(askLittleHomie(inventedGame.id, question)).rejects.toThrow(lost);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't say the sample game is getting ready while little homie answers", async () => {
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(Response.json({ status: "answered" })), 8_000)));
+    const asked = askLittleHomie(inventedGame.id, { question: "Invented?", team_id: "invented-blue" });
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(sampleWaiting.getSnapshot()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(asked).resolves.toEqual({ status: "answered" });
+  });
+
+  it("never tells a judge to reload, which would lose their questions", async () => {
+    fetchMock.mockImplementation(async () => new Response("Internal Server Error", { status: 500 }));
+    await expect(askLittleHomie(inventedGame.id, { question: "Invented?", team_id: "invented-blue" }))
+      .rejects.toThrow("Little homie can't be reached right now. Try again in a minute.");
+    await expect(signIn({ email: "judge@example.test", password: "invented password" }))
+      .rejects.toThrow("Could not sign in. Try again in a minute.");
   });
 
   it("aborts during a retry wait and clears the waiting count", async () => {

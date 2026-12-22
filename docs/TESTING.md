@@ -89,9 +89,10 @@ they use only the invented practice game (`service/sample`).
 ### Browser checks
 
 The `browser` job runs Playwright (`web/playwright.config.ts`, pinned in `web/package-lock.json`) against two copies
-of the app started from this checkout: the hosted sample site (`SCOUTER_HOSTED=1` service with
-`VITE_SCOUTER_HOSTED=1 VITE_SCOUTER_DEMO=1`), and a coach's own app with sign-in, served by `web/e2e/local_service.py`
-with a stand-in for Auth0 and an invented collection made from the sample in a temporary folder. They use ports
+of the app started from this checkout: the hosted sample site (`VITE_SCOUTER_HOSTED=1 VITE_SCOUTER_DEMO=1`), served by
+`web/e2e/hosted_service.py` with stand-ins for Auth0 and OpenAI, and a coach's own app with sign-in, served by
+`web/e2e/local_service.py` with a stand-in for Auth0 and an invented collection made from the sample in a temporary
+folder. They use ports
 8791, 8792, 5791 and 5792, never the usual 8000 and 5173, so a copy of the app you have running is never read. The
 checks themselves take about 20 seconds on a laptop; most of the job's time is installing.
 
