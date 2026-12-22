@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { AskDock } from "./AskDock";
@@ -15,7 +15,7 @@ function setup() {
   const dock = button.parentElement!;
   container.getBoundingClientRect = () => new DOMRect(100, 100, 600, 500);
   dock.getBoundingClientRect = () => new DOMRect(588, 444, 104, 52);
-  return { toggle, dock, button };
+  return { container, toggle, dock, button };
 }
 
 it("keeps little homie and the camera inside the map without opening Ask after a drag", async () => {
@@ -41,4 +41,67 @@ it("uses arrow keys to move, Home to reset and Enter to open Ask", async () => {
   expect(dock.style.transform).toBe("");
   await user.keyboard("{Enter}");
   expect(toggle).toHaveBeenCalledOnce();
+});
+
+const doing = () => document.querySelector(".little-homie")!.getAttribute("data-state");
+
+it("is held while dragged, lands when let go, and then rests", () => {
+  vi.useFakeTimers();
+  try {
+    const { dock, button } = setup();
+    const pointer = { pointerId: 8, button: 0 };
+    expect(doing()).toBe("idle");
+    fireEvent.pointerDown(button, { ...pointer, clientX: 640, clientY: 470 });
+    fireEvent.pointerMove(button, { ...pointer, clientX: 642, clientY: 470 });
+    expect(doing()).toBe("idle");
+    fireEvent.pointerMove(button, { ...pointer, clientX: 500, clientY: 400 });
+    expect(doing()).toBe("held");
+    expect(dock).toHaveAttribute("data-held");
+    fireEvent.pointerUp(button, pointer);
+    expect(doing()).toBe("landing");
+    act(() => { vi.advanceTimersByTime(700); });
+    expect(doing()).toBe("idle");
+  } finally { vi.useRealTimers(); }
+});
+
+it("shows hover under the pointer, and what it does for the coach before that", () => {
+  const { container, rerender } = render(<AskDock ref={null} toggle={vi.fn()} open={false}>{null}</AskDock>);
+  fireEvent.pointerEnter(container.querySelector(".ask-dock")!);
+  expect(doing()).toBe("hover");
+  rerender(<AskDock ref={null} toggle={vi.fn()} open={false} state="thinking">{null}</AskDock>);
+  expect(doing()).toBe("thinking");
+  rerender(<AskDock ref={null} toggle={vi.fn()} open={false}>{null}</AskDock>);
+  fireEvent.pointerLeave(container.querySelector(".ask-dock")!);
+  expect(doing()).toBe("idle");
+});
+
+it("sleeps after a while with nothing happening, and wakes for a key or a pointer that comes near", () => {
+  vi.useFakeTimers();
+  try {
+    const { container } = render(<AskDock ref={null} toggle={vi.fn()} open={false}>{null}</AskDock>);
+    container.querySelector<HTMLElement>(".ask-dock")!.getBoundingClientRect = () => new DOMRect(600, 400, 140, 52);
+    const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+    wait(24_000);
+    fireEvent.pointerMove(window, { clientX: 10, clientY: 10 });
+    wait(24_000);
+    expect(doing()).toBe("idle");
+    wait(1_000);
+    expect(doing()).toBe("sleeping");
+    fireEvent.pointerMove(window, { clientX: 10, clientY: 10 });
+    expect(doing()).toBe("sleeping");
+    fireEvent.pointerMove(window, { clientX: 640, clientY: 380 });
+    expect(doing()).toBe("idle");
+    wait(25_000);
+    expect(doing()).toBe("sleeping");
+    fireEvent.keyDown(window, { key: "a" });
+    expect(doing()).toBe("idle");
+  } finally { vi.useRealTimers(); }
+});
+
+it("moves off a control that appears where it stands", async () => {
+  const { container, dock } = setup();
+  const retry = document.createElement("button");
+  retry.getBoundingClientRect = () => new DOMRect(600, 460, 80, 30);
+  container.append(retry);
+  await vi.waitFor(() => expect(dock.style.transform).not.toBe(""));
 });

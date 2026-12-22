@@ -1,11 +1,17 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
-import type { HomieState } from "../littleHomie/art";
+import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
+import { animations, type HomieState } from "../littleHomie/art";
 import { LittleHomie } from "../littleHomie/LittleHomie";
+import { useAsleep } from "../littleHomie/useAsleep";
 import { askPanelId } from "./AskPanel";
+import { clearOf, margin } from "./clearOf";
 
-const margin = 8;
+const landingTime = animations.landing.body.steps.reduce((total, [, ms]) => total + ms, 0);
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 type Point = { x: number; y: number };
+// The map's controls, by their tag. What stands on the map itself (a player, a use of utility) is drawn inside its SVG,
+// and the open Appearance menu lies over little homie (ask.css).
+const controlTags = "button, a, input, select";
+const isControl = (element: Element) => !element.closest("svg, .ask-dock, .appearance-panel");
 
 // Store fractions of the available travel so both controls stay reachable after resizing the map.
 function dockStyle({ x, y }: Point) {
@@ -18,22 +24,70 @@ function dockStyle({ x, y }: Point) {
 
 export function AskDock({ ref, children, open, toggle, state = "idle" }: {
   ref: Ref<HTMLButtonElement>; children: ReactNode; open: boolean; toggle: () => void;
-  /** What little homie is doing. */
+  /** What little homie is doing for the coach. While it is "idle", the dock shows its own states: asleep, hover. */
   state?: HomieState;
 }) {
   const dock = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<Point>();
-  const drag = useRef<{ id: number; start: Point; move: (dx: number, dy: number) => void } | null>(null);
+  const drag = useRef<{ id: number; start: Point; move: ReturnType<typeof movement> } | null>(null);
   const dragged = useRef(false);
 
+  const [carried, setCarried] = useState<"held" | "landing">();
+  const [hovered, setHovered] = useState(false);
+  const asleep = useAsleep(dock, state === "idle" && !carried);
+  const doing = carried ?? (state !== "idle" ? state : asleep ? "sleeping" : hovered ? "hover" : "idle");
+  // It listens towards what the coach points at: Ask on its right, or else the middle of the map.
+  const listensLeft = doing === "listening" && !open && (position?.x ?? 1) >= 0.5;
+
+  useEffect(() => {
+    if (carried !== "landing") return;
+    const timer = window.setTimeout(() => setCarried(undefined), landingTime);
+    return () => window.clearTimeout(timer);
+  }, [carried]);
+
+  // The place for a move of the dock from where it is now, kept off the map's controls.
   function movement() {
+    const parent = dock.current!.parentElement!;
     const box = dock.current!.getBoundingClientRect();
-    const map = dock.current!.parentElement!.getBoundingClientRect();
-    return (dx: number, dy: number) => setPosition({
-      x: clamp((box.left - map.left - margin + dx) / Math.max(1, map.width - box.width - margin * 2)),
-      y: clamp((box.top - map.top - margin + dy) / Math.max(1, map.height - box.height - margin * 2)),
-    });
+    const map = parent.getBoundingClientRect();
+    const controls = [...parent.querySelectorAll(controlTags)].filter(isControl)
+      .map((control) => control.getBoundingClientRect()).filter(({ width }) => width > 0);
+    return (dx: number, dy: number) => {
+      const at = {
+        x: Math.max(map.left + margin, Math.min(map.right - margin - box.width, box.left + dx)),
+        y: Math.max(map.top + margin, Math.min(map.bottom - margin - box.height, box.top + dy)),
+      };
+      const { x, y } = clearOf(at, box, controls, map);
+      return {
+        moved: x !== at.x || y !== at.y,
+        to: {
+          x: clamp((x - map.left - margin) / Math.max(1, map.width - box.width - margin * 2)),
+          y: clamp((y - map.top - margin) / Math.max(1, map.height - box.height - margin * 2)),
+        },
+      };
+    };
   }
+
+  // The map can change size under it, or show a new control where it stands ("Try again").
+  const keepClear = useEffectEvent(() => {
+    if (drag.current) return;
+    const { moved, to } = movement()(0, 0);
+    if (moved) setPosition(to);
+  });
+  useEffect(() => {
+    const map = dock.current!.parentElement!;
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => keepClear());
+    resized?.observe(map);
+    const added = new MutationObserver((changes) => {
+      const news = changes.flatMap(({ addedNodes }) => [...addedNodes]).filter((node) => node instanceof HTMLElement);
+      if (news.some((node) => [node, ...node.querySelectorAll(controlTags)].some((item) => item.matches(controlTags) && isControl(item)))) keepClear();
+    });
+    added.observe(map, { childList: true, subtree: true });
+    return () => {
+      resized?.disconnect();
+      added.disconnect();
+    };
+  }, []);
 
   function start(event: PointerEvent<HTMLButtonElement>) {
     if (event.button !== 0 || drag.current) return;
@@ -49,11 +103,14 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
     const dy = event.clientY - active.start.y;
     if (!dragged.current && Math.hypot(dx, dy) < 5) return;
     dragged.current = true;
-    active.move(dx, dy);
+    setCarried("held");
+    setPosition(active.move(dx, dy).to);
   }
 
   function end(event: PointerEvent<HTMLButtonElement>) {
-    if (drag.current?.id === event.pointerId) drag.current = null;
+    if (drag.current?.id !== event.pointerId) return;
+    drag.current = null;
+    if (dragged.current) setCarried("landing");
   }
 
   function nudge(event: KeyboardEvent<HTMLButtonElement>) {
@@ -61,7 +118,7 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
     const dx = Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft");
     const dy = Number(event.key === "ArrowDown") - Number(event.key === "ArrowUp");
     if (event.key === "Home") setPosition(undefined);
-    else if (dx || dy) movement()(dx * 16, dy * 16);
+    else if (dx || dy) setPosition(movement()(dx * 16, dy * 16).to);
     else return;
     event.preventDefault();
     event.stopPropagation();
@@ -69,14 +126,15 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
 
   return (
     <div ref={dock} className="ask-dock" style={position && dockStyle(position)}
-      data-left={position && position.x < 0.5 || undefined}>
+      data-left={position && position.x < 0.5 || undefined} data-held={carried === "held" || undefined}
+      onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
       {children}
       <button ref={ref} type="button" className="ask-opener" aria-label="Ask little homie"
         title="Click to ask. Drag or use arrow keys to move. Home resets the position."
         aria-controls={askPanelId} aria-expanded={open} onKeyDown={nudge}
         onPointerDown={start} onPointerMove={follow} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
         onClick={event => { if (!dragged.current || event.detail === 0) toggle(); }}>
-        <LittleHomie state={state} />
+        <LittleHomie state={doing} side={listensLeft ? "left" : undefined} />
       </button>
     </div>
   );
