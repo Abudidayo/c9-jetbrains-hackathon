@@ -25,12 +25,12 @@ from .prompt import Asked, first_messages
 from .results import CountResult, CountRow, ExcludedRound, GameRow, RoundMention, RoundSet
 from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
 from .scope import (
-    ASKS_FOR_ADVICE,
     WHY_WON_OR_LOST,
     AskedRounds,
     asks_about_the_open_round,
     buy_filter,
     buys_in,
+    may_need_options,
     sides_in,
 )
 from .sentences import claim_rounds, sentence
@@ -578,7 +578,7 @@ def answer_question(
             ours = [player.agent for player in game.players or [] if player.team_id == coach_team_id and player.agent]
             opening.extend(question.our_abilities(list(dict.fromkeys(ours))))
             # Only a question for advice needs an option, and the lookup takes some of its time.
-            if ASKS_FOR_ADVICE.search(asked.question):
+            if may_need_options(asked.question, about_us=coach_team_id in question.asked_rounds.team_ids):
                 opening.extend(question.other_agents(tools, game, teams))
         messages = first_messages(asked, game, teams, coach_team_id, opening, review)
         for _ in range(MAX_TURNS):

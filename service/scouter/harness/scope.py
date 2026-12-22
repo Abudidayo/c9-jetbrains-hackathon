@@ -88,12 +88,16 @@ WHY_WON_OR_LOST = re.compile(
     re.IGNORECASE,
 )
 
-# "How do we get onto B?", "how to get past this setup?", "what can we use here?": the answer may need options.
-ASKS_FOR_ADVICE = re.compile(
-    r"\bhow\s+(?:(?:do|can|could|should|would|might)\s+(?:we|i)|to)\b|\bwhat\s+(?:can|could|should|would|else|if)\b|"
-    r"\b(?:options?|ideas?|another\s+agent|if\s+we)\b",
-    re.IGNORECASE,
+# "How to get past this setup?" asks for advice without a "we".
+ASKS_HOW = re.compile(r"\b(?:how\s+to|options?|ideas?|another\s+agent)\b", re.IGNORECASE)
+# "How many kills did we get here?" is about us, but asks what happened.
+ASKS_WHAT_HAPPENED = re.compile(
+    r"\b(?:how\s+(?:many|much|often)|who|when|(?:did|have|had|were|was)\s+(?:we|our|i))\b", re.IGNORECASE
 )
+
+
+def may_need_options(question: str, *, about_us: bool) -> bool:
+    return (about_us or bool(ASKS_HOW.search(question))) and not ASKS_WHAT_HAPPENED.search(question)
 
 
 def asks_about_the_open_round(question: str) -> bool:

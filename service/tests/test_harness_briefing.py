@@ -11,9 +11,10 @@ from test_harness_spike import edit
 
 from scouter.catalog import Catalog, sample_catalog
 from scouter.harness.answer import RAN_OUT
-from scouter.harness.briefing import MAX_FACTS
+from scouter.harness.briefing import MAX_FACTS, briefing_card
 from scouter.harness.runner import MAX_TOOL_CALLS
 from scouter.harness.source import CatalogGameSource, read_entry
+from scouter.places import places_for_map
 
 
 def brief(question, *, highlighted=(), **kwargs):
@@ -60,6 +61,18 @@ def test_every_fact_can_be_shown_and_none_repeats():
         ("give me a briefing on b", "Briefing on Sentinels at B Site"),
         ("Give me a briefing on A", "Briefing on Sentinels at A Site"),
         ("GIVE ME A BRIEFING", "Briefing on Sentinels"),
+        ("BRIEFING ON A PLEASE", "Briefing on Sentinels at A Site"),
+        ("give me a briefing on a for our next game", "Briefing on Sentinels at A Site"),
+        ("Summarise their a defense", "Briefing on Sentinels at A Site on defense"),
+        ("Give me an A briefing", "Briefing on Sentinels at A Site"),
+        ("Give me a briefing on site B", "Briefing on Sentinels at B Site"),
+        ("Hi. A quick summary of Sentinels please", "Briefing on Sentinels"),
+        ("Give Me A Briefing On Sentinels", "Briefing on Sentinels"),
+        ("Give me a brief on Sentinels", "Briefing on Sentinels"),
+        ("Write a briefing for our team on B", "Briefing on Sentinels at B Site"),
+        ("Give our team a summary", "Briefing on Sentinels"),
+        ("Give me a briefing before we play defense", "Briefing on Sentinels"),
+        ("Summarise how we attack B", "Briefing on Cloud9 at B Site on attack"),
         ("A quick summary of Sentinels, please", "Briefing on Sentinels"),
         ("B briefing", "Briefing on Sentinels at B Site"),
         ("Summarise their B defense", "Briefing on Sentinels at B Site on defense"),
@@ -72,7 +85,7 @@ def test_the_card_is_about_the_team_place_and_side_asked_for(question, title):
     assert (answer.status, answer.title) == ("answered", f"{title} - this game only")
     if title.endswith(("attack", "defense")):
         side = title.rsplit(" ", 1)[1]
-        assert {claim.counted_over for claim in answer.claims} == {f"Sentinels on {side}"}
+        assert {claim.counted_over for claim in answer.claims} == {f"{title.split()[2]} on {side}"}
 
 
 def test_a_highlighted_place_limits_the_card_unless_the_question_names_one():
@@ -105,6 +118,10 @@ def test_a_highlighted_place_limits_the_card_unless_the_question_names_one():
         "Give me a summary of how we should attack B",
         "Give me a briefing we can use on B",
         "Give me a briefing on attacking B",
+        "Give me a briefing for our attack on B",
+        "We attack B next. Briefing please",
+        "Give me a summary of the defense we need on B",
+        "Summarise their other game",
         # One thing, or one part of the game.
         "Summarise their smokes",
         "Summarise their retakes",
@@ -154,6 +171,16 @@ def test_a_team_without_a_name(team, words):
     assert answer.title == f"Briefing on {words} - this game only"
     assert answer.claims[0].text.startswith(f"{words.capitalize()} were recorded in ")
     assert not any(team in claim.text.split() + claim.counted_over.split() for claim in answer.claims)
+
+
+def test_a_team_whose_name_starts_with_ours_is_not_us():
+    teams = {"us": "T1", "them": "T1 Academy"}
+    for question, team in (
+        ("Briefing on T1 Academy", "them"),
+        ("T1 Academy's attack, a summary", "them"),
+        ("Brief us on T1", "us"),
+    ):
+        assert briefing_card(question, teams, "us", (), places_for_map("Ascent"), "Ascent").team_id == team
 
 
 def test_no_plants_leaves_the_plant_fact_out():
