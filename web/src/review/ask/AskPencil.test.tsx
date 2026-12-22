@@ -15,6 +15,7 @@ import { PENCIL_LABEL } from "./AskPencil";
 vi.mock(import("../../map/useMapImage"), () => ({ useMapImage: vi.fn() }));
 vi.mock(import("../../map/floor"), async (importOriginal) => ({ ...await importOriginal(), readFloor: () => null }));
 
+type AskRequest = components["schemas"]["AskRequest"];
 type WorkDocument = components["schemas"]["WorkDocument"];
 
 // Invented practice game on Ascent between two invented teams, with one round.
@@ -73,7 +74,7 @@ const nothingSaved = () => Response.json({ detail: "No saved work here yet." }, 
 
 /** A pretend local service with the invented game, keeping the saved questions in memory. */
 function openReview() {
-  const service = { questions: undefined as WorkDocument | undefined };
+  const service = { questions: undefined as WorkDocument | undefined, asked: [] as AskRequest[] };
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     if (url === `/api${path}`) return Response.json(detail);
     if (url === questionsPath && options?.method === "PUT") {
@@ -81,6 +82,10 @@ function openReview() {
       return new Response(null, { status: 204 });
     }
     if (url === questionsPath) return service.questions ? Response.json(service.questions) : nothingSaved();
+    if (url === `/api${path}/ask`) {
+      service.asked.push(JSON.parse(String(options?.body)) as AskRequest);
+      return Response.json({ status: "no_answer", message: "I couldn't find an answer in this game.", left_out: false });
+    }
     if (url === "/api/work/my-team") return Response.json({ team_id: "a" });
     if (url === `/api/work${path}/drawings`) return nothingSaved();
     if (url.startsWith(`/api${path}/rounds/`)) {
@@ -170,6 +175,10 @@ it("highlights a box on the map and asks about it, with the highlight saved with
     name, context: "Replay: round 12, 0:00", view: { kind: "replay_map", round_number: 12, seconds: 0 },
   });
   expect((saved.highlight.view as { region: object | null }).region).not.toBeNull();
+  // Little homie is told the places in the box and the view it was drawn on.
+  expect(service.asked).toEqual([{
+    question: "Where do they stand here?", team_id: "a", highlighted: expect.arrayContaining([name]), view: saved.highlight.view,
+  }]);
 
   // New question lets go of the highlight.
   await user.click(within(panel).getByRole("button", { name: "New question" }));

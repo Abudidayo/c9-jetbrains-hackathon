@@ -17,11 +17,11 @@ import { useMapFloor } from "../map/useMapFloor";
 import { AppearanceMenu } from "./AppearanceMenu";
 import { AskPanel } from "./ask/AskPanel";
 import { AskPencil } from "./ask/AskPencil";
-import { aboutEconomy, highlightOf, type Highlight } from "./ask/highlight";
+import { aboutEconomy, highlightedPlaces, highlightOf, type Highlight } from "./ask/highlight";
 import { HighlightBox } from "./ask/HighlightBox";
 import { HighlightComposer } from "./ask/HighlightComposer";
 import { suggestionsFor } from "./ask/suggestions";
-import { useQuestions } from "./ask/useQuestions";
+import { useQuestions, type AskAbout } from "./ask/useQuestions";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { EraseArea } from "./draw/EraseArea";
 import { DrawingTools } from "./draw/DrawingTools";
@@ -480,10 +480,35 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     stopHighlighting();
   }
 
+  // What little homie is told with a question: the highlighted places, and the view that was highlighted or else the
+  // one on screen. A tab with nothing to show on its map sends no view. The coach's drawings stay here.
+  function askAbout(about: Highlight | null): AskAbout {
+    const shown = about ?? snapshotOf({ part: "map" }, reviewNow());
+    const view = "view" in shown ? shown.view : null;
+    return {
+      team_id: blueTeamId ?? "",
+      highlighted: about ? highlightedPlaces(detail.game.map, about) : [],
+      view: view && "drawings" in view ? { ...view, drawings: [] } : view,
+    };
+  }
+
+  // A round behind an answer opens in Replay with Ask still open, so the coach can go through them one by one.
+  function openAnswerRound(roundNumber: number, seconds: number | null) {
+    // zero-ok: the round bar's start, not a count. A round with no recorded moment opens there.
+    goTo(roundNumber, seconds ?? 0);
+    setTab("Replay");
+  }
+
+  // The panel behind an answer is under Ask, so Ask closes. Its button brings the conversation back.
+  function openAnswerView(view: SnapshotView) {
+    setAskOpen(false);
+    openSnapshot(view);
+  }
+
   // A question from the box goes to Ask with what was highlighted, and Ask opens on it.
   function askAboutHighlight(question: string) {
-    if (highlightStep.step !== "asking" || !questions.canAsk) return;
-    questions.ask(question, highlightStep.picked);
+    if (highlightStep.step !== "asking" || !questions.canAsk || questions.asking) return;
+    questions.ask(question, highlightStep.picked, askAbout(highlightStep.picked));
     setHighlight(highlightStep.picked);
     setHighlightStep({ step: "idle" });
     setAskOpen(true);
@@ -632,7 +657,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           )}
           {appearanceMenu}
           <EraseArea editor={editor} area={eraseArea} />
-          <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}>
+          <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}
+            state={questions.homie({ highlighting: highlightStep.step !== "idle" })}>
             {cameraButton}
             {pencilButton}
           </AskDock>
@@ -655,7 +681,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
         )}
         <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField}
           highlight={highlight} clearHighlight={() => setHighlight(null)}
-          picture={(view) => <SnapshotPicture view={view} game={pictureGame} />} />
+          picture={(view) => <SnapshotPicture view={view} game={pictureGame} />}
+          about={askAbout} gameId={detail.game.id} mapName={detail.game.map}
+          openRound={openAnswerRound} openView={openAnswerView} />
       </div>
       </SnapshotContext.Provider>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
@@ -686,7 +714,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           bounds={() => onScreen(reviewBody.current)}
           stopAt={() => mapArea.current?.getBoundingClientRect().right ?? window.innerWidth}
           suggestions={suggestionsFor(economy || aboutEconomy(highlightStep.picked), questions.questions)}
-          canAsk={questions.canAsk} ask={askAboutHighlight} cancel={cancelHighlight} />
+          canAsk={questions.canAsk && !questions.asking} ask={askAboutHighlight} cancel={cancelHighlight} />
       )}
       {snapshot.step === "note" && (
         <SnapshotNote key={snapshot.taken.title} title={snapshot.taken.title} pick={snapshot.pick} prefer={snapshot.prefer}

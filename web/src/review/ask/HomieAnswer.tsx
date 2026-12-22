@@ -1,0 +1,143 @@
+import type { Answer } from "../../api/client";
+import type { Mark } from "../homie/HomieMarks";
+import type { SnapshotView } from "../snapshot/snapshotView";
+import { MarksCrop } from "./MarksCrop";
+
+type Fact = NonNullable<Answer["claims"]>[number];
+type Tick = Fact["ticks"][number];
+type OpenRound = (roundNumber: number, seconds: number | null) => void;
+
+const rounds = (count: number) => `${count} ${count === 1 ? "round" : "rounds"}`;
+// Nothing on the map and no panel to open, such as an ability order: it is only told in the chat.
+const chatOnly = ({ view, marks }: Fact) => !view && marks.length === 0;
+/** What a fact was counted over, and each part that had to be left out with its reason. */
+const countedLines = (fact: Fact) => [`Counted over ${rounds(fact.out_of)}: ${fact.counted_over}.`, ...fact.not_counted];
+
+/** One tick for each round, filled when what the fact says happened in it. It opens the round in Replay. */
+function RoundTicks({ ticks, label, gameId, openRound }: {
+  ticks: Tick[]; label: string; gameId: string; openRound: OpenRound;
+}) {
+  return (
+    <ol className="ask-ticks" aria-label={label}>
+      {ticks.map(({ game_id, round_number, found, seconds }) => {
+        const name = `Round ${round_number}: ${found ? "yes" : "no"}`;
+        return (
+          <li key={`${game_id} ${round_number}`}>
+            {game_id === gameId ? (
+              <button type="button" className="ask-tick" data-found={found || undefined} aria-label={name}
+                title={`Open round ${round_number} in Replay`} onClick={() => openRound(round_number, seconds ?? null)}>
+                {round_number}
+              </button>
+            ) : (
+              <span role="img" className="ask-tick" data-found={found || undefined} aria-label={`${name}, in another game`}
+                title={`Round ${round_number} of another game`}>
+                {round_number}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function FactItem({ fact, next, gameId, mapName, openRound, openView }: {
+  fact: Fact; next: Fact | undefined; gameId: string; mapName: string | null; openRound: OpenRound;
+  openView: (view: SnapshotView) => void;
+}) {
+  const { view, marks, ticks } = fact;
+  const chat = chatOnly(fact);
+  const found = ticks.filter(tick => tick.found);
+  const counted = countedLines(fact);
+  // Lines in the chat counted the same way, such as one for each player, say so once, under the last of them.
+  const saidNext = chat && next && chatOnly(next) && countedLines(next).join() === counted.join();
+  return (
+    <li className="ask-fact" data-chat={chat || undefined}>
+      {marks.length > 0 && <MarksCrop marks={marks} mapName={mapName} />}
+      <div className="ask-fact-words">
+        {!chat && <RoundTicks ticks={ticks} label="Rounds counted" gameId={gameId} openRound={openRound} />}
+        <p className="ask-fact-text">{fact.text}</p>
+        {chat && (found.length > 0
+          ? <RoundTicks ticks={found} label="Rounds it happened in" gameId={gameId} openRound={openRound} />
+          : <RoundTicks ticks={ticks} label="Rounds counted" gameId={gameId} openRound={openRound} />)}
+        {!saidNext && counted.map(line => <p key={line} className="ask-counted">{line}</p>)}
+        {view && (
+          <button type="button" className="ask-link" onClick={() => openView(view)}>Open in {fact.opens_in}</button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** Where the options come from: the first fact's own rounds, never a rate or a prediction. */
+function basedOn({ out_of, counted_over, ticks }: Fact, gameId: string) {
+  const games = new Set(ticks.map(tick => tick.game_id));
+  const where = games.size > 1 ? `${games.size} games` : games.size === 0 || games.has(gameId) ? "this game" : "another game";
+  return `Options, not predictions. Based on ${rounds(out_of)} in ${where}: ${counted_over}.`;
+}
+
+/**
+ * Little homie's answer: the facts first, each with the rounds behind it, then the options. Its words and numbers are
+ * the service's own. While `revealed` is under the number of facts, only the first ones show and the rest waits.
+ */
+export function HomieAnswer({ answer, gameId, mapName, revealed, busy, openRound, openView, ask, showOnMap }: {
+  answer: Answer;
+  gameId: string;
+  mapName: string | null;
+  revealed?: number;
+  /** Little homie is working on a question, so the next one waits. */
+  busy: boolean;
+  openRound: OpenRound;
+  openView: (view: SnapshotView) => void;
+  ask: (question: string) => void;
+  showOnMap?: (marks: Mark[]) => void;
+}) {
+  const { claims = [], options = [], notes = [], message, item, ask_instead: instead } = answer;
+  const shown = claims.slice(0, revealed);
+  const complete = shown.length === claims.length;
+  return (
+    <div className="ask-reply">
+      {message && <p className="ask-reply-message">{message}{item && ` Not recorded: ${item}.`}</p>}
+      {shown.length > 0 && (
+        <ol className="ask-facts">
+          {shown.map((fact, index) => (
+            <FactItem key={index} fact={fact} next={shown[index + 1]} gameId={gameId} mapName={mapName}
+              openRound={openRound} openView={openView} />
+          ))}
+        </ol>
+      )}
+      {complete && (
+        <>
+          {notes.map(note => <p key={note} className="ask-counted">{note}</p>)}
+          {answer.left_out && (
+            <p className="ask-counted">Part of the answer didn't match the counted rounds, so it was left out.</p>
+          )}
+          {options.length > 0 && (
+            <section className="ask-options" aria-label="Options to try">
+              <h2>Options to try</h2>
+              <ul>
+                {options.map(({ agent, ability, text, plan = [] }, index) => (
+                  <li key={index}>
+                    <p><b>{agent}</b> <span className="ask-option-ability">{ability}</span></p>
+                    <p>{text}</p>
+                    {plan.length > 0 && showOnMap && (
+                      <button type="button" className="ask-link" aria-label={`Show on map: ${agent}, ${ability}`}
+                        onClick={() => showOnMap(plan)}>Show on map</button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {claims[0] && <p className="ask-counted">{basedOn(claims[0], gameId)}</p>}
+            </section>
+          )}
+          {instead && (
+            <div className="ask-instead">
+              <p>You could ask this instead:</p>
+              <button type="button" className="ask-button" disabled={busy} onClick={() => ask(instead)}>{instead}</button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
