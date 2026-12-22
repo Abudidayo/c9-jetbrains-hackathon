@@ -376,7 +376,7 @@ Limits: only during the Hackathon Period, and no training or fine-tuning of a mo
 kept afterwards (section 3(d)). Source:
 https://github.com/cloud9esports/stl-hackathon-2026-grid-starter/blob/af2355877299e99b27e247951415e6fb5a40fc82/LICENSE.md#L46
 
-**The model (D-058, proposed 2026-12-21):** gpt-oss-20b, an open model with tool calling, run by llama.cpp's own
+**The model (D-058, agreed 2026-12-22):** gpt-oss-20b, an open model with tool calling, run by llama.cpp's own
 server. The service starts it at the first question and stops it after 5 minutes without one, or when the service
 stops. It listens only on 127.0.0.1, works offline and needs a new key at each start. It speaks the same kind of API as
 hosted providers, so the harness code does not change between local and hosted. Setup is in `service/README.md`.
