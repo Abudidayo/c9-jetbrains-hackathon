@@ -1,7 +1,11 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
-import { ApiError, getGameWork, isNothingSaved, isUnreadableWork, saveGameWork } from "../../api/client";
+import {
+  ApiError, getGameWork, isNothingSaved, isUnreadableWork, saveGameWork, type AskRequest,
+} from "../../api/client";
 import { useApi } from "../../api/useApi";
 import type { Highlight } from "./highlight";
+import { homieState } from "./homieState";
+import { useAnswers } from "./useAnswers";
 
 export const questionLimit = 500;
 const questionsVersion = 1;
@@ -11,6 +15,8 @@ const questionsVersion = 1;
  * kept as it was read, so a highlight this version can't show is still saved back unchanged.
  */
 export type Question = { text: string; asked_at: string; highlight?: unknown };
+/** What a question is sent with: the coach's team, the highlighted places and what the review shows. */
+export type AskAbout = Omit<AskRequest, "question">;
 type View = { questions: Question[]; unreadable: boolean; startOver: boolean; saveError?: string };
 type Conversation = {
   /** The saved list as this tab last read or wrote it, or null when it could not be read. */
@@ -198,6 +204,7 @@ export function useQuestions(gameId: string) {
   const view = useSyncExternalStore(subscribe, () => conversations.get(gameId)?.view);
   const shown = data ? view : undefined;
   const canAsk = Boolean(shown && !shown.unreadable);
+  const { asking, latest, replyTo, send, clear } = useAnswers(gameId);
 
   return {
     questions: shown?.questions ?? [],
@@ -207,16 +214,28 @@ export function useQuestions(gameId: string) {
     /** A save found the saved list unreadable, so New question is offered even without a conversation. */
     startOver: Boolean(shown?.startOver),
     canAsk,
+    /** Little homie is working on a question. The next one waits until it is done. */
+    asking,
+    /** The answer that came last since the review was opened, or null. */
+    latest,
+    /** What came of a question in this tab. Nothing for one asked on an earlier visit. */
+    replyTo,
+    /** What little homie is doing, with this many of the last answer's facts shown so far (all when left out). */
+    homie: ({ revealed, asksSoon }: { revealed?: number; asksSoon: boolean }) =>
+      homieState({ asksSoon, asking, answer: latest, revealed }),
     saveError: shown?.saveError,
     /** Asks a question, about what the coach highlighted, if anything. */
-    ask: (text: string, highlight?: Highlight | null) => {
+    ask: (text: string, highlight: Highlight | null, about: AskAbout) => {
       const conversation = conversations.get(gameId);
-      if (!canAsk || !conversation || !text || text.length > questionLimit) return;
+      if (!canAsk || asking || !conversation || !text || text.length > questionLimit) return;
       const question: Question = { text, asked_at: new Date().toISOString(), ...highlight ? { highlight } : {} };
       conversation.latest = [...conversation.latest, question];
       conversation.askedHere = [...conversation.askedHere, question];
       queueSave(gameId, conversation);
+      void send(question, { ...about, question: text });
     },
+    /** Asks a question that is in the list already once more, in its own place. */
+    askAgain: (question: Question, about: AskAbout) => void send(question, { ...about, question: question.text }),
     reset: () => {
       const conversation = conversations.get(gameId);
       if (!shown || !conversation) return;
@@ -229,6 +248,7 @@ export function useQuestions(gameId: string) {
         conversation.error = undefined;
       }
       conversation.latest = [];
+      clear();
       queueSave(gameId, conversation);
     },
     retryLoad: () => setAttempt(value => value + 1),

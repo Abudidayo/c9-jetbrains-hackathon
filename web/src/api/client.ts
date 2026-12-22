@@ -624,6 +624,19 @@ export function getGameUtility(
   return request<"getGameUtility">(`/games/${encodeURIComponent(gameId)}/stats/utility${search}`, { signal });
 }
 
+export type Answer = SuccessBody<operations["askLittleHomie"]["responses"]>;
+export type AskRequest = operations["askLittleHomie"]["requestBody"]["content"]["application/json"];
+
+/** Little homie's checked answer about the open game. The service on this machine answers one question at a time. */
+export function askLittleHomie(
+  gameId: operations["askLittleHomie"]["parameters"]["path"]["game_id"],
+  question: AskRequest,
+  signal?: AbortSignal,
+) {
+  return request<"askLittleHomie">(`/games/${encodeURIComponent(gameId)}/ask`, postJson(question, signal));
+}
+
+/** The hosted sample site has no route to ask little homie. */
 export function isHosted() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
 }
