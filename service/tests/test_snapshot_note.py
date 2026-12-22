@@ -136,6 +136,15 @@ SNAPSHOTS = {
         "Juno used Turret in 12 of 12 defense rounds. Juno used Nanoswarm in 8 of 12 defense rounds. Juno used "
         "Alarmbot in 4 of 12 defense rounds.",
     ),
+    "utility_choice, the opponent by default": (
+        {
+            "kind": "utility_choice",
+            "utility": TURRET | {"team_id": None, "player_id": None, "agent": None, "ability_id": None},
+            "moment": None,
+        },
+        "KAY/O used ZERO/point in 12 of 12 defense rounds. Killjoy used Turret in 12 of 12 defense rounds. Omen used "
+        "Dark Cover in 12 of 12 defense rounds.",
+    ),
     "duel": ({"kind": "duel", **PAIR, "moment": None}, DUEL_TEXT),
     "duels_table": (
         {"kind": "duels_table", "moment": None},

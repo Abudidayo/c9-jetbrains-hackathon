@@ -179,11 +179,10 @@ def snapshot_counts(
 ) -> list[Count]:
     """The counts that say what a snapshot shows, with its filters."""
 
-    def ours(team_id: str | None) -> bool:
-        # The panels show the coach's team until another is chosen.
-        if team_id is not None and team_id not in teams:
+    def ours(team_id: str) -> bool:
+        if team_id not in teams:
             raise CannotWrite(OTHER_TEAM)
-        return team_id in (None, coach_team_id)
+        return team_id == coach_team_id
 
     def count(tool: str, own: bool, side: Side | None = None, **filters: str | None) -> Count:
         return Count(tool, own, side, {key: value for key, value in filters.items() if value is not None})
@@ -208,15 +207,17 @@ def snapshot_counts(
         ]
     if isinstance(view, UtilityMapView | UtilityChoiceView | UtilityPlacesView):
         choice = view.utility
+        # The Utility tab opens on the opponent, the Heatmap on the coach's team.
+        own = choice.team_id is not None and ours(choice.team_id)
         shown = dict(player=choice.player_id, part=choice.part)
         if isinstance(view, UtilityChoiceView):
             # The panel lists every ability of the player.
-            return [count("ability_use", ours(choice.team_id), choice.side, **shown)]
+            return [count("ability_use", own, choice.side, **shown)]
         kept = choice.place.removeprefix("named:") if choice.place and choice.place.startswith("named:") else None
         return [
             count(
                 "ability_use",
-                ours(choice.team_id),
+                own,
                 choice.side,
                 ability=choice.ability_id,
                 area=area,
@@ -226,7 +227,7 @@ def snapshot_counts(
             for area in ([kept] if kept else areas())
         ]
     if (heatmap := getattr(view, "heatmap", None)) is not None:
-        own = ours(heatmap.team_id)
+        own = heatmap.team_id is None or ours(heatmap.team_id)
         tool, kind = ("position_heat", None) if heatmap.kind == "positions" else ("count_kills", heatmap.kind)
         players = [heatmap.player_id]
         if isinstance(view, HeatPlayersView):

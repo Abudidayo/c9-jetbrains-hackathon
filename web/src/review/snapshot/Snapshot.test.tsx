@@ -351,13 +351,9 @@ it("takes a box of the Replay's map by dragging, and saves it with a note to the
   const dialog = await waitFor(note);
   expect(document.body).not.toHaveClass("is-snapshot-picking");
   expect(within(dialog).getByText(/^Map - .+, round 12$/)).toBeVisible();
-  // The buttons, in the prototype's order. Little homie's is shown but off, and says why.
+  // The buttons, in the prototype's order.
   const foot = within(dialog).getAllByRole("button").filter((button) => button.closest(".snapshot-note-foot"));
   expect(foot.map((button) => button.textContent)).toEqual(["Cancel", "Let little homie write it", "Save to Evaluations"]);
-  expect(foot[1]).toHaveAttribute("aria-disabled", "true");
-  expect(foot[1]).toHaveAccessibleDescription(LITTLE_HOMIE_LATER);
-  await user.click(foot[1]);
-  expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue("");
 
   // The note goes beside the box, never over it.
   const placed = dialog.style;
@@ -1636,7 +1632,7 @@ type Written = components["schemas"]["SnapshotNote"];
 const homieText = "Sentinels were recorded in B Site in 3 of 4 rounds.";
 
 /** The note alone, on a pretend little homie whose answer the test gives when it wants to. */
-function openNote() {
+function openNote({ canWrite = true } = {}) {
   const asked: { signal: AbortSignal; answer: (note: Written) => Promise<void>; fail: (error: Error) => Promise<void> }[] = [];
   const save = vi.fn();
   const write = vi.fn((signal: AbortSignal) => new Promise<Written>((resolve, reject) => {
@@ -1647,7 +1643,7 @@ function openNote() {
     return open ? (
       <SnapshotNote title="Map - B Site" picture={null} pick={() => new DOMRect(0, 0, 10, 10)} prefer="right"
         bounds={() => new DOMRect(0, 0, 1440, 900)} canSave problem={null} saving={false} failure={null}
-        save={save} cancel={() => setOpen(false)} write={write} />
+        save={save} cancel={() => setOpen(false)} write={canWrite ? write : undefined} />
     ) : null;
   }
   render(<Holder />);
@@ -1656,6 +1652,15 @@ function openNote() {
 
 const homieButton = () => screen.getByRole("button", { name: /little homie/i });
 const noteBox = () => screen.getByRole("textbox", { name: "Note" });
+
+it("shows little homie's button off, and says why, where little homie can't write", async () => {
+  const { user, write } = openNote({ canWrite: false });
+  expect(homieButton()).toHaveAttribute("aria-disabled", "true");
+  expect(homieButton()).toHaveAccessibleDescription(LITTLE_HOMIE_LATER);
+  await user.click(homieButton());
+  expect(write).not.toHaveBeenCalled();
+  expect(noteBox()).toHaveValue("");
+});
 
 it("puts little homie's note in the box, where the coach can edit it, and saves it as little homie's", async () => {
   const { asked, save, write, user } = openNote();
