@@ -173,6 +173,10 @@ def test_each_teams_way_onto_b_is_counted_on_its_own(library):
         assert claim.counted_over == f"{team} on attack, in rounds with a defense in B Site like round 5's"
         assert (claim.opens_in, claim.tool) == ("chat", "responses_to")
         assert (OPEN, 5) not in refs(claim.rounds)
+        # A round opens from its tick. No panel shows this count, so nothing else opens.
+        assert (claim.view, claim.marks) == (None, [])
+        assert len(claim.ticks) == claim.out_of
+        assert refs(tick for tick in claim.ticks if tick.found) == refs(claim.rounds)
     assert {ref.game_id for claim in answer.claims for ref in claim.rounds} >= {OPEN, THIEVES, PAPER_1, PAPER_2}
     assert LIKE in answer.notes
     assert [item.game.game_id for item in answer.looked_at] == [OPEN, PAPER_1, THIEVES, PAPER_2, OTHERS]
