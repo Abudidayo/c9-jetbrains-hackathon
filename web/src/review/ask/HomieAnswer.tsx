@@ -13,6 +13,12 @@ const chatOnly = ({ view, marks }: Fact) => !view && marks.length === 0;
 /** What a fact was counted over, and each part that had to be left out with its reason. */
 const countedLines = (fact: Fact) => [`Counted over ${rounds(fact.out_of)}: ${fact.counted_over}.`, ...fact.not_counted];
 
+/** What a fact's arrows and rings are, which the map can't say: never where an ability landed, nor every use of it. */
+function castLine(marks: Mark[]) {
+  const uses = marks.filter(({ shows, kind }) => shows === "cast" && kind !== "Text").length;
+  return uses > 0 && `The map shows ${uses} ${uses === 1 ? "use" : "uses"}, each from where the player stood, not where it landed.`;
+}
+
 /** One tick for each round, filled when what the fact says happened in it. It opens the round in Replay. */
 function RoundTicks({ ticks, label, gameId, openRound }: {
   ticks: Tick[]; label: string; gameId: string; openRound: OpenRound;
@@ -49,6 +55,7 @@ function FactItem({ fact, next, gameId, mapName, openRound, openView }: {
   const chat = chatOnly(fact);
   const found = ticks.filter(tick => tick.found);
   const counted = countedLines(fact);
+  const casts = castLine(marks);
   // Lines in the chat counted the same way, such as one for each player, say so once, under the last of them.
   const saidNext = chat && next && chatOnly(next) && countedLines(next).join() === counted.join();
   return (
@@ -61,6 +68,7 @@ function FactItem({ fact, next, gameId, mapName, openRound, openView }: {
           ? <RoundTicks ticks={found} label="Rounds it happened in" gameId={gameId} openRound={openRound} />
           : <RoundTicks ticks={ticks} label="Rounds counted" gameId={gameId} openRound={openRound} />)}
         {!saidNext && counted.map(line => <p key={line} className="ask-counted">{line}</p>)}
+        {casts && <p className="ask-counted">{casts}</p>}
         {view && (
           <button type="button" className="ask-link" onClick={() => openView(view)}>Open in {fact.opens_in}</button>
         )}

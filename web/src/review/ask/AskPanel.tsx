@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { isHosted, type Answer } from "../../api/client";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { FormEvent, RefObject } from "react";
@@ -75,18 +75,31 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   const highlights = questions.map(({ highlight: saved }) => readHighlight(saved));
   const waiting = highlight && !sameHighlight(highlight, highlights.at(-1) ?? null) ? highlight : null;
 
-  useEffect(() => {
-    if (open && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [open, questions.length, saveError, waiting]);
+  // Where the conversation is read from: its end, the last answer's question, or the place the coach scrolled to.
+  const readFrom = useRef<"end" | "answer" | number>("end");
+  const placed = useRef(0);
+  const goToPlace = useCallback((to = readFrom.current) => {
+    readFrom.current = to;
+    const body = scroll.current;
+    if (!body) return;
+    // An answer can be longer than the panel, so it is read from its question down.
+    body.scrollTop = typeof to === "number" ? to
+      : to === "answer" && answered.current ? answered.current.offsetTop - body.offsetTop : body.scrollHeight;
+    placed.current = body.scrollTop;
+  }, []);
+
+  useEffect(() => goToPlace("end"), [goToPlace, questions.length, saveError, waiting]);
 
   const arrived = useEffectEvent((answer: Answer) => {
-    // An answer can be longer than the panel, so it is read from its question down.
-    if (scroll.current && answered.current) scroll.current.scrollTop = answered.current.offsetTop - scroll.current.offsetTop;
+    goToPlace("answer");
     onAnswer?.(answer);
   });
   useEffect(() => {
     if (latest) arrived(latest);
   }, [latest]);
+  // The facts come one by one, and there is only room to bring the question up once they are there. A closed panel has
+  // no place of its own, so it is put back when it opens.
+  useEffect(() => goToPlace(), [goToPlace, open, revealed]);
 
   function write(text: string) {
     setDraft(text);
@@ -159,7 +172,9 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg>
         </button>
       </header>
-      <div className="ask-body" ref={scroll}>
+      <div className="ask-body" ref={scroll} onScroll={({ currentTarget: { scrollTop } }) => {
+        if (open && Math.abs(scrollTop - placed.current) > 1) readFrom.current = scrollTop;
+      }}>
         {canAsk && !hasConversation && <p className="ask-intro">{ASK_INTRO}</p>}
         {loading && <LoadingPlaceholder className="ask-message" label="Loading earlier questions..." variant="rows" />}
         {error && (

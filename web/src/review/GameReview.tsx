@@ -514,6 +514,12 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     // zero-ok: the round bar's start, not a count. A round with no recorded moment opens there.
     goTo(roundNumber, seconds ?? 0);
     setTab("Replay");
+    showMap();
+  }
+
+  // On a tablet or a phone the map is above Ask, and can be out of sight when something in an answer changes it.
+  function showMap() {
+    mapArea.current?.scrollIntoView?.({ block: "nearest" });
   }
 
   // The panel behind an answer is under Ask, so Ask closes. Its button brings the conversation back.
@@ -673,7 +679,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             </ReplayMap>
           )}
           {appearanceMenu}
-          <ClearHomieDrawing layer={homieLayer} clear={clearHomie} />
+          <ClearHomieDrawing layer={homieLayer} clear={() => { clearHomie(); returnToMap(); }} />
           <EraseArea editor={editor} area={eraseArea} />
           <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}
             state={questions.homie({ revealed, highlighting: highlightStep.step !== "idle" })}>
@@ -701,7 +707,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           highlight={highlight} clearHighlight={() => { setHighlight(null); clearHomie(); }}
           picture={(view) => <SnapshotPicture view={view} game={pictureGame} />}
           about={askAbout} gameId={detail.game.id} mapName={detail.game.map}
-          openRound={openAnswerRound} openView={openAnswerView} revealed={revealed} onAnswer={markAnswer} showOnMap={showPlan} />
+          openRound={openAnswerRound} openView={openAnswerView} revealed={revealed} onAnswer={markAnswer} showOnMap={(marks) => { showPlan(marks); showMap(); }} />
       </div>
       </SnapshotContext.Provider>
       {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}

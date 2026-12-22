@@ -134,12 +134,27 @@ test("marks each fact as it appears and draws an option as a plan, on its own la
   await expect(map.locator('[data-homie-marks="plan"]')).toHaveCount(1);
   await page.getByRole("button", { name: "Clear little homie's drawing" }).click();
   await expect(marks).toHaveCount(0);
+
+  // On a tablet the map is above Ask, so it comes back into sight with the plan on it.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await panel(page).getByRole("button", { name: /^Show on map/ }).first().click();
+  await expect(map.locator('[data-homie-marks="plan"]')).toBeInViewport({ ratio: 0.9 });
 });
 
 test("gives a briefing card its title, and New question takes its marks off the map", async ({ page }) => {
+  await ask(page, gunQuestion);
+  await expect(panel(page).locator(".ask-fact").first()).toBeVisible(answerTime);
   await ask(page, "Give me a briefing on Sentinels");
   await expect(panel(page).getByRole("heading", { name: "Briefing on Sentinels - this game only" })).toBeVisible(answerTime);
-  await expect(panel(page).locator(".ask-fact")).toHaveCount(5, answerTime);
+  await expect(panel(page).locator(".ask-entry").last().locator(".ask-fact")).toHaveCount(5, answerTime);
+  // A later answer is read from its question down too, and is there again when Ask is closed and opened.
+  const fromTop = () => page.evaluate(() => [...document.querySelectorAll(".ask-question")].at(-1)!.getBoundingClientRect().top
+    - document.querySelector(".ask-body")!.getBoundingClientRect().top);
+  await expect.poll(fromTop).toBeLessThan(40);
+  await panel(page).getByRole("button", { name: "Close Ask" }).click();
+  await page.getByRole("button", { name: "Ask little homie" }).click();
+  await expect.poll(fromTop).toBeLessThan(40);
+  expect(await fromTop()).toBeGreaterThan(-5);
   // Two of its facts are about B Site, which is named on the map once.
   await expect(page.locator(".homie-layer").getByText("B Site", { exact: true })).toHaveCount(1);
   await picture(page, "13-briefing");

@@ -57,6 +57,14 @@ it("shows a fact with no panel without a link, and another game's rounds without
   expect(screen.getByRole("img", { name: "Round 3: yes, in another game" })).toBeVisible();
 });
 
+it("says an ability's arrows are where the player stood, and how many of its uses are drawn", () => {
+  const use = (x: number): Mark => ({ shows: "cast", kind: "Arrow", points: [{ x, y: 0 }, { x, y: 500 }] });
+  const name: Mark = { shows: "cast", kind: "Text", points: [{ x: 0, y: 0 }], label: "One: Turret" };
+  show({ claims: [fact({ marks: [use(0), use(900), name] }), fact()] });
+  expect(screen.getAllByText(/not where it landed/).map(({ textContent }) => textContent))
+    .toEqual(["The map shows 2 uses, each from where the player stood, not where it landed."]);
+});
+
 it("tells a fact with nothing to draw in the chat, with only the rounds it happened in", () => {
   show({ claims: [chat("One got a kill in 1 of 2 rounds."), chat("Two got a kill in 0 of 2 rounds.", {
     count: 0, ticks: [tick(3, false), tick(4, false)],
