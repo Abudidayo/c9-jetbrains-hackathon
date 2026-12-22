@@ -11,7 +11,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from ..models import Observation
-from ..places import places_for_map
+from ..places import MapPlace, places_for_map
+from ..store import SnapshotView
 from ..teams import nonblank_text
 from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
 from .compare import Comparison
@@ -23,6 +24,18 @@ from .results import CountResult, CountRow, ExcludedRound, RoundMention, RoundSe
 from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
 from .scope import AskedRounds, asks_about_the_open_round, asks_why_won_or_lost, buy_filter, buys_in, sides_in
 from .sentences import claim_rounds, sentence
+from .show import (
+    AnswerOption,
+    Mark,
+    RoundTick,
+    Sides,
+    fact_marks,
+    jump_to_round,
+    open_view,
+    our_side,
+    place_named,
+    plan_marks,
+)
 from .source import GameSource
 from .tables import not_counted, round_ranges, round_set_for, shown_rows, table
 from .tool_list import ToolList
@@ -67,6 +80,9 @@ class AnswerClaim(Observation):
     )
     count: int | None = Field(description="No round was available to count.")
     out_of: int
+    ticks: list[RoundTick] = Field(description="Every round counted, and whether it happened there.")
+    view: SnapshotView | None = Field(description="No panel shows this, so it is only in the chat.")
+    marks: list[Mark] = Field(description="What little homie draws for this fact. Empty when there is nothing to draw.")
 
 
 class RanTool(BaseModel):
@@ -78,7 +94,7 @@ class Answer(BaseModel):
     status: Literal["answered", "not_in_data", "no_answer", "ran_out"]
     message: str | None = None
     claims: list[AnswerClaim] = Field(default_factory=list)
-    options: list[Option] = Field(default_factory=list)
+    options: list[AnswerOption] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     ask_instead: str | None = None
     item: str | None = None
@@ -140,6 +156,8 @@ class _Question:
             if not name
         }
         self.places: list[str] = []
+        self.map_places: list[MapPlace] = []
+        self.sides: Sides = {}
         self.good_claims: list[CitedClaim] = []
         self.good_options: list[Option] = []
 
@@ -210,6 +228,7 @@ class _Question:
         result, row = item.result, item.row
         rounds = round_set_for(result, self.runner.results)
         by_team = row.names[0] == getattr(row, "team_id", None)
+        ticks = jump_to_round(row)
         return AnswerClaim(
             text=self._for_the_coach(item.claim.text, row.team_id) if by_team else item.claim.text,
             rounds=item.claim.rounds,
@@ -220,14 +239,38 @@ class _Question:
             not_counted=not_counted(row, result, rounds),
             count=row.count,
             out_of=row.out_of,
+            ticks=ticks,
+            view=open_view(
+                row,
+                result,
+                rounds,
+                ticks,
+                places=self.map_places,
+                sides=self.sides,
+                open_game_id=self.runner.open_game_id,
+                coach_team_id=self.runner.coach_team_id,
+            ),
+            marks=fact_marks(row, self.map_places, self.runner.open_game_id),
         )
+
+    def planned(self, option: Option) -> AnswerOption:
+        """The option with its plan for the place the answer is about: the first place a fact names, else the first one
+        highlighted."""
+        placed = next((item for item in self.good_claims if getattr(item.row, "area", None)), None)
+        area = placed.row.area if placed else next(iter(self.places), None)
+        fact = placed or next(iter(self.good_claims), None)
+        side = (
+            our_side(round_set_for(fact.result, self.runner.results), self.runner.coach_team_id) if fact else "attacker"
+        )
+        plan = plan_marks(option, place_named(self.map_places, area), self.map_places, side)
+        return AnswerOption(**option.model_dump(), plan=plan)
 
     def answered(self, verdict: Verdict, *, left_out: bool = False, ran_out: bool = False) -> Answer:
         return Answer(
             status="ran_out" if ran_out else "answered",
             message=RAN_OUT if ran_out else None,
             claims=[self.fact(item) for item in self.good_claims],
-            options=self.good_options,
+            options=[self.planned(option) for option in self.good_options],
             notes=self._answer_notes(verdict, self.good_claims),
             left_out=left_out,
             calls=self.calls,
@@ -465,7 +508,8 @@ def answer_question(
         return question.no_answer(unreadable=True)
     game = games.games[0]
     other_id = next((key for key in teams if key != coach_team_id), coach_team_id)
-    places = {place.name for place in places_for_map(game.label.map)}
+    question.map_places = places_for_map(game.label.map)
+    places = {place.name for place in question.map_places}
     highlighted = [place for place in dict.fromkeys(asked.highlighted) if place in places]
     question.game_set, question.places = games.name, highlighted
     question.other = other_id, teams.get(other_id) or "the other team"
@@ -486,6 +530,7 @@ def answer_question(
     drafts = 0
     limit_announced = False
     try:
+        question.sides = runner.open_sides()
         opening = question.open(other_id, coach_team_id, games.name)
         review = runner.review_context(asked.view, highlighted, game, other_id) if asked.view is not None else None
         # The open round's sides only decide the order for a question about that round, such as "like this".
