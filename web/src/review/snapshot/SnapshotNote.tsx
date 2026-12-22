@@ -35,10 +35,21 @@ interface SnapshotNoteProps {
 export const LITTLE_HOMIE_LATER = "Little homie can't write notes yet. Write your own, or leave it empty.";
 const NOT_WRITTEN = "Little homie couldn't write a note. Try again, or write your own.";
 
-/** Little homie's note goes after what the coach typed, on a new line. */
-function withNote(typed: string, written: string) {
+/** Little homie's note takes the place of its last one, or goes after what the coach typed, on a new line. */
+function withNote(typed: string, last: string | undefined, written: string) {
+  if (last && typed.includes(last)) return typed.replace(last, () => written);
   if (!typed.trim()) return written;
   return `${typed}${typed.endsWith("\n") ? "" : "\n"}${written}`;
+}
+
+const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
+
+/** Whether the box still holds three words in a row of little homie's note, or all of a shorter one. */
+function holdsNote(box: string, written: string) {
+  const words = wordsOf(written);
+  const text = ` ${wordsOf(box).join(" ")} `;
+  const run = Math.min(3, words.length);
+  return run > 0 && words.some((_, at) => at + run <= words.length && text.includes(` ${words.slice(at, at + run).join(" ")} `));
 }
 
 function CloseIcon() {
@@ -53,14 +64,15 @@ function CloseIcon() {
  * The note for a snapshot: its title, its picture, a note, and Cancel, Let little homie write it, and Save to
  * Evaluations, in that order. It opens beside what was picked. Escape cancels; Ctrl or Cmd with Enter saves. The
  * keyboard stays in the note until it closes. While it is saving it can't be cancelled, and says so. While little homie
- * writes, the coach can go on typing, save or cancel, and closing the note stops little homie.
+ * writes, the coach can go on typing, save or cancel, and closing the note drops what little homie was writing.
  */
 export function SnapshotNote({
   title, clock, picture, pick, prefer, bounds, canSave, problem, saving, failure, save, cancel, write,
 }: SnapshotNoteProps) {
   const [note, setNote] = useState("");
-  // Little homie's text is in the box. It stops being little homie's once the coach empties the box.
-  const [byLittleHomie, setByLittleHomie] = useState(false);
+  // What little homie put in the box, the last one first. The note is little homie's while the box holds some of it.
+  const [written, setWritten] = useState<string[]>([]);
+  const byLittleHomie = written.some((text) => holdsNote(note, text));
   const [writing, setWriting] = useState(false);
   // Why little homie wrote nothing, in plain words.
   const [notWritten, setNotWritten] = useState<string | null>(null);
@@ -117,7 +129,7 @@ export function SnapshotNote({
     return () => document.removeEventListener("keydown", keys, true);
   }, []);
 
-  // Closing the note, any way it closes, stops little homie.
+  // Closing the note, any way it closes, stops waiting for little homie. The service still finishes what it started.
   useEffect(() => () => request.current?.abort(), []);
 
   // The note grows with its text, from three lines.
@@ -132,22 +144,17 @@ export function SnapshotNote({
   const stop = () => !saving && cancel();
   const waitWords = saving ? "Saving - this closes once the snapshot is saved" : undefined;
 
-  function type(value: string) {
-    setNote(value);
-    if (!value.trim()) setByLittleHomie(false);
-  }
-
   async function letLittleHomieWrite() {
     if (!write || writing || saving) return;
     const { signal } = request.current = new AbortController();
     setWriting(true);
     setNotWritten(null);
     try {
-      const { text: written, reason } = await write(signal);
+      const { text, reason } = await write(signal);
       if (signal.aborted) return;
-      if (written) {
-        setNote((typed) => withNote(typed, written));
-        setByLittleHomie(true);
+      if (text) {
+        setNote((typed) => withNote(typed, written[0], text));
+        setWritten([text, ...written]);
       } else {
         setNotWritten(reason ?? NOT_WRITTEN);
       }
@@ -194,7 +201,7 @@ export function SnapshotNote({
         {/* With little room the picture is left out: what was picked shows through beside the note. */}
         <div className="snapshot-preview">{picture}</div>
         <textarea ref={text} className="snapshot-note-text" value={note} placeholder="Add a note (optional)"
-          aria-label="Note" rows={3} onChange={(event) => type(event.target.value)} onKeyDown={keys} />
+          aria-label="Note" rows={3} onChange={(event) => setNote(event.target.value)} onKeyDown={keys} />
         {problem && (
           <p className="snapshot-note-problem" role="alert">
             <span>Your evaluation could not be opened, so the snapshot can't be saved yet. {problem.message}</span>

@@ -1,18 +1,20 @@
 """Write the note on a snapshot, when the coach asks for one in the snapshot pop-up (`write_snapshot_note`).
 
-Plain code counts what the snapshot shows. The model gets those counts through the ask flow and only names rows, so
-code writes every sentence and the checker checks it, as in an answer. Nothing here saves the note."""
+Plain code counts what the snapshot shows and checks a sentence for each row. The model only picks which of those rows
+the note says. Nothing here saves the note."""
 
-import json
-import math
-from collections.abc import Callable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import timedelta
 from itertools import chain, zip_longest
 from time import monotonic
 
 from pydantic import BaseModel, Field
 
-from ..models import Position, Side, UnreadableGame
+from ..agents import name_key
+from ..heatmap import CELL_SIZE, HeatQuery, cell_of, collect_heat_evidence, count_heat
+from ..models import Cast, Position, Side, UnreadableGame
 from ..places import MapPlace, nearest_place, places_for_map
 from ..store import (
     DuelsTableView,
@@ -21,7 +23,7 @@ from ..store import (
     EconomyPlayerView,
     EconomyTeamView,
     HeatPlayersView,
-    MapRegion,
+    MapPart,
     ReplayMapView,
     RoundTeamView,
     SnapshotView,
@@ -31,26 +33,34 @@ from ..store import (
     UtilityPlacesView,
 )
 from ..teams import nonblank_text
-from .answer import UNREADABLE, Answer, CitedClaim, _Question, answer_question
-from .model import Model, ModelReply, ToolCall
+from ..utility import collect_utility_evidence
+from .answer import UNREADABLE, Answer, CitedClaim, _Question
+from .count import HEAT_ROUND_REASONS, heat_area
+from .model import Model, ModelTimeout
 from .prompt import Asked
 from .results import GameRow
 from .runner import QUESTION_SECONDS, LimitReached, ToolRunner
 from .show import Sides
 from .source import GameReplay, GameSource
 from .tables import round_ranges, shown_rows
+from .tool_list import ToolList
 
 MAX_SENTENCES = 3
-# Places counted for a box on the map: those nearest its middle.
+# Places counted for a box on the map: those with the most marks in it.
 MAX_PLACES = 2
 # A map of each player is one count a player, and a team has five players on the field.
 MAX_PLAYERS = 5
-QUESTION = (
-    "Write a short note on this snapshot. What it shows is already counted. Send one to three of those rows, the ones "
-    "that say the most about it, and no options."
-)
+QUESTION = "Write a short note on this snapshot. Send the one to three rows that say the most about it, and no options."
+RULES = """You help a Valorant coach note what a snapshot of one game shows. "They" are {they} and "we" are {we}.
+Send write_answer with one to three of the rows below. The app writes out each row's sentence."""
+FEW_ROUNDS = " Only a few rounds."
+# How long the Replay shows where an ability was used from (web/src/review/RecentCasts.tsx).
+CAST_SECONDS = 3
 NOTHING_COUNTED = "Little homie found nothing it can count in this snapshot."
-NO_PLACE = "This box is not near a named place on the map, so little homie can't say where it is."
+EMPTY_BOX = "There is nothing in this box for little homie to count."
+NO_PLACE = "Little homie can only count what is at a named place on the map."
+WHOLE_MAP_ONLY = "Little homie can't count fights in one part of the map. Take the whole map for a note on them."
+NO_PLANT = "The spike wasn't planted in these rounds, so there is nothing after the plant to count."
 OTHER_GAMES = "This heat map has other games added. Little homie can only write about the open game."
 NO_ROUNDS_PICKED = "No rounds are picked, so there is nothing to count."
 NOT_ON_RECORD = "The match data has no record of the round in this snapshot."
@@ -115,37 +125,6 @@ class _OnlyRounds:
         return detail.model_copy(update={"rounds": kept}), {n: rounds[n] for n in rounds.keys() & self._numbers}
 
 
-class _CountsFirst:
-    """The model, after a first turn that plain code takes: it runs the snapshot's counts, so their rows are the
-    first thing the model reads."""
-
-    def __init__(self, model: Model, counts: Sequence[Count], names: Mapping[str, str]):
-        self._model = model
-        self._counts = counts
-        self._names = names
-
-    def _arguments(self, count: Count, tools: list[dict]) -> str:
-        offered = next(tool["function"]["parameters"] for tool in tools if tool["function"]["name"] == count.tool)
-        filters = dict(count.filters)
-        for key in filters.keys() & {"player", "against"}:
-            # The tools take a player's name when the game's names tell every player apart, and any ID otherwise.
-            if "enum" in offered["properties"][key]:
-                filters[key] = self._names.get(filters[key], filters[key])
-        return json.dumps({"round_set": READY[count.ours, count.side], **filters})
-
-    def reply(self, messages: list[dict], tools: list[dict], *, seconds: float) -> ModelReply:
-        counts, self._counts = self._counts, ()
-        if not counts:
-            return self._model.reply(messages, tools, seconds=seconds)
-        return ModelReply(
-            None,
-            [
-                ToolCall(f"snapshot-{index}", count.tool, self._arguments(count, tools))
-                for index, count in enumerate(counts, 1)
-            ],
-        )
-
-
 def rounds_shown(view: SnapshotView) -> frozenset[int] | None:
     """The only rounds a snapshot is about, or None for the whole game. The Replay shows a moment, which is counted as
     the rounds of its side: one round says nothing about how a team plays."""
@@ -158,24 +137,96 @@ def rounds_shown(view: SnapshotView) -> frozenset[int] | None:
     return None
 
 
-def _places_in(region: MapRegion | None, places: list[MapPlace]) -> list[str | None]:
-    """The places a box shows, the nearest to its middle first. None stands for the whole map."""
+@dataclass(frozen=True)
+class _Mark:
+    at: Position
+    # The place the counts name it by. None when they can't.
+    place: str | None
+    times: int = 1
+    # A heat map's square and a kill are known to a square of the map, so the mark reaches this far each way.
+    reach: float = 0.0  # zero-ok: a size on the map, not a count. A recorded position is a point.
+
+
+def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team_id: str) -> Iterator[_Mark]:
+    """What a map picture draws, read as the picture reads it."""
+    detail, rounds = replay
+    if isinstance(view, ReplayMapView):
+        data = rounds[view.round_number]
+        if data.started_at is None:
+            return
+        moment = data.started_at + timedelta(seconds=view.seconds)
+        timeline = data.timeline(detail.game.id)
+        players = {sample.player_id: sample.position for sample in timeline.players or [] if sample.at <= moment}
+        for position in players.values():
+            if position is not None:
+                yield _Mark(position, heat_area(cell_of(position), places))
+        for cast in timeline.events or []:
+            if not isinstance(cast, Cast) or cast.cast_position is None or cast.at > moment:
+                continue
+            stays = cast.screen_deploy or name_key(cast.ability_id) == "turret"
+            if stays or moment - cast.at < timedelta(seconds=CAST_SECONDS):
+                yield _Mark(cast.cast_position, nearest_place(places, cast.cast_position)[0])
+        return
+    if isinstance(view, UtilityMapView):
+        choice = view.utility
+        for use in collect_utility_evidence(detail, rounds).uses:
+            if (
+                use.cast_position is not None
+                and (use.team_id == choice.team_id if choice.team_id else use.team_id != coach_team_id)
+                and choice.player_id in (None, use.player_id)
+                and choice.ability_id in (None, use.ability_id)
+                and choice.side in (None, use.side)
+                and choice.part in (None, use.part)
+                and choice.place in (None, f"named:{use.place}")
+            ):
+                yield _Mark(use.cast_position, use.place)
+        return
+    query = HeatQuery(show=("kills", "deaths"))
+    if not isinstance(view, StatsMapView):
+        heat = view.heatmap
+        query = HeatQuery(
+            side=heat.side,
+            part=heat.part,
+            team_id=heat.team_id or coach_team_id,
+            player_ids=(heat.player_id,) if heat.player_id else (),
+            show=(heat.kind,),
+        )
+    for team in count_heat([collect_heat_evidence(detail, rounds)], query).teams:
+        for cell in chain.from_iterable(getattr(team, kind).cells for kind in query.show):
+            middle = Position(x=(cell.cell_x + 0.5) * CELL_SIZE, y=(cell.cell_y + 0.5) * CELL_SIZE)
+            yield _Mark(middle, heat_area((cell.cell_x, cell.cell_y), places), cell.count, CELL_SIZE / 2)
+
+
+def _areas(view: SnapshotView, game: GameRow, replay: GameReplay, coach_team_id: str) -> list[str | None]:
+    """The places to count: the ones with the most marks in the box, or None for the whole map. A spawn is counted only
+    when the box shows no other place, since every round starts there."""
+    region = getattr(view, "region", None)
     if region is None:
         return [None]
-    middle = Position(x=(region.x_min + region.x_max) / 2, y=(region.y_min + region.y_max) / 2)
-    inside = sorted(
-        (math.hypot(place.x - middle.x, place.y - middle.y), place.name)
-        for place in places
-        if region.x_min <= place.x <= region.x_max and region.y_min <= place.y <= region.y_max
-    )
-    names = list(dict.fromkeys(name for _, name in inside)) or [nearest_place(places, middle)[0]]
-    if names == [None]:
+    places = [place for place in places_for_map(game.label.map) if place.name.strip()]
+    if not places:
         raise CannotWrite(NO_PLACE)
-    return names[:MAX_PLACES]
+    inside: Counter[str | None] = Counter()
+    for mark in _marks(view, replay, places, coach_team_id):
+        if (
+            region.x_min - mark.reach <= mark.at.x <= region.x_max + mark.reach
+            and region.y_min - mark.reach <= mark.at.y <= region.y_max + mark.reach
+        ):
+            inside[mark.place] += mark.times
+    if not inside:
+        raise CannotWrite(EMPTY_BOX)
+    names = [name for name, _ in inside.most_common() if name is not None]
+    if not names:
+        raise CannotWrite(NO_PLACE)
+    return ([name for name in names if name not in _spawns(game)] or names)[:MAX_PLACES]
+
+
+def _spawns(game: GameRow) -> set[str]:
+    return {place.name for place in places_for_map(game.label.map) if place.region == "Spawn"}
 
 
 def snapshot_counts(
-    view: SnapshotView, game: GameRow, sides: Sides, teams: Sequence[str], coach_team_id: str
+    view: SnapshotView, game: GameRow, replay: GameReplay, sides: Sides, teams: Sequence[str], coach_team_id: str
 ) -> list[Count]:
     """The counts that say what a snapshot shows, with its filters."""
 
@@ -188,7 +239,7 @@ def snapshot_counts(
         return Count(tool, own, side, {key: value for key, value in filters.items() if value is not None})
 
     def areas() -> list[str | None]:
-        return _places_in(getattr(view, "region", None), places_for_map(game.label.map))
+        return _areas(view, game, replay, coach_team_id)
 
     if isinstance(view, ReplayMapView | RoundTeamView):
         if view.round_number not in {ref.round_number for ref in game.rounds or []}:
@@ -213,7 +264,9 @@ def snapshot_counts(
         if isinstance(view, UtilityChoiceView):
             # The panel lists every ability of the player.
             return [count("ability_use", own, choice.side, **shown)]
-        kept = choice.place.removeprefix("named:") if choice.place and choice.place.startswith("named:") else None
+        status, _, kept = (choice.place or "").partition(":")
+        if status not in ("", "named"):
+            raise CannotWrite(NO_PLACE)
         return [
             count(
                 "ability_use",
@@ -224,7 +277,7 @@ def snapshot_counts(
                 split_by="facing" if area else "area",
                 **shown,
             )
-            for area in ([kept] if kept else areas())
+            for area in ([kept] if kept and getattr(view, "region", None) is None else areas())
         ]
     if (heatmap := getattr(view, "heatmap", None)) is not None:
         own = heatmap.team_id is None or ours(heatmap.team_id)
@@ -245,8 +298,17 @@ def snapshot_counts(
         return [count("duels", True)]
     if isinstance(view, StatsMapView):
         if view.pair is not None:
+            if view.region is not None:
+                # No count is of one pair's fights in a place.
+                raise CannotWrite(WHOLE_MAP_ONLY)
             return [count("duels", True, player=view.pair.row_player_id, against=view.pair.col_player_id)]
-        return [count("count_kills", own, kind="kills", area=area) for area in areas() for own in (True, False)]
+        # The map draws both ends of each kill.
+        return [
+            count("count_kills", own, kind=kind, area=area)
+            for area in areas()
+            for kind in ("kills", "deaths")
+            for own in (True, False)
+        ]
     if isinstance(view, EconomyChartView):
         return [count("economy", True), count("economy", False)]
     if isinstance(view, EconomyTeamView):
@@ -257,45 +319,81 @@ def snapshot_counts(
     raise CannotWrite(NOTHING_COUNTED)
 
 
-def _counted_answer(
-    question: _Question, view: SnapshotView, game: GameRow, teams: Sequence[str], coach_team_id: str
-) -> tuple[list[Count], Answer | None]:
-    """The snapshot's counts, and the checked answer plain code picks from them: the most rounds first, one from each
-    count in turn. A spawn is skipped unless the box is on it, since every round starts there."""
-    counts = snapshot_counts(view, game, question.runner.open_sides(), teams, coach_team_id)
-    spawns = {place.name for place in places_for_map(game.label.map) if place.region == "Spawn"}
-    found: list[list[CitedClaim]] = []
-    for item in counts:
-        result = question.prepare(item.tool, {"round_set": READY[item.ours, item.side], **item.filters})
-        found.append(
-            [
-                CitedClaim(shown.claim, result, shown.row)
-                for shown in shown_rows(result, question.runner.results, **question.context)
-                if shown.claim is not None
-                and ("area" in item.filters or getattr(shown.row, "area", None) not in spawns)
-            ]
-        )
+def _facts(question: _Question, counts: Sequence[Count], spawns: set[str]) -> dict[str, CitedClaim]:
+    """The rows a note can say, one from each count in turn, the most rounds first. A row that found nothing is one only
+    when no row found anything, and a spawn only when the count is of it, since every round starts there."""
+    results = [
+        question.prepare(item.tool, {"round_set": READY[item.ours, item.side], **item.filters}) for item in counts
+    ]
+    left_out = [ref.reason for result in results for ref in result.excluded_rounds]
+    if set(left_out) == {HEAT_ROUND_REASONS["no_plant"]} and not any(result.sample.rounds for result in results):
+        raise CannotWrite(NO_PLANT)
+    found = [
+        [
+            (shown.key, CitedClaim(shown.claim, result, shown.row))
+            for shown in shown_rows(result, question.runner.results, **question.context)
+            if shown.claim is not None
+            and (result.filters.get("area") or getattr(shown.row, "area", None) not in spawns)
+        ]
+        for result in results
+    ]
     in_turn = [fact for fact in chain.from_iterable(zip_longest(*found)) if fact is not None]
-    # What did happen says more than what didn't, so a count of zero is used only when there is nothing else.
-    for fact in [fact for fact in in_turn if fact.row.count] or in_turn[:1]:
-        if len(question.good_claims) < MAX_SENTENCES and question.check([*question.good_claims, fact]).passed:
-            question.good_claims.append(fact)
-    if not question.good_claims:
-        return counts, None
-    return counts, question.answered(question.check(question.good_claims))
+    return dict([(key, fact) for key, fact in in_turn if fact.row.count] or in_turn[:1])
+
+
+def _picked(
+    question: _Question,
+    model: Model,
+    facts: Mapping[str, CitedClaim],
+    game: GameRow,
+    names: Mapping[str, str | None],
+    view: SnapshotView,
+) -> list[CitedClaim]:
+    """The facts the model picks. It can name no other row, and picks none when it runs out of time."""
+    runner = question.runner
+    they = next((team_id for team_id in names if team_id != runner.coach_team_id), runner.coach_team_id)
+    rules = RULES.format(they=names[they] or "the other team", we=names[runner.coach_team_id] or "our team")
+    rows = [f"{key} {fact.claim.text} [{round_ranges(fact.claim.rounds)}]" for key, fact in facts.items()]
+    tools = ToolList(game, runner.coach_team_id, dict(names))
+    try:
+        review = runner.review_context(view, [], game, they)
+        messages = [
+            {"role": "system", "content": "\n\n".join([rules, review.text, "\n".join(rows)])},
+            {"role": "user", "content": QUESTION},
+        ]
+        reply = model.reply(messages, tools.schemas(only_write=True), seconds=runner.remaining_seconds)
+        picked = [
+            key
+            for call in reply.calls
+            if call.name == "write_answer"
+            for key in tools.parse(call.name, call.arguments).get("rows", [])
+        ]
+    except LimitReached, ModelTimeout, ValueError:
+        return []
+    return [facts[key] for key in dict.fromkeys(picked) if key in facts]
+
+
+def _checked(question: _Question, facts: Iterable[CitedClaim]) -> list[CitedClaim]:
+    """The first facts that pass the checker together."""
+    good: list[CitedClaim] = []
+    for fact in facts:
+        if len(good) < MAX_SENTENCES and question.check([*good, fact]).passed:
+            good.append(fact)
+    return good
 
 
 def note_text(answer: Answer, numbers: frozenset[int] | None) -> str:
     """The checked sentences, then what they can't say about the rounds counted. A note has nowhere else to say it."""
-    claims = answer.claims[:MAX_SENTENCES]
+    claims = answer.claims
     lines = [claim.text for claim in claims]
+    ticks = [tick for claim in claims for tick in claim.ticks]
+    one_round = numbers is not None and len({tick.round_number for tick in ticks}) == 1
+    if all(line.endswith(FEW_ROUNDS) for line in lines):
+        # Said once for all of them, and by the round's own number when there is only one.
+        lines = [line.removesuffix(FEW_ROUNDS) for line in lines] + ([] if one_round else [FEW_ROUNDS.strip()])
     if numbers is not None:
-        ticks = [tick for claim in claims for tick in claim.ticks]
         lines.append(f"Counted over {round_ranges(ticks)} only.")
     for claim in claims:
-        # A sentence says the side and the buy level, but not who won, and a sentence about fights says neither.
-        if ", " in claim.counted_over or (claim.tool == "duels" and " on " in claim.counted_over):
-            lines.append(f"Counted over {claim.counted_over}.")
         lines.extend(claim.not_counted)
     # The answer's other notes suggest a next question, which a note has no use for.
     lines.extend(note for note in answer.notes if note.startswith("Small sample"))
@@ -312,7 +410,6 @@ def write_note(
     clock: Callable[[], float] = monotonic,
     seconds: float = QUESTION_SECONDS,
 ) -> SnapshotNote:
-    deadline = clock() + seconds
     if heatmap := getattr(view, "heatmap", None):
         if heatmap.other_games:
             return SnapshotNote(text=None, reason=OTHER_GAMES)
@@ -321,9 +418,9 @@ def write_note(
     numbers = rounds_shown(view)
     if numbers is not None:
         source = _OnlyRounds(source, open_game_id, numbers)
-    asked = Asked(question=QUESTION, view=view)
     names = {team.id: nonblank_text(team.name) for team in source.entries[open_game_id].game.teams}
-    question = _Question(asked, ToolRunner(source, open_game_id, coach_team_id, clock=clock, seconds=seconds), names)
+    runner = ToolRunner(source, open_game_id, coach_team_id, clock=clock, seconds=seconds)
+    question = _Question(Asked(question=QUESTION), runner, names)
     try:
         games = question.prepare("find_games", {"game_id": open_game_id})
         if not games.games or games.games[0].rounds is None:
@@ -333,7 +430,9 @@ def write_note(
             return SnapshotNote(text=None, reason=NOT_ON_RECORD)
         opponent_id = next((team_id for team_id in names if team_id != coach_team_id), coach_team_id)
         question.open(opponent_id, coach_team_id, games.name)
-        counts, counted = _counted_answer(question, view, game, list(names), coach_team_id)
+        replay = source.read_game(open_game_id)
+        counts = snapshot_counts(view, game, replay, runner.open_sides(), list(names), coach_team_id)
+        facts = _facts(question, counts, _spawns(game))
     except LimitReached:
         return SnapshotNote(text=None, reason=OUT_OF_TIME)
     except CannotWrite as error:
@@ -341,22 +440,11 @@ def write_note(
     except ValueError:
         # A filter the game doesn't know, such as a player who isn't in it.
         return SnapshotNote(text=None, reason=NOTHING_COUNTED)
-    if counted is None:
+    if not facts:
         return SnapshotNote(text=None, reason=NOTHING_COUNTED)
-    players = {
-        player.player_id: player.player_name
-        for player in game.players or []
-        if player.player_id is not None and player.player_name is not None
-    }
-    answer = answer_question(
-        asked,
-        _CountsFirst(model, counts, players),
-        source,
-        open_game_id,
-        coach_team_id,
-        clock=clock,
-        seconds=max(0.0, deadline - clock()),
+    # With no pick from the model, the note is the first of the snapshot's own counts.
+    question.good_claims = _checked(question, _picked(question, model, facts, game, names, view)) or _checked(
+        question, facts.values()
     )
-    # An answer that ran out can show counts the model ran for something else. `left_out` marks a checked draft.
-    written = answer.claims and (answer.status == "answered" or answer.left_out)
-    return SnapshotNote(text=note_text(answer if written else counted, numbers), reason=None)
+    answer = question.answered(question.check(question.good_claims))
+    return SnapshotNote(text=note_text(answer, numbers), reason=None)

@@ -1704,7 +1704,53 @@ it("is the coach's own note again once the coach clears the box", async () => {
   expect(save).toHaveBeenLastCalledWith("My own words.", false);
 });
 
-it.each(["Cancel", "Close", "Escape"])("stops little homie when the note is closed with %s", async (way) => {
+it("stays little homie's note while three of its words in a row are left, and is the coach's own after that", async () => {
+  const { asked, save, user } = openNote();
+  await user.click(homieButton());
+  await asked[0].answer({ text: homieText, reason: null });
+  const saved = async (text: string) => {
+    // Select all and type over it, with no empty box in between.
+    fireEvent.change(noteBox(), { target: { value: text } });
+    await user.click(screen.getByRole("button", { name: "Save to Evaluations" }));
+    return save.mock.lastCall;
+  };
+  expect(await saved("They sit recorded in B every round.")).toEqual(["They sit recorded in B every round.", true]);
+  expect(await saved("My own words on B Site.")).toEqual(["My own words on B Site.", false]);
+});
+
+it("keeps a short note of little homie's marked only while all of it is there", async () => {
+  const { asked, save, user } = openNote();
+  await user.click(homieButton());
+  await asked[0].answer({ text: "Hold B.", reason: null });
+  await user.click(screen.getByRole("button", { name: "Save to Evaluations" }));
+  expect(save).toHaveBeenLastCalledWith("Hold B.", true);
+  fireEvent.change(noteBox(), { target: { value: "Hold A." } });
+  await user.click(screen.getByRole("button", { name: "Save to Evaluations" }));
+  expect(save).toHaveBeenLastCalledWith("Hold A.", false);
+});
+
+it("puts a second note in place of the first, or under it once the coach changed it", async () => {
+  const { asked, save, user } = openNote();
+  const again = "Costs $& or $1, invented.";
+  await user.type(noteBox(), "Mine.");
+  await user.click(homieButton());
+  await asked[0].answer({ text: homieText, reason: null });
+  await user.type(noteBox(), " Watch this.");
+  await user.click(homieButton());
+  await asked[1].answer({ text: again, reason: null });
+  expect(noteBox()).toHaveValue(`Mine.\n${again} Watch this.`);
+
+  fireEvent.change(noteBox(), { target: { value: "Mine.\nCosts $& or more." } });
+  await user.click(homieButton());
+  await asked[2].answer({ text: homieText, reason: null });
+  expect(noteBox()).toHaveValue(`Mine.\nCosts $& or more.\n${homieText}`);
+  // The changed one is still little homie's when only it is left.
+  fireEvent.change(noteBox(), { target: { value: "Mine.\nCosts $& or more." } });
+  await user.click(screen.getByRole("button", { name: "Save to Evaluations" }));
+  expect(save).toHaveBeenLastCalledWith("Mine.\nCosts $& or more.", true);
+});
+
+it.each(["Cancel", "Close", "Escape"])("stops waiting for little homie when the note is closed with %s", async (way) => {
   const { asked, save, user } = openNote();
   await user.click(homieButton());
   if (way === "Escape") await user.keyboard("{Escape}");

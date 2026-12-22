@@ -18,13 +18,16 @@ from scouter.harness import tables
 from scouter.harness.answer import UNREADABLE
 from scouter.harness.model import ModelTimeout, ModelUnavailable
 from scouter.harness.note import (
+    EMPTY_BOX,
     NO_PLACE,
+    NO_PLANT,
     NO_ROUNDS_PICKED,
     NOT_ON_RECORD,
     NOTHING_COUNTED,
     OTHER_GAMES,
     OTHER_TEAM,
     OUT_OF_TIME,
+    WHOLE_MAP_ONLY,
     write_note,
 )
 from scouter.harness.note import (
@@ -33,6 +36,7 @@ from scouter.harness.note import (
 from scouter.harness.scope import AskedRounds
 from scouter.harness.source import CatalogGameSource
 from scouter.library import PickError
+from scouter.places import places_for_map
 from scouter.store import SnapshotView
 
 ROUTE = f"/games/{GAME}/snapshot-note"
@@ -64,7 +68,22 @@ IN_ROUND_4 = {"team_id": "sentinels", "round_number": 4, "moment": None}
 HEAT_MAP = {"kind": "heat_map", "heatmap": HEAT, "moment": MOMENT, **WHOLE_MAP}
 TURRET_TEXT = "Juno used Turret from B Site, facing B Main, in 12 of 12 defense rounds."
 DUEL_TEXT = "Juno won 5 of 6 fights against Kite over 22 rounds."
-ROUND_4 = "in 1 of 1 round. Only a few rounds."
+SPYCAM = TURRET | {"team_id": "blue", "player_id": "tamsin", "agent": "Cypher", "ability_id": "spycam"}
+
+
+def around(name, reach=900):
+    """A box the coach drew with a named place in its middle."""
+    place = next(place for place in places_for_map("ascent") if place.name == name)
+    return {"x_min": place.x - reach, "y_min": place.y - reach, "x_max": place.x + reach, "y_max": place.y + reach}
+
+
+def utility_map(utility, region=None):
+    return {"kind": "utility_map", "utility": utility, "moment": None, "region": region, "drawings": []}
+
+
+def economy_map(round_number, region=None):
+    moment = {"round_number": round_number, "seconds": 0}
+    return {"kind": "stats_map", "stats": "economy", "pair": None, "moment": moment, "region": region, "drawings": []}
 
 
 def heat(**changes):
@@ -103,8 +122,8 @@ SNAPSHOTS = {
     ),
     "heat_map, picked rounds": (
         heat(kind="kills", part=None, rounds=[4, 9, 14]),
-        "Sentinels got a kill in B Site in 2 of 2 defense rounds. Only a few rounds. Sentinels got a kill in B Boat "
-        "House in 1 of 2 defense rounds. Only a few rounds. Counted over rounds 4, 9 only.",
+        "Sentinels got a kill in B Site in 2 of 2 defense rounds. Sentinels got a kill in B Boat House in 1 of 2 "
+        "defense rounds. Only a few rounds. Counted over rounds 4, 9 only.",
     ),
     "heat_player": (
         {"kind": "heat_player", "heatmap": HEAT | {"player_id": "pell", "kind": "deaths"}, "moment": None},
@@ -156,9 +175,9 @@ SNAPSHOTS = {
         DUEL_TEXT,
     ),
     "stats_map, economy": (
-        {"kind": "stats_map", "stats": "economy", "pair": None, "moment": MOMENT, **WHOLE_MAP},
-        f"Cloud9 got a kill in A Main {ROUND_4} Sentinels got a kill in A Rafters {ROUND_4} Cloud9 got a kill in A "
-        f"Site {ROUND_4} Counted over round 7 only.",
+        economy_map(7),
+        "Cloud9 got a kill in A Main in 1 of 1 round. Sentinels got a kill in A Rafters in 1 of 1 round. Cloud9 died "
+        "in A Site in 1 of 1 round. Counted over round 7 only.",
     ),
     "economy_chart": (
         {"kind": "economy_chart", "moment": None},
@@ -167,13 +186,13 @@ SNAPSHOTS = {
     ),
     "economy_team": (
         {"kind": "economy_team", **IN_ROUND_4},
-        f"Sentinels played an eco {ROUND_4} Sentinels had a Classic at the end of the buy phase {ROUND_4} Sentinels "
-        f"had a Phantom at the end of the buy phase {ROUND_4} Counted over round 4 only.",
+        "Sentinels played an eco in 1 of 1 round. Sentinels had a Classic at the end of the buy phase in 1 of 1 round. "
+        "Sentinels had a Phantom at the end of the buy phase in 1 of 1 round. Counted over round 4 only.",
     ),
     "economy_player": (
         {"kind": "economy_player", "player_id": "juno", **IN_ROUND_4},
-        f"Juno had a Classic at the end of the buy phase {ROUND_4} Juno had a Phantom at the end of the buy phase "
-        f"{ROUND_4} Counted over round 4 only.",
+        "Juno had a Classic at the end of the buy phase in 1 of 1 round. Juno had a Phantom at the end of the buy "
+        "phase in 1 of 1 round. Counted over round 4 only.",
     ),
 }
 
@@ -186,13 +205,44 @@ def test_every_kind_of_snapshot_has_a_case():
 @pytest.mark.parametrize("name", SNAPSHOTS)
 def test_snapshots_own_count_is_the_note_when_the_model_writes_none(name):
     view, text = SNAPSHOTS[name]
-    note, model = write(view, [GIVE_UP, GIVE_UP])
+    note, model = write(view, [GIVE_UP])
     assert note.text == text
-    # The model read the snapshot's counts and its view before its first turn, and none of them was turned down.
-    messages = model.turns[0].messages
-    counted = [message["content"] for message in messages if message["role"] == "tool"]
-    assert counted and all(content.startswith("C") for content in counted)
-    assert "Looking at:" in messages[0]["content"]
+    # The model read the snapshot's view and its counts, and could only pick from them.
+    [turn] = model.turns
+    assert "Looking at:" in turn.messages[0]["content"]
+    assert "\nC1." in turn.messages[0]["content"]
+    assert [tool["function"]["name"] for tool in turn.tools] == ["write_answer"]
+
+
+def test_box_is_counted_at_the_places_of_the_marks_in_it():
+    # Every Spycam in this box round A Rafters was used from A Site.
+    note, _ = write(utility_map(SPYCAM, around("A Rafters", 1500)), [GIVE_UP])
+    assert note.text == "Tamsin used Spycam from A Site, facing A Main, in 10 of 10 defense rounds."
+
+
+def test_spawn_is_counted_only_when_the_snapshot_is_of_it():
+    note, model = write(HEAT_MAP, [GIVE_UP])
+    assert "Spawn" not in model.turns[0].messages[0]["content"]
+    note, _ = write(HEAT_MAP | {"region": around("Defender Side Spawn")}, [GIVE_UP])
+    assert note.text == "Sentinels were recorded in Defender Side Spawn before the plant in 12 of 12 defense rounds."
+
+
+@pytest.mark.parametrize(
+    ("round_number", "text"),
+    [
+        (1, "Cloud9 died in B Main in 1 of 1 round. Counted over round 1 only."),
+        (20, "Sentinels died in B Main in 1 of 1 round. Counted over round 20 only."),
+        (
+            14,
+            "Sentinels got a kill in B Main in 1 of 1 round. Sentinels died in B Main in 1 of 1 round. Counted over "
+            "round 14 only.",
+        ),
+    ],
+)
+def test_economy_map_counts_both_ends_of_each_kill_and_only_what_happened(round_number, text):
+    note, model = write(economy_map(round_number, around("B Main")), [GIVE_UP])
+    assert note.text == text
+    assert " in 0 of " not in model.turns[0].messages[0]["content"]
 
 
 def test_model_picks_the_rows_and_code_writes_them():
@@ -203,19 +253,26 @@ def test_model_picks_the_rows_and_code_writes_them():
     )
 
 
-def test_model_can_run_more_counts_and_the_note_says_which_rounds_they_are():
-    note, _ = write(
-        {"kind": "duel", **PAIR, "moment": None},
-        [
-            call("find_rounds", team="Cloud9", winner="opponent"),
-            call("duels", round_set="R7", player="Kite", against="Juno"),
-            call("write_answer", rows=["C2.1"]),
-        ],
+def test_model_cannot_count_anything_else():
+    # Its own counts, of another pair or team, would be of something the snapshot doesn't show.
+    model = ScriptedModel(
+        [[call("duels", round_set="R3"), call("write_answer", rows=["C2.1", "C1.99"])]],
+        validate=False,
     )
-    assert note.text == (
-        "Juno won 3 of 4 fights against Kite over 9 rounds. Counted over Cloud9, won by the opponent. "
-        "Small sample: 9 rounds."
-    )
+    view = VIEW.validate_python(SNAPSHOTS["duel"][0])
+    note = write_note(view, model, CatalogGameSource(sample_catalog()), GAME, "blue")
+    assert note.text == DUEL_TEXT
+    assert len(model.turns) == 1
+
+
+def test_model_cannot_pick_a_row_it_was_not_given():
+    first, model = write(HEAT_MAP, [GIVE_UP])
+    given = model.turns[0].messages[0]["content"]
+    # The rows left out of the list, such as a spawn's, keep their numbers.
+    spawn_rows = [f"C1.{number}" for number in range(1, 16) if f"C1.{number} " not in given]
+    assert spawn_rows
+    note, _ = write(HEAT_MAP, [call("write_answer", rows=spawn_rows[:5])])
+    assert note == first
 
 
 def test_note_has_at_most_three_sentences_and_calls_a_small_sample_small():
@@ -224,16 +281,10 @@ def test_note_has_at_most_three_sentences_and_calls_a_small_sample_small():
     assert note.text.endswith("Counted over rounds 1-4, 9 only. Small sample: 5 rounds.")
 
 
-@pytest.mark.parametrize(
-    "words",
-    ["Haunt reveals players in 9 of 10 rounds.", "Haunt wins the site because it reveals players."],
-    ids=["made-up number", "cause"],
-)
-def test_draft_with_a_made_up_number_or_a_cause_goes_back_and_never_reaches_the_note(words):
-    draft = call("write_answer", rows=["C1.2"], options=[{"agent": "Fade", "ability": "Haunt", "text": words}])
-    note, model = write(HEAT_MAP, [call("agent_abilities", agents=["Fade"]), draft, draft, draft])
-    assert len(model.turns) == 4
-    assert "option 1:" in model.turns[2].messages[-1]["content"]
+def test_nothing_the_model_words_reaches_the_note():
+    words = "Haunt wins the site in 9 of 10 rounds because it reveals players."
+    options = [{"agent": "Fade", "ability": "Haunt", "text": words}]
+    note, _ = write(HEAT_MAP, [call("write_answer", rows=["C1.2"], options=options)])
     assert note.text == "Sentinels were recorded in B Site before the plant in 12 of 12 defense rounds."
 
 
@@ -243,12 +294,6 @@ def test_no_sentence_reaches_the_note_unchecked(monkeypatch, wrong):
     note, model = write(HEAT_MAP | {"region": BOX})
     assert (note.text, note.reason) == (None, NOTHING_COUNTED)
     assert model.turns == []
-
-
-def test_unknown_row_is_refused_and_the_snapshots_count_is_used():
-    note, model = write(HEAT_MAP | {"region": BOX}, [call("write_answer", rows=["C9.1"])] * 3)
-    assert "Unknown row" in model.turns[1].messages[-1]["content"]
-    assert note.text == SNAPSHOTS["heat_map"][1]
 
 
 def test_model_out_of_time_leaves_the_snapshots_own_count():
@@ -274,7 +319,7 @@ def test_counting_and_writing_share_one_time_limit():
             left.append((seconds, started + 60 - clock.now))
             return super().reply(messages, tools, seconds=seconds)
 
-    write_note(VIEW.validate_python(HEAT_MAP), TimedModel([GIVE_UP] * 2), source, GAME, "blue", clock=clock)
+    write_note(VIEW.validate_python(HEAT_MAP), TimedModel([GIVE_UP]), source, GAME, "blue", clock=clock)
     assert clock.now > started
     assert [given for given, _ in left] == pytest.approx([remaining for _, remaining in left])
 
@@ -286,7 +331,20 @@ def test_counting_and_writing_share_one_time_limit():
 @pytest.mark.parametrize(
     ("view", "reason"),
     [
-        (HEAT_MAP | {"region": FAR_OFF}, NO_PLACE),
+        (HEAT_MAP | {"region": FAR_OFF}, EMPTY_BOX),
+        (utility_map(SPYCAM, around("B Main")), EMPTY_BOX),
+        (economy_map(2, around("B Main")), EMPTY_BOX),
+        (CASE["view"] | {"region": around("B Main", 600)}, EMPTY_BOX),
+        # The place kept in the WHERE list can't be named, or the box is on none of its uses.
+        (utility_map(TURRET | {"place": "elsewhere:"}), NO_PLACE),
+        ({"kind": "utility_places", "utility": TURRET | {"place": "no_position:"}, "moment": None}, NO_PLACE),
+        (utility_map(TURRET | {"place": "named:A Site"}, BOX), EMPTY_BOX),
+        # No count is of one pair's fights in a place, and the whole map's isn't what the box shows.
+        *(
+            (SNAPSHOTS["stats_map, duels"][0] | {"region": around(name)}, WHOLE_MAP_ONLY)
+            for name in ("A Site", "Mid Top")
+        ),
+        (heat(rounds=[1, 2], part="after_plant"), NO_PLANT),
         (heat(other_games=["practice.1.ascent"]), OTHER_GAMES),
         (heat(rounds=[]), NO_ROUNDS_PICKED),
         (heat(rounds=[99]), NOT_ON_RECORD),
