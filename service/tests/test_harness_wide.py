@@ -259,6 +259,16 @@ def reach(library, question, look=None, their_side=None, coach="100-thieves"):
         ("What do they usually do against other teams?", "sentinels", None),
         ("What should we expect against Paper Rex?", "paper-rex", None),
         ("What should we look out for against Paper Rex?", "paper-rex", None),
+        ("In the other Sentinels games, how often did Juno play on B?", "sentinels", None),
+        ("How does our attack here compare with our other Ascent games?", "100-thieves", None),
+        ("Across all the Ascent games we have, how often do Sentinels plant on A?", "sentinels", None),
+        ("How often do they save after we plant on B? All games please.", "sentinels", None),
+        ("How many of our deaths were on Catwalk over every game we have?", "100-thieves", None),
+        ("Do they plant on A or B more, from the games we have?", "sentinels", None),
+        ("How did we hold B in the games we lost?", "100-thieves", None),
+        ("Is it normal for Baxley to be in A Main this early?", "sentinels", None),
+        ("In the last Paper Rex vs Sentinels match, what did Sentinels do on pistols?", "sentinels", "paper-rex"),
+        ("In the last Paper Rex vs Sentinels match, what did Paper Rex do on pistols?", "paper-rex", "sentinels"),
     ],
 )
 def test_the_question_says_whose_games_are_read(library, question, team, opponent):
@@ -274,6 +284,10 @@ def test_the_question_says_whose_games_are_read(library, question, team, opponen
         "What do they do every round?",
         "What do they usually do in this game?",
         "How do we get onto B against Sentinels?",
+        "They have been pushing A Main all game, how do we stop it?",
+        "What do they do in the game we have open?",
+        "What is the other team's game plan on B? Any game plan for A?",
+        "What does the other team do this game on ecos?",
     ],
 )
 def test_other_questions_stay_in_the_open_game(library, question):
@@ -373,6 +387,8 @@ def test_an_ordinary_word_is_not_taken_for_a_name(library, what):
         ("What does KAY/O usually do on ecos?", "sentinels", "eco"),
         ("I want to know what they usually do on ecos", "sentinels", "eco"),
         ("Do they usually save smokes for the retake?", "sentinels", "full buy"),
+        ("Do they usually save both smokes for the retake?", "sentinels", "full buy"),
+        ("Did they usually save both rounds after losing the pistol?", "sentinels", "eco"),
     ],
 )
 def test_a_buy_is_read_as_the_buy_of_the_team_named_with_it(library, question, team, buy):

@@ -81,7 +81,7 @@ SUGGESTIONS = {
     "Where were {they} recorded before the plant?": ("position_heat", {"part": "before_plant"}),
     "Where did {they} stand when they used their abilities?": ("ability_use", {"split_by": "area"}),
     "Which abilities did {they} use before the plant?": ("ability_use", {"part": "before_plant"}),
-    "How often did {they} save?": ("economy", {}),
+    "In which rounds did {they} save?": ("economy", {}),
     "Where did {they} get their kills?": ("count_kills", {"kind": "kills"}),
 }
 GAP_QUESTIONS = dict(zip(DOES_NOT_HAVE, SUGGESTIONS, strict=True))

@@ -490,6 +490,8 @@ def test_teams_and_players_in_labels_are_treated_as_names(runner):
     ("question", "entry"),
     [
         ("How did they walk onto B?", "Continuous movement"),
+        ("Did they walk through the smoke in round 5?", "Continuous movement"),
+        ("Walk me through the route they took to B.", "Continuous movement"),
         ("Where did their Sova arrows land on B?", "Where an ability landed"),
         ("Who couldn’t see the player on B?", "Who could see whom, sound, or comms"),
         ("Was Kite visible from B Main?", "Who could see whom, sound, or comms"),
@@ -547,6 +549,11 @@ def test_agent_and_place_names_do_not_trigger_data_gap():
         "Which map did they play?",
         "Which agent did they pick?",
         "What map did Kite pick Jett on?",
+        "Walk me through both pistol rounds: what did we buy and who got the first kill?",
+        "They lost this round, can you walk the team through the deaths in order?",
+        "Give me a walk-through of round 5.",
+        "Let's walk through the last eco round.",
+        "How do we get Juno off Market before we walk in?",
     ],
 )
 def test_questions_about_recorded_facts_do_not_trigger_data_gap(question):

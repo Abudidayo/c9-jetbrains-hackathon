@@ -490,7 +490,16 @@ def _reports_an_event(text: str, people: Iterable[re.Pattern[str]]) -> bool:
 
 
 # "This tournament match" is the open game. "Which tournament", "the tournament" or "tournament matches" are not.
-GAP_EXCEPTIONS = _whole(r"(?:this|that|the|our|today's)\s+tournament\s+(?:match|game)")
+# "Walk me through round 5" and "a walk-through of the pistols" ask what happened, and "before we walk in" is our plan.
+# "How did they walk onto B?" and "did they walk through the smoke?" ask how someone moved.
+GAP_EXCEPTIONS = _whole(
+    r"(?:this|that|the|our|today's)\s+tournament\s+(?:match|game)|"
+    r"walk(?:s|ed|ing)?\s+(?:me|us|them|(?:the|my|our)\s+(?:team|players?|guys|boys|girls))\s+through|"
+    r"walk-throughs?|walk\s+through\s+of|"
+    r"walk(?:ing)?\s+through\s+(?:(?:the|this|that|each|every|both|all|our|their|my|these|those|first|second|last|"
+    r"whole|entire|key|pistol|eco)\s+){0,3}(?:rounds?|pistols?|half|halves|game|match)|"
+    r"(?:before|when|once|if|as)\s+(?:we|i|my\s+players?|our\s+players?)\s+walk"
+)
 MAP_CHOICE = (
     r"(?:picks?|picked|picking|choices?|choose|chooses|chose|chosen|choosing|selection|selects?|selected|selecting|"
     r"veto|vetoe?s|vetoed|vetoing|bans?|banned|banning|removes?|removed|removing|draft)"

@@ -1,9 +1,9 @@
 # Little homie agent harness - design
 
 Status: **design, revised on 2026-12-10 in C9-79 and again on 2026-12-11 with Jessica's answers to the five
-points asked in C9-79. Abdullah agreed it on 2026-12-14 (`docs/DECISIONS.md` D-038).** First written 2026-12-04. The
-ask panel shows a stand-in answer (C9-52). The service has the tools, the checker (C9-39) and the answer flow for the
-open game (C9-46, D-054), and the flow runs on the local model (D-058). It isn't connected to the panel yet.
+points asked in C9-79. Abdullah agreed it on 2026-12-14 (`docs/DECISIONS.md` D-038).** First written 2026-12-04.
+Built since: the ask panel (C9-52, C9-56), the tools and the checker (C9-39), the answer flow (C9-46, D-054), the look
+at other games (C9-53) and the local model (D-058).
 The prototype board "How the assistant works" shows the same design, with the boards "Ask little homie" and "Little
 homie sprite". The boards, this document and the sub-issues of the big issue
 "Little homie agent harness" (C9-71) must say the same thing: if one changes, update the others.
@@ -281,7 +281,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 
 A question about a team's habits needs more than the open game. The words in the question set the scope:
 
-- "Usually", "always", "tend to", "ever", "against other teams", "last time": look beyond the open game.
+- "Usually", "always", "tend to", "ever", "against other teams", "last time", "other games", "every game", "the games we
+  have": look beyond the open game.
 - "This round", "here", "just now", "like this": the open game only.
 - Unclear: the open game first, plus one line on what a wider look would add.
 

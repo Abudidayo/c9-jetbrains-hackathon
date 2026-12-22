@@ -22,13 +22,16 @@ type Look = Literal["this_game", "same_map", "other_maps"]
 
 HABIT = re.compile(
     r"\b(?:usual(?:ly)?|always|tend(?:s|ed)?\s+to|tendenc(?:y|ies)|habits?|ever|normally|typical(?:ly)?|generally|"
-    r"last\s+time|against\s+other\s+teams)\b",
+    r"last\s+time|against\s+other\s+teams|normal\s+for(?!\s+(?:an?|teams|people)\b))\b",
     re.IGNORECASE,
 )
-OTHER_GAMES = re.compile(
-    r"\b(?:other|previous|past|earlier|recent|older|last(?:\s+(?:few|\w+))?|all\s+(?:of\s+)?(?:their|our|the))\s+"
-    r"(?:games?|match(?:es)?)\b",
-    re.IGNORECASE,
+# "Games" are always more than the open one, while "all game" and "the game we have open" are this one. A team or a map
+# can come first, as in "the last Paper Rex vs Sentinels match".
+NAMES = r"(?:(?:{names})(?:['\u2019]s?)?\s+(?:(?:vs\.?|versus|against|and)\s+)?){{0,3}}"
+OTHER_GAMES = (
+    r"\b(?:games|(?:the|our|my|your)\s+library|"
+    rf"(?:other|previous|past|earlier|recent|older|every|each|any|last(?:\s+\w+)?)\s+{NAMES}(?:game(?!\s+plan)|match(?:es)?)|"
+    rf"all\s+(?:of\s+)?(?:(?:their|our|the)\s+)?{NAMES}matches)\b"
 )
 # "What do they usually do in this game?" still asks about one game.
 THIS_GAME = re.compile(r"\b(?:this|today's|the\s+open|the\s+current)\s+(?:game|match)\b|\btoday\b", re.IGNORECASE)
@@ -63,10 +66,13 @@ class OtherGames:
     removed: list[Entry]
 
 
-def asks_beyond_the_game(question: str) -> bool:
-    """ "How does this game compare to their other games?" does, though it names this game too."""
+def asks_beyond_the_game(question: str, names: Iterable[str]) -> bool:
+    """ "How does this game compare to their other games?" does, though it names this game too. `names` are the teams
+    and maps a question can name before "games"."""
+    longest_first = sorted(names, key=len, reverse=True)
+    other_games = OTHER_GAMES.format(names="|".join(map(re.escape, longest_first)))
     habit = HABIT.search(question) is not None and not THIS_GAME.search(question)
-    return habit or OTHER_GAMES.search(question) is not None
+    return habit or re.search(other_games, question, re.IGNORECASE) is not None
 
 
 def _library_teams(entries: Iterable[Entry], open_entry: Entry) -> dict[str, str]:
@@ -110,7 +116,8 @@ def read_reach(
         or other_maps
         or named_map not in (None, map_key(open_map))
     )
-    if not (look or elsewhere or asks_beyond_the_game(question)) or team_id not in names:
+    beyond = asks_beyond_the_game(question, [*names.values(), *known_maps()])
+    if not (look or elsewhere or beyond) or team_id not in names:
         return None
 
     team, sides, buys = names[team_id], whose.sides, whose.buys

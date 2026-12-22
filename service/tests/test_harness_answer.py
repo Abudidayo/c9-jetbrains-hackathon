@@ -718,6 +718,35 @@ def test_question_suggestion_uses_only_open_map_names(highlights, instead):
     assert answer.ask_instead == instead
 
 
+@pytest.mark.parametrize(
+    "question, item, instead",
+    [
+        ("Which path did they walk to B?", "Continuous movement", "Where were Sentinels recorded before the plant?"),
+        (
+            "Where did Haunt land?",
+            "Where an ability landed",
+            "Where did Sentinels stand when they used their abilities?",
+        ),
+        (
+            "Did they hear our footsteps?",
+            "Who could see whom, sound, or comms",
+            "Which abilities did Sentinels use before the plant?",
+        ),
+        (
+            "Which map did Sentinels ban?",
+            "Tournament names, map picks and bans",
+            "In which rounds did Sentinels save?",
+        ),
+        ("Where is the VOD?", "Video", "Where did Sentinels get their kills?"),
+    ],
+)
+def test_what_the_data_never_has_is_said_before_the_model_is_asked(question, item, instead):
+    answer = ask(ScriptedModel(), question=question)
+    assert (answer.status, answer.item, answer.ask_instead) == ("not_in_data", item, instead)
+    # Nor is the question suggested instead one of these.
+    assert ask(ScriptedModel([GIVE_UP] * 2), question=instead).status == "no_answer"
+
+
 def test_a_suggested_question_has_an_answer_in_this_game(monkeypatch):
     asked = "Where were Sentinels recorded before the plant?"
     # Not the question that just got no answer.
