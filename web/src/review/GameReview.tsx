@@ -70,9 +70,14 @@ type GameDetail = components["schemas"]["GameDetail"];
 type ReviewProps = { detail: GameDetail; team: ReturnType<typeof useCoachTeam> };
 /**
  * What the browser's history keeps with a review the coach reached through a round in little homie's answer: the game
- * they came from, as they left it. `ask` opens Ask, on the game they go back to.
+ * they came from, as they left it. On the game they go back to, `ask` opens Ask and `highlight` is what the next
+ * question is about.
  */
-type Visit = { ask?: boolean; back?: { name: string; to: string; visit: Visit } };
+type Visit = { ask?: boolean; highlight?: Highlight | null; back?: { name: string; to: string; visit: Visit } };
+
+/** The way back to the game whose answer brought the coach here. */
+const BackLink = ({ back: { name, to, visit } }: { back: NonNullable<Visit["back"]> }) =>
+  <Link className="review-back" to={to} state={visit}>Back to {name}</Link>;
 
 const StableTabs = memo(ReviewTabs);
 const StableDrawingTools = memo(DrawingTools);
@@ -176,7 +181,7 @@ const MatchHeader = memo(function MatchHeader({ detail, colours, back }: {
         <TeamName team={second} colours={colours} logoAfter />
       </h1>
       {game.source === "invented" && <span className="review-sample">Invented game</span>}
-      {back && <Link className="review-back" to={back.to} state={back.visit}>Back to {back.name}</Link>}
+      {back && <BackLink back={back} />}
     </div>
   );
   return headerSlot && placement === "header"
@@ -207,7 +212,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // What the coach highlighted with little homie's pencil: the one in the question box, or else the one the next
   // question is about. An area of the map stays marked on the map, as on the board.
   const [highlightStep, setHighlightStep] = useState<HighlightStep>({ step: "idle" });
-  const [highlight, setHighlight] = useState<Highlight | null>(null);
+  const [highlight, setHighlight] = useState<Highlight | null>(visit.highlight ?? null);
   const marked = highlightStep.step === "asking" ? highlightStep.picked : highlight;
   const markedRegion = marked && isMapView(marked.view) ? marked.view.region : null;
   const floor = useMapFloor(detail.game.map);
@@ -316,7 +321,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // With Pick rounds on, the round bar picks rounds for the heat instead of choosing one to replay.
   const picking = tab === "Heatmap" && heat.picking;
   // The tab that gets the focus once it is on screen: the button that took the coach there is gone.
-  const focusTab = useRef<ReviewTab | null>(null);
+  const focusTab = useRef<ReviewTab | null>(visit.back ? "Replay" : null);
   // The side panel of the Utility, Stats or Heatmap tab: only one is on screen at a time.
   const sidePanel = useRef<HTMLElement>(null);
   const economy = tab === "Stats" && stats.view === "Economy";
@@ -527,7 +532,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     if (otherGameId !== undefined) {
       // This game keeps its round, time and Ask in the history, so the browser's Back lands there as the link does.
       const to = round ? roundAddress(detail.game.id, round.number, seconds) : location.pathname;
-      const here: Visit = { ...visit, ask: true };
+      const here: Visit = { ...visit, ask: true, highlight };
       void navigate(to, { replace: true, state: here });
       void navigate(roundAddress(otherGameId, roundNumber, at), {
         state: { back: { name: matchTitle(detail), to, visit: here } } satisfies Visit,
@@ -807,6 +812,7 @@ function ReviewWithDrawings({ detail, team }: ReviewProps) {
 
 export function GameReview() {
   const { gameId = "" } = useParams();
+  const { back } = (useLocation().state ?? {}) as Visit;
   const load = useCallback((signal: AbortSignal) => getGame(gameId, signal), [gameId]);
   const { loading, error, data } = useApi(load);
   const team = useCoachTeam(data?.game.teams ?? []);
@@ -815,6 +821,7 @@ export function GameReview() {
       <title>Game review | Team Scouter</title>
       {!error && (loading || team.loading) && <LoadingPlaceholder label="Loading game..." variant="review" />}
       {error && <p role="alert">{error.message}</p>}
+      {error && back && <BackLink back={back} />}
       {data && !team.loading && <ReviewWithDrawings key={gameId} detail={data} team={team} />}
     </>
   );

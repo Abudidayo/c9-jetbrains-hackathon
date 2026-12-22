@@ -11,6 +11,9 @@ import { suggestionsFor } from "./suggestions";
 import { questionLimit, type AskAbout, type Question, type useQuestions } from "./useQuestions";
 import "./ask.css";
 
+// Where the coach was reading in each game's conversation when they left it, such as at a round of another game.
+const leftAt = new Map<string, number>();
+
 export const askPanelId = "review-ask-panel";
 /** What the panel says before anything is asked, as on the board. */
 export const ASK_INTRO = "Use the pencil next to little homie to highlight an area of the map or a block on the right. "
@@ -78,6 +81,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
   // Where the conversation is read from: its end, the last answer's question, or the place the coach scrolled to.
   const readFrom = useRef<"end" | "answer" | number>("end");
   const placed = useRef(0);
+  const cameBackTo = useRef(leftAt.get(gameId));
   const goToPlace = useCallback((to = readFrom.current) => {
     readFrom.current = to;
     const body = scroll.current;
@@ -88,7 +92,16 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
     placed.current = body.scrollTop;
   }, []);
 
-  useEffect(() => goToPlace("end"), [goToPlace, questions.length, saveError, waiting]);
+  useEffect(() => {
+    // The conversation is read again after a visit to another game, and goes on from where the coach left it.
+    const place = questions.length > 0 ? cameBackTo.current : undefined;
+    if (place !== undefined) cameBackTo.current = undefined;
+    goToPlace(place ?? "end");
+  }, [goToPlace, questions.length, saveError, waiting]);
+  useEffect(() => () => {
+    if (readFrom.current === "end") leftAt.delete(gameId);
+    else leftAt.set(gameId, readFrom.current === "answer" ? placed.current : readFrom.current);
+  }, [gameId]);
 
   const arrived = useEffectEvent((answer: Answer) => {
     goToPlace("answer");
