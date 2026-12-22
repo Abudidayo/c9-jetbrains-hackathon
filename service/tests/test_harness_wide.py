@@ -256,6 +256,8 @@ def reach(library, question, look=None, their_side=None, coach="100-thieves"):
         ("How did Sentinels play against Paper Rex?", "sentinels", "paper-rex"),
         ("How would Paper Rex play defense here?", "paper-rex", None),
         ("What do they usually do against other teams?", "sentinels", None),
+        ("What should we expect against Paper Rex?", "paper-rex", None),
+        ("What should we look out for against Paper Rex?", "paper-rex", None),
     ],
 )
 def test_the_question_says_whose_games_are_read(library, question, team, opponent):
@@ -321,6 +323,15 @@ def test_the_open_round_gives_the_side_the_question_leaves_out(library):
         ("What can we expect from them on defense usually?", "sentinels", "defender"),
         ("What should we expect from them on defense in their other games?", "sentinels", "defender"),
         ("How do retakes usually go on B?", "sentinels", "defender"),
+        ("What should we expect when we attack B against Paper Rex?", "paper-rex", "defender"),
+        ("What should we usually expect when we attack B?", "sentinels", "defender"),
+        ("Where should I expect them on defense, usually?", "sentinels", "defender"),
+        ("Tell me about their usual B hold and how we can beat it", "sentinels", "defender"),
+        ("Where do we usually get killed by them on attack?", "100-thieves", "attacker"),
+        ("Where do we usually kill enemies on defense?", "100-thieves", "defender"),
+        ("Do we usually look for picks on attack?", "100-thieves", "attacker"),
+        ("Can we see how we usually attack B?", "100-thieves", "attacker"),
+        ("Where do my players usually die when they stack B?", "100-thieves", "attacker"),
         ("How do teams usually get onto B against Paper Rex?", "paper-rex", "defender"),
         ("How do Paper Rex and Sentinels usually differ on defense?", "paper-rex", "defender"),
     ],
@@ -375,6 +386,7 @@ def test_a_buy_is_read_as_the_buy_of_the_team_named_with_it(library, question, t
         ("How do they usually handle an eco?", "I can only pick rounds by what Sentinels bought"),
         ("Do they usually lose to teams on ecos?", "I can only pick rounds by what Sentinels bought"),
         ("What does Fnatic usually do on ecos?", "I don't know Fnatic. Name a team in the Library"),
+        ("How does fnatic usually defend B?", "I don't know fnatic. Name a team in the Library"),
     ],
 )
 def test_a_question_these_games_cant_answer_says_why(library, question, problem):

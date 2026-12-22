@@ -22,25 +22,26 @@ CONDITION = re.compile(
 # "Do we know what they usually do?" and "what should we expect from them?" are about them: we only look on.
 LOOKING_ON = (
     r"(?!(?:['’]\w+)?\s+(?:(?:need|want|like|love|have|would|should|can|really|already|ever|to|usually)\s+)*"
-    r"(?:know|see|seen|look|check|tell|find|show|say|expect|think|learn|notice|watch|hear|understand)\b)"
+    r"(?:know|see|seen|look\s+at|tell|show|say|expect|think|learn|notice|understand)\b)"
 )
 # A question about what we should do is answered with what the other team does, as in the open game.
-HABIT_OF_OURS = r"(?!\s+(?:\w+\s+)?(?:usually|always|tend|normally|typically|generally)\b)"
+HABIT_OF_OURS = r"(?!\s+(?:\w+\s+)?(?:usually|always|tend|normally|typically|generally)\b(?!\s+expect\b))"
 US = r"(?:we|i|(?:our|my)\s+team)"
 ADVICE = re.compile(
-    rf"\b(?:(?:should|can|could|might|must)\s+{US}|how\s+(?:do|would)\s+{US}|how\s+to)\b{HABIT_OF_OURS}{LOOKING_ON}",
+    rf"\b(?:(?:should|can|could|might|must)\s+{US}|how\s+(?:do|would)\s+{US}|how\s+to)\b{HABIT_OF_OURS}"
+    r"(?!\s+(?:know|see|look\s+at|tell|show|say)\b)",
     NO_CASE,
 )
 # Not "us" or "them": "how do they stop us on defense" is about their defense. "I" is the coach, not a team.
-WE = re.compile(rf"\b(?:we{LOOKING_ON}|ours?|my\s+team|(?<=expect\s)us)\b", NO_CASE)
+WE = re.compile(rf"\b(?:we{LOOKING_ON}|ours?|my\s+(?:team|players?)|(?<=expect\s)us)\b", NO_CASE)
 COACH = re.compile(r"\b(?:i|my|mine)\b", NO_CASE)
 THEY = re.compile(
-    r"\b(?:they|theirs?|(?:(?:our|the)\s+)?(?:opponents?|opposition|enem(?:y|ies))|the\s+other\s+team|"
-    r"(?:(?<=from\s)|(?<=for\s)|(?<=by\s))them|them(?=\s+to\b))\b",
+    r"\b(?:they|theirs?|(?:(?:our|the)\s+|(?<=do\s))(?:opponents?|opposition|enem(?:y|ies))|the\s+other\s+team|"
+    r"(?:(?<=from\s)|(?<=for\s)|(?<=expect\s))them|them(?=\s+to\b))\b",
     NO_CASE,
 )
 # "We struggle on B, how do they hold it?" asks about them.
-ASKS = re.compile(r"\b(?:what|where|how|which|who|why|when|do|does|did)\b", NO_CASE)
+ASKS = re.compile(r"[,.;:]\s*(?:(?:so|but|and)\s+)?(?:what|where|how|which|who|why|when|do|does|did)\b", NO_CASE)
 # "How do teams get onto B against Sentinels?" is answered with what Sentinels do there.
 ANYONE = re.compile(r"\b(?:(?:other|most)\s+)?(?:teams|people)\b", NO_CASE)
 
@@ -84,6 +85,11 @@ DOER = re.compile(
 NOBODY_NAMED = set(
     "we they you i it this that these those one each every both either neither any anyone everyone someone nobody he "
     "she people players teams opponents attackers defenders rounds usually not".split()
+)
+
+# What "does" is said of in a question that names no one.
+ORDINARY_WORDS = set(
+    "spike util utility site mid main pressure damage smoke default play round pace tempo info".split()
 )
 
 
@@ -242,8 +248,13 @@ def _unknown(text: str, names: Mapping[str, str], players: Mapping[str, str]) ->
     for found in DOER.finditer(text):
         name = found["name"]
         words = name.casefold().split()
-        # Only a name in capitals is sure to be one: "where do fights usually happen?" names nobody.
-        if name.islower() or words[0] in NOBODY_NAMED | {"the", "a", "an", "our", "their", "my", "your", "his", "her"}:
+        # "Where do fights usually happen?" names nobody, but "how does fnatic usually defend?" does.
+        ordinary = found[0].casefold().split()[0] != "does" or words[0] in ORDINARY_WORDS
+        if (
+            name.islower()
+            and ordinary
+            or words[0] in NOBODY_NAMED | {"the", "a", "an", "our", "their", "my", "your", "his", "her"}
+        ):
             continue
         # One letter is a site, as in "how does B usually get held".
         if len(words[0]) == 1 or ability_texts(name) or name.casefold() in {player.casefold() for player in players}:
