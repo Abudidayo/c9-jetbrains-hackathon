@@ -842,7 +842,7 @@ sentence that can be shown as it is:
 | 401 | Signed out: "Sign in to use Team Scouter." |
 | 403 | Signed in with an email that isn't in `SCOUTER_ASK_EMAILS` |
 | 409 | This login's last question is still being answered. Other logins can ask meanwhile. |
-| 429 | This login has reached its questions for the day (`SCOUTER_ASK_DAILY_LIMIT`, 50 by default). The sentence says when it can ask again. |
+| 429 | This login has reached its questions for the day (`SCOUTER_ASK_DAILY_LIMIT`, 200 by default). The sentence says when it can ask again. |
 | 503 | The model can't answer: it is busy, out of budget, out of reach or not set up |
 
 404 and 422 are as above. A question counts toward the day's limit once its game and team are found, even if the model

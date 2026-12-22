@@ -108,7 +108,7 @@ in `render.yaml` for a site that already exists, so add them there by hand.
 |---|---|
 | `OPENAI_API_KEY` | The team's key. Give its OpenAI project a monthly spend limit with **Enforce a hard limit** turned on. |
 | `SCOUTER_ASK_EMAILS` | The judges' emails, separated by commas. Create each login in Auth0 before adding its email. |
-| `SCOUTER_ASK_DAILY_LIMIT` | Questions a day for each login. 50 by default. |
+| `SCOUTER_ASK_DAILY_LIMIT` | Questions a day for each login. 200 by default. |
 | `SCOUTER_OPENAI_MODEL` | `gpt-6-luna` by default. |
 | `SCOUTER_OPENAI_REASONING` | `low` by default. |
 | `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CONNECTION` | The same as for the coach's own sign-in. |
