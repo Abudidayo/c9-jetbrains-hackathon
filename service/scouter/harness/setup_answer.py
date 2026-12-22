@@ -25,7 +25,7 @@ from .scope import sides_in
 from .source import GameSource
 from .tables import FILTERED_OUT
 from .tool_list import ToolList
-from .whose import SIDE_VERBS, names_map
+from .whose import SIDE_VERBS, _blank, names_map
 from .wide import ChosenGames, WideQuestion
 
 RULES = """You help a Valorant coach. Their question is about how teams play against a setup: what one side did in \
@@ -46,25 +46,29 @@ Take it from agent_abilities. Use no numbers and promise nothing.
 - Send cannot_answer when no row fits the question.
 """
 
-# "Teams" in general, as the ones the question asks about: "how do teams", "what would everyone do". Not "how many
-# people do they have", nor "compared to other teams". "The teams" and "both teams" are the two in the open game.
+# "Teams" in general, as the ones the question asks about: "how do pro teams", "what would everyone do". Not "how many
+# people do they have", "how did everyone die" nor "compared to other teams". "The teams" are the two in the open game.
 TEAMS = re.compile(
-    r"\b(?:how|what|where|do|does|did|would|will|can|could|should|have)\s+(?:(?:the\s+)?other\s+|most\s+|all\s+)?"
-    r"(?:teams|people|everyone|everybody)\b",
+    r"\b(?:how|what|where|which|do|does|did|are|have|would|will|can|could|should)\s+"
+    r"(?:(?:the\s+(?=other|best|top)|other|best|top|most|many|all|any|some|pro|professional|good|better|different)\s*\b\s*)*"
+    r"teams\b|"
+    r"\bfor\s+(?:most\s+|other\s+)?teams\s+to\b|"
+    r"\b(?:how|what|where)\s+(?:do|does|would|can|could|should)\s+(?:most\s+|other\s+)?"
+    r"(?:people|everyone|everybody)\b(?!\s+(?:on|in|from|of)\b)",
     re.IGNORECASE,
 )
-# "This round" and "this site" are the open round and a place, not something that is played against.
+# "This round", "this site" and "this eco" are the open round, a place and a buy, not something that is played against.
 SETUP = re.compile(
     r"\blike\s+this\b|\bthis\b(?!\s+(?:game|match|map|season|event|year|month|week|patch|agent|player|team|gun|weapon|"
-    r"round|half|time|moment|point|site|area|part|place|spot|corner|side)\b)",
+    r"round|half|time|moment|point|score|site|area|part|place|spot|corner|side|eco|(?:\w+\s+)?buy|pistol|comp|lineup)\b)",
     re.IGNORECASE,
 )
 # "Against this fast B rush" and "stop a push like this" say which side the setup is, whatever the verb.
 SETUP_IS = {
     side: re.compile(
         rf"\b(?:this|an?(?=.*\blike\s+this\b))\s+"
-        rf"(?:(?!(?:on|in|at|from|onto|when|while|with|by|to|and|for|during|after|before)\b)[\w-]+\s+){{0,4}}?"
-        rf"(?:{plays})\b",
+        rf"(?:(?!(?:on|in|at|from|onto|into|when|while|with|by|to|and|or|but|so|if|as|then|for|during|after|before|"
+        rf"using|they|we|do|does|did|the|an?)\b)[\w-]+\s+){{0,4}}?(?:{plays})\b",
         re.IGNORECASE,
     )
     for side, plays in (
@@ -72,9 +76,18 @@ SETUP_IS = {
         ("defender", "defen[cs]e|hold|stack|retake"),
     )
 }
-# Where another part of the sentence starts, with its own doer: "when Sentinels hold B like this".
-CLAUSE = re.compile(r"[,;]|\b(?:when(?:ever)?|while|if|once|who|that)\b", re.IGNORECASE)
+# Where another part of the sentence starts, with its own doer: "when Sentinels hold B like this", "against Sentinels
+# holding B like this".
+CLAUSE = re.compile(
+    r"[,;]|\b(?:when(?:ever)?|while|if|once|who|that|(?:against|vs|versus|facing)(?!\.?\s+(?:\w+\s+)?this\b))\b",
+    re.IGNORECASE,
+)
 AGAINST_IT = re.compile(r"\b(?:against|vs\.?|versus|facing)\s+(?:\w+\s+)?this\b", re.IGNORECASE)
+# "When defenders push B Main like this": the doer says the side, whatever the verb.
+DOER_IS = {
+    "attacker": re.compile(r"^\W*\w*\s*(?:the\s+)?attackers\b", re.IGNORECASE),
+    "defender": re.compile(r"^\W*\w*\s*(?:the\s+)?defenders\b", re.IGNORECASE),
+}
 RETAKES = re.compile(r"\b(?:retak(?:e|es|en|ing)|retook)\b", re.IGNORECASE)
 # What the teams do, next to SIDE_VERBS. These words say a side only here, where the question points at one place.
 DOES = {
@@ -119,6 +132,10 @@ def _side_played(words: str) -> Side | None:
     return min(found)[1] if found else None
 
 
+def _side_done(clause: str) -> Side | None:
+    return next((side for side, doer in DOER_IS.items() if doer.search(clause)), None) or _side_played(clause)
+
+
 def read_setup(question: str, highlighted: Sequence[str], places: Sequence[str]) -> SetupAsked | None:
     """What a question asks to compare, or None when it isn't about how teams in general play against the setup."""
     teams = TEAMS.search(question)
@@ -126,19 +143,26 @@ def read_setup(question: str, highlighted: Sequence[str], places: Sequence[str])
     if not teams or not SETUP.search(question) or not (highlighted or named):
         return None
     area = named if named in highlighted or not highlighted else highlighted[0]
-    part = "after_plant" if RETAKES.search(question) or HEAT_PARTS["after_plant"].search(question) else "before_plant"
-    setup = next((side for side, words in SETUP_IS.items() if words.search(question)), None)
-    # What others do in their own part of the sentence is the setup. What the teams do, or anyone does against this, is
-    # the other side of it.
+    # What the teams do in their own part of the sentence, or anyone does "against this", is the other side of the
+    # setup. Only without that is it what someone does "like this" in another part.
     cuts = [0, *(found.start() for found in CLAUSE.finditer(question)), len(question)]
-    others, own = [], []
-    for start, end in zip(cuts, cuts[1:], strict=False):
-        about_teams = start <= teams.start() < end
-        if side := _side_played(question[teams.end() if about_teams else start : end]):
-            (own if about_teams or AGAINST_IT.search(question, start, end) else others).append(side)
-    own = own or sides_in(question)
-    if setup is None and (others or len(own) == 1):
-        setup = others[0] if others else "attacker" if own[0] == "defender" else "defender"
+    clauses = [question[start:end] for start, end in zip(cuts, cuts[1:], strict=False)]
+    at = next(i for i, start in enumerate(cuts[1:]) if teams.start() < start)
+    theirs = question[teams.end() : cuts[at + 1]]
+    others = [clause for i, clause in enumerate(clauses) if i != at]
+    retaken = any(map(RETAKES.search, (theirs, *filter(SETUP.search, others))))
+    part = "after_plant" if retaken or HEAT_PARTS["after_plant"].search(question) else "before_plant"
+    own = next(filter(None, map(_side_played, (theirs, *filter(AGAINST_IT.search, others)))), None)
+    named_side = sides_in(question)
+    if own is None and len(named_side) == 1:
+        own = named_side[0]
+    this_is = next((side for side, words in SETUP_IS.items() if words.search(question)), None)
+    if RETAKES.search(_blank(theirs, SETUP_IS["defender"])):
+        setup = "attacker"  # Whoever they retake from holds the site, but attacked it.
+    elif this_is or own:
+        setup = this_is or ("attacker" if own == "defender" else "defender")
+    else:
+        setup = next((side for clause in others if SETUP.search(clause) and (side := _side_done(clause))), None)
     return SetupAsked(area, setup, part, len(highlighted) > 1)
 
 
