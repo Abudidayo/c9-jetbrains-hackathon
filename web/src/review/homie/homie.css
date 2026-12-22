@@ -3,17 +3,16 @@
 /* A label's plate takes the pointer on the coach's own drawings. Little homie's never does. */
 .homie-marks .draw-map-label span { pointer-events: none !important; }
 
-.homie-cursor { transition: opacity .2s ease-out; }
-.homie-cursor[data-leaving] { opacity: 0; }
-.homie-cursor path { fill: var(--color-homie); stroke: var(--color-canvas); stroke-width: 1.5; stroke-linejoin: round; }
-.homie-cursor-name { display: flex; padding: 2px 12px; }
-.homie-cursor-name[data-flip] { justify-content: flex-end; }
-.homie-cursor-name span {
-  padding: 2px 7px;
+/* There is only ever one little homie: while it is out on the map, its place in the dock is empty. */
+.review-map:has(.homie-out) .ask-opener .little-homie { visibility: hidden; }
+
+.homie-name { display: grid; place-items: center; height: 100%; }
+.homie-name span {
+  padding: 1px 6px;
   border-radius: 3px;
   background: var(--color-homie);
   color: var(--color-canvas);
-  font: 600 12px/1.35 var(--font-sans);
+  font: 600 11.5px/1.35 var(--font-sans);
   white-space: nowrap;
 }
 
@@ -34,7 +33,3 @@
 }
 .homie-clear svg { width: 18px; height: 18px; }
 .homie-clear:hover { border-color: var(--color-border-strong); background: var(--color-selected); }
-
-@media (prefers-reduced-motion: reduce) {
-  .homie-cursor { transition: none; }
-}

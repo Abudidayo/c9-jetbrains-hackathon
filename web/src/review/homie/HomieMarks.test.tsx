@@ -31,7 +31,7 @@ test("a label sits clear of what it names and of the label before it", () => {
   const { container } = render(<svg><HomieMarks view={view} mapName="Invented" marks={[...ring("B Site"), ...ring("B Main")]} /></svg>);
   const boxes = [...container.querySelectorAll("[data-drawing-label]")]
     .map(box => Number(box.getAttribute("y")) + Number(box.getAttribute("height")) / 2);
-  // The ring's top is at 420.
-  expect(boxes[0]).toBeLessThan(410);
-  expect(boxes[1]).toBeLessThan(boxes[0] - 20);
+  // The ring's bottom is at 580.
+  expect(boxes[0]).toBeGreaterThan(590);
+  expect(boxes[1]).toBeGreaterThan(boxes[0] + 20);
 });

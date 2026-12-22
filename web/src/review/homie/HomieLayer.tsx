@@ -1,26 +1,23 @@
-import { memo, useLayoutEffect, useRef } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DrawIcon } from "../draw/DrawIcon";
 import { inset } from "../draw/drawingGeometry";
 import { MAP_SIZE } from "../../map/projection";
 import type { MapProjection } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
 import { useScreenUnit } from "../../map/useScreenUnit";
+import { LittleHomie } from "../littleHomie/LittleHomie";
+import type { Mark } from "./homieDrawings";
 import { HomieMarks } from "./HomieMarks";
-import { moveTime, type CursorMove, type HomieDrawing } from "./useHomieLayer";
+import { drawingPose, feet, tag, walkingPose, writingPose } from "./pose";
+import { moveTime, type HomieDrawing, type HomieOut, type HomieWalk } from "./useHomieLayer";
 import "./homie.css";
 
-// The cursor's size on screen, in pixels: the pointer with its name tag beside it.
-const across = 104;
-const down = 42;
-// The pointer alone, without the name tag.
-const tip = 17;
-
-/** A slightly bent way from one point to the other. It stays on the map, as all four points it is made from do. */
-function curve(from: GamePoint, to: GamePoint) {
+/** A slightly bent way from one point to the other. It stays on the map, as the points that bend it do. */
+function curve(from: GamePoint, to: GamePoint, unit: number) {
   const bend = { x: (from.y - to.y) * .22, y: (to.x - from.x) * .22 };
-  const by = (along: number, bent: number) => inset({
+  const by = (along: number, bent: number) => feet({
     x: from.x + (to.x - from.x) * along + bend.x * bent, y: from.y + (to.y - from.y) * along + bend.y * bent,
-  }, 0);
+  }, unit);
   const [a, b] = [by(.25, 1), by(.7, .6)];
   return Array.from({ length: 25 }, (_, index) => {
     const t = index / 24;
@@ -30,53 +27,65 @@ function curve(from: GamePoint, to: GamePoint) {
   });
 }
 
-function HomieCursor({ move, view }: { move: CursorMove; view: MapProjection }) {
-  const pointer = useRef<SVGGElement>(null);
-  const unit = useScreenUnit(pointer);
-  // Its whole pointer stays above the map's bottom edge.
-  const place = (point: GamePoint) => {
-    const { x, y } = inset(view.project(point), 0);
-    return { x, y: Math.min(y, MAP_SIZE - down * unit) };
-  };
-  const to = place(move.to);
-  // It comes in from the map's right edge, where the ask panel is.
-  const from = move.from ? place(move.from) : { x: MAP_SIZE - tip * unit, y: MAP_SIZE / 2 };
-  // Near the right edge the name tag goes on the pointer's other side, so it stays on the map too.
-  const edge = MAP_SIZE - across * unit;
-  const flip = to.x > edge || (from.x > edge && to.x > across * unit);
-  const { started } = move;
+/** Where little homie's feet are in the dock, on the board. */
+function dockPlace(board: SVGSVGElement | null | undefined): GamePoint | null {
+  const dock = board?.closest(".review-map")?.querySelector(".ask-opener")?.getBoundingClientRect();
+  const toBoard = board?.getScreenCTM?.()?.inverse();
+  if (!dock || !toBoard) return null;
+  const { x, y } = new DOMPoint(dock.left + 32, dock.top + 48).matrixTransform(toBoard);
+  return { x, y };
+}
+
+/** Little homie itself, out on the map under its name: it walks to a mark, then draws or writes it. */
+function HomieOnMap({ state, walk, marks, view }: {
+  state: NonNullable<HomieOut>; walk: HomieWalk; marks: Mark[]; view: MapProjection;
+}) {
+  const body = useRef<SVGGElement>(null);
+  const unit = useScreenUnit(body);
+  const [dock, setDock] = useState<GamePoint | null>(null);
+  useLayoutEffect(() => setDock(dockPlace(body.current?.ownerSVGElement)), [unit]);
+  const { started } = walk;
+  const { from, to, pose } = useMemo(() => {
+    // It sets out from the dock, or from the map's right edge when there is none.
+    const from = walk.from ? feet(view.project(walk.from), unit) : dock ?? feet({ x: MAP_SIZE, y: MAP_SIZE / 2 }, unit);
+    const mark = inset(view.project(walk.to), 0);
+    const to = feet(mark, unit);
+    const pose = state === "drawing" ? drawingPose(mark, from, marks, walk.count, view, unit)
+      : (state === "writing" && writingPose(marks, view, unit)) || walkingPose(from, to);
+    return { from, to, pose };
+  }, [state, walk, marks, view, unit, dock]);
   useLayoutEffect(() => {
-    const animation = pointer.current?.animate?.(
-      curve({ x: from.x, y: from.y }, { x: to.x, y: to.y })
-        .map(({ x, y }) => ({ transform: `translate(${x}px, ${y}px) scale(${unit})` })),
+    if (state !== "walking") return;
+    const animation = body.current?.animate?.(
+      curve(from, to, unit).map(({ x, y }) => ({ transform: `translate(${x}px, ${y}px) scale(${unit})` })),
       { duration: moveTime, easing: "cubic-bezier(.45, .05, .25, 1)", fill: "forwards" },
     );
-    // Another tab's map, or one that was turned, takes the move up where it is.
+    // Another tab's map, or one that was turned, takes the walk up where it is.
     if (animation) animation.currentTime = performance.now() - started;
     return () => animation?.cancel();
-  }, [from.x, from.y, to.x, to.y, unit, started]);
+  }, [state, from, to, unit, started]);
   return (
-    <g ref={pointer} className="homie-cursor" data-leaving={move.leaving || undefined} aria-hidden="true"
-      transform={`translate(${to.x} ${to.y}) scale(${unit})`}>
-      <path d="M0 0 L5.2 17 L8.6 10.4 L15.6 7.4 Z" />
-      <foreignObject x={flip ? -across : 0} y={14} width={across} height={down - 14}>
-        <div className="homie-cursor-name" data-flip={flip || undefined}><span>little homie</span></div>
+    <g ref={body} className="homie-out" aria-hidden="true" transform={`translate(${pose.at.x} ${pose.at.y}) scale(${unit})`}>
+      {/* The spot it stands on, draws at or hangs from is 32 px across and 48 px down its picture. */}
+      <g transform="translate(-32 -48)"><LittleHomie state={state} side={pose.side} /></g>
+      <foreignObject x={pose.name.x} y={pose.name.y} width={tag.width} height={tag.height}>
+        <div className="homie-name"><span>little homie</span></div>
       </foreignObject>
     </g>
   );
 }
 
 /**
- * Little homie's own layer on the review map: what it drew for an answer, and its cursor while it draws. It is drawn
- * inside the map's own picture, over the coach's drawings, and never takes the pointer.
+ * Little homie's own layer on the review map: what it drew for an answer, and little homie itself while it draws. It is
+ * drawn inside the map's own picture, over the coach's drawings, and never takes the pointer.
  */
-export const HomieLayer = memo(function HomieLayer({ layer, view, mapName }: {
+export const HomieLayer = memo(function HomieLayer({ layer: { marks, state, walk }, view, mapName }: {
   layer: HomieDrawing; view: MapProjection; mapName: string | null;
 }) {
   return (
     <g className="homie-layer" pointerEvents="none">
-      <HomieMarks marks={layer.marks} view={view} mapName={mapName} />
-      {layer.cursor && <HomieCursor move={layer.cursor} view={view} />}
+      <HomieMarks marks={marks} view={view} mapName={mapName} />
+      {state && walk && <HomieOnMap state={state} walk={walk} marks={marks} view={view} />}
     </g>
   );
 });

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GamePoint } from "../../map/types";
-import type { Mark } from "./HomieMarks";
+import type { HomieState } from "../littleHomie/art";
+import type { Mark } from "./homieDrawings";
 
-/** One move of the cursor, in game coordinates. The first one starts from the map's edge, so it has no `from`. */
-export type CursorMove = { from: GamePoint | null; to: GamePoint; started: number; leaving: boolean };
-export type HomieDrawing = { marks: Mark[]; state: "walking" | "drawing" | null; cursor: CursorMove | null };
+/** What little homie does out on the map. Null while it is at home in the dock. */
+export type HomieOut = Extract<HomieState, "walking" | "drawing" | "writing"> | null;
+/** One walk, in game coordinates. The first one starts from the dock, so it has no `from`. `count` is the marks it is for. */
+export type HomieWalk = { from: GamePoint | null; to: GamePoint; started: number; count: number };
+export type HomieDrawing = { marks: Mark[]; state: HomieOut; walk: HomieWalk | null };
 
-const nothing: HomieDrawing = { marks: [], state: null, cursor: null };
-export const moveTime = 550;
-export const drawTime = 300;
+const nothing: HomieDrawing = { marks: [], state: null, walk: null };
+export const moveTime = 700;
+export const drawTime = 500;
 
 /** Nothing moves for a coach who asked for less motion, or while the browser tab is hidden and its timers are slowed. */
 function still() {
@@ -18,46 +21,62 @@ function still() {
 /** What little homie has drawn on the map. It is never part of the coach's drawings, their undo or what is saved. */
 export function useHomieLayer() {
   const [layer, setLayer] = useState(nothing);
-  // The run that is on, as what takes it one step further. Null when nothing is running.
-  const run = useRef<(() => void) | null>(null);
+  // The run that is on: what takes it one step further, and what says the rest of its facts are shown. Null when none is.
+  const run = useRef<{ advance: () => void; finish: () => void } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
+  // A run that is stopped still says the rest of its facts, so its answer is never left half shown.
   const stop = useCallback(() => {
     clearTimeout(timer.current);
+    const stopped = run.current;
     run.current = null;
+    stopped?.finish();
   }, []);
 
-  /** Marks an answer's facts one after another. `onStep` says which fact was just marked, so the panel can show it. */
+  /**
+   * Marks an answer's facts one after another. `onStep` says which fact can be shown now. It is called once for every
+   * step, in order: as each is marked, or for all that are left when the run is cleared or replaced.
+   */
   const play = useCallback((steps: Mark[][], { onStep }: { onStep: (step: number) => void }) => {
     stop();
     setLayer(nothing);
     let step = 0;
-    let cursor: CursorMove | null = null;
+    let to: GamePoint | null = null;
     const marked = (count: number) => steps.slice(0, count).flat();
 
     // What `onStep` does can start another run or clear this one. This one then ends here.
     function done() {
       onStep(step++);
-      if (run.current === advance) advance();
+      if (run.current === mine) advance();
     }
 
     function advance() {
       if (step === steps.length) {
         run.current = null;
-        setLayer({ marks: marked(step), state: null, cursor: cursor && !still() ? { ...cursor, leaving: true } : null });
+        setLayer({ ...nothing, marks: marked(step) });
         return;
       }
-      const [first] = steps[step];
-      if (!first || still()) return done();
-      cursor = { from: cursor && cursor.to, to: first.points[0], started: performance.now(), leaving: false };
-      setLayer({ marks: marked(step), state: "walking", cursor });
+      const marks = steps[step];
+      if (marks.length === 0 || still()) return done();
+      const [first] = marks;
+      // The end of the mark: an arrow's head, or a spot on the ring rather than its empty middle.
+      const next = first.points.at(-1)!;
+      const walk = { from: to, to: next, started: performance.now(), count: marks.length };
+      to = next;
+      setLayer({ marks: marked(step), state: "walking", walk });
       timer.current = setTimeout(() => {
-        setLayer({ marks: marked(step + 1), state: "drawing", cursor });
+        const state = marks.every(({ kind }) => kind === "Text") ? "writing" : "drawing";
+        setLayer({ marks: marked(step + 1), state, walk });
         timer.current = setTimeout(done, drawTime);
       }, moveTime);
     }
 
-    run.current = advance;
+    function finish() {
+      while (step < steps.length) onStep(step++);
+    }
+
+    const mine = { advance, finish };
+    run.current = mine;
     advance();
   }, [stop]);
 
@@ -74,14 +93,16 @@ export function useHomieLayer() {
     const onHide = () => {
       if (!document.hidden) return;
       clearTimeout(timer.current);
-      run.current?.();
+      run.current?.advance();
     };
     document.addEventListener("visibilitychange", onHide);
     return () => {
       document.removeEventListener("visibilitychange", onHide);
-      stop();
+      // The review is gone, so there is nobody to tell.
+      clearTimeout(timer.current);
+      run.current = null;
     };
-  }, [stop]);
+  }, []);
 
   return { layer, state: layer.state, play, show, clear };
 }
