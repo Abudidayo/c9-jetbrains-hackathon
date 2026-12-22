@@ -201,13 +201,16 @@ test("comes back from another game to the place in the answer, at every width", 
     await expect(panel(page).getByRole("link", { name }).last(), `${width} wide`).toBeInViewport();
   }
 
-  // Closing Ask keeps the place for the next visit too.
+  // A closed Ask stays closed on the next visit, and keeps the place.
   await page.setViewportSize({ width: 1440, height: 900 });
   await ask(page, gunQuestion);
   await expect(panel(page).locator(".ask-entry").last().locator(".ask-fact").first()).toBeVisible(answerTime);
   await panel(page).getByRole("button", { name: "Close Ask" }).click();
   await page.getByRole("link", { name: "Library" }).click();
+  await expect(page.locator(".review-map")).toHaveCount(0);
   await page.goBack();
+  await expect(page.locator(".review-map")).toBeVisible();
+  await expect(panel(page)).toBeHidden();
   await page.getByRole("button", { name: "Ask little homie" }).click();
   await expect(panel(page).getByText(gunQuestion)).toBeInViewport();
 });
