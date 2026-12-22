@@ -39,6 +39,7 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 | `GET /games/{game_id}/stats/heatmap` | `HeatStats` | Where players were in that game, counted over a grid of the map |
 | `GET /stats/heatmap?game_id=…&game_id=…` | `HeatStats` | The same across the selected games |
 | `POST /games/{game_id}/ask` | `Answer` | Little homie's checked answer about the open game (local service only) |
+| `POST /games/{game_id}/snapshot-note` | `SnapshotNote` | Little homie's checked note on a snapshot of the open game (local service only) |
 | `GET /openapi.json` | OpenAPI document | Types and routes only |
 
 Use the opaque game ID returned by the list. Round numbers start at one. Dates and event timestamps are ISO 8601
@@ -820,6 +821,37 @@ was loading. If the model cannot start or stops during a question, the service r
 the Library folders can't be read it returns 503 as the other routes do. A match file that can't be read is not an
 error: the counts leave out what couldn't be read and say so, and an open game that can't be read at all gets
 `no_answer` with "I couldn't read the open game."
+
+### Snapshot notes
+
+`POST /games/{game_id}/snapshot-note` writes the note for a snapshot the coach has just taken, when they click "Let
+little homie write it". Send `team_id`, the coach's team ID in this game, and `view`, the snapshot's view in the shape
+described below. **Nothing is saved by it.** The web app puts the text in the note box, where the coach can change it,
+and it is saved only when the coach clicks "Save to Evaluations".
+
+The response is `SnapshotNote`: `text` holds the note, or is null with a plain-words `reason` when no checked note can
+be written. One of the two is always null.
+
+Plain code first runs the counts that match what the snapshot shows, with its filters: a heat map's side, part, player,
+layer and picked rounds, a Utility snapshot's ability, player and kept place, a Duels pair, both ends of the kills on
+the Economy map, or what a team bought. A box on the map is counted at up to two named places: the ones that the most
+marks drawn in the box belong to. One round says nothing about how a team plays, so a snapshot of the Replay is counted
+over all the rounds with the same side: the opponent's for the map, or the coach's own team's when a box shows only its
+players, and the team's own for its block of the round roster.
+Code writes a sentence for each row and the checker checks it, as in an answer. The model reads those rows and the
+snapshot's game state and picks from them. It can't run a count of its own or name another row. A row that found
+nothing is left out when another found something, and so is a spawn unless the box shows only that. When the model
+picks nothing, the note is the first of the snapshot's own rows.
+
+A note has at most three of those sentences. After them it names the rounds counted when only some were (picked rounds,
+or the one round an Economy snapshot shows), the rounds left out with the reason, and a small sample. There is no note,
+only a reason, for a heat map with other games added (little homie only counts the open game so far), a box with nothing
+in it, a box on the fights of a Duels pair (no count is of one pair in one place), a kept place with no name
+("Elsewhere" or no position), and "After the plant" in rounds with no plant.
+
+The limits and errors are those of `ask`: one at a time together with questions (409 while either is in progress), 60
+seconds, 404 for an unknown game or team, 422 for a body that doesn't fit, 503 when the model can't start or stops, and
+not on the hosted sample site. A snapshot with nothing to count never starts the model.
 
 ## Coach work
 

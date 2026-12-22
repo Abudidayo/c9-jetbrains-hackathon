@@ -1,11 +1,12 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
 import { GameReview } from "../GameReview";
+import { useEvaluation } from "./useEvaluation";
 
 type EvaluationDocument = components["schemas"]["EvaluationDocument"];
 type EvaluationBlock = components["schemas"]["EvaluationBlock"];
@@ -357,6 +358,24 @@ it("stops offering Undo after a while unless the pointer or the keyboard is on i
   } finally {
     vi.useRealTimers();
   }
+});
+
+it.each([true, false])("saves whether little homie wrote a snapshot's note (%s), and the page says so", async (byLittleHomie) => {
+  const { user, service } = openReview();
+  const { result } = renderHook(() => useEvaluation(inventedGame.id, true));
+  await waitFor(() => expect(result.current.load.state).toBe("ready"));
+  const view = { kind: "duels_table", moment: null } as const;
+  await act(async () => {
+    expect(await result.current.addSnapshot({
+      view, title: "Invented snapshot", note: "Invented note.", note_by_little_homie: byLittleHomie,
+    })).toEqual({ saved: true });
+  });
+  expect(lastSave(service)?.content.blocks).toMatchObject([{ kind: "snapshot", note_by_little_homie: byLittleHomie }]);
+
+  await user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  const block = await screen.findByRole("group", { name: "Snapshot, block 1 of 1" });
+  expect(within(block).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
+  expect(within(block).queryAllByText("Written by little homie")).toHaveLength(byLittleHomie ? 1 : 0);
 });
 
 it("shows snapshots and little homie's text that are saved, without offering to add them", async () => {

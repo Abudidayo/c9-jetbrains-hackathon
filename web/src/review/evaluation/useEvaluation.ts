@@ -333,7 +333,9 @@ export function useEvaluation(gameId: string, active: boolean) {
    * joins the evaluation only once the service has it, so the camera's note can stay open with its text when it is
    * not saved, and a snapshot the service refuses never holds up later saves.
    */
-  const addSnapshot = useCallback(async (snapshot: { view: SnapshotView; title: string; note: string }): Promise<SnapshotSave> => {
+  const addSnapshot = useCallback(async (
+    snapshot: { view: SnapshotView; title: string; note: string; note_by_little_homie?: boolean },
+  ): Promise<SnapshotSave> => {
     if (tooMuchDrawing(snapshot.view)) return { saved: false, reason: "too_much_drawing" };
     const block: EvaluationBlock = { id: newBlockId(), kind: "snapshot", note_by_little_homie: false, ...snapshot };
     // What is waiting for the typing pause goes first, then one save after another.

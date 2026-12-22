@@ -4806,6 +4806,58 @@
         "maxItems": 500,
         "type": "array"
       },
+      "SnapshotNote": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no note, in plain words. Null when there is one.",
+            "title": "Reason"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The checked note, or null when none can be written. `reason` then says why.",
+            "title": "Text"
+          }
+        },
+        "required": [
+          "text",
+          "reason"
+        ],
+        "title": "SnapshotNote",
+        "type": "object"
+      },
+      "SnapshotNoteRequest": {
+        "properties": {
+          "team_id": {
+            "description": "The coach's team in this game.",
+            "title": "Team Id",
+            "type": "string"
+          },
+          "view": {
+            "$ref": "#/components/schemas/SnapshotView"
+          }
+        },
+        "required": [
+          "team_id",
+          "view"
+        ],
+        "title": "SnapshotNoteRequest",
+        "type": "object"
+      },
       "SnapshotView": {
         "discriminator": {
           "mapping": {
@@ -7217,6 +7269,95 @@
           }
         },
         "summary": "Round Over Time"
+      }
+    },
+    "/games/{game_id}/snapshot-note": {
+      "post": {
+        "operationId": "writeSnapshotNote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotNoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotNote"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Write Snapshot Note"
       }
     },
     "/games/{game_id}/stats/duels": {

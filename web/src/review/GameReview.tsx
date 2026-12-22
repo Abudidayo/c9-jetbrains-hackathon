@@ -3,7 +3,7 @@ import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
-import { getGame } from "../api/client";
+import { getGame, isHosted, writeSnapshotNote } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { HeaderSlot } from "../headerSlot";
@@ -500,11 +500,11 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 
   // "Saved to Evaluations" shows only once the snapshot is saved. Until then the note stays open; if it was not saved,
   // the note keeps its text and says why.
-  async function saveSnapshot(note: string) {
+  async function saveSnapshot(note: string, byLittleHomie: boolean) {
     if (snapshot.step !== "note" || snapshot.saving) return;
     const open = snapshot;
     setSnapshot({ ...open, saving: true, failure: null });
-    const result = await evaluation.addSnapshot({ view: open.taken.view, title: open.taken.title, note });
+    const result = await evaluation.addSnapshot({ view: open.taken.view, title: open.taken.title, note, note_by_little_homie: byLittleHomie });
     // The note can't be closed while it is saving, so it is still open.
     if (result.saved) {
       setSavedCount((count) => count + 1);
@@ -697,7 +697,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           picture={<SnapshotPicture view={snapshot.taken.view} game={pictureGame} />}
           canSave={evaluation.load.state === "ready"} saving={snapshot.saving} failure={snapshot.failure}
           problem={evaluation.load.state === "failed" ? { message: evaluation.load.message, retry: evaluation.retryLoad } : null}
-          save={saveSnapshot} cancel={() => stopSnapshot(snapshot.from)} />
+          save={saveSnapshot} cancel={() => stopSnapshot(snapshot.from)}
+          write={coachTeam && !isHosted()
+            ? (signal) => writeSnapshotNote(detail.game.id, { team_id: coachTeam.id, view: snapshot.taken.view }, signal)
+            : undefined} />
       )}
       {savedCount > 0 && snapshot.step === "idle" && evaluationView === "closed" && (
         <SnapshotToast key={savedCount} beside={evaluationButton} open={() => { setSavedCount(0); openEvaluation(); }}

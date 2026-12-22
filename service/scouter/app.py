@@ -20,6 +20,7 @@ from .feed import read_game
 from .harness.answer import Answer, answer_question
 from .harness.local_model import LocalModel
 from .harness.model import HeldModel, ModelUnavailable, QuestionModel
+from .harness.note import SnapshotNote, SnapshotNoteRequest, write_note
 from .harness.prompt import Asked
 from .harness.source import CatalogGameSource
 from .heatmap import LAYERS, HeatQuery, MapMismatch, collect_heat_evidence, count_heat, shared_map, unknown_filter
@@ -197,6 +198,32 @@ def create_app(
                     return answer_question(asked, model, source, game_id, request.team_id, clock=model.clock)
             except ModelUnavailable as error:
                 logger.exception("Little homie's model could not answer.")
+                raise HTTPException(503, str(error)) from None
+            finally:
+                question_slot.release()
+
+        @app.post(
+            "/games/{game_id}/snapshot-note",
+            operation_id="writeSnapshotNote",
+            responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+        )
+        def write_snapshot_note(game_id: str, request: SnapshotNoteRequest) -> SnapshotNote:
+            # Little homie does one thing at a time, so a note waits for no question and no question waits for a note.
+            if not question_slot.acquire(blocking=False):
+                raise HTTPException(409, "Little homie is still busy with the last thing you asked.")
+            try:
+                with read_lock:
+                    listing = get_catalog(refresh=True)
+                    entry = listing.entries.get(game_id)
+                    if entry is None:
+                        raise HTTPException(404, "Game not found.")
+                    if request.team_id not in {team.id for team in entry.game.teams}:
+                        raise HTTPException(404, "Team not found.")
+                source = CatalogGameSource(listing)
+                with HeldModel(question_model) as model:
+                    return write_note(request.view, model, source, game_id, request.team_id, clock=model.clock)
+            except ModelUnavailable as error:
+                logger.exception("Little homie's model could not write the note.")
                 raise HTTPException(503, str(error)) from None
             finally:
                 question_slot.release()
