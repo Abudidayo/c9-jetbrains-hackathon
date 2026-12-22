@@ -826,3 +826,9 @@ Proposed by Jessica on 2026-12-21 (C9-56). It carries on from D-054.
   attack it starts at the attackers' way in to that area (Main, Long, Garage or Lobby, as the map names it), otherwise at the
   nearest named place on our half of the map. It never shows where the ability would land. When the counted rounds have
   no one side, the plan is for attack.
+- **A briefing card is counted by plain code too.** A question for a briefing on a team gets at most 5 checked facts
+  from a fixed set of counts on the open game, about the opponent unless the question says otherwise. The model isn't
+  asked.
+- **"If we played another agent":** one option may use an agent that one of our players in this game played in another
+  of our games. Plain code finds the player and the game, reading at most 3 other games for at most 10 seconds, and the
+  checker makes sure they match. It is one more option, so words such as "better" and "should" are turned down.
