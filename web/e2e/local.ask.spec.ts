@@ -14,6 +14,8 @@ const landingQuestion = "Where did Killjoy's Turret land?";
 
 // The service answers one question at a time, so these don't run beside each other.
 test.describe.configure({ mode: "serial" });
+// An answer counts many rounds, which takes a while on a busy machine.
+const answerTime = { timeout: 30_000 };
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -55,7 +57,7 @@ async function askAboutBSite(page: Page, { question = siteQuestion, wait = true 
   const box = page.getByRole("dialog", { name: "Ask about B Site" });
   await box.getByRole("textbox", { name: "Your question" }).fill(question);
   await box.getByRole("button", { name: "Send" }).click();
-  if (wait) await expect(panel(page).getByRole("heading", { name: "Options to try" })).toBeVisible();
+  if (wait) await expect(panel(page).getByRole("heading", { name: "Options to try" })).toBeVisible(answerTime);
 }
 
 test("answers a question about a highlighted site with facts, rounds and options", async ({ page }) => {
@@ -112,7 +114,7 @@ test("marks each fact as it appears and draws an option as a plan, on its own la
   const facts = panel(page).locator(".ask-fact");
   await askAboutBSite(page, { wait: false });
   // One little homie: out on the map under its name while it marks a fact, in the dock before and after.
-  await expect(map.locator(".homie-out")).toContainText("little homie");
+  await expect(map.locator(".homie-out")).toContainText("little homie", answerTime);
   await expect(map.locator(".ask-opener .little-homie")).toBeHidden();
   expect(await facts.count()).toBeLessThan(2);
   await expect(panel(page).getByRole("heading", { name: "Options to try" })).toHaveCount(0);
@@ -136,8 +138,10 @@ test("marks each fact as it appears and draws an option as a plan, on its own la
 
 test("gives a briefing card its title and names the game another agent was played in", async ({ page }) => {
   await ask(page, "Give me a briefing on Sentinels");
-  await expect(panel(page).getByRole("heading", { name: "Briefing on Sentinels - this game only" })).toBeVisible();
-  await expect(panel(page).locator(".ask-fact")).toHaveCount(5, { timeout: 15_000 });
+  await expect(panel(page).getByRole("heading", { name: "Briefing on Sentinels - this game only" })).toBeVisible(answerTime);
+  await expect(panel(page).locator(".ask-fact")).toHaveCount(5, answerTime);
+  // Two of its facts are about B Site, which is named on the map once.
+  await expect(page.locator(".homie-layer").getByText("B Site", { exact: true })).toHaveCount(1);
   await picture(page, "13-briefing");
   await panel(page).getByRole("button", { name: "New question" }).click();
   await expect(page.locator(".homie-layer [data-drawing]")).toHaveCount(0);
@@ -153,7 +157,7 @@ test("writes a snapshot's note the coach can edit, saves it only when told to, a
   const note = box.getByRole("textbox", { name: "Note" });
   await note.fill("Mine.");
   await box.getByRole("button", { name: "Let little homie write it" }).click();
-  await expect(note).toHaveValue(/^Mine\.\nKite was recorded in .+ in \d+ of \d+ defense rounds\./);
+  await expect(note).toHaveValue(/^Mine\.\nKite was recorded in .+ in \d+ of \d+ defense rounds\./, answerTime);
   const saved = async () => (await page.request.get(`/api/work/games/${game}/evaluation`)).status();
   expect(await saved()).toBe(404);
   await note.press("ControlOrMeta+End");

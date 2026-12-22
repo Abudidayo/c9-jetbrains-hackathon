@@ -31,6 +31,7 @@ import { sharedMatch } from "./evaluation/EvaluationShareMatch";
 import { AskDock } from "./ask/AskDock";
 import { blockLimit, textLimit, useEvaluation, type SnapshotSave } from "./evaluation/useEvaluation";
 import { ClearHomieDrawing, HomieLayer } from "./homie/HomieLayer";
+import type { Mark } from "./homie/homieDrawings";
 import { useHomieLayer } from "./homie/useHomieLayer";
 import { HeatmapMap } from "./heatmap/HeatmapMap";
 import { HeatmapPanel } from "./heatmap/HeatmapPanel";
@@ -202,9 +203,14 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const { layer: homieLayer, play: playMarks, show: showPlan, clear: clearHomie } = useHomieLayer();
   const [marking, setMarking] = useState<{ answer: Answer; facts: number } | null>(null);
   const revealed = marking && marking.answer === questions.latest ? marking.facts : 0;
-  const markAnswer = useCallback((answer: Answer) => playMarks((answer.claims ?? []).map(({ marks }) => marks), {
-    onStep: (step) => setMarking({ answer, facts: step + 1 }),
-  }), [playMarks]);
+  const markAnswer = useCallback((answer: Answer) => {
+    // Two facts about one place have the same ring and name, which are drawn once.
+    const drawn = new Set<string>();
+    const isNew = (mark: Mark) => drawn.size < drawn.add(JSON.stringify(mark)).size;
+    playMarks((answer.claims ?? []).map(({ marks }) => marks.filter(isNew)), {
+      onStep: (step) => setMarking({ answer, facts: step + 1 }),
+    });
+  }, [playMarks]);
   const drawingLayer = useCallback<MapLayer>(view => (
     <>
       <StableCoachDrawings view={view} editor={editor} floor={floor} surface={drawingSurface} eraseArea={eraseArea} />
