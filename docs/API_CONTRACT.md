@@ -765,6 +765,16 @@ options, notes or a question to ask instead. A `ran_out` answer can still carry 
 time or steps ran out, and its `message` says it ran out. `left_out` is true when parts of the last draft failed the
 checks and only the parts that passed are shown.
 
+A question that asks for a briefing or a summary of one team, such as "Give me a briefing on Sentinels" or "Write a
+short briefing card for B Site", gets a briefing card. Plain code picks its counts, so the model isn't asked. The card is
+an `answered` answer with a `title`, such as "Briefing on Sentinels at B Site - this game only", and at most 5 `claims`
+like any other's. It is about the other team unless the question asks about the coach's, and about the place the question
+or the highlight names. For each side it gives where the team was recorded before the plant and the ability it used in
+most rounds from there, then where it planted. A count that found nothing is left out, and a card with no facts is a
+`no_answer`. `title` is null on every other answer. A card is only for a question that says nothing more than a team, one
+place and a side. Anything else, such as a summary of a team's buys, a player, two places or what we should do, is an
+ordinary question for the model.
+
 An answer that read other games lists each one in `looked_at`, with how many of its rounds were the ones asked about,
 and each claim has a `scope` naming the games and the opponent it was counted over. Claims from other maps are marked
 `weaker`. `not_looked_at` names the games left out, with the `look` to ask again with when they can be included.
@@ -787,6 +797,14 @@ model:
 
 Each option has a `plan`: marks with `shows` set to `plan`, an idea for the coach's team rather than something from the
 match data. It is empty when the answer names no place to plan for, or the map gives no place to start from.
+
+At most one option uses an agent that the coach's team didn't play in the open game, but that one of its players of this
+game played in another of the team's games in the library ("If we played another agent"). Such an option names the
+player in `player_id` and `player_name`, and that game in `game_id`, to open it, and `game_name`, to show it, such as
+"North vs South - Ascent, 1 Jan 2030". All four are null on an option with an agent from the open game. Plain code finds
+the player and the game, and the checker checks both. It is an option, not a prediction: nothing says the agent would do
+better. The service looks only when an option may be asked for, in at most 3 other games and for at most 10 seconds,
+games on the same map first and then the newest. Without such a game, the option isn't offered.
 
 The model runs on this machine only. The route is unavailable on the hosted sample site. The service answers
 one question at a time. The model starts only when a question needs it: an answer that plain code gives on its own,
