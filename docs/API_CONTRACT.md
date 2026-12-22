@@ -769,6 +769,25 @@ An answer that read other games lists each one in `looked_at`, with how many of 
 and each claim has a `scope` naming the games and the opponent it was counted over. Claims from other maps are marked
 `weaker`. `not_looked_at` names the games left out, with the `look` to ask again with when they can be included.
 
+Each claim also says how to show it (DECISIONS D-059). Plain code fills this in from the counted records, never the
+model:
+
+- `ticks` - one entry for each round counted, in order, with `found` for whether what the claim says happened in that
+  round and `seconds` for a recorded moment of it to open the round at, from the round's start. It is the earliest one
+  recorded, not a claim that nothing came before it. `seconds` is null when no time was recorded, or when the claim has
+  no moment of its own, such as a team's buy.
+- `view` - the panel that shows the claim, with its filters set, in the snapshot shape described below. Null when no
+  panel shows it, so it is only in the chat. A panel can show other rounds than the claim counts: Utility shows every
+  round of the side, Duels and Economy show the whole game, and a claim over both sides opens the Heatmap or Utility on
+  one of them. A claim whose `scope` holds other games has no `view`.
+- `marks` - what little homie draws on the map for it, in game coordinates. `shows` is `place` for a ring around a
+  named place, or `cast` for where a player stood and the way they faced when using an ability. Abilities are never
+  drawn where they landed: the match data doesn't have that. At most 5 uses in the open game are drawn. The list is
+  empty when there is nothing to draw.
+
+Each option has a `plan`: marks with `shows` set to `plan`, an idea for the coach's team rather than something from the
+match data. It is empty when the answer names no place to plan for, or the map gives no place to start from.
+
 The model runs on this machine only. The route is unavailable on the hosted sample site. The service answers
 one question at a time. The model starts only when a question needs it: an answer that plain code gives on its own,
 such as for a question the match data can't answer, never waits for it. The first question that needs the model after

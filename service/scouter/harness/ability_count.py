@@ -10,7 +10,7 @@ from pydantic import Field
 from ..abilities import ability_name, catalog_ability
 from ..agents import agent_name, name_key
 from ..duels import names_a_player
-from ..models import AbilityUse, Position, RoundRef, UsualTime
+from ..models import AbilityUse, Observation, Position, RoundRef, UsualTime
 from ..places import MapPlace, faced_place
 from ..round_parts import RoundPart
 from ..teams import nonblank_text
@@ -30,6 +30,14 @@ class CastMention(RoundMention):
     cast_direction: Position | None = Field(description="No reliable horizontal cast direction was recorded.")
 
 
+class PanelPick(Observation):
+    """A player's ability as the Utility panel lists it, in the IDs of the records."""
+
+    player_id: str
+    agent: str | None = Field(description="The player's agent was not recorded.")
+    ability_id: str
+
+
 class AbilityRow(CountRow):
     subject: str
     agent: str | None = Field(description="The player's agent was not recorded.")
@@ -37,6 +45,7 @@ class AbilityRow(CountRow):
         description="This row groups players on the same agent. One with no recorded agent has their own row."
     )
     ability: str | None = Field(description="The records do not give this ability a readable name.")
+    panel: PanelPick | None = Field(None, description="No player's record holds this ability, so no panel shows it.")
     area: str | None = Field(description="The row does not select a place where the player stood.")
     facing: str | None = Field(description="The row does not select a place the player faced.")
     team_id: str
@@ -276,6 +285,8 @@ def rows_of(
             }
             records[game_id] = (evidence, keys)
         names = {}
+        used: dict[str, PanelPick] = {}
+        held: dict[str, PanelPick] = {}
         unnamed_player = individual if agent is None else None
         if scope.ability is not None and (agent in ability_agents or (agent is None and ability_agents)):
             # A player whose agent was not recorded may have had it.
@@ -287,10 +298,15 @@ def rows_of(
                 for item in sorted(evidence.held.get(key, ())):
                     if scope.ability is None or name_key(item) == name_key(scope.ability):
                         names.setdefault(name_key(item), ability_name(agent, item))
+                        held.setdefault(name_key(item), PanelPick(player_id=key[1], agent=key[2], ability_id=item))
             for use in evidence.uses:
                 if (use.team_id, use.player_id, use.agent) in keys:
                     if scope.ability is None or name_key(use.ability_id) == name_key(scope.ability):
                         names.setdefault(name_key(use.ability_id), ability_name(agent, use.ability_id))
+                        used.setdefault(
+                            name_key(use.ability_id),
+                            PanelPick(player_id=use.player_id, agent=use.agent, ability_id=use.ability_id),
+                        )
 
         # The rows of the whole result are also in each game and for each opponent, so the games add up to it.
         in_total = {
@@ -394,6 +410,7 @@ def rows_of(
                         player_id=individual,
                         agent=agent,
                         ability=name,
+                        panel=used.get(key) or held.get(key),
                         area=area,
                         facing=facing,
                         team_id=team_id,

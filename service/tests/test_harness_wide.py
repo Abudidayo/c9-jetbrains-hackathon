@@ -75,6 +75,22 @@ def test_example_2_counts_this_game_and_each_opponent_on_their_own(library):
     assert "position_heat" in offered and not offered & {"find_rounds", "compare"}
 
 
+def test_only_the_open_games_claim_opens_a_panel_and_it_shows_that_game_alone(library):
+    answer, _ = ask(library, EXAMPLE_2, IN_B_SITE)
+    here, *others = answer.claims
+    assert (here.view.kind, here.view.heatmap.other_games) == ("heat_map", [])
+    assert (
+        here.view.heatmap.rounds
+        == [ref.round_number for ref in here.ticks]
+        == [ref.round_number for ref in here.rounds]
+    )
+    assert [claim.view for claim in others] == [None] * 3
+    assert {tick.game_id for tick in others[-1].ticks} == {PAPER_1, PAPER_2}
+    # A place on another map is never drawn on the open one.
+    answer, _ = ask(library, "What do Sentinels usually do on Haven?", ABILITIES)
+    assert answer.claims and all(not claim.marks for claim in answer.claims if claim.scope.weaker)
+
+
 def test_a_removed_game_is_left_out_of_every_count(library):
     answer, _ = ask(library, EXAMPLE_2, IN_B_SITE, leave_out=[PAPER_1])
     assert answer.claims[-1].text.endswith("2 of 2 defense eco rounds against Paper Rex. Only a few rounds.")

@@ -805,3 +805,24 @@ the laptop needs. It builds on Abdullah's decision of 2026-12-04 that the model 
   D-054).
 - **Not chosen:** Ollama and LM Studio, the spec's first idea. They run the same kind of model, but each is one more
   app to install and keep running, and llama.cpp's server takes the settings above directly.
+
+## D-059 Plain code shows the answer, not the model - Proposed
+
+Proposed by Jessica on 2026-12-21 (C9-56). It carries on from D-054.
+
+- **The Show tools aren't offered to the model.** `draw_on_map`, `open_view` and `jump_to_round` run in plain code on
+  the rows a checked answer names (`service/scouter/harness/show.py`). The model can't choose a place, a round or a
+  filter, so none of them can be made up, and showing an answer uses none of its calls or time.
+- **A link opens the panel the count came from,** with the same team, side, part of the round and rounds. The Utility
+  panel can't pick rounds, so it shows every round of that side, and Duels and Economy show the whole game. A count over both sides opens on the side in the
+  first round it is about, or in the first round counted when it happened in none. Counts that no panel shows have no
+  link.
+- **One tick per round counted,** marked when what the fact says happened in it. For fights between two players, those
+  are the rounds the named winner won. A round opens at the earliest recorded moment of the fact. The app never calls
+  it the first, as an earlier one may not have been recorded.
+- **What is drawn for a fact:** a ring around the named place, or up to 5 arrows from where the player stood in the way
+  they faced. The drawing step turns down an ability from the data at any other spot.
+- **An option's plan** is an arrow into the place the answer is about, labelled "Plan" with the agent and ability. On
+  attack it starts at the attackers' way in to that area (Main, Long, Garage or Lobby, as the map names it), otherwise at the
+  nearest named place on our half of the map. It never shows where the ability would land. When the counted rounds have
+  no one side, the plan is for attack.
