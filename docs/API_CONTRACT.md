@@ -756,6 +756,8 @@ An invented example from the practice game (`side=attacker&player_id=kite`, shor
 - `highlighted` - the names of places highlighted on the map. Defaults to an empty list. Names that aren't places on
   the open game's map are ignored.
 - `view` - the coach's current view in the snapshot shape described below. Optional.
+- `look` - how far to look: `this_game`, `same_map` or `other_maps`. Optional: without it, the question's words decide.
+- `leave_out` - the ids of other games the coach took out of the answer, at most 50. Defaults to an empty list.
 
 The response is `Answer`. Its `status` is `answered`, `not_in_data`, `no_answer` or `ran_out`. Each
 claim includes the checked text, what it was counted over and the rounds to open. The answer can also give
@@ -773,6 +775,10 @@ most rounds from there, then where it planted. A count that found nothing is lef
 place and a side. Anything else, such as a summary of a team's buys, a player, two places or what we should do, is an
 ordinary question for the model.
 
+An answer that read other games lists each one in `looked_at`, with how many of its rounds were the ones asked about,
+and each claim has a `scope` naming the games and the opponent it was counted over. Claims from other maps are marked
+`weaker`. `not_looked_at` names the games left out, with the `look` to ask again with when they can be included.
+
 Each claim also says how to show it (DECISIONS D-059). Plain code fills this in from the counted records, never the
 model:
 
@@ -783,7 +789,7 @@ model:
 - `view` - the panel that shows the claim, with its filters set, in the snapshot shape described below. Null when no
   panel shows it, so it is only in the chat. A panel can show other rounds than the claim counts: Utility shows every
   round of the side, Duels and Economy show the whole game, and a claim over both sides opens the Heatmap or Utility on
-  one of them.
+  one of them. A claim whose `scope` holds other games has no `view`.
 - `marks` - what little homie draws on the map for it, in game coordinates. `shows` is `place` for a ring around a
   named place, or `cast` for where a player stood and the way they faced when using an ability. Abilities are never
   drawn where they landed: the match data doesn't have that. At most 5 uses in the open game are drawn. The list is

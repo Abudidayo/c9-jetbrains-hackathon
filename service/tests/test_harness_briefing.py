@@ -154,6 +154,12 @@ def test_here_is_the_one_place_highlighted():
             brief("Summarise how they play here", highlighted=highlighted)
 
 
+def test_a_look_at_other_games_is_not_a_card():
+    assert brief("Give me a briefing on Sentinels", look="this_game").title
+    with pytest.raises(AssertionError, match="Unexpected model turn"):
+        brief("Give me a briefing on Sentinels", look="other_maps")
+
+
 def test_sites_with_as_many_plants_are_both_shown():
     texts = [claim.text for claim in brief("Brief us on Cloud9").claims]
     assert len(texts) == MAX_FACTS
