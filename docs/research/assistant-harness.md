@@ -3,7 +3,7 @@
 Status: **design, revised on 2026-12-10 in C9-79 and again on 2026-12-11 with Jessica's answers to the five
 points asked in C9-79. Abdullah agreed it on 2026-12-14 (`docs/DECISIONS.md` D-038).** First written 2026-12-04. The
 ask panel shows a stand-in answer (C9-52). The service has the tools, the checker (C9-39) and the answer flow for the
-open game (C9-46, D-054). The flow isn't connected to a model or to the panel yet.
+open game (C9-46, D-054), and the flow runs on the local model (D-058). It isn't connected to the panel yet.
 The prototype board "How the assistant works" shows the same design, with the boards "Ask little homie" and "Little
 homie sprite". The boards, this document and the sub-issues of the big issue
 "Little homie agent harness" (C9-71) must say the same thing: if one changes, update the others.
@@ -216,8 +216,12 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
    (D-049). Neither says something will work, and a round result is never
    joined to a habit as its cause: "took the site in 3 of those 4" is a count of its own, never "so they took the
    site". The checker sends back a draft with words of cause or promise, such as because, so they won, led to,
-   counters, beats, wins the fight or will work. Options use the agents the coach's team played in this game; an
-   option with another agent names the game where one of their players played it.
+   counters, beats, wins the fight or will work. A question that asks why a round or the game was won or lost gets no
+   answer, from code before the model is asked, and a question it can answer instead (D-054); one about fights won or
+   lost, a loss right after a when word, which only says which rounds, or a question beside a remark on a loss goes
+   on to the model; in doubt, code turns the question away. Options use the agents
+   the coach's team played in this game; an option with another agent names the game where one of their players
+   played it.
 6. **Read-only on match data.** Tools can only read.
 7. **Its drawings are separate and undoable.** They go on little homie's own layer, in its own colour, and the coach
    can hide or clear them in one click. It never changes the coach's own drawings or notes.
@@ -369,9 +373,15 @@ Limits: only during the Hackathon Period, and no training or fine-tuning of a mo
 kept afterwards (section 3(d)). Source:
 https://github.com/cloud9esports/stl-hackathon-2026-grid-starter/blob/af2355877299e99b27e247951415e6fb5a40fc82/LICENSE.md#L46
 
-Candidate from research (2026-12-04, not benchmarked by us): gpt-oss-20b, an open model with tool calling that needs
-about 16 GB of memory, run through Ollama or LM Studio. Both expose the same kind of API as hosted providers, so the
-harness code does not change between local and hosted. Test our own tool list on it before committing.
+**The model (D-058, proposed 2026-12-21):** gpt-oss-20b, an open model with tool calling, run by llama.cpp's own
+server. The service starts it at the first question and stops it after 5 minutes without one, or when the service
+stops. It listens only on 127.0.0.1, works offline and needs a new key at each start. It speaks the same kind of API as
+hosted providers, so the harness code does not change between local and hosted. Setup is in `service/README.md`.
+
+On Jessica's 24 GB MacBook Pro, Example 1 on the invented sample was answered and checked in 7 to 8 seconds, and the
+21 invented questions took about 4.5 seconds at the median and 14.4 at most. The model uses about 14 GB of memory while
+it runs.
+The time on Abdullah's 36 GB Mac, the target, is still to be written down: `service/time_little_homie.py` measures it.
 
 **Online version (Abudi, 2026-12-04):** behind a login, and each user adds their own Claude, ChatGPT or Gemini
 API key. We host no model and pay for none. The harness talks to whichever provider the key belongs to.

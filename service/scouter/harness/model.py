@@ -30,5 +30,9 @@ class ModelTimeout(Exception):
     """The time ran out before the reply was ready. The coach gets what was found so far."""
 
 
+class ModelOutOfRoom(ModelTimeout):
+    """The question no longer fits in the model. The coach gets what was found so far."""
+
+
 class ModelUnavailable(Exception):
     """The model isn't running or stopped. It goes through to whoever asked, who tells the coach."""
