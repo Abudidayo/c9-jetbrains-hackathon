@@ -2,7 +2,7 @@ import { memo, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffe
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { getGame, isHosted, writeSnapshotNote, type Answer } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
@@ -60,7 +60,7 @@ import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
 import { useCoachTeam, type TeamColours } from "./useCoachTeam";
 import { useMatchPlacement } from "./useMatchPlacement";
-import { useRoundPlayback } from "./useRoundPlayback";
+import { roundAddress, useRoundPlayback } from "./useRoundPlayback";
 import { UtilityMap } from "./utility/UtilityMap";
 import { UtilityPanel } from "./utility/UtilityPanel";
 import { useUtilityState } from "./utility/useUtilityState";
@@ -68,6 +68,11 @@ import "./review.css";
 
 type GameDetail = components["schemas"]["GameDetail"];
 type ReviewProps = { detail: GameDetail; team: ReturnType<typeof useCoachTeam> };
+/**
+ * What the browser's history keeps with a review the coach reached through a round in little homie's answer: the game
+ * they came from, as they left it. `ask` opens Ask, on the game they go back to.
+ */
+type Visit = { ask?: boolean; back?: { name: string; to: string; visit: Visit } };
 
 const StableTabs = memo(ReviewTabs);
 const StableDrawingTools = memo(DrawingTools);
@@ -145,7 +150,9 @@ function onScreen(element: HTMLElement | null): Rect {
 }
 
 // Keep the scoreline above the tabs when it would crowd the centred navigation.
-const MatchHeader = memo(function MatchHeader({ detail, colours }: { detail: GameDetail; colours: TeamColours }) {
+const MatchHeader = memo(function MatchHeader({ detail, colours, back }: {
+  detail: GameDetail; colours: TeamColours; back: Visit["back"];
+}) {
   const headerSlot = useContext(HeaderSlot);
   const element = useRef<HTMLDivElement>(null);
   const placement = useMatchPlacement(headerSlot, element);
@@ -169,6 +176,7 @@ const MatchHeader = memo(function MatchHeader({ detail, colours }: { detail: Gam
         <TeamName team={second} colours={colours} logoAfter />
       </h1>
       {game.source === "invented" && <span className="review-sample">Invented game</span>}
+      {back && <Link className="review-back" to={back.to} state={back.visit}>Back to {back.name}</Link>}
     </div>
   );
   return headerSlot && placement === "header"
@@ -186,7 +194,12 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // The hosted site's notices go at the foot of the tools column, as the review fills the window.
   const placeNotices = useContext(NoticePlace);
   const active = tab === "Replay";
-  const playback = useRoundPlayback(detail.game.id, detail.rounds);
+  const navigate = useNavigate();
+  const location = useLocation();
+  // Read once: how the coach got here stays the same while they are in this game.
+  const [visit] = useState(() => (location.state ?? {}) as Visit);
+  const [address] = useSearchParams();
+  const playback = useRoundPlayback(detail.game.id, detail.rounds, address);
   const { round, index, seconds, duration, request, start, pause } = playback;
   const drawingSurface = useRef<SVGRectElement>(null);
   const eraseArea = useRef<HTMLDivElement>(null);
@@ -278,7 +291,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   }, [pause, setTab, closeEvaluation]);
   useEffect(() => () => clearTimeout(closingTimer.current), []);
   const covered = evaluationView !== "closed";
-  const [askOpen, setAskOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(Boolean(visit.ask));
   const askOpener = useRef<HTMLButtonElement>(null);
   const askField = useRef<HTMLInputElement>(null);
   // The panel hides under the Evaluations page, and while the camera or the pencil is used so the side panel under it
@@ -510,9 +523,19 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   }
 
   // A round behind an answer opens in Replay with Ask still open, so the coach can go through them one by one.
-  function openAnswerRound(roundNumber: number, seconds: number | null) {
+  function openAnswerRound(roundNumber: number, at: number | null, otherGameId?: string) {
+    if (otherGameId !== undefined) {
+      // This game keeps its round, time and Ask in the history, so the browser's Back lands there as the link does.
+      const to = round ? roundAddress(detail.game.id, round.number, seconds) : location.pathname;
+      const here: Visit = { ...visit, ask: true };
+      void navigate(to, { replace: true, state: here });
+      void navigate(roundAddress(otherGameId, roundNumber, at), {
+        state: { back: { name: matchTitle(detail), to, visit: here } } satisfies Visit,
+      });
+      return;
+    }
     // zero-ok: the round bar's start, not a count. A round with no recorded moment opens there.
-    goTo(roundNumber, seconds ?? 0);
+    goTo(roundNumber, at ?? 0);
     setTab("Replay");
     showMap();
   }
@@ -645,7 +668,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 
   return (
     <div className="game-review" onKeyDown={onKeyDown}>
-      <MatchHeader key={detail.game.id} detail={detail} colours={colours} />
+      <MatchHeader key={detail.game.id} detail={detail} colours={colours} back={visit.back} />
       <StableTabs active={tab} select={selectTab} evaluationOpen={evaluationView === "open"}
         evaluationButton={evaluationButton} toggleEvaluation={toggleEvaluation} />
       <div ref={reviewBody} className="review-body">

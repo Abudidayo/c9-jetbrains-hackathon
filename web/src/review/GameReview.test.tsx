@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
@@ -4024,4 +4024,99 @@ it("asks before the page closes while a question is waiting to be saved or faile
   await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
   expect(put).toHaveBeenCalledTimes(2);
   expect(leave()).toBe(false);
+});
+
+// An invented game played before `detail`, with an id that needs encoding.
+const earlier = {
+  ...detail,
+  game: { ...detail.game, id: "invented:earlier#one/two", started_at: "2029-12-24T12:00:00Z", map: "Bind" },
+} satisfies components["schemas"]["GameDetail"];
+const reviewOf = (id: string) => `/library/games/${encodeURIComponent(id)}`;
+
+/** The review of both invented games. Little homie's one fact counts a round of each. */
+function openGames(entry: string) {
+  const tick = (game_id: string, round_number: number, seconds: number | null) =>
+    ({ game_id, round_number, seconds, found: true, missing: {} });
+  const answer = { status: "answered", left_out: false, claims: [{
+    text: "North won 2 of 2 rounds.", rounds: [], tool: "round_results", opens_in: "chat", filters: {}, counted_over: "North",
+    not_counted: [], count: 2, out_of: 2, view: null, marks: [], missing: {},
+    ticks: [tick(detail.game.id, 12, 20), tick(earlier.game.id, 13, 39.5)],
+  }] } satisfies components["schemas"]["Answer"];
+  const saved = new Map<string, string>();
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.startsWith("/api/work/") && options?.method === "PUT") {
+      saved.set(url, String(options.body));
+      return new Response(null, { status: 204 });
+    }
+    if (url.startsWith("/api/work/")) return saved.has(url) ? new Response(saved.get(url)) : noDrawings();
+    if (url.endsWith("/ask")) return Response.json(answer);
+    const game = [detail, earlier].find(({ game: { id } }) => url.startsWith(`/api/games/${encodeURIComponent(id)}`))!;
+    return url.includes("/rounds/")
+      ? Response.json({ ...await emptyTimeline(Number(url.split("/").at(-1))).json(), game_id: game.game.id })
+      : Response.json(game);
+  }));
+  const router = createMemoryRouter([{ path: "/library/games/:gameId", element: <GameReview /> }], { initialEntries: [entry] });
+  render(<RouterProvider router={router} />);
+  return { router, user: userEvent.setup() };
+}
+
+it("opens at the round and moment in its address", async () => {
+  openGames(`${reviewOf(detail.game.id)}?round=13&seconds=39.5`);
+  expect(await screen.findByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(scrubber()).toHaveValue("39.5");
+  expect(screen.queryByRole("link", { name: /^Back to/ })).not.toBeInTheDocument();
+  cleanup();
+
+  openGames(`${reviewOf(detail.game.id)}?round=13`);
+  expect(await screen.findByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(scrubber()).toHaveValue("0");
+  cleanup();
+
+  // Never past the round's recorded end.
+  openGames(`${reviewOf(detail.game.id)}?round=13&seconds=500`);
+  expect(await screen.findByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(scrubber()).toHaveValue("90");
+});
+
+it.each(["round=99&seconds=5", "round=&seconds=5", "round=13&seconds=soon", "round=13&seconds=-5", "seconds=5"])(
+  "opens as usual when its address says %s", async (search) => {
+    openGames(`${reviewOf(detail.game.id)}?${search}`);
+    expect(await screen.findByRole("radio", { name: "Round 12, North" })).toBeChecked();
+    expect(scrubber()).toHaveValue("0");
+  });
+
+it("opens another game at a round behind an answer, and comes back to where the coach was with Ask open", async () => {
+  const { router, user } = openGames(reviewOf(detail.game.id));
+  await user.click(await screen.findByRole("radio", { name: "Round 13, North" }));
+  fireEvent.change(scrubber(), { target: { value: "25" } });
+  const { panel, field } = await openAsk(user);
+  await waitFor(() => expect(field).not.toHaveAttribute("readonly"));
+  await user.type(field, "How many rounds did North win?{Enter}");
+  const tick = { name: "Round 13: yes, in another game" };
+  await user.click(await within(panel).findByRole("link", tick));
+
+  const backToFirst = { name: "Back to North vs South - Ascent, 1 Jan 2030" };
+  const back = await screen.findByRole("link", backToFirst);
+  expect(router.state.location.pathname).toBe(reviewOf(earlier.game.id));
+  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expect(scrubber()).toHaveValue("39.5");
+  expect(screen.queryByRole("complementary", { name: askName })).not.toBeInTheDocument();
+
+  async function expectFirstGame() {
+    const reopened = await screen.findByRole("complementary", { name: askName });
+    expect(await within(reopened).findByText("North won 2 of 2 rounds.")).toBeVisible();
+    expect(router.state.location.pathname).toBe(reviewOf(detail.game.id));
+    expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+    expect(scrubber()).toHaveValue("25");
+    expect(screen.queryByRole("link", { name: /^Back to/ })).not.toBeInTheDocument();
+    return reopened;
+  }
+  await user.click(back);
+  const reopened = await expectFirstGame();
+
+  // The browser's own Back lands in the same place.
+  await user.click(within(reopened).getByRole("link", tick));
+  await screen.findByRole("link", backToFirst);
+  await act(() => router.navigate(-1));
+  await expectFirstGame();
 });
