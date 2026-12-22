@@ -22,25 +22,30 @@ CONDITION = re.compile(
 # "Do we know what they usually do?" and "what should we expect from them?" are about them: we only look on.
 LOOKING_ON = (
     r"(?!(?:['’]\w+)?\s+(?:(?:need|want|like|love|have|would|should|can|really|already|ever|to|usually)\s+)*"
-    r"(?:know|see|seen|look|check|tell|find|show|say|expect|think|learn|notice|watch|hear|understand)\b)"
+    r"(?:know|see|seen|look\s+at|tell|show|say|expect|think|learn|notice|understand)\b)"
 )
 # A question about what we should do is answered with what the other team does, as in the open game.
-HABIT_OF_OURS = r"(?!\s+(?:\w+\s+)?(?:usually|always|tend|normally|typically|generally)\b)"
+HABIT_OF_OURS = r"(?!\s+(?:\w+\s+)?(?:usually|always|tend|normally|typically|generally)\b(?!\s+expect\b))"
 US = r"(?:we|i|(?:our|my)\s+team)"
 ADVICE = re.compile(
-    rf"\b(?:(?:should|can|could|might|must)\s+{US}|how\s+(?:do|would)\s+{US}|how\s+to)\b{HABIT_OF_OURS}{LOOKING_ON}",
+    rf"\b(?:(?:should|can|could|might|must)\s+{US}|how\s+(?:do|would)\s+{US}|how\s+to)\b{HABIT_OF_OURS}"
+    r"(?!\s+(?:know|see|look\s+at|tell|show|say)\b)",
     NO_CASE,
 )
 # Not "us" or "them": "how do they stop us on defense" is about their defense. "I" is the coach, not a team.
-WE = re.compile(rf"\b(?:we{LOOKING_ON}|ours?|my\s+team|(?<=expect\s)us)\b", NO_CASE)
+WE = re.compile(rf"\b(?:we{LOOKING_ON}|ours?|my\s+(?:team|players?)|(?<=expect\s)us)\b", NO_CASE)
 COACH = re.compile(r"\b(?:i|my|mine)\b", NO_CASE)
 THEY = re.compile(
-    r"\b(?:they|theirs?|(?:(?:our|the)\s+)?(?:opponents?|opposition|enem(?:y|ies))|the\s+other\s+team|"
-    r"(?:(?<=from\s)|(?<=for\s)|(?<=by\s))them|them(?=\s+to\b))\b",
+    r"\b(?:they|theirs?|(?:(?:our|the)\s+|(?<=do\s))(?:opponents?|opposition|enem(?:y|ies))|the\s+other\s+team|"
+    r"(?:(?<=from\s)|(?<=for\s)|(?<=expect\s))them|them(?=\s+to\b))\b",
     NO_CASE,
 )
-# "We struggle on B, how do they hold it?" asks about them.
-ASKS = re.compile(r"\b(?:what|where|how|which|who|why|when|do|does|did)\b", NO_CASE)
+# "We struggle on B how do they hold it?" asks about them, and "how we can beat it" asks nothing new.
+ASKS = re.compile(
+    r"[,.;:]\s*(?:(?:so|but|and)\s+)?(?:what|where|how|which|who|why|when|do|does|did)\b|"
+    r"\b(?:what|where|how|which|who|why|when)\s+(?:do|does|did)\b",
+    NO_CASE,
+)
 # "How do teams get onto B against Sentinels?" is answered with what Sentinels do there.
 ANYONE = re.compile(r"\b(?:(?:other|most)\s+)?(?:teams|people)\b", NO_CASE)
 

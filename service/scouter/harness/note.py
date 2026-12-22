@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from ..agents import name_key
 from ..heatmap import CELL_SIZE, HeatQuery, cell_of, collect_heat_evidence, count_heat
-from ..models import Cast, Position, Side, UnreadableGame
+from ..models import Cast, PlayerSample, Position, Side, UnreadableGame
 from ..places import MapPlace, nearest_place, places_for_map
 from ..store import (
     DuelsTableView,
@@ -149,6 +149,21 @@ class _Mark:
     reach: float = 0.0  # zero-ok: a size on the map, not a count. A recorded position is a point.
 
 
+def _drawn_places(samples: Iterable[PlayerSample]) -> Iterator[PlayerSample]:
+    """The records a player's way on the map is drawn between (`pathOf` in web/src/map/frame.ts). A sample carries the
+    last recorded place, so the same place again is not a new record of it, unless the player is alive again."""
+    spots: dict[str, Position] = {}
+    before: dict[str, PlayerSample] = {}
+    for sample in samples:
+        last = before.get(sample.player_id)
+        before[sample.player_id] = sample
+        resumes = sample.alive is True and last is not None and not (last.alive is True and last.position)
+        if sample.position is None or (sample.position == spots.get(sample.player_id) and not resumes):
+            continue
+        spots[sample.player_id] = sample.position
+        yield sample
+
+
 def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team_id: str) -> Iterator[_Mark]:
     """What a map picture draws, read as the picture reads it."""
     detail, rounds = replay
@@ -159,14 +174,16 @@ def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team
         moment = data.started_at + timedelta(seconds=view.seconds)
         timeline = data.timeline(detail.game.id)
         teams = {sample.player_id: sample.team_id for sample in timeline.players or []}
-        before = {sample.player_id: sample for sample in timeline.players or [] if sample.at <= moment}
-        after = {sample.player_id: sample for sample in reversed(timeline.players or []) if sample.at > moment}
+        now = {sample.player_id: sample for sample in timeline.players or [] if sample.at <= moment}
+        drawn = list(_drawn_places(timeline.players or []))
+        before = {sample.player_id: sample for sample in drawn if sample.at <= moment}
+        after = {sample.player_id: sample for sample in reversed(drawn) if sample.at > moment}
         for player_id, last in before.items():
-            if last.position is None:
+            if now[player_id].position is None:
                 continue
             spots = [last.position]
             to = after.get(player_id)
-            if to is not None and to.position is not None:
+            if to is not None:
                 # The Replay moves a player between two recorded places, unless the coach chose recorded spots.
                 way = (moment - last.at) / (to.at - last.at)
                 spots.append(
@@ -472,6 +489,9 @@ def write_note(
         replay = source.read_game(open_game_id)
         counts = snapshot_counts(view, game, replay, runner.open_sides(), list(names), coach_team_id)
         facts = _facts(question, counts, _spawns(game))
+        if isinstance(view, ReplayMapView) and not any(fact.row.count for fact in facts.values()):
+            # The box shows a player on the way through a place where their team was never recorded.
+            raise CannotWrite(NOTHING_COUNTED)
     except LimitReached:
         return SnapshotNote(text=None, reason=OUT_OF_TIME)
     except CannotWrite as error:
