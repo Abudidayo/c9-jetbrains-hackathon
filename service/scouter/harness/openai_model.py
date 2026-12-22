@@ -1,4 +1,4 @@
-"""Run little homie's model at OpenAI, for the hosted sample site only (DECISIONS D-059).
+"""Run little homie's model at OpenAI, for the hosted sample site only (DECISIONS D-060).
 
 Only the invented sample may go through here: GRID match data never leaves the coach's machine (DATA_LICENSING rule 4).
 It uses OpenAI's Responses API because GPT-6 Luna takes tools on the Chat Completions API only with reasoning off:
@@ -18,7 +18,7 @@ from .model import ModelOutOfRoom, ModelReply, ModelTimeout, ModelUnavailable, T
 
 _HOST = "api.openai.com"
 _PATH = "/v1/responses"
-# It includes the model's reasoning, so it is set higher than the local model's 600 (D-059).
+# It includes the model's reasoning, so it is set higher than the local model's 600 (D-060).
 _REPLY_TOKENS = 2000
 
 NOT_SET_UP = "Little homie is not set up properly on this site. Please tell the Team Scouter team."

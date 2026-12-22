@@ -262,6 +262,13 @@
             "title": "Left Out",
             "type": "boolean"
           },
+          "looked_at": {
+            "items": {
+              "$ref": "#/components/schemas/LookedAt"
+            },
+            "title": "Looked At",
+            "type": "array"
+          },
           "message": {
             "anyOf": [
               {
@@ -273,6 +280,13 @@
             ],
             "title": "Message"
           },
+          "not_looked_at": {
+            "items": {
+              "$ref": "#/components/schemas/NotLookedAt"
+            },
+            "title": "Not Looked At",
+            "type": "array"
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -282,7 +296,7 @@
           },
           "options": {
             "items": {
-              "$ref": "#/components/schemas/Option"
+              "$ref": "#/components/schemas/AnswerOption"
             },
             "title": "Options",
             "type": "array"
@@ -328,6 +342,14 @@
             "title": "Filters",
             "type": "object"
           },
+          "marks": {
+            "description": "What little homie draws for this fact. Empty when there is nothing to draw.",
+            "items": {
+              "$ref": "#/components/schemas/Mark"
+            },
+            "title": "Marks",
+            "type": "array"
+          },
           "missing": {
             "additionalProperties": {
               "type": "string"
@@ -367,13 +389,43 @@
             "title": "Rounds",
             "type": "array"
           },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimScope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The answer is about the open game alone."
+          },
           "text": {
             "title": "Text",
             "type": "string"
           },
+          "ticks": {
+            "description": "Every round counted, and whether it happened there.",
+            "items": {
+              "$ref": "#/components/schemas/RoundTick"
+            },
+            "title": "Ticks",
+            "type": "array"
+          },
           "tool": {
             "title": "Tool",
             "type": "string"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No panel shows this, so it is only in the chat."
           }
         },
         "required": [
@@ -386,9 +438,58 @@
           "not_counted",
           "count",
           "out_of",
+          "ticks",
+          "view",
+          "marks",
           "missing"
         ],
         "title": "AnswerClaim",
+        "type": "object"
+      },
+      "AnswerOption": {
+        "properties": {
+          "ability": {
+            "minLength": 1,
+            "title": "Ability",
+            "type": "string"
+          },
+          "agent": {
+            "minLength": 1,
+            "title": "Agent",
+            "type": "string"
+          },
+          "game_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Id"
+          },
+          "plan": {
+            "description": "What Show on map draws. Empty when the answer names no place to plan for.",
+            "items": {
+              "$ref": "#/components/schemas/Mark"
+            },
+            "title": "Plan",
+            "type": "array"
+          },
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "ability",
+          "text"
+        ],
+        "title": "AnswerOption",
         "type": "object"
       },
       "AskRequest": {
@@ -399,6 +500,26 @@
             },
             "title": "Highlighted",
             "type": "array"
+          },
+          "leave_out": {
+            "description": "The ids of other games the coach removed from the answer.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Leave Out",
+            "type": "array"
+          },
+          "look": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Look"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How far the coach chose to look for this answer. Left out, the question's words decide."
           },
           "question": {
             "maxLength": 500,
@@ -579,6 +700,53 @@
           "missing"
         ],
         "title": "Cast",
+        "type": "object"
+      },
+      "ClaimScope": {
+        "description": "Which of the games looked at a claim is about, in an answer that looks beyond the open game.",
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/GameLabel"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "opponent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opponent"
+          },
+          "this_game": {
+            "description": "The claim is about the open game alone.",
+            "title": "This Game",
+            "type": "boolean"
+          },
+          "weaker": {
+            "description": "The games are on another map, and habits are map specific.",
+            "title": "Weaker",
+            "type": "boolean"
+          },
+          "with_this_game": {
+            "description": "The claim adds the open game to the other games against this opponent.",
+            "title": "With This Game",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "games",
+          "opponent",
+          "this_game",
+          "with_this_game",
+          "weaker"
+        ],
+        "title": "ClaimScope",
         "type": "object"
       },
       "ClockShows": {
@@ -1582,6 +1750,95 @@
           "missing"
         ],
         "title": "GameDetail",
+        "type": "object"
+      },
+      "GameLabel": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "game_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Id"
+          },
+          "map": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "invented",
+                  "local"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The game's details could not be read, so it is not known whether the game is invented.",
+            "title": "Source"
+          },
+          "team_one": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team One"
+          },
+          "team_two": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Two"
+          }
+        },
+        "required": [
+          "missing"
+        ],
+        "title": "GameLabel",
         "type": "object"
       },
       "GameList": {
@@ -3037,6 +3294,73 @@
         "title": "LittleHomieBlock",
         "type": "object"
       },
+      "Look": {
+        "enum": [
+          "this_game",
+          "same_map",
+          "other_maps"
+        ],
+        "type": "string"
+      },
+      "LookedAt": {
+        "description": "A game an answer read, with how many of its rounds were the ones asked about.",
+        "properties": {
+          "game": {
+            "$ref": "#/components/schemas/GameLabel"
+          },
+          "opponent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opponent"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "round_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The game could not be read. `problem` says why.",
+            "title": "Round Count"
+          },
+          "this_game": {
+            "title": "This Game",
+            "type": "boolean"
+          },
+          "weaker": {
+            "title": "Weaker",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "game",
+          "opponent",
+          "this_game",
+          "weaker",
+          "round_count"
+        ],
+        "title": "LookedAt",
+        "type": "object"
+      },
       "MapRegion": {
         "additionalProperties": false,
         "description": "The box the coach dragged on the map, in game coordinates, the units the drawings are saved in.",
@@ -3067,6 +3391,56 @@
         "title": "MapRegion",
         "type": "object"
       },
+      "Mark": {
+        "description": "One thing little homie draws, in game coordinates. A `cast` is where a player stood and the way they faced. A\n`plan` is an idea for the coach's team. Neither is where an ability landed: the records don't have that.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "Circle",
+              "Arrow",
+              "Text"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Points",
+            "type": "array"
+          },
+          "shows": {
+            "enum": [
+              "place",
+              "cast",
+              "plan"
+            ],
+            "title": "Shows",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shows",
+          "kind",
+          "points"
+        ],
+        "title": "Mark",
+        "type": "object"
+      },
       "MyTeam": {
         "properties": {
           "team_id": {
@@ -3079,6 +3453,49 @@
           "team_id"
         ],
         "title": "MyTeam",
+        "type": "object"
+      },
+      "NotLookedAt": {
+        "description": "Games an answer did not read. `look` is what to ask with to include them, when they can be.",
+        "properties": {
+          "game_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Game Ids",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "same_map",
+              "other_maps",
+              "older",
+              "removed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "look": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Look"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "game_ids"
+        ],
+        "title": "NotLookedAt",
         "type": "object"
       },
       "Notice": {
@@ -3131,44 +3548,6 @@
           "missing"
         ],
         "title": "OpponentGames",
-        "type": "object"
-      },
-      "Option": {
-        "properties": {
-          "ability": {
-            "minLength": 1,
-            "title": "Ability",
-            "type": "string"
-          },
-          "agent": {
-            "minLength": 1,
-            "title": "Agent",
-            "type": "string"
-          },
-          "game_id": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Game Id"
-          },
-          "text": {
-            "minLength": 1,
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "agent",
-          "ability",
-          "text"
-        ],
-        "title": "Option",
         "type": "object"
       },
       "Outcome": {
@@ -4200,6 +4579,51 @@
           "seconds"
         ],
         "title": "RoundTeamView",
+        "type": "object"
+      },
+      "RoundTick": {
+        "description": "A round a fact was counted over, and whether what the fact says happened in it. `seconds` is a recorded\nmoment of it to open the round at, not a claim that it was the first.",
+        "properties": {
+          "found": {
+            "title": "Found",
+            "type": "boolean"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No time within the round is needed or recorded.",
+            "title": "Seconds"
+          }
+        },
+        "required": [
+          "game_id",
+          "round_number",
+          "found",
+          "missing"
+        ],
+        "title": "RoundTick",
         "type": "object"
       },
       "Seconds": {

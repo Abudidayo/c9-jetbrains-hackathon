@@ -9,6 +9,7 @@ from unittest.mock import Mock
 import pytest
 from auth_helpers import signed_in_client
 from fastapi.testclient import TestClient
+from invented_library import OPEN, write_library
 from scripted_model import ScriptedModel, call
 from test_library import ADDED, copy_local_game, start
 
@@ -56,6 +57,20 @@ def test_ask_returns_checked_facts_and_options(client_for):
     assert [claim["text"] for claim in answer["claims"]] == expected["facts"]
     assert [option["agent"] for option in answer["options"]] == expected["option_agents"]
     assert model.entries == 1
+
+
+def test_ask_reads_other_games_as_far_as_the_coach_chose(tmp_path):
+    client = signed_in_client(
+        write_library(tmp_path / "games"),
+        model=RouteModel([call("economy", round_set="R2"), call("write_answer", rows=["C1.2"])]),
+    )
+    body = {"question": "How often do they save?", "team_id": "100-thieves", "look": "same_map"}
+    answer = client.post(f"/games/{OPEN}/ask", json=body | {"leave_out": ["ex2-paper-1.1.ascent"]}).json()
+
+    assert answer["status"] == "answered"
+    read = {item["game"]["game_id"] for item in answer["looked_at"]}
+    assert read == {OPEN, "ex2-thieves.1.ascent", "ex2-paper-2.1.ascent"}
+    assert client.post(f"/games/{OPEN}/ask", json=body | {"look": "everything"}).status_code == 422
 
 
 def test_ask_checks_game_and_team_before_using_model(client_for):

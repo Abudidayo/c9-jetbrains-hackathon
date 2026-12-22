@@ -120,7 +120,7 @@ about 30 seconds to a minute. The site retries for up to two minutes and shows a
 `SCOUTER_HOSTED=1` to read only `service/sample` and omit the Library import routes. It binds to
 `SCOUTER_HOST=0.0.0.0` and Render's `PORT`. Coach work stays in the open tab and is discarded on reload
 or close. The hosted API has no coach-work routes. The hosted site opens without sign-in (DECISIONS D-030), so
-the web app skips the sign-in screen. Only asking little homie there needs one, once it is set up (D-059);
+the web app skips the sign-in screen. Only asking little homie there needs one, once it is set up (D-060);
 otherwise the API has no `/auth` routes. The committed OpenAPI schema describes the
 local service, including its Library, coach-work and sign-in routes.
 

@@ -109,7 +109,7 @@ class Sessions:
 
 def install_auth(app: FastAPI, provider: Auth0, store: CoachStore | None, *, secure: bool = False):
     """Sign-in for the coach's own service, where every route needs it. Without a store it is the hosted sample
-    site's (DECISIONS D-059): only asking little homie needs a session, sessions are kept in memory, and no account can
+    site's (DECISIONS D-060): only asking little homie needs a session, sessions are kept in memory, and no account can
     be created."""
     hosted = store is None
     sessions = Sessions(store, secure=secure)

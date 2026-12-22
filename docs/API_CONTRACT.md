@@ -759,12 +759,37 @@ An invented example from the practice game (`side=attacker&player_id=kite`, shor
 - `highlighted` - the names of places highlighted on the map. Defaults to an empty list. Names that aren't places on
   the open game's map are ignored.
 - `view` - the coach's current view in the snapshot shape described below. Optional.
+- `look` - how far to look: `this_game`, `same_map` or `other_maps`. Optional: without it, the question's words decide.
+- `leave_out` - the ids of other games the coach took out of the answer, at most 50. Defaults to an empty list.
 
 The response is `Answer`. Its `status` is `answered`, `not_in_data`, `no_answer` or `ran_out`. Each
 claim includes the checked text, what it was counted over and the rounds to open. The answer can also give
 options, notes or a question to ask instead. A `ran_out` answer can still carry the checked claims found before the
 time or steps ran out, and its `message` says it ran out. `left_out` is true when parts of the last draft failed the
 checks and only the parts that passed are shown.
+
+An answer that read other games lists each one in `looked_at`, with how many of its rounds were the ones asked about,
+and each claim has a `scope` naming the games and the opponent it was counted over. Claims from other maps are marked
+`weaker`. `not_looked_at` names the games left out, with the `look` to ask again with when they can be included.
+
+Each claim also says how to show it (DECISIONS D-059). Plain code fills this in from the counted records, never the
+model:
+
+- `ticks` - one entry for each round counted, in order, with `found` for whether what the claim says happened in that
+  round and `seconds` for a recorded moment of it to open the round at, from the round's start. It is the earliest one
+  recorded, not a claim that nothing came before it. `seconds` is null when no time was recorded, or when the claim has
+  no moment of its own, such as a team's buy.
+- `view` - the panel that shows the claim, with its filters set, in the snapshot shape described below. Null when no
+  panel shows it, so it is only in the chat. A panel can show other rounds than the claim counts: Utility shows every
+  round of the side, Duels and Economy show the whole game, and a claim over both sides opens the Heatmap or Utility on
+  one of them. A claim whose `scope` holds other games has no `view`.
+- `marks` - what little homie draws on the map for it, in game coordinates. `shows` is `place` for a ring around a
+  named place, or `cast` for where a player stood and the way they faced when using an ability. Abilities are never
+  drawn where they landed: the match data doesn't have that. At most 5 uses in the open game are drawn. The list is
+  empty when there is nothing to draw.
+
+Each option has a `plan`: marks with `shows` set to `plan`, an idea for the coach's team rather than something from the
+match data. It is empty when the answer names no place to plan for, or the map gives no place to start from.
 
 The coach's own service runs the model on this machine only, whatever OpenAI settings it has. It answers
 one question at a time. The model starts only when a question needs it: an answer that plain code gives on its own,
@@ -783,7 +808,7 @@ error: the counts leave out what couldn't be read and say so, and an open game t
 
 ### On the hosted sample site
 
-The route is there only when the service has both `OPENAI_API_KEY` and `SCOUTER_ASK_EMAILS` (DECISIONS D-059). The body
+The route is there only when the service has both `OPENAI_API_KEY` and `SCOUTER_ASK_EMAILS` (DECISIONS D-060). The body
 and the answer are the same. The model runs at OpenAI and sees only the invented sample. Each error has a `detail`
 sentence that can be shown as it is:
 

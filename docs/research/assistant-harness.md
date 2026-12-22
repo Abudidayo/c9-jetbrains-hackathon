@@ -174,6 +174,8 @@ agree (`docs/ARCHITECTURE.md`). A tool whose facts no panel shows answers in the
 
 ### Show - act inside the app
 
+Plain code runs these on the facts of a checked answer. The model isn't offered them (D-059).
+
 | Tool | What it does |
 |---|---|
 | `draw_on_map` | Draws with the same pen, arrow, text, markers and ability icons the coach has, on little homie's own layer and in its own colour. |
@@ -237,7 +239,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 13. **Only games on this machine.** A wider look reads the local library only. Nothing is fetched from outside.
 14. **Like for like.** A round from another game counts only under the same definition: same side, same buy level.
     Sides are never mixed. The answer states the definition once. Only `compare` puts two buy levels side by side, for
-    one team in the same games, and then each claim states its own (D-048).
+    one team in the same games, and then each claim states its own (D-048). `economy` counts the buy levels
+    themselves, so its rounds share a side only.
 15. **Every claim names its game.** Each pattern cites opponent, date, map and round numbers. "In this game" and "in
     their other games" are kept apart, and a pattern that differs by opponent is shown per opponent. Counts are
     "n of m rounds across k games", with fight counts on `duels` given in fights over the rounds counted, as in "2 of 3
@@ -383,13 +386,13 @@ On Jessica's 24 GB MacBook Pro, Example 1 on the invented sample was answered an
 it runs.
 The time on Abdullah's 36 GB Mac, the target, is still to be written down: `service/time_little_homie.py` measures it.
 
-**Online version (D-059, 2026-12-21):** the hosted sample site lets judges ask little homie with the team's own OpenAI
+**Online version (D-060, 2026-12-21):** the hosted sample site lets judges ask little homie with the team's own OpenAI
 key, behind logins we give them. It replaces the idea of 2026-12-04 that each user adds their own Claude, ChatGPT or
 Gemini key. The service reads only the invented sample there, and the laptop version never uses a hosted model.
 
 What this does and does not solve:
 
-- Judges need no key and no setup. We pay for the questions, within the limits in D-059.
+- Judges need no key and no setup. We pay for the questions, within the limits in D-060.
 - It is fine for the invented sample games.
 - GRID data is a grey area. The organisers' licence, section 4(c), allows AI tools and services on the data "while
   building your Project", only for the project, with training and retention switched off. Whether that covers the

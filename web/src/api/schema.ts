@@ -652,12 +652,16 @@ export interface components {
              * @default false
              */
             left_out: boolean;
+            /** Looked At */
+            looked_at?: components["schemas"]["LookedAt"][];
             /** Message */
             message?: string | null;
+            /** Not Looked At */
+            not_looked_at?: components["schemas"]["NotLookedAt"][];
             /** Notes */
             notes?: string[];
             /** Options */
-            options?: components["schemas"]["Option"][];
+            options?: components["schemas"]["AnswerOption"][];
             /**
              * Status
              * @enum {string}
@@ -680,6 +684,11 @@ export interface components {
             filters: {
                 [key: string]: unknown;
             };
+            /**
+             * Marks
+             * @description What little homie draws for this fact. Empty when there is nothing to draw.
+             */
+            marks: components["schemas"]["Mark"][];
             /** Missing */
             readonly missing: {
                 [key: string]: string;
@@ -698,15 +707,47 @@ export interface components {
             out_of: number;
             /** Rounds */
             rounds: components["schemas"]["RoundMention"][];
+            /** @description The answer is about the open game alone. */
+            scope?: components["schemas"]["ClaimScope"] | null;
             /** Text */
             text: string;
+            /**
+             * Ticks
+             * @description Every round counted, and whether it happened there.
+             */
+            ticks: components["schemas"]["RoundTick"][];
             /** Tool */
             tool: string;
+            /** @description No panel shows this, so it is only in the chat. */
+            view: components["schemas"]["SnapshotView"] | null;
+        };
+        /** AnswerOption */
+        AnswerOption: {
+            /** Ability */
+            ability: string;
+            /** Agent */
+            agent: string;
+            /** Game Id */
+            game_id?: string | null;
+            /**
+             * Plan
+             * @description What Show on map draws. Empty when the answer names no place to plan for.
+             */
+            plan?: components["schemas"]["Mark"][];
+            /** Text */
+            text: string;
         };
         /** AskRequest */
         AskRequest: {
             /** Highlighted */
             highlighted?: string[];
+            /**
+             * Leave Out
+             * @description The ids of other games the coach removed from the answer.
+             */
+            leave_out?: string[];
+            /** @description How far the coach chose to look for this answer. Left out, the question's words decide. */
+            look?: components["schemas"]["Look"] | null;
             /** Question */
             question: string;
             /**
@@ -775,6 +816,31 @@ export interface components {
              * @description Whether the feed recorded a readable time for this event.
              */
             time_recorded: boolean;
+        };
+        /**
+         * ClaimScope
+         * @description Which of the games looked at a claim is about, in an answer that looks beyond the open game.
+         */
+        ClaimScope: {
+            /** Games */
+            games: components["schemas"]["GameLabel"][];
+            /** Opponent */
+            opponent: string | null;
+            /**
+             * This Game
+             * @description The claim is about the open game alone.
+             */
+            this_game: boolean;
+            /**
+             * Weaker
+             * @description The games are on another map, and habits are map specific.
+             */
+            weaker: boolean;
+            /**
+             * With This Game
+             * @description The claim adds the open game to the other games against this opponent.
+             */
+            with_this_game: boolean;
         };
         /** @enum {string} */
         ClockShows: "buy_phase" | "round" | "spike" | "spike_defused" | "spike_detonated" | "round_over";
@@ -1145,6 +1211,28 @@ export interface components {
              * @description No round records were available for this game.
              */
             rounds: components["schemas"]["Round"][] | null;
+        };
+        /** GameLabel */
+        GameLabel: {
+            /** Date */
+            date?: string | null;
+            /** Game Id */
+            game_id?: string | null;
+            /** Map */
+            map?: string | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Source
+             * @description The game's details could not be read, so it is not known whether the game is invented.
+             */
+            source?: ("invented" | "local") | null;
+            /** Team One */
+            team_one?: string | null;
+            /** Team Two */
+            team_two?: string | null;
         };
         /** GameList */
         GameList: {
@@ -1648,6 +1736,28 @@ export interface components {
             kind: "little_homie";
             text: components["schemas"]["BlockText"];
         };
+        /** @enum {string} */
+        Look: "this_game" | "same_map" | "other_maps";
+        /**
+         * LookedAt
+         * @description A game an answer read, with how many of its rounds were the ones asked about.
+         */
+        LookedAt: {
+            game: components["schemas"]["GameLabel"];
+            /** Opponent */
+            opponent: string | null;
+            /** Problem */
+            problem?: string | null;
+            /**
+             * Round Count
+             * @description The game could not be read. `problem` says why.
+             */
+            round_count: number | null;
+            /** This Game */
+            this_game: boolean;
+            /** Weaker */
+            weaker: boolean;
+        };
         /**
          * MapRegion
          * @description The box the coach dragged on the map, in game coordinates, the units the drawings are saved in.
@@ -1662,10 +1772,47 @@ export interface components {
             /** Y Min */
             y_min: number;
         };
+        /**
+         * Mark
+         * @description One thing little homie draws, in game coordinates. A `cast` is where a player stood and the way they faced. A
+         *     `plan` is an idea for the coach's team. Neither is where an ability landed: the records don't have that.
+         */
+        Mark: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "Circle" | "Arrow" | "Text";
+            /** Label */
+            label?: string | null;
+            /** Points */
+            points: components["schemas"]["Position"][];
+            /**
+             * Shows
+             * @enum {string}
+             */
+            shows: "place" | "cast" | "plan";
+        };
         /** MyTeam */
         MyTeam: {
             /** Team Id */
             team_id: string;
+        };
+        /**
+         * NotLookedAt
+         * @description Games an answer did not read. `look` is what to ask with to include them, when they can be.
+         */
+        NotLookedAt: {
+            /** Game Ids */
+            game_ids: string[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "same_map" | "other_maps" | "older" | "removed";
+            look?: components["schemas"]["Look"] | null;
+            /** Text */
+            text: string;
         };
         /** Notice */
         Notice: {
@@ -1684,17 +1831,6 @@ export interface components {
             };
             /** Name */
             name: string | null;
-        };
-        /** Option */
-        Option: {
-            /** Ability */
-            ability: string;
-            /** Agent */
-            agent: string;
-            /** Game Id */
-            game_id?: string | null;
-            /** Text */
-            text: string;
         };
         /** @enum {string} */
         Outcome: "win" | "loss";
@@ -2066,6 +2202,28 @@ export interface components {
             /** @description Seconds from the start of the round. */
             seconds: components["schemas"]["Seconds"];
             team_id: components["schemas"]["ViewId"];
+        };
+        /**
+         * RoundTick
+         * @description A round a fact was counted over, and whether what the fact says happened in it. `seconds` is a recorded
+         *     moment of it to open the round at, not a claim that it was the first.
+         */
+        RoundTick: {
+            /** Found */
+            found: boolean;
+            /** Game Id */
+            game_id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Round Number */
+            round_number: number;
+            /**
+             * Seconds
+             * @description No time within the round is needed or recorded.
+             */
+            seconds?: number | null;
         };
         Seconds: number;
         /** @enum {string} */

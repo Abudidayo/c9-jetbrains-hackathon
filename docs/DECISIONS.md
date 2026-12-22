@@ -101,7 +101,7 @@ its open questions on 2026-12-09:
   login is never written in the repository.
 - **The public version with the invented sample game** (the hosted site, C9-88) opens straight away, without signing
   in. Its service reads only the invented sample and keeps no coach work, so it has nothing to protect.
-  Since 2026-12-21, asking little homie on that site is the one thing that needs a sign-in (D-059).
+  Since 2026-12-21, asking little homie on that site is the one thing that needs a sign-in (D-060).
 - **Ways to sign in:** email and password only. No Google sign-in.
 
 ## D-031 What counts as a fight in Duels - Accepted
@@ -807,7 +807,28 @@ the laptop needs. It builds on Abdullah's decision of 2026-12-04 that the model 
 - **Not chosen:** Ollama and LM Studio, the spec's first idea. They run the same kind of model, but each is one more
   app to install and keep running, and llama.cpp's server takes the settings above directly.
 
-## D-059 Judges ask little homie on the hosted site through our own OpenAI key - Accepted
+## D-059 Plain code shows the answer, not the model - Proposed
+
+Proposed by Jessica on 2026-12-21 (C9-56). It carries on from D-054.
+
+- **The Show tools aren't offered to the model.** `draw_on_map`, `open_view` and `jump_to_round` run in plain code on
+  the rows a checked answer names (`service/scouter/harness/show.py`). The model can't choose a place, a round or a
+  filter, so none of them can be made up, and showing an answer uses none of its calls or time.
+- **A link opens the panel the count came from,** with the same team, side, part of the round and rounds. The Utility
+  panel can't pick rounds, so it shows every round of that side, and Duels and Economy show the whole game. A count over both sides opens on the side in the
+  first round it is about, or in the first round counted when it happened in none. Counts that no panel shows have no
+  link.
+- **One tick per round counted,** marked when what the fact says happened in it. For fights between two players, those
+  are the rounds the named winner won. A round opens at the earliest recorded moment of the fact. The app never calls
+  it the first, as an earlier one may not have been recorded.
+- **What is drawn for a fact:** a ring around the named place, or up to 5 arrows from where the player stood in the way
+  they faced. The drawing step turns down an ability from the data at any other spot.
+- **An option's plan** is an arrow into the place the answer is about, labelled "Plan" with the agent and ability. On
+  attack it starts at the attackers' way in to that area (Main, Long, Garage or Lobby, as the map names it), otherwise at the
+  nearest named place on our half of the map. It never shows where the ability would land. When the counted rounds have
+  no one side, the plan is for attack.
+
+## D-060 Judges ask little homie on the hosted site through our own OpenAI key - Accepted
 
 Decided by Jessica and Abdullah on 2026-12-21 (C9-46). It replaces the 2026-12-04 idea that each user of an online
 version adds their own API key (`research/assistant-harness.md`, section 9).

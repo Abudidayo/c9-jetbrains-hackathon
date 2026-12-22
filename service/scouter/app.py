@@ -124,7 +124,7 @@ def create_app(
     model: QuestionModel | None = None,
 ) -> FastAPI:
     # The coach's own service only ever uses the model on this machine, whatever the settings hold. OpenAI's model is
-    # for the hosted sample site, which reads nothing but the invented sample (DECISIONS D-059).
+    # for the hosted sample site, which reads nothing but the invented sample (DECISIONS D-060).
     ask_turns = JudgeTurns.from_environment() if hosted else AskTurns()
     local_model = LocalModel() if model is None and not hosted else None
     question_model = model or (OpenAIModel() if hosted else local_model)
@@ -213,7 +213,7 @@ def create_app(
                         raise HTTPException(404, "Team not found.")
                 # The harness reads the game itself and tells the coach when it can't, even mid-question.
                 source = CatalogGameSource(listing)
-                asked = Asked(question=request.question, highlighted=request.highlighted, view=request.view)
+                asked = Asked(**dict(request))
                 ask_turns.count(email)
                 try:
                     with HeldModel(question_model) as model:

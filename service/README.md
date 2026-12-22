@@ -90,7 +90,7 @@ uv run --locked --directory service python time_little_homie.py --all
 
 ## Little homie on the hosted site
 
-The hosted sample site lets judges ask little homie through the team's OpenAI key (DECISIONS D-059). The coach's own
+The hosted sample site lets judges ask little homie through the team's OpenAI key (DECISIONS D-060). The coach's own
 service never uses that key. To run the hosted service with the ask route on your own machine, finish
 [Sign in setup](../README.md#sign-in-setup), put the key in `OPENAI_API_KEY` in your shell without writing it to a file
 in the repository, then from the repository root:

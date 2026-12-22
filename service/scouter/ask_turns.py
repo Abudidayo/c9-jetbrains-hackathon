@@ -44,7 +44,7 @@ class AskTurns:
 
 
 class JudgeTurns(AskTurns):
-    """The hosted sample site (DECISIONS D-059): only the judges' logins, each with one question at a time and a daily
+    """The hosted sample site (DECISIONS D-060): only the judges' logins, each with one question at a time and a daily
     limit. The counts are in memory, so they start again when the service does."""
 
     def __init__(self, emails: frozenset[str], daily_limit: int = DAILY_LIMIT):

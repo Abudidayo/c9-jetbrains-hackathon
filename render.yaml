@@ -37,7 +37,7 @@ services:
         value: "3.14.9"
       - key: SCOUTER_HOST
         value: "0.0.0.0"
-      # Judges asking little homie (DECISIONS D-059). Set the values in the Render dashboard, never here.
+      # Judges asking little homie (DECISIONS D-060). Set the values in the Render dashboard, never here.
       - key: OPENAI_API_KEY
         sync: false
       - key: SCOUTER_ASK_EMAILS
