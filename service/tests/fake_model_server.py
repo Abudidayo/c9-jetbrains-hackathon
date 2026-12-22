@@ -59,6 +59,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(401, {})
             return
         reply = next(replies, {})
+        if reply.get("drop"):
+            return  # The connection closes without an answer, as when the server fails mid-reply.
         sleep(reply.get("delay", 0))
         self.send_json(reply.get("status", 200), reply.get("body", {}))
 

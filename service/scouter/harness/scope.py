@@ -81,12 +81,28 @@ OPEN_ROUND = re.compile(
 )
 LEADING_NOW = re.compile(r"^\W*now\b", re.IGNORECASE)
 # "Why did we lose?", "how come they won B?", "what made us lose that round?". The counts say what happened, never why
-# a round or the game was won or lost, so these get no answer before the model is asked.
+# a round or the game was won or lost, so these get no answer before the model is asked. Left to the model: fights and
+# duels won or lost, which the counts cover ("how come Kite won so many fights?"), a win or loss that only says which
+# rounds ("why do they save after they lose the pistol?"), and wordings that run across a sentence break.
+_WHEN = r"(?:after|when|whenever|before|if|once|until|while)"
+_FIGHTS = r"(?:fights?|duels?|gunfights?|firefights?|trades?|1v1s?|engagements?)"
+_GAP = r"[^\w.?!;]+"
 WHY_WON_OR_LOST = re.compile(
-    r"\b(?:why|how\s+come|what\s+made|reasons?)\b(?:\W+\w+){0,6}?\W+"
-    r"(?:win|wins|winning|won(?!['\u2019]t)|lose|loses|losing|lost|beat|beats|beaten|beating)\b",
+    rf"\b(?:why|how\s+come|what\s+made|reasons?)\b(?:{_GAP}(?!{_WHEN}\b)\w+){{0,6}}?{_GAP}"
+    r"(?:win|wins|winning|won(?!['\u2019]t)|lose|loses|losing|lost|beat|beats|beaten|beating)\b"
+    rf"(?!{_GAP}(?:\w+{_GAP}){{0,2}}?{_FIGHTS}\b)",
     re.IGNORECASE,
 )
+
+
+def asks_why_won_or_lost(question: str) -> bool:
+    """Whether the question asks why a round or the game was won or lost, and nothing else. A question that also asks
+    something else, as in "How do they hold B? I don't see why we keep losing it.", goes on to the model."""
+    sentences = re.split(r"(?<=[.?!;])\s+", question.strip())
+    why = [WHY_WON_OR_LOST.search(sentence) is not None for sentence in sentences]
+    return any(why) and not any(
+        sentence.endswith("?") for sentence, asks in zip(sentences, why, strict=True) if not asks
+    )
 
 
 def asks_about_the_open_round(question: str) -> bool:

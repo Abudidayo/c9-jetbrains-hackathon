@@ -86,8 +86,8 @@ def first_messages(
         rules += "\nUse the game state to choose counts. Only count rows can be answer facts.\n"
         if review.opponent_side in OPEN_ROUND_SETS and asks_about_the_open_round(asked.question):
             theirs, ours = OPEN_ROUND_SETS[review.opponent_side]
-            side = "defend" if review.opponent_side == "defender" else "attack"
-            rules += f"The question is about the open round, where {they} {side}. "
+            played = "defend" if review.opponent_side == "defender" else "attack"
+            rules += f"The question is about the open round, where {they} {played}. "
             if theirs != "R1":
                 rules += f"Where the counts above say R1, count {they} on {theirs}. "
             rules += f"Count {we} only if the question needs it, on {ours}.\n"
