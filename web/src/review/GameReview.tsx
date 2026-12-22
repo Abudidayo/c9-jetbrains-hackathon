@@ -528,6 +528,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     };
   }
 
+  function forgetHighlight() {
+    setHighlight(null);
+    clearHomie();
+    // Nor is it there again when the page is read again after a visit to another game.
+    if (visit.highlight) void navigate(location, { replace: true, state: { ...location.state, highlight: null } });
+  }
+
   // A round behind an answer opens in Replay with Ask still open, so the coach can go through them one by one.
   function openAnswerRound(roundNumber: number, at: number | null, otherGameId?: string) {
     if (otherGameId !== undefined) {
@@ -734,7 +741,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           </aside>
         )}
         <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField} onTyping={setTyping}
-          highlight={highlight} clearHighlight={() => { setHighlight(null); clearHomie(); }}
+          highlight={highlight} clearHighlight={forgetHighlight}
           picture={(view) => <SnapshotPicture view={view} game={pictureGame} />}
           about={askAbout} gameId={detail.game.id} mapName={detail.game.map}
           openRound={openAnswerRound} openView={openAnswerView} revealed={revealed} onAnswer={markAnswer} showOnMap={(marks) => { showPlan(marks); showMap(); }} />
