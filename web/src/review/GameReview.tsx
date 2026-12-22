@@ -299,6 +299,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const [askOpen, setAskOpen] = useState(Boolean(visit.ask));
   const askOpener = useRef<HTMLButtonElement>(null);
   const askField = useRef<HTMLInputElement>(null);
+  const [typing, setTyping] = useState(false);
   // The panel hides under the Evaluations page, and while the camera or the pencil is used so the side panel under it
   // can be picked. It shows again as it was once they are done, but only opening it moves the focus.
   const showAsk = askOpen && !covered && snapshot.step === "idle" && highlightStep.step === "idle";
@@ -710,7 +711,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           <ClearHomieDrawing layer={homieLayer} clear={() => { clearHomie(); returnToMap(); }} />
           <EraseArea editor={editor} area={eraseArea} />
           <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}
-            state={questions.homie({ revealed, highlighting: highlightStep.step !== "idle" })}>
+            state={questions.homie({ revealed, asksSoon: highlightStep.step !== "idle" || (showAsk && typing) })}>
             {cameraButton}
             {pencilButton}
           </AskDock>
@@ -731,7 +732,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
               seconds={seconds} duration={duration} hasSamples={Boolean(request.data?.players?.length)} loading={request.loading} />
           </aside>
         )}
-        <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField}
+        <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField} onTyping={setTyping}
           highlight={highlight} clearHighlight={() => { setHighlight(null); clearHomie(); }}
           picture={(view) => <SnapshotPicture view={view} game={pictureGame} />}
           about={askAbout} gameId={detail.game.id} mapName={detail.game.map}

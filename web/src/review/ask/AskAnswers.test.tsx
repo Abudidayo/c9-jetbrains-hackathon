@@ -209,7 +209,7 @@ it("tells onAnswer once about each answer that arrives", () => {
   }) as unknown as ReturnType<typeof useQuestions>;
   const panel = (latest: Answer | null) => (
     <AskPanel open economy={false} close={vi.fn()} work={work(latest)} field={{ current: null }} highlight={null}
-      clearHighlight={vi.fn()} picture={() => null} about={vi.fn()} gameId={inventedGame.id} mapName={null}
+      clearHighlight={vi.fn()} onTyping={vi.fn()} picture={() => null} about={vi.fn()} gameId={inventedGame.id} mapName={null}
       openRound={vi.fn()} openView={vi.fn()} onAnswer={onAnswer} revealed={0} />
   );
   // An answer from before the review was opened is shown whole and isn't told again.
