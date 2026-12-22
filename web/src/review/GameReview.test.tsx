@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
-import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from "react-router-dom";
+import { createMemoryRouter, type InitialEntry, MemoryRouter, Route, RouterProvider, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
@@ -4034,7 +4034,7 @@ const earlier = {
 const reviewOf = (id: string) => `/library/games/${encodeURIComponent(id)}`;
 
 /** The review of both invented games. Little homie's one fact counts a round of each. */
-function openGames(entry: string) {
+function openGames(entry: InitialEntry) {
   const tick = (game_id: string, round_number: number, seconds: number | null) =>
     ({ game_id, round_number, seconds, found: true, missing: {} });
   const answer = { status: "answered", left_out: false, claims: [{
@@ -4050,7 +4050,8 @@ function openGames(entry: string) {
     }
     if (url.startsWith("/api/work/")) return saved.has(url) ? new Response(saved.get(url)) : noDrawings();
     if (url.endsWith("/ask")) return Response.json(answer);
-    const game = [detail, earlier].find(({ game: { id } }) => url.startsWith(`/api/games/${encodeURIComponent(id)}`))!;
+    const game = [detail, earlier].find(({ game: { id } }) => url.startsWith(`/api/games/${encodeURIComponent(id)}`));
+    if (!game) return Response.json({ detail: "Game not found." }, { status: 404 });
     return url.includes("/rounds/")
       ? Response.json({ ...await emptyTimeline(Number(url.split("/").at(-1))).json(), game_id: game.game.id })
       : Response.json(game);
@@ -4085,6 +4086,17 @@ it.each(["round=99&seconds=5", "round=&seconds=5", "round=13&seconds=soon", "rou
     expect(scrubber()).toHaveValue("0");
   });
 
+it("offers the way back when the other game can't be opened", async () => {
+  const to = `${reviewOf(detail.game.id)}?round=13&seconds=25`;
+  const { user } = openGames({
+    pathname: reviewOf("invented:gone"), search: "?round=3", state: { back: { name: "North vs South", to, visit: { ask: true } } },
+  });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Game not found.");
+  await user.click(screen.getByRole("link", { name: "Back to North vs South" }));
+  expect(await screen.findByRole("complementary", { name: askName })).toBeVisible();
+  expect(scrubber()).toHaveValue("25");
+});
+
 it("opens another game at a round behind an answer, and comes back to where the coach was with Ask open", async () => {
   const { router, user } = openGames(reviewOf(detail.game.id));
   await user.click(await screen.findByRole("radio", { name: "Round 13, North" }));
@@ -4093,13 +4105,18 @@ it("opens another game at a round behind an answer, and comes back to where the 
   await waitFor(() => expect(field).not.toHaveAttribute("readonly"));
   await user.type(field, "How many rounds did North win?{Enter}");
   const tick = { name: "Round 13: yes, in another game" };
-  await user.click(await within(panel).findByRole("link", tick));
+  const link = await within(panel).findByRole("link", tick);
+  const conversation = () => document.querySelector(".ask-body")!;
+  conversation().scrollTop = 40;
+  fireEvent.scroll(conversation());
+  await user.click(link);
 
   const backToFirst = { name: "Back to North vs South - Ascent, 1 Jan 2030" };
   const back = await screen.findByRole("link", backToFirst);
   expect(router.state.location.pathname).toBe(reviewOf(earlier.game.id));
   expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
   expect(scrubber()).toHaveValue("39.5");
+  expect(screen.getByRole("tab", { name: "Replay" })).toHaveFocus();
   expect(screen.queryByRole("complementary", { name: askName })).not.toBeInTheDocument();
 
   async function expectFirstGame() {
@@ -4108,6 +4125,7 @@ it("opens another game at a round behind an answer, and comes back to where the 
     expect(router.state.location.pathname).toBe(reviewOf(detail.game.id));
     expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
     expect(scrubber()).toHaveValue("25");
+    expect(conversation().scrollTop).toBe(40);
     expect(screen.queryByRole("link", { name: /^Back to/ })).not.toBeInTheDocument();
     return reopened;
   }
