@@ -149,7 +149,7 @@ def test_a_daily_limit_that_isnt_a_whole_number_keeps_the_site_up(judging, monke
     client = browser(site(RouteModel([GIVE_UP] * 2)), JUDGE)
     assert client.get("/games").status_code == 200
     assert client.post(ROUTE, json=BODY).status_code == 200
-    assert JudgeTurns.from_environment().daily_limit == 50
+    assert JudgeTurns.from_environment().daily_limit == 200
     assert "SCOUTER_ASK_DAILY_LIMIT" in caplog.text
 
 

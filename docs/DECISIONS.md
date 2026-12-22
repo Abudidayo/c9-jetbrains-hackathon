@@ -855,8 +855,8 @@ version adds their own API key (`research/assistant-harness.md`, section 9).
   site can't create an account or reset a password: whoever runs the Auth0 tenant creates the judges' logins. Create
   a login before adding its email to the list, because anyone can create an account in the same tenant from their own
   copy of the app. Everything else on the site still opens without signing in.
-- **Limits:** each login asks one question at a time and up to 50 a day (`SCOUTER_ASK_DAILY_LIMIT`), counted from
-  midnight UTC.
+- **Limits:** each login asks one question at a time and up to 200 a day (`SCOUTER_ASK_DAILY_LIMIT`), counted from
+  midnight UTC. It was 50 until 2026-12-22, when all the judges got one shared login.
 - **Nothing is saved.** Sign-ins and the daily counts live in memory, so both start again whenever the service does:
   after a new version, a restart, or the 15 minutes without visitors after which Render's free plan stops it. A judge
   then signs in again. As the daily count can start again too, the firm limit on cost is a monthly spend limit on the

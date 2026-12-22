@@ -13,7 +13,7 @@ from fastapi import HTTPException
 STILL_ANSWERING = "Little homie is still answering the last question."
 STILL_BUSY = "Little homie is still busy with the last thing you asked."
 NOT_A_JUDGE = "This login can't ask little homie. Sign in with the login you were given for judging."
-DAILY_LIMIT = 50
+DAILY_LIMIT = 200  # All the judges share one login (DECISIONS D-060).
 logger = logging.getLogger("uvicorn.error")
 
 
@@ -89,7 +89,7 @@ class JudgeTurns(AskTurns):
 
 
 def _daily_limit(setting: str) -> int:
-    """The setting, or 50 when it isn't a whole number of 0 or more: a typo must not stop the whole hosted site."""
+    """The setting, or the default if it isn't a whole number from 0: a typo must not stop the whole hosted site."""
     if not setting.strip():
         return DAILY_LIMIT
     try:
