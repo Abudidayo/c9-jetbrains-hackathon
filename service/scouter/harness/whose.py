@@ -33,7 +33,18 @@ ADVICE = re.compile(
     NO_CASE,
 )
 # Not "us" or "them": "how do they stop us on defense" is about their defense. "I" is the coach, not a team.
-WE = re.compile(rf"\b(?:we{LOOKING_ON}|ours?|my\s+(?:team|players?)|(?<=expect\s)us)\b", NO_CASE)
+WE = re.compile(rf"\b(?:we{LOOKING_ON}|ours?|my\s+(?:team|players?)|(?:(?<=expect\s)|(?<=normal\sfor\s))us)\b", NO_CASE)
+# Words that say which games, not whose: "from the games we have, how often do they save?" is about them. "The games we
+# have lost" are ours.
+GAMES_WE_HAVE = re.compile(
+    r"\b(?:games?|match(?:es)?)\s+(?:that\s+)?we(?:(?:['’]ve|\s+have)?\s+(?:got|loaded|played|watched|added)|\s+have)\b"
+    r"(?!\s+(?:been|won|lost|\w+ed)\b)",
+    NO_CASE,
+)
+# "Every time we play them they rush B" is about them, but "what went wrong last time we played them?" is about us.
+WHEN_WE_PLAY = re.compile(
+    r"\b(?:when(?:ever)?|(?:every|each|last)\s+time)\s+we\s+(?:play(?:ed)?|faced?|meet|met)\b", NO_CASE
+)
 COACH = re.compile(r"\b(?:i|my|mine)\b", NO_CASE)
 THEY = re.compile(
     r"\b(?:they|theirs?|(?:(?:our|the)\s+|(?<=do\s))(?:opponents?|opposition|enem(?:y|ies))|the\s+other\s+team|"
@@ -71,10 +82,10 @@ AGAINST_A_BUY = re.compile(
     r"(?:(?:an?|the)\s+)?(?:teams?\s+on\s+(?:an?\s+)?)?(?:ecos?|saves?|forces?|(?:half|full|force)[ -]?buys?))\b",
     NO_CASE,
 )
-# "Force us off B" and "save their ult" aren't buys.
+# "Force us off B", "save their ult" and "save both smokes" aren't buys.
 NOT_A_BUY = re.compile(
     r"\bforc\w+\s+(?:(?:us|them|the|an?|our|their|people|players?|fights?|rotat\w+)\b|\w+\s+(?:off|out|into|to)\b)|"
-    rf"\bsav\w+\s+(?:us|them|the|an?|our|their|{ABILITY_THINGS})\b",
+    rf"\bsav\w+\s+(?:us|them|the|an?|our|their|(?:both\s+)?{ABILITY_THINGS})\b",
     NO_CASE,
 )
 GENERIC_WORDS = {"team", "gaming", "esports", "club", "squad", "clan"}
@@ -116,7 +127,7 @@ def names_map(question: str, maps: list[str]) -> str | None:
     return "split" if "split" in maps and re.search(split, question, NO_CASE) else None
 
 
-def _full_names(question: str, names: Mapping[str, str]) -> str:
+def full_names(question: str, names: Mapping[str, str]) -> str:
     """The question with each team's short name written in full: "PRX", or "Thieves" for "100 Thieves"."""
     in_full = [found.span() for name in names.values() for found in re.finditer(_whole(name), question, NO_CASE)]
     doers = {found["name"].casefold() for found in DOER.finditer(question)}
@@ -156,9 +167,11 @@ def read_whose(
     players: Mapping[str, str],
 ) -> Whose:
     """`names` are the teams to know by id, and `players` the open game's players, each with their team's id."""
-    text = _full_names(question, names)
+    text = full_names(question, names)
     by_length = sorted(names.items(), key=lambda item: -len(item[1]))
     opponent_id = None
+    named = "|".join(re.escape(name) for _, name in by_length)
+    pair = re.search(rf"(?<!\w)({named})\s+(?:vs\.?|versus)\s+({named})(?:['’]s)?\s+(?:game|match)", text, NO_CASE)
     for team_id, name in by_length:
         faced = re.compile(rf"{AGAINST}{re.escape(name)}(?!\w|['’]s)", NO_CASE)
         if faced.search(text):
@@ -181,7 +194,9 @@ def read_whose(
     first_they = opponent_id if advice and opponent_id not in (None, coach_team_id) else their_id
     for found in THEY.finditer(rest):
         said.append((found.start(), next((team for at, team in reversed(others) if at < found.start()), first_they)))
-    rest_of_us = _blank(rest, THEY)
+    rest_of_us = _blank(rest, GAMES_WE_HAVE) if said else rest
+    if THEY.search(rest):
+        rest_of_us = _blank(_blank(rest_of_us, THEY), WHEN_WE_PLAY)
     said += [(found.start(), coach_team_id) for found in WE.finditer(rest_of_us)]
     if advice or not said:
         said += [(found.start(), coach_team_id) for found in COACH.finditer(rest_of_us)]
@@ -204,7 +219,9 @@ def read_whose(
         team_id = next((team for team in outside if team != coach_team_id), opponent_id or their_id)
         team_id = team_id if team_id != coach_team_id else their_id
     if opponent_id == team_id:
-        opponent_id = None
+        # "In the last Paper Rex vs Sentinels match, what did Sentinels do?" names whom they played before the "vs".
+        other = pair[1].casefold() if pair and pair[2].casefold() == names.get(team_id, "").casefold() else None
+        opponent_id = next((key for key, name in names.items() if name.casefold() == other), None)
 
     def owner(at: int) -> str:
         return next((team for start, team in reversed(said) if start <= at), team_id)
