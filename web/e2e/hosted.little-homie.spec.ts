@@ -80,7 +80,8 @@ for (const width of [390, 1024, 1440]) {
         expect(now.controls, tab).toBeGreaterThan(0);
         expect(now.covered, `${tab}, dropped at ${dx}, ${dy} from Appearance`).toEqual([]);
       }
-      // The menu opens over little homie, wherever it stands.
+      // The menu opens over little homie: here it stands where the menu's icon sizes will be.
+      await dropOn(page, button.x + 270, button.y + 120);
       await appearance.click();
       const menu = page.locator(".appearance-panel");
       await expect(menu).toBeVisible();
@@ -125,6 +126,11 @@ test("little homie shows what is going on in the review", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Suggested" })).toBeVisible();
   const field = page.getByRole("textbox", { name: "Ask a question" });
   await field.fill("Where do they hold?");
+  await expect(state).toHaveAttribute("data-state", "listening");
+  // It stops when Ask closes on a question not sent, and goes on when Ask opens again.
+  await page.getByRole("button", { name: "Close Ask" }).click();
+  await expect(state).not.toHaveAttribute("data-state", "listening");
+  await homie(page).click();
   await expect(state).toHaveAttribute("data-state", "listening");
   await field.press("Enter");
   await expect(state).not.toHaveAttribute("data-state", "listening");

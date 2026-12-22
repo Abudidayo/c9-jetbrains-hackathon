@@ -81,13 +81,16 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
     const map = dock.current!.parentElement!;
     const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => keepClear());
     resized?.observe(map);
-    const added = new MutationObserver((changes) => {
-      if (changes.some(({ addedNodes }) => [...addedNodes].some((node) => node instanceof HTMLElement))) keepClear();
+    const changed = new MutationObserver((changes) => {
+      if (changes.some(({ type, addedNodes }) => type === "attributes"
+        || [...addedNodes].some((node) => node instanceof HTMLElement))) keepClear();
     });
-    added.observe(map, { childList: true, subtree: true });
+    changed.observe(map, { childList: true, subtree: true });
+    // Its own moves too: Home puts it back at its resting place, and a control can appear while it is carried.
+    changed.observe(dock.current!, { attributes: true, attributeFilter: ["style", "data-held"] });
     return () => {
       resized?.disconnect();
-      added.disconnect();
+      changed.disconnect();
     };
   }, []);
 

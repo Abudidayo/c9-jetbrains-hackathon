@@ -50,7 +50,7 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
 }) {
   const { questions, loading, error, unreadable, startOver, canAsk, saveError } = work;
   const [draft, setDraft] = useState("");
-  const typing = draft !== "";
+  const typing = draft.trim() !== "";
   useEffect(() => onTyping(typing), [onTyping, typing]);
   const scroll = useRef<HTMLDivElement>(null);
   const hasConversation = questions.length > 0 || highlight !== null;

@@ -105,3 +105,45 @@ it("moves off a control that appears where it stands", async () => {
   container.append(retry);
   await vi.waitFor(() => expect(dock.style.transform).not.toBe(""));
 });
+
+it("moves off a control at its resting place when Home puts it back there", async () => {
+  const { container, dock, button } = setup();
+  button.focus();
+  const user = userEvent.setup();
+  await user.keyboard("{ArrowUp}");
+  const retry = document.createElement("button");
+  retry.getBoundingClientRect = () => new DOMRect(600, 460, 80, 30);
+  // Inside an SVG first, where it is not one of the map's controls.
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.append(retry);
+  container.append(svg);
+  await user.keyboard("{Home}");
+  expect(dock.style.transform).toBe("");
+  await user.keyboard("{ArrowUp}");
+  svg.replaceWith(retry);
+  await user.keyboard("{Home}");
+  await vi.waitFor(() => expect(dock.style.transform).not.toBe(""));
+});
+
+it("listens towards Ask when it is open, or else towards the middle of the map", () => {
+  // The sound waves are on the side it faces.
+  const facesLeft = () => document.querySelector(".little-homie g")!.getAttribute("transform")!.startsWith("translate(-");
+  const { rerender } = render(<AskDock ref={null} toggle={vi.fn()} open={false} state="listening">{null}</AskDock>);
+  expect(facesLeft()).toBe(true);
+  rerender(<AskDock ref={null} toggle={vi.fn()} open state="listening">{null}</AskDock>);
+  expect(facesLeft()).toBe(false);
+});
+
+it("moves off a control that appeared where it is let go", async () => {
+  const { container, dock, button } = setup();
+  const pointer = { pointerId: 8, button: 0 };
+  fireEvent.pointerDown(button, { ...pointer, clientX: 640, clientY: 470 });
+  fireEvent.pointerMove(button, { ...pointer, clientX: 634, clientY: 470 });
+  const retry = document.createElement("button");
+  retry.getBoundingClientRect = () => new DOMRect(600, 460, 80, 30);
+  container.append(retry);
+  await act(async () => undefined);
+  const carried = dock.style.transform;
+  fireEvent.pointerUp(button, pointer);
+  await vi.waitFor(() => expect(dock.style.transform).not.toBe(carried));
+});
