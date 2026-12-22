@@ -287,21 +287,39 @@ def test_replay_box_counts_a_player_between_two_places_once():
     assert "recorded in B Boat House" not in given
 
 
-def test_replay_box_never_gives_the_opponent_an_ability_of_no_known_team(monkeypatch):
+def test_replay_box_names_a_spawn_only_when_nobody_in_it_is_elsewhere():
+    # The feed's last place for a player is their spawn, and the map draws them on the way out of it.
+    region = {"x_min": -860, "x_max": 257, "y_min": -9399, "y_max": -8362}
+    note, _ = write(CASE["view"] | {"round_number": 8, "seconds": 38, "region": region}, [GIVE_UP])
+    assert "recorded in B Site" in note.text
+    assert "Spawn" not in note.text
+
+
+@pytest.mark.parametrize("in_the_game", [True, False])
+def test_replay_box_never_guesses_the_team_of_an_ability(monkeypatch, in_the_game):
     def without_tamsin(self, game_id, **kwargs):
         found = timeline(self, game_id, **kwargs)
         if self.number != 1:
             return found
-        return found.model_copy(update={"players": [item for item in found.players if item.player_id != "tamsin"]})
+        team = {} if in_the_game else {"team_id": None}
+        roster = [item.model_copy(update=team) if item.player_id == "tamsin" else item for item in found.roster]
+        players = [item for item in found.players if item.player_id != "tamsin"]
+        return found.model_copy(update={"players": players, "roster": roster})
 
     timeline = RoundData.timeline
     monkeypatch.setattr(RoundData, "timeline", without_tamsin)
     # Only a Spycam of the coach's own Tamsin, who has no other record in this round.
-    note, model = write(replay_box(1, 42, -1100, -1610, 100), [GIVE_UP])
-    assert (note.reason, model.turns) == (NO_TEAM, [])
-    # With other players in the box, the note is about them and says what it left out.
-    note, _ = write(replay_box(1, 42, -1100, -1610, 3000), [GIVE_UP])
-    assert "Left out 1 mark in the box: the match data doesn't say which team it belongs to." in note.text
+    alone, _ = write(replay_box(1, 42, -1100, -1610, 100), [GIVE_UP])
+    # Other players are in this one.
+    among, _ = write(replay_box(1, 42, -1100, -1610, 3000), [GIVE_UP])
+    left_out = "Left out 1 ability use in the box: the match data doesn't say which team used it."
+    if in_the_game:
+        # The game's own list of players gives the team.
+        assert "Cloud9 were recorded" in alone.text
+        assert left_out not in among.text
+    else:
+        assert (alone.text, alone.reason) == (None, NO_TEAM)
+        assert left_out in among.text
 
 
 def test_spawn_is_counted_only_when_the_snapshot_is_of_it():

@@ -59,7 +59,7 @@ CAST_SECONDS = 3
 NOTHING_COUNTED = "Little homie found nothing it can count in this snapshot."
 EMPTY_BOX = "There is nothing in this box for little homie to count."
 NO_PLACE = "Little homie can only count what is at a named place on the map."
-NO_TEAM = "The match data doesn't say which team what is in this box belongs to, so little homie can't count it."
+NO_TEAM = "The match data doesn't say which team used the ability in this box, so little homie can't count it."
 WHOLE_MAP_ONLY = "Little homie can't count fights in one part of the map. Take the whole map for a note on them."
 NO_PLANT = "The spike wasn't planted in these rounds, so there is nothing after the plant to count."
 OTHER_GAMES = "This heat map has other games added. Little homie can only write about the open game."
@@ -172,8 +172,10 @@ def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team
         if data.started_at is None:
             return
         moment = data.started_at + timedelta(seconds=view.seconds)
-        timeline = data.timeline(detail.game.id)
-        teams = {sample.player_id: sample.team_id for sample in timeline.players or []}
+        # The picture shows every player, with their team from the game's list when the round's own records give none.
+        timeline = data.timeline(detail.game.id, every_player=True)
+        teams = {player.player_id: player.team_id for player in timeline.roster}
+        teams |= {sample.player_id: sample.team_id for sample in timeline.players or []}
         now = {sample.player_id: sample for sample in timeline.players or [] if sample.at <= moment}
         drawn = list(_drawn_places(timeline.players or []))
         before = {sample.player_id: sample for sample in drawn if sample.at <= moment}
@@ -237,11 +239,12 @@ def _in_box(
     view: SnapshotView, game: GameRow, replay: GameReplay, coach_team_id: str
 ) -> Iterator[tuple[_Mark, str | None]]:
     """The marks in the snapshot's box, each once, with a place it is at there. A player on the way between two places
-    can have both in the box: the recorded one comes first, then the estimated one."""
+    can have both in the box: the recorded one comes first, then the estimated one, and a spawn last."""
     region = getattr(view, "region", None)
     if region is None:
         return
     places = [place for place in places_for_map(game.label.map) if place.name.strip()]
+    spawns = _spawns(game)
     for mark in _marks(view, replay, places, coach_team_id):
         here = [
             place
@@ -250,7 +253,7 @@ def _in_box(
             and region.y_min - mark.reach <= at.y <= region.y_max + mark.reach
         ]
         if here:
-            yield mark, next((place for place in here if place is not None), None)
+            yield mark, min((place for place in here if place is not None), key=spawns.__contains__, default=None)
 
 
 def _areas(
@@ -455,8 +458,8 @@ def _checked(question: _Question, facts: Iterable[CitedClaim]) -> list[CitedClai
 
 
 def note_text(answer: Answer, numbers: frozenset[int] | None, no_team: int) -> str:
-    """The checked sentences, then what they can't say about the rounds counted, and how many marks in the box have no
-    team. A note has nowhere else to say it."""
+    """The checked sentences, then what they can't say about the rounds counted, and how many abilities in the box have
+    no known team. A note has nowhere else to say it."""
     claims = answer.claims
     lines = [claim.text for claim in claims]
     ticks = [tick for claim in claims for tick in claim.ticks]
@@ -469,8 +472,10 @@ def note_text(answer: Answer, numbers: frozenset[int] | None, no_team: int) -> s
     for claim in claims:
         lines.extend(claim.not_counted)
     if no_team:
-        marks, they = ("1 mark", "it belongs") if no_team == 1 else (f"{no_team} marks", "they belong")
-        lines.append(f"Left out {marks} in the box: the match data doesn't say which team {they} to.")
+        uses, them = ("use", "it") if no_team == 1 else ("uses", "them")
+        lines.append(
+            f"Left out {no_team} ability {uses} in the box: the match data doesn't say which team used {them}."
+        )
     # The answer's other notes suggest a next question, which a note has no use for.
     lines.extend(note for note in answer.notes if note.startswith("Small sample"))
     return " ".join(dict.fromkeys(lines))
