@@ -1,8 +1,8 @@
 """The count a question asks for, where the real model has been seen to send another one, or none.
 
 It once answered who got kills with a gun with who had it, and whether players were in a place with their kills there.
-Each fact is true, but a coach reads it as the answer to the question. Only those two mistakes are sent back: any other
-rows may be the better answer, so they stay the model's choice. This reads common wordings only, as the checker does."""
+Each fact is true, but a coach reads it as the answer to the question. So the model is asked about such rows once, and
+its second choice stands: a word list can't be sure what a question means. It reads common wordings only."""
 
 import re
 from collections.abc import Sequence
@@ -33,8 +33,11 @@ HAD = re.compile(
 # "Were they recorded in B Site?", "are they on A?", "where do they stand?". A small "a" is the word, as in "on a buy".
 PLACE = r"(?:the\s+)?(?:(?-i:[ABCbc])|mid|site|here|there)\b"
 BEING_THERE = re.compile(
-    rf"\brecorded\b|\bwhere\b[^.;?!]*\bst(?:and|ands|ood|anding)\b|\b(?:do|does|did)\s+\S+\s+stand\b|"
-    rf"\b(?:is|are|was|were)\s+[\w'\u2019-]+\s+(?:(?:ever|usually|often|always|all)\s+)?(?:in|on|at)\s+{PLACE}",
+    rf"\brecorded\b|\bwhere\b[^.;?!]*\bst(?:and|ands|ood|anding)\b(?!\s+out)|"
+    rf"\b(?:do|does|did)\s+\S+\s+stand\b(?!\s+out)|"
+    # Not "how strong are they on B?" or "who is best on A?".
+    rf"(?:^|[.,;?!]\s*|\bhow\s+often\s+|\brounds\s+)(?:is|are|was|were)\s+[\w'\u2019-]+\s+"
+    rf"(?:(?:ever|usually|often|always|all)\s+)?(?:in|on|at)\s+{PLACE}",
     NO_CASE,
 )
 FIGHTS = re.compile(
@@ -51,13 +54,13 @@ ORDER = re.compile(
 class AskedCount:
     # What counts it, for a model that gives up.
     hint: str
-    # The tool, and its action, whose rows were sent instead, and what to tell the model about them.
+    # The tool, and its action, whose rows it gets mistaken for, and what to ask the model about them.
     mistaken_tool: str | None = None
     mistaken_action: str | None = None
-    reason: str = ""
+    doubt: str = ""
 
     def mistaken(self, results: Sequence[CountResult]) -> bool:
-        """Whether every result is the count this one gets mistaken for. A row of any other kind lets them all stay."""
+        """Whether every result is the count this one gets mistaken for."""
         return bool(results) and all(
             result.tool == self.mistaken_tool and self.mistaken_action in (None, getattr(result, "action", None))
             for result in results
@@ -68,15 +71,15 @@ KILLS_WITH_A_GUN = AskedCount(
     "weapon_use with action kill counts kills with a gun.",
     "weapon_use",
     "had",
-    "These rows count who had the gun, and the question asks about kills with it. Run weapon_use with action kill, "
-    "and send its rows.",
+    "These rows count who had the gun. If the question asks about kills with it, run weapon_use with action kill and "
+    "send its rows. If these rows do answer it, send them again.",
 )
 WHERE_THEY_WERE = AskedCount(
     "position_heat counts where players were.",
     "count_kills",
     None,
-    "These rows count kills or deaths, and the question asks where players were. Run position_heat for the same "
-    "rounds and place, and send its rows.",
+    "These rows count kills or deaths. If the question asks where players were, run position_heat for the same rounds "
+    "and place and send its rows. If these rows do answer it, send them again.",
 )
 
 
@@ -105,7 +108,7 @@ def asked_count(question: str) -> AskedCount | None:
         )
     if ADVICE.search(asked):
         return None
-    if GUN.search(asked) and KILLS.search(asked) and not HAD.search(asked):
+    if any(GUN.search(part) and KILLS.search(part) and not HAD.search(part) for part in re.split(r"[.;?!]", asked)):
         return KILLS_WITH_A_GUN
     if BEING_THERE.search(asked) and not FIGHTS.search(question):
         return WHERE_THEY_WERE

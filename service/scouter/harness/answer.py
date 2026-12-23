@@ -207,7 +207,9 @@ class _Question:
     def __init__(self, asked: Asked, runner: ToolRunner, teams: dict[str, str | None]):
         self.runner = runner
         self.asked_rounds = AskedRounds.of(asked.question, teams, runner.coach_team_id)
+        # The count the question names, and whether the model may still be asked about rows of another kind.
         self.asked_count = asked_count(asked.question)
+        self.may_doubt = True
         self.context = dict(
             question=asked.question, open_game_id=runner.open_game_id, coach_team_id=runner.coach_team_id
         )
@@ -645,10 +647,7 @@ class _Question:
             raise ValueError("This row has no sentence to show. Pick another row.")
         return self.spread(CitedClaim(Claim(text=text, result=result.name, rounds=claim_rounds(row)), result, row))
 
-    def _not_covered(self, claims: list[CitedClaim]) -> str | None:
-        """Why the rows don't answer the question: they are the count it gets mistaken for, or about other rounds."""
-        if self.asked_count and self.asked_count.mistaken([item.result for item in claims]):
-            return self.asked_count.reason
+    def _rounds_not_covered(self, claims: list[CitedClaim]) -> str | None:
         return self.asked_rounds.not_covered(
             [(item.row, round_set_for(item.result, self.runner.results)) for item in claims]
         )
@@ -665,8 +664,16 @@ class _Question:
                 problems.append(Problem(part=key, rule=1, reason=str(error)))
         if args.get("options") and not args.get("rows"):
             problems.append(Problem(part="options", rule=1, reason=NO_FACT))
-        if claims and (reason := self._not_covered(claims)):
+        if claims and (reason := self._rounds_not_covered(claims)):
             problems.append(Problem(part="rows", rule=1, reason=reason))
+        elif (
+            self.may_doubt
+            and self.asked_count
+            and self.runner.remaining_calls
+            and self.asked_count.mistaken([item.result for item in claims])
+        ):
+            self.may_doubt = False
+            problems.append(Problem(part="rows", rule=1, reason=self.asked_count.doubt))
         others = self.others or OtherAgents()
         options = [others.option(option) for option in args.get("options", [])]
         verdict = self.check(claims, options)
@@ -676,7 +683,7 @@ class _Question:
         problems += [Problem(part=part, rule=5, reason=ONE_OTHER) for part in extra]
         failed.update(extra)
         good = [item for i, item in enumerate(claims, 1) if f"claim {i}" not in failed]
-        if good and not self._not_covered(good):
+        if good and not self._rounds_not_covered(good):
             self.good_claims = good
             self.good_options = [option for i, option in enumerate(options, 1) if f"option {i}" not in failed]
         parts = {f"claim {i}": key for i, key in enumerate(keys, 1)}
@@ -704,15 +711,13 @@ class _Question:
                         options.append(option)
                         verdict = checked
                 self.good_claims, self.good_options = claims, options
-            if self.good_claims and verdict.passed and not self._not_covered(self.good_claims):
+            if self.good_claims and verdict.passed and not self._rounds_not_covered(self.good_claims):
                 return self.answered(verdict, left_out=True, ran_out=ran_out)
         if not ran_out:
             return self.no_answer()
         found = []
         for result in reversed(self.runner.results):
             if not isinstance(result, CountResult):
-                continue
-            if self.asked_count and self.asked_count.mistaken([result]):
                 continue
             rounds = round_set_for(result, self.runner.results)
             for shown in shown_rows(result, self.runner.results, **self.context):
@@ -857,6 +862,7 @@ def answer_question(
                             sent_back += 1
                             raise ValueError(f"{SENT_BACK} {hint}" if hint else SENT_BACK)
                         drafts += 1
+                        question.may_doubt &= drafts < MAX_DRAFTS
                         verdict, content = question.draft(args)
                         if verdict.passed:
                             return question.answered(verdict)

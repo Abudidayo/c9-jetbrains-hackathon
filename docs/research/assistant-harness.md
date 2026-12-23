@@ -385,9 +385,9 @@ hosted providers, so the harness code does not change between local and hosted. 
 On Abdullah's 36 GB Mac, the target, Example 1 on the invented sample was answered and checked in 7.0 seconds on
 2026-12-23, after 2.5 seconds to load the model, and in 3.8 seconds when asked again. The 24 invented questions took 3.5
 seconds at the median and 13.1 at most. 15 matched their expected answers. Of the other 9, 6 were true answers built
-from other rows and 3 were poor ones, which plain code now sends back (D-054, D-058). Jessica's 24 GB MacBook Pro was a
-little slower: 7 to 8 seconds, and about 4.5 at the median. `service/time_little_homie.py` measures it. The model uses
-about 14 GB of memory while it runs.
+from other rows and 3 were poor ones, which plain code now asks the model about once more (D-054, D-058). Jessica's 24
+GB MacBook Pro was a little slower: 7 to 8 seconds, and about 4.5 at the median. `service/time_little_homie.py` measures
+it. The model uses about 14 GB of memory while it runs.
 
 **Online version (D-060, 2026-12-21):** the hosted sample site lets judges ask little homie with the team's own OpenAI
 key, behind logins we give them. It replaces the idea of 2026-12-04 that each user adds their own Claude, ChatGPT or

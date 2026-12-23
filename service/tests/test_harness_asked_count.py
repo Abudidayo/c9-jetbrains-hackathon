@@ -5,6 +5,8 @@ from scripted_model import ScriptedModel, call
 from test_harness_answer import CASES, GIVE_UP, ask
 
 from scouter.harness.asked_count import KILLS_WITH_A_GUN, WHERE_THEY_WERE, asked_count
+from scouter.harness.runner import MAX_TOOL_CALLS
+from scouter.weapons import GUNS_BY_KEY
 
 GUN_KILLS = CASES["gun-kills-by-player"]
 DEFENSE_ECO = CASES["defense-eco"]
@@ -47,6 +49,9 @@ def said(model, turn):
         ("Were they on a full buy?", None),
         ("What stood out in our defense half?", None),
         ("Are they strong at B Site before the plant?", None),
+        ("How strong are they on B?", None),
+        ("Did anyone stand out for them?", None),
+        ("Pell keeps killing us. What gun does he use?", None),
         # Advice, and what goes well, can be answered with either count.
         ("How do we stop their Operator kills?", None),
         ("Where should Kite stand on B?", None),
@@ -71,20 +76,34 @@ def test_two_abilities_name_the_counts_for_them(question):
     assert "ability_use" in asked.hint
 
 
-@pytest.mark.parametrize(
-    "case, wrong, right, reason",
-    [(GUN_KILLS, HAD, KILLS, "who had the gun"), (DEFENSE_ECO, KILLS_THERE, THERE, "where players were")],
-    ids=["gun-kills-by-player", "defense-eco"],
-)
-def test_the_count_it_gets_mistaken_for_goes_back(case, wrong, right, reason):
+MIX_UPS = [(GUN_KILLS, HAD, KILLS), (DEFENSE_ECO, KILLS_THERE, THERE)]
+
+
+@pytest.mark.parametrize("case, wrong, right", MIX_UPS, ids=["gun-kills-by-player", "defense-eco"])
+def test_the_model_is_asked_about_the_count_it_gets_mistaken_for(case, wrong, right):
     question, facts = case["question"], case["expected_answer"]["facts"]
     rows = [f"C1.{number}" for number in range(1, len(facts) + 1)]
     model = ScriptedModel([wrong, write(*rows), right, write(*[row.replace("C1", "C2") for row in rows])])
     assert [claim.text for claim in ask(model, question=question).claims] == facts
-    assert reason in said(model, 2) and right["tool"] in said(model, 2)
-    # A model that insists gets no answer, never the wrong one.
-    insists = ask(ScriptedModel([wrong, *[write("C1.1")] * 3]), question=question)
-    assert (insists.status, insists.claims) == ("no_answer", [])
+    assert right["tool"] in said(model, 2) and "If these rows do answer it, send them again." in said(model, 2)
+
+
+@pytest.mark.parametrize("case, wrong, right", MIX_UPS, ids=["gun-kills-by-player", "defense-eco"])
+def test_rows_the_model_sends_again_stay(case, wrong, right):
+    # A word list can't be sure what a question means, so it never costs the coach an answer.
+    model = ScriptedModel([wrong, *[write("C1.1")] * 2])
+    answer = ask(model, question=case["question"])
+    assert (answer.status, len(answer.claims), answer.left_out) == ("answered", 1, False)
+
+
+def test_the_model_is_not_asked_when_it_could_not_count_again():
+    question, unknown = GUN_KILLS["question"], write("C9.1")
+    last_draft = ask(ScriptedModel([HAD, unknown, unknown, write("C1.1")]), question=question)
+    guns = list(GUNS_BY_KEY.values())[:MAX_TOOL_CALLS]
+    calls = [call("weapon_use", round_set="R6", action="had", gun=gun) for gun in guns]
+    no_calls = ask(ScriptedModel([*calls, write("C1.1")]), question=question)
+    for answer in (last_draft, no_calls):
+        assert (answer.status, len(answer.claims), answer.left_out) == ("answered", 1, False)
 
 
 @pytest.mark.parametrize(
@@ -103,7 +122,7 @@ def test_the_count_it_gets_mistaken_for_goes_back(case, wrong, right, reason):
         ),
     ],
 )
-def test_other_rows_are_left_to_the_model(question, calls, rows):
+def test_the_model_is_not_asked_about_other_rows(question, calls, rows):
     answer = ask(ScriptedModel([*calls, write(*rows)]), question=question)
     assert (answer.status, len(answer.claims)) == ("answered", len(rows))
 
@@ -122,9 +141,3 @@ def test_giving_up_ends_the_third_time_or_the_second_after_a_count():
     assert (
         ask(ScriptedModel([*ORDER["expected_calls"], *[GIVE_UP] * 2]), question=ORDER["question"]).status == "no_answer"
     )
-
-
-def test_running_out_never_shows_the_count_it_gets_mistaken_for():
-    clock = iter(range(10_000))
-    answer = ask(ScriptedModel([HAD]), question=GUN_KILLS["question"], clock=lambda: next(clock), seconds=60)
-    assert (answer.status, answer.claims) == ("ran_out", [])

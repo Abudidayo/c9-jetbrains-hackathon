@@ -694,17 +694,17 @@ C9-53. The steps below come from trying a real model on invented questions, whic
 - **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
   chosen row fits all of them at once, the draft goes back. A question about what one team did, such as "where did they
   plant", takes rows about that team only. This reads common wordings only, as the checker does.
-- **Two mix-ups go back** (added 2026-12-23, after the run on Abdullah's Mac in D-058). A question about kills with a
-  gun isn't answered with who had it, and a question about where players stood or were recorded isn't answered with
-  kills or deaths. When every chosen row is of the mistaken kind, the draft goes back with the count to run. Any other
-  row, or one that fits beside it, stays the model's choice, since it may be the better answer. This holds for answers
-  from other games too, but not for how teams play against a setup. It reads common wordings only.
+- **The model is asked once about two mix-ups** (added 2026-12-23, after the run on Abdullah's Mac in D-058): who had a
+  gun, for a question that seems to be about kills with it, and kills or deaths, for one that seems to be about where
+  players stood or were recorded. When every chosen row is of that kind, the draft goes back once. The model hears what
+  its rows count, and which count to run if the question asks for that. If it sends the same rows again, they stay: a
+  word list can't be sure what a question means, so it never costs the coach an answer. This holds for answers from
+  other games too, but not for how teams play against a setup.
 - **Three drafts at most.** After that, or when time or calls run out, the parts that passed are checked again together
   and shown. When time or calls ran out, the answer says so. If there is no usable draft by then, it shows up to three
-  checked facts that fit the question's rounds and aren't one of the mix-ups above. "I can't answer" goes back once, as
-  the model sometimes gave up with a count that fits. A question about kills with a gun, where players were, or two
-  abilities together or in order also gets the name of the count for it, and goes back a second time when no count has
-  been run at all.
+  checked facts that fit the question's rounds. "I can't answer" goes back once, as the model sometimes gave up with a
+  count that fits. For kills with a gun, where players were, or two abilities together or in order, the model also hears
+  which count that is, and is asked a second time if it still hasn't run any count.
 - **What the data lacks is answered by code,** before the model is asked. So is a question that asks why a round or the
   game was won or lost, such as "why did we lose?": no count can say why, so it gets no answer and a question it can
   answer instead (added 2026-12-21: the real model sometimes answered it with counts, which reads as the cause). This
@@ -826,8 +826,8 @@ runs on his Mac laptop (spec section 9).
   settings as it did then, so our changes didn't cause them. The two Macs have different chips and llama.cpp versions
   (builds 10964 and 12977), and which of the two matters wasn't tested. For the second, the app now says "eco rounds"
   where it said "buy level eco", so the cause is unknown.
-  Since then plain code sends all three back with the count to run (D-054). How the real model takes that is still to
-  be seen on Abdullah's Mac.
+  Since then plain code asks the model again in all three cases, and names the count that fits (D-054). How the real
+  model takes that is still to be seen on Abdullah's Mac.
 - **What the real model needed:** with a highlighted place, the app looks up what our agents' abilities can do before
   the model starts, and plain code turns away a question that asks why a round or the game was won or lost (both in
   D-054).
