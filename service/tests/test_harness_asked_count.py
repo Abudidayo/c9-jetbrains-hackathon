@@ -96,6 +96,15 @@ def test_rows_the_model_sends_again_stay(case, wrong, right):
     assert (answer.status, len(answer.claims), answer.left_out) == ("answered", 1, False)
 
 
+@pytest.mark.parametrize("after", [[GIVE_UP] * 2, [KILLS, *[GIVE_UP] * 2]], ids=["gives up", "counts and gives up"])
+def test_a_model_that_gives_up_after_being_asked_leaves_its_rows_whole(after):
+    answer = ask(ScriptedModel([HAD, write("C1.1"), *after]), question=GUN_KILLS["question"])
+    assert (answer.status, len(answer.claims), answer.left_out) == ("answered", 1, False)
+    # A row that failed another check is still said to be left out.
+    partly = ask(ScriptedModel([HAD, write("C1.1", "C9.1"), *[GIVE_UP] * 2]), question=GUN_KILLS["question"])
+    assert (partly.status, len(partly.claims), partly.left_out) == ("answered", 1, True)
+
+
 def test_the_model_is_not_asked_when_it_could_not_count_again():
     question, unknown = GUN_KILLS["question"], write("C9.1")
     last_draft = ask(ScriptedModel([HAD, unknown, unknown, write("C1.1")]), question=question)

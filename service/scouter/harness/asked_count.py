@@ -78,8 +78,8 @@ WHERE_THEY_WERE = AskedCount(
     "position_heat counts where players were.",
     "count_kills",
     None,
-    "These rows count kills or deaths. If the question asks where players were, run position_heat for the same rounds "
-    "and place and send its rows. If these rows do answer it, send them again.",
+    "These rows count kills or deaths. If the question only asks where players were, not where they got kills or died, "
+    "run position_heat for the same rounds and place and send its rows. If these rows do answer it, send them again.",
 )
 
 

@@ -210,6 +210,7 @@ class _Question:
         # The count the question names, and whether the model may still be asked about rows of another kind.
         self.asked_count = asked_count(asked.question)
         self.may_doubt = True
+        self.only_doubted = False
         self.context = dict(
             question=asked.question, open_game_id=runner.open_game_id, coach_team_id=runner.coach_team_id
         )
@@ -652,6 +653,15 @@ class _Question:
             [(item.row, round_set_for(item.result, self.runner.results)) for item in claims]
         )
 
+    def _doubts(self, claims: list[CitedClaim]) -> bool:
+        """Whether to ask the model about these rows: once, and only while it can still count again."""
+        return bool(
+            self.may_doubt
+            and self.runner.remaining_calls
+            and self.asked_count
+            and self.asked_count.mistaken([item.result for item in claims])
+        )
+
     def draft(self, args: dict) -> tuple[Verdict, str]:
         counts = {result.name: result for result in self.runner.results if isinstance(result, CountResult)}
         claims, keys, problems = [], [], []
@@ -664,16 +674,12 @@ class _Question:
                 problems.append(Problem(part=key, rule=1, reason=str(error)))
         if args.get("options") and not args.get("rows"):
             problems.append(Problem(part="options", rule=1, reason=NO_FACT))
-        if claims and (reason := self._rounds_not_covered(claims)):
-            problems.append(Problem(part="rows", rule=1, reason=reason))
-        elif (
-            self.may_doubt
-            and self.asked_count
-            and self.runner.remaining_calls
-            and self.asked_count.mistaken([item.result for item in claims])
-        ):
+        reason = self._rounds_not_covered(claims) if claims else None
+        if doubted := reason is None and self._doubts(claims):
             self.may_doubt = False
-            problems.append(Problem(part="rows", rule=1, reason=self.asked_count.doubt))
+            reason = self.asked_count.doubt
+        if reason:
+            problems.append(Problem(part="rows", rule=1, reason=reason))
         others = self.others or OtherAgents()
         options = [others.option(option) for option in args.get("options", [])]
         verdict = self.check(claims, options)
@@ -686,6 +692,8 @@ class _Question:
         if good and not self._rounds_not_covered(good):
             self.good_claims = good
             self.good_options = [option for i, option in enumerate(options, 1) if f"option {i}" not in failed]
+            # Nothing of such a draft is left out if it is shown after all.
+            self.only_doubted = doubted and len(problems) + len(verdict.problems) == 1
         parts = {f"claim {i}": key for i, key in enumerate(keys, 1)}
         problems += [
             problem.model_copy(update={"part": parts.get(problem.part, problem.part)}) for problem in verdict.problems
@@ -712,7 +720,7 @@ class _Question:
                         verdict = checked
                 self.good_claims, self.good_options = claims, options
             if self.good_claims and verdict.passed and not self._rounds_not_covered(self.good_claims):
-                return self.answered(verdict, left_out=True, ran_out=ran_out)
+                return self.answered(verdict, left_out=not self.only_doubted, ran_out=ran_out)
         if not ran_out:
             return self.no_answer()
         found = []

@@ -698,8 +698,9 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   gun, for a question that seems to be about kills with it, and kills or deaths, for one that seems to be about where
   players stood or were recorded. When every chosen row is of that kind, the draft goes back once. The model hears what
   its rows count, and which count to run if the question asks for that. If it sends the same rows again, they stay: a
-  word list can't be sure what a question means, so it never costs the coach an answer. This holds for answers from
-  other games too, but not for how teams play against a setup.
+  word list can't be sure what a question means, so it never costs the coach an answer. It isn't asked on its last draft
+  or with no calls left, when it couldn't count again. This holds for answers from other games too, but not for how
+  teams play against a setup.
 - **Three drafts at most.** After that, or when time or calls run out, the parts that passed are checked again together
   and shown. When time or calls ran out, the answer says so. If there is no usable draft by then, it shows up to three
   checked facts that fit the question's rounds. "I can't answer" goes back once, as the model sometimes gave up with a
