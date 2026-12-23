@@ -744,13 +744,13 @@ def test_what_the_data_never_has_is_said_before_the_model_is_asked(question, ite
     answer = ask(ScriptedModel(), question=question)
     assert (answer.status, answer.item, answer.ask_instead) == ("not_in_data", item, instead)
     # Nor is the question suggested instead one of these.
-    assert ask(ScriptedModel([GIVE_UP] * 2), question=instead).status == "no_answer"
+    assert ask(ScriptedModel([GIVE_UP] * 3), question=instead).status == "no_answer"
 
 
 def test_a_suggested_question_has_an_answer_in_this_game(monkeypatch):
     asked = "Where were Sentinels recorded before the plant?"
     # Not the question that just got no answer.
-    assert ask(ScriptedModel([GIVE_UP] * 2), question=asked).ask_instead != asked
+    assert ask(ScriptedModel([GIVE_UP] * 3), question=asked).ask_instead != asked
     from scouter.harness.count import CountTools
 
     count = CountTools.position_heat

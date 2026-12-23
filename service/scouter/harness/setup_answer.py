@@ -243,6 +243,7 @@ class SetupQuestion(WideQuestion):
             self.asked_rounds,
             **dict(sides=[responders], buys=[], team_ids=set(), team_names=[], winner=None, doer=None),
         )
+        self.asked_count = None  # `responses_to` counts what each team did, whatever the question calls it.
         # The setup is read from the open game, so that is the game whose records are checked.
         coverage = self.prepare("check_coverage", {"team": self.runner.coach_team_id, "game_id": self.open_id})
         games = self.prepare("find_games", {"map": self.map})

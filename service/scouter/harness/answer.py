@@ -15,6 +15,7 @@ from ..models import Observation
 from ..places import MapPlace, places_for_map
 from ..store import SnapshotView
 from ..teams import nonblank_text, plain_text
+from .asked_count import asked_count
 from .briefing import Briefing, briefing_card
 from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
 from .compare import Comparison
@@ -206,6 +207,7 @@ class _Question:
     def __init__(self, asked: Asked, runner: ToolRunner, teams: dict[str, str | None]):
         self.runner = runner
         self.asked_rounds = AskedRounds.of(asked.question, teams, runner.coach_team_id)
+        self.asked_count = asked_count(asked.question)
         self.context = dict(
             question=asked.question, open_game_id=runner.open_game_id, coach_team_id=runner.coach_team_id
         )
@@ -643,7 +645,10 @@ class _Question:
             raise ValueError("This row has no sentence to show. Pick another row.")
         return self.spread(CitedClaim(Claim(text=text, result=result.name, rounds=claim_rounds(row)), result, row))
 
-    def _rounds_not_covered(self, claims: list[CitedClaim]) -> str | None:
+    def _not_covered(self, claims: list[CitedClaim]) -> str | None:
+        """Why the rows don't answer the question: they count something else, or other rounds."""
+        if self.asked_count and not any(self.asked_count.counted_by(item.result) for item in claims):
+            return self.asked_count.wrong_count
         return self.asked_rounds.not_covered(
             [(item.row, round_set_for(item.result, self.runner.results)) for item in claims]
         )
@@ -660,7 +665,7 @@ class _Question:
                 problems.append(Problem(part=key, rule=1, reason=str(error)))
         if args.get("options") and not args.get("rows"):
             problems.append(Problem(part="options", rule=1, reason=NO_FACT))
-        if claims and (reason := self._rounds_not_covered(claims)):
+        if claims and (reason := self._not_covered(claims)):
             problems.append(Problem(part="rows", rule=1, reason=reason))
         others = self.others or OtherAgents()
         options = [others.option(option) for option in args.get("options", [])]
@@ -671,7 +676,7 @@ class _Question:
         problems += [Problem(part=part, rule=5, reason=ONE_OTHER) for part in extra]
         failed.update(extra)
         good = [item for i, item in enumerate(claims, 1) if f"claim {i}" not in failed]
-        if good and not self._rounds_not_covered(good):
+        if good and not self._not_covered(good):
             self.good_claims = good
             self.good_options = [option for i, option in enumerate(options, 1) if f"option {i}" not in failed]
         parts = {f"claim {i}": key for i, key in enumerate(keys, 1)}
@@ -680,6 +685,13 @@ class _Question:
         ]
         feedback = "\n".join(f"{problem.part}: {problem.reason}" for problem in problems)
         return Verdict(problems=problems, notes=verdict.notes), feedback
+
+    def missing_count(self) -> str | None:
+        """What to run, when the question names a count that hasn't been run."""
+        counted = [result for result in self.runner.results if isinstance(result, CountResult)]
+        if self.asked_count is None or any(map(self.asked_count.counted_by, counted)):
+            return None
+        return self.asked_count.fits
 
     def finish(self, *, ran_out: bool = False) -> Answer:
         """Show what passed in the last draft with usable claims. Without one, a question that ran out of time or calls
@@ -699,13 +711,15 @@ class _Question:
                         options.append(option)
                         verdict = checked
                 self.good_claims, self.good_options = claims, options
-            if self.good_claims and verdict.passed and not self._rounds_not_covered(self.good_claims):
+            if self.good_claims and verdict.passed and not self._not_covered(self.good_claims):
                 return self.answered(verdict, left_out=True, ran_out=ran_out)
         if not ran_out:
             return self.no_answer()
         found = []
         for result in reversed(self.runner.results):
             if not isinstance(result, CountResult):
+                continue
+            if self.asked_count and not self.asked_count.counted_by(result):
                 continue
             rounds = round_set_for(result, self.runner.results)
             for shown in shown_rows(result, self.runner.results, **self.context):
@@ -772,7 +786,7 @@ def answer_question(
     ):
         nameless = "our team" if card.team_id == coach_team_id else "the other team"
         return question.brief(card, teams[card.team_id] or nameless)
-    sent_back = False
+    sent_back = 0
     drafts = 0
     limit_announced = False
     try:
@@ -843,10 +857,12 @@ def answer_question(
                     args = tools.parse(call.name, call.arguments)
                     if call.name == "write_answer":
                         if args.get("cannot_answer") and not args.get("rows"):
-                            if sent_back:
+                            # Giving up goes back once, or twice without the count the question names.
+                            missing = question.missing_count() if runner.remaining_calls else None
+                            if sent_back >= (2 if missing else 1):
                                 return question.finish(ran_out=not runner.remaining_calls)
-                            sent_back = True
-                            raise ValueError(SENT_BACK)
+                            sent_back += 1
+                            raise ValueError(missing or SENT_BACK)
                         drafts += 1
                         verdict, content = question.draft(args)
                         if verdict.passed:
