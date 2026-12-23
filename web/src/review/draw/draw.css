@@ -1,0 +1,166 @@
+.draw-editor {
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--color-muted);
+}
+
+.draw-editor fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.draw-editor legend { padding: 0; }
+.draw-editor button { cursor: pointer; }
+.draw-editor button:disabled { cursor: default; opacity: .5; }
+.draw-editor button:focus-visible { outline-offset: -2px; }
+
+.draw-heading { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.draw-heading h2 { flex: 1; color: var(--color-muted); }
+.draw-heading button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 5px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.draw-heading button svg { width: 16px; height: 16px; flex: none; }
+
+.draw-tools, .draw-markers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 4px; }
+.draw-markers { grid-template-columns: repeat(6, minmax(max-content, 1fr)); }
+.draw-markers .draw-tool span { overflow-wrap: normal; white-space: nowrap; }
+.draw-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 60px;
+  padding: 0 2px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.1;
+}
+.draw-tool svg { width: 20px; height: 20px; flex: none; }
+.draw-tool span { max-width: 100%; overflow-wrap: anywhere; }
+.draw-editor button:hover:not(:disabled) { color: var(--color-ink); background-color: rgb(236 232 225 / .06); }
+.draw-editor :is(.draw-tool, .draw-sizes button):hover:not(:disabled) { background-color: rgb(236 232 225 / .05); }
+.draw-editor .draw-tool[aria-pressed="true"], .draw-editor .draw-tool[aria-pressed="true"]:hover:not(:disabled) {
+  color: var(--color-ink);
+  background-color: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+.draw-tool[aria-pressed="true"] svg { color: var(--color-accent); }
+.draw-tool[data-tool="Spike"] svg { color: var(--color-sample); }
+
+.draw-settings { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 16px; }
+.draw-settings legend { margin-bottom: 4px; color: var(--color-faint); font-size: 12px; line-height: 16px; }
+.draw-sizes, .draw-colours { display: flex; align-items: center; height: 32px; }
+.draw-sizes { margin-left: -6px; }
+.draw-sizes button { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; }
+.draw-sizes button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1.5px solid var(--color-ink);
+  border-radius: 50%;
+}
+.draw-editor .draw-sizes button[aria-pressed="true"] { color: var(--color-ink); }
+.draw-sizes i { width: 5px; height: 5px; border-radius: 50%; background-color: currentColor; }
+.draw-sizes i[data-size="Medium"] { width: 8px; height: 8px; }
+.draw-sizes i[data-size="Thick"] { width: 12px; height: 12px; }
+.draw-colours { gap: 8px; padding: 0 4px; }
+.draw-colours button { width: 24px; height: 24px; border-radius: 50%; }
+.draw-colours button:hover, .draw-colours button[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--color-canvas), 0 0 0 3.5px var(--color-ink);
+}
+.draw-markers-heading { margin-top: 22px; padding-top: 6px; border-top: 1px solid var(--color-border); }
+
+.draw-note { margin-top: 12px; color: var(--color-faint); font-size: 12px; line-height: 1.35; text-wrap: balance; }
+.draw-entry, .draw-message { display: grid; gap: 4px; margin-top: 10px; font-size: 13px; }
+.draw-entry input, .draw-entry button, .draw-message button {
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 4px;
+  color: var(--color-ink);
+}
+.draw-entry > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.draw-message button { justify-self: start; }
+
+.draw-surface { pointer-events: none; }
+.draw-surface[data-active="true"] { pointer-events: all; touch-action: none; cursor: crosshair; }
+.draw-surface[data-active="true"][data-tool="Erase"] { cursor: cell; }
+.coach-drawings[data-move="true"] [data-drawing] { cursor: grab; touch-action: none; }
+.draw-aim { cursor: grab; touch-action: none; }
+.draw-aim:focus { outline: none; }
+.draw-aim:focus-visible circle:nth-child(2) { stroke: var(--color-ink); stroke-width: 3; }
+.draw-map-label {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  width: 100%;
+  height: 100%;
+  font: 600 13px/1.15 var(--font-sans);
+  letter-spacing: normal;
+}
+.draw-map-label[data-align="right"] { align-items: flex-end; }
+.draw-map-label span {
+  display: block;
+  max-width: 100%;
+  padding: min(2px, 10%) min(4px, 10%);
+  border-radius: 3px;
+  background: var(--color-canvas);
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 240px) {
+  .draw-markers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.draw-surface:focus { outline: none; }
+.draw-surface:focus-visible { outline: 1px dashed var(--color-muted); outline-offset: -3px; }
+
+/* The erase area: in the map's bottom-left corner while a drawing is carried. It takes no pointer of its own, as the
+   drawing layer has the pointer captured and checks where it is. */
+.draw-erase {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1.5px dashed var(--color-border-hover);
+  border-radius: 8px;
+  background: var(--color-control);
+  color: var(--color-muted);
+  font-size: 13.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .12s ease-out, visibility 0s .12s, color .12s, border-color .12s, background-color .12s;
+}
+.draw-erase svg { width: 20px; height: 20px; flex: none; }
+/* The dock can be dragged into this corner. Hide it only while carrying a drawing. */
+.draw-erase[data-shown="true"] ~ .ask-dock { visibility: hidden; }
+.draw-erase[data-shown="true"] { opacity: 1; visibility: visible; transition-delay: 0s; }
+.draw-erase[data-over="true"] {
+  border-style: solid;
+  border-color: var(--color-team-opponent);
+  background: color-mix(in srgb, var(--color-team-opponent) 22%, var(--color-canvas));
+  color: var(--color-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .draw-erase { transition: none; }
+}
+/* Read out, not seen. */
+.draw-erased {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

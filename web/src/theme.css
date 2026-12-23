@@ -7,12 +7,26 @@
   --color-muted: #8d989f;
   --color-border: #1f2c39;
   --color-border-strong: #2e3d4c;
+  --color-border-hover: #586a79;
+  --color-faint: #7a8791;
+  --color-raised: #111b25;
+  /* The prototype's surfaces: a card is raised, a button or a text box sits just above the page. */
+  --color-card: var(--color-raised);
+  --color-control: #0f1923;
+  --color-selected: #16222e;
   --color-accent: #00aeef;
-  --color-team-coach: var(--color-accent);
+  /* D-027: the coach's team is teal and the opponent red, for the whole game. */
+  --color-team-coach: #2fd9b6;
   --color-team-opponent: #ff4655;
   --color-accent-hover: #0095cc;
+  /* Little homie: what it draws and its cursor. Never a team colour. */
+  --color-homie: #d394e6;
+  /* The buy levels, cheap to expensive, as the Economy chart draws them and the round bar's chips glow (D-057). */
+  --color-buy-eco: #e9c46a;
+  --color-buy-half: #8d989f;
+  --color-buy-full: #5bd69a;
   --color-sample: #e9c46a;
-  --color-sample-text: #7a8791;
+  --color-sample-text: var(--color-faint);
   --font-sans: Barlow, system-ui, sans-serif;
   --font-display: "Barlow Condensed", system-ui, sans-serif;
   --spacing-section: 30px;
@@ -69,6 +83,7 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
+  min-width: 0;
 }
 
 .app-mark {
@@ -93,17 +108,25 @@ body {
   transform: rotate(90deg);
 }
 
+/* The slot takes the rest of the start side, even when empty, so a page can measure the room it has. */
 .app-header-context {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   gap: 16px;
+  min-width: 0;
   font: 600 15px/1 var(--font-display);
   letter-spacing: .12em;
   text-transform: uppercase;
 }
 
+.app-header-context:empty::before {
+  display: none;
+}
+
 .app-header-context::before {
   content: "";
+  flex: none;
   width: 1px;
   height: 20px;
   background: var(--color-border-strong);
@@ -180,6 +203,7 @@ body {
 
 .app-coach {
   min-width: 0;
+  max-width: 13rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -217,6 +241,67 @@ body {
   border-radius: 50%;
   background: var(--color-sample);
   opacity: .7;
+}
+
+/* The page fills the window and the game review fits in it, like the prototype board. */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+}
+
+.app-main {
+  flex: 1;
+}
+
+/* The game review fits the window exactly; its panels scroll on their own. */
+.app-shell:has(.game-review) {
+  height: 100svh;
+}
+
+.app-main:has(> .game-review) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The hosted site's notices: a quiet footer at the end of the page, or the foot of the review's tools column. */
+.app-footer {
+  padding: 14px var(--shell-gutter) 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.site-notices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  color: var(--color-faint);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.site-notices-temporary {
+  color: var(--color-muted);
+}
+
+/* In the page's flow under the header, so it pushes the page down and scrolls with it, never covering a control. */
+.sample-waiting-slot {
+  flex: none;
+  display: flex;
+  justify-content: center;
+}
+
+.sample-waiting-notice {
+  max-width: calc(100% - 2 * var(--shell-gutter));
+  margin-block-start: 8px;
+  padding: 6px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-header);
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
 }
 
 .page-title {
@@ -263,12 +348,15 @@ body {
 
 @media (max-width: 42rem) {
   .app-header {
-    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: 51px;
   }
 
   .app-nav-link {
-    padding-inline: 12px;
+    padding-inline: clamp(4px, 3vw, 12px);
+  }
+
+  .app-header-context {
+    display: none;
   }
 
   .app-account {
@@ -285,8 +373,10 @@ body {
     --shell-gutter: 16px;
   }
 
-  .app-header-context {
-    display: none;
+  .app-nav-link {
+    gap: 6px;
+    padding-inline: 7px;
+    font-size: 15px;
   }
 
   .page-title {

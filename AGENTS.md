@@ -46,6 +46,6 @@ The clickable prototype is the source of truth for look and behaviour. The link 
   FastAPI on `127.0.0.1`). Python reads the match data and does all the counting; the web app only shows it.
 - Data shapes are defined once, in the Python service. TypeScript types are generated from its OpenAPI schema, never
   written by hand.
-- Team colours (D-027): the coach's team is always Cloud9 blue, the opponent one other colour, for the whole game.
+- Team colours (D-027): the coach's team is always teal, the opponent red, for the whole game.
 - Small pull requests into `main`; CI must be green. Record decisions in `docs/DECISIONS.md`.
 - Code, docs and commit messages in English. Use the plain hyphen, not the em dash, in new docs.

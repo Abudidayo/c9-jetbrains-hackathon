@@ -1,99 +1,839 @@
-import { useCallback, useState } from "react";
-import { useParams } from "react-router-dom";
-import { getGame } from "../api/client";
+import { memo, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { LoadingPlaceholder } from "../LoadingPlaceholder";
+import type { KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { getGame, isHosted, writeSnapshotNote, type Answer } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
+import { HeaderSlot } from "../headerSlot";
+import { NoticePlace } from "../noticePlace";
+import { getMapByName } from "../map";
+import type { MapLayer } from "../map";
+import { AppearanceContext, useStoredAppearance } from "../map/appearance";
+import type { Appearance } from "../map/appearance";
+import { MAP_SIZE } from "../map/projection";
+import { useMapFloor } from "../map/useMapFloor";
+import { AppearanceMenu } from "./AppearanceMenu";
+import { AskPanel } from "./ask/AskPanel";
+import { AskPencil } from "./ask/AskPencil";
+import { aboutEconomy, highlightedPlaces, highlightOf, type Highlight } from "./ask/highlight";
+import { HighlightBox } from "./ask/HighlightBox";
+import { HighlightComposer } from "./ask/HighlightComposer";
+import { suggestionsFor } from "./ask/suggestions";
+import { useQuestions, type AskAbout } from "./ask/useQuestions";
+import { CoachDrawings } from "./draw/CoachDrawings";
+import { EraseArea } from "./draw/EraseArea";
+import { DrawingTools } from "./draw/DrawingTools";
+import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
+import { EvaluationPage } from "./evaluation/EvaluationPage";
+import { sharedMatch } from "./evaluation/EvaluationShareMatch";
+import { AskDock } from "./ask/AskDock";
+import { blockLimit, textLimit, useEvaluation, type SnapshotSave } from "./evaluation/useEvaluation";
+import { ClearHomieDrawing, HomieLayer } from "./homie/HomieLayer";
+import type { Mark } from "./homie/homieDrawings";
+import { useHomieLayer } from "./homie/useHomieLayer";
+import { HeatmapMap } from "./heatmap/HeatmapMap";
+import { HeatmapPanel } from "./heatmap/HeatmapPanel";
+import { shownOf } from "./heatmap/shown";
+import { useHeatmapState } from "./heatmap/useHeatmapState";
 import { ReplayMap } from "./ReplayMap";
 import { ReviewTabs, type ReviewTab } from "./ReviewTabs";
 import { RoundBar } from "./RoundBar";
+import { clockLabel } from "./roundClock";
+import { roundResult } from "./roundResult";
+import { RoundRoster } from "./RoundRoster";
+import { heatChoiceOf, heatWords, snapshotOf, utilityChoiceOf, type MapNow } from "./snapshot/describe";
+import { SnapshotCamera, SnapshotToast } from "./snapshot/SnapshotCamera";
+import { SnapshotNote } from "./snapshot/SnapshotNote";
+import { SnapshotPicker } from "./snapshot/SnapshotPicker";
+import { SnapshotClock } from "./snapshot/SnapshotClock";
+import { SnapshotPicture, type PictureGame } from "./snapshot/SnapshotPicture";
+import { endPictureVisit, newPictureCache } from "./snapshot/pictureData";
+import { mapSquare, pickedNow, SnapshotContext, type SnapshotControls } from "./snapshot/snapshotParts";
+import { isMapView, type PartTarget, type Rect, type SnapshotView, type Taken } from "./snapshot/snapshotView";
+import "./snapshot/snapshot.css";
+import { shownPair } from "./stats/shownPair";
+import { StatsMap } from "./stats/StatsMap";
+import { StatsPanel } from "./stats/StatsPanel";
+import { useStatsState } from "./stats/useStatsState";
 import { TeamName } from "./TeamName";
 import { useCoachTeam, type TeamColours } from "./useCoachTeam";
+import { useMatchPlacement } from "./useMatchPlacement";
+import { roundAddress, useRoundPlayback } from "./useRoundPlayback";
+import { UtilityMap } from "./utility/UtilityMap";
+import { UtilityPanel } from "./utility/UtilityPanel";
+import { useUtilityState } from "./utility/useUtilityState";
 import "./review.css";
 
-type Game = components["schemas"]["Game"];
 type GameDetail = components["schemas"]["GameDetail"];
+type ReviewProps = { detail: GameDetail; team: ReturnType<typeof useCoachTeam> };
+/**
+ * What the browser's history keeps with a review the coach reached through a round in little homie's answer: the game
+ * they came from, as they left it. On the game they go back to, `ask` opens Ask and `highlight` is what the next
+ * question is about.
+ */
+type Visit = { ask?: boolean; highlight?: Highlight | null; back?: { name: string; to: string; visit: Visit } };
+
+/** The way back to the game whose answer brought the coach here. */
+const BackLink = ({ back: { name, to, visit } }: { back: NonNullable<Visit["back"]> }) =>
+  <Link className="review-back" to={to} state={visit}>Back to {name}</Link>;
+
+const StableTabs = memo(ReviewTabs);
+const StableDrawingTools = memo(DrawingTools);
+const StableCoachDrawings = memo(CoachDrawings);
 
 const matchDate = new Intl.DateTimeFormat("en-GB", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
 });
 
-function MatchHeader({ game, colours }: { game: Game; colours: TeamColours }) {
+// The page slides away before it is gone, unless the coach asked for less motion.
+const closeTime = 180;
+
+// The match, as "North vs South - Ascent, 1 Jan 2030". It stands in place of an evaluation's title until the coach
+// writes one, and is never saved as theirs (D-036).
+function matchTitle({ game }: GameDetail) {
+  const [first, second] = game.teams;
+  const teams = `${first?.name || "Unknown team"} vs ${second?.name || "Unknown team"}`;
+  const date = game.started_at ? matchDate.format(new Date(game.started_at)) : null;
+  const where = [game.map, date].filter(Boolean).join(", ");
+  return where ? `${teams} - ${where}` : teams;
+}
+
+/**
+ * Where the camera is: off, picking a part, or writing the note for what was picked. Picking says why the last pick
+ * could not be taken, if it could not. The note is saving while the snapshot is on its way, and keeps why it was not
+ * saved until the coach tries again.
+ */
+type SnapshotStep =
+  | { step: "idle" }
+  | { step: "picking"; problem: string | null }
+  | {
+    step: "note"; taken: Taken; pick: () => Rect; prefer: "left" | "right"; from: HTMLElement | null;
+    saving: boolean; failure: string | null;
+  };
+
+/**
+ * Where little homie's pencil is: off, picking what to highlight, or asking about what was picked in the board's
+ * question box. Picking says why the last pick could not be highlighted, if it could not.
+ */
+type HighlightStep =
+  | { step: "idle" }
+  | { step: "picking"; problem: string | null }
+  | { step: "asking"; picked: Highlight; pick: () => Rect; prefer: "left" | "right"; panel: boolean };
+
+const characterCount = new Intl.NumberFormat("en-GB").format(textLimit);
+
+/** Why a snapshot was not saved, in plain words. The note stays open with its text, so the coach can try again. */
+function notSavedWords(result: Exclude<SnapshotSave, { saved: true }>) {
+  switch (result.reason) {
+    case "failed":
+      return `Not saved. ${result.words ?? "The snapshot could not be saved."} Your note is kept here, so you can try again.`;
+    case "refused":
+      return "Not saved. The local match service would not take this snapshot, so it was left out of your evaluation.";
+    case "too_long":
+      return `Not saved. A text is over ${characterCount} characters. Shorten it, then save again.`;
+    case "full":
+      return `Not saved. Your evaluation already has ${blockLimit} blocks. Remove one, then save again.`;
+    case "too_much_drawing":
+      return "Not saved. This snapshot holds more drawing than one snapshot can keep. Drag a smaller box, or clear some "
+        + "drawings, then take it again.";
+  }
+}
+
+/** The part of the window the review takes, so the note stays in it. */
+function onScreen(element: HTMLElement | null): Rect {
+  const box = element?.getBoundingClientRect();
+  return {
+    // zero-ok: with no review on screen the note keeps to the window's own edges, which start at 0.
+    left: Math.max(0, box?.left ?? 0),
+    // zero-ok: as above, the window's top edge.
+    top: Math.max(0, box?.top ?? 0),
+    right: Math.min(window.innerWidth, box?.right ?? window.innerWidth),
+    bottom: Math.min(window.innerHeight, box?.bottom ?? window.innerHeight),
+  };
+}
+
+// Keep the scoreline above the tabs when it would crowd the centred navigation.
+const MatchHeader = memo(function MatchHeader({ detail, colours, back }: {
+  detail: GameDetail; colours: TeamColours; back: Visit["back"];
+}) {
+  const headerSlot = useContext(HeaderSlot);
+  const element = useRef<HTMLDivElement>(null);
+  const placement = useMatchPlacement(headerSlot, element);
+  const { game } = detail;
   const [first, second] = game.teams;
   const event = game.event?.trim();
   const stage = game.stage?.trim();
-  return (
-    <header className="review-match">
-      <h1 className="review-scoreline">
+  // The top bar keeps to the prototype's details. The tournament and stage are one hover away on the scoreline, and
+  // stay on the game's cards in the Library and My team.
+  const eventTitle = `${event || "Tournament unavailable"}, ${stage || "Stage unavailable"}`;
+  const match = (
+    <div className="review-match" ref={element}>
+      <h1 className="review-scoreline" title={eventTitle}>
         <TeamName team={first} colours={colours} />{" "}
-        <span className="review-score" title={game.score_scope}>
-          <span className="review-score-label">Rounds won</span>{" "}
-          <span>
-            <span title={first?.missing.rounds_won}>{first?.rounds_won ?? "?"}</span>
-            {" - "}
-            <span title={second?.missing.rounds_won}>{second?.rounds_won ?? "?"}</span>
-          </span>
+        <span className="review-score" title={`${eventTitle}\n${game.score_scope}`}>
+          <span className="sr-only">Rounds won</span>{" "}
+          <span title={first?.missing.rounds_won}>{first?.rounds_won ?? "?"}</span>
+          {" - "}
+          <span title={second?.missing.rounds_won}>{second?.rounds_won ?? "?"}</span>
         </span>{" "}
-        <TeamName team={second} colours={colours} />
+        <TeamName team={second} colours={colours} logoAfter />
       </h1>
-      <p className="review-metadata">
-        <strong title={game.missing.map}>{game.map ?? "Map unknown"}</strong>
-        {game.started_at
-          ? <time dateTime={game.started_at}>{matchDate.format(new Date(game.started_at))}</time>
-          : <span title={game.missing.started_at}>Date unknown</span>}
-        <span className="review-event">
-          <span title={event ? undefined : game.missing.event}>{event || "Tournament unavailable"}</span>{" "}
-          <span title={stage ? undefined : game.missing.stage}>{stage || "Stage unavailable"}</span>
-        </span>
-      </p>
       {game.source === "invented" && <span className="review-sample">Invented game</span>}
-    </header>
+      {back && <BackLink back={back} />}
+    </div>
+  );
+  return headerSlot && placement === "header"
+    ? createPortal(match, headerSlot)
+    : <header className="review-match-bar">{match}</header>;
+});
+
+function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, utility, heat, questions }: ReviewProps & {
+  editor: DrawingEditor; tab: ReviewTab; setTab: (tab: ReviewTab) => void; setAppearance: (value: Appearance) => void;
+  stats: ReturnType<typeof useStatsState>; utility: ReturnType<typeof useUtilityState>; heat: ReturnType<typeof useHeatmapState>;
+  questions: ReturnType<typeof useQuestions>;
+}) {
+  const { colours, blueTeamId, error: teamError } = team;
+  const { viewFrom } = useContext(AppearanceContext);
+  // The hosted site's notices go at the foot of the tools column, as the review fills the window.
+  const placeNotices = useContext(NoticePlace);
+  const active = tab === "Replay";
+  const navigate = useNavigate();
+  const location = useLocation();
+  // Read once: how the coach got here stays the same while they are in this game.
+  const [visit] = useState(() => (location.state ?? {}) as Visit);
+  const [address] = useSearchParams();
+  const playback = useRoundPlayback(detail.game.id, detail.rounds, address);
+  const { round, index, seconds, duration, request, start, pause } = playback;
+  const drawingSurface = useRef<SVGRectElement>(null);
+  const eraseArea = useRef<HTMLDivElement>(null);
+  const returnToMap = useCallback(() => drawingSurface.current?.focus(), []);
+  // What the coach highlighted with little homie's pencil: the one in the question box, or else the one the next
+  // question is about. An area of the map stays marked on the map, as on the board.
+  const [highlightStep, setHighlightStep] = useState<HighlightStep>({ step: "idle" });
+  const [highlight, setHighlight] = useState<Highlight | null>(visit.highlight ?? null);
+  const marked = highlightStep.step === "asking" ? highlightStep.picked : highlight;
+  const markedRegion = marked && isMapView(marked.view) ? marked.view.region : null;
+  const floor = useMapFloor(detail.game.map);
+  // Little homie's own layer over the coach's drawings, and how many facts of the last answer it has marked so far. The
+  // answer shows each fact as it is marked.
+  const { layer: homieLayer, play: playMarks, show: showPlan, clear: clearHomie } = useHomieLayer();
+  const [marking, setMarking] = useState<{ answer: Answer; facts: number } | null>(null);
+  const revealed = marking && marking.answer === questions.latest ? marking.facts : 0;
+  const markAnswer = useCallback((answer: Answer) => {
+    // Two facts about one place have the same ring and name, which are drawn once.
+    const drawn = new Set<string>();
+    const isNew = (mark: Mark) => drawn.size < drawn.add(JSON.stringify(mark)).size;
+    playMarks((answer.claims ?? []).map(({ marks }) => marks.filter(isNew)), {
+      onStep: (step) => setMarking({ answer, facts: step + 1 }),
+    });
+  }, [playMarks]);
+  const drawingLayer = useCallback<MapLayer>(view => (
+    <>
+      <StableCoachDrawings view={view} editor={editor} floor={floor} surface={drawingSurface} eraseArea={eraseArea} />
+      {markedRegion && <HighlightBox region={markedRegion} view={view} />}
+      <HomieLayer layer={homieLayer} view={view} mapName={detail.game.map} />
+    </>
+  ), [editor, markedRegion, floor, homieLayer, detail.game.map]);
+  const [evaluationView, setEvaluationView] = useState<"closed" | "open" | "closing">("closed");
+  const [snapshot, setSnapshot] = useState<SnapshotStep>({ step: "idle" });
+  // The camera's step as last drawn, so a note that is saving is never closed.
+  const snapshotNow = useRef(snapshot);
+  useLayoutEffect(() => {
+    snapshotNow.current = snapshot;
+  });
+  // Each save shows "Saved to Evaluations" afresh. Zero: nothing to say.
+  const [savedCount, setSavedCount] = useState(0);
+  const toastDone = useCallback(() => setSavedCount(0), []);
+  // The evaluation is read as soon as the camera is used, so the snapshot can be saved to it.
+  const evaluation = useEvaluation(detail.game.id, evaluationView !== "closed" || snapshot.step !== "idle");
+  const camera = useRef<HTMLButtonElement>(null);
+  const pencil = useRef<HTMLButtonElement>(null);
+  const focusPencil = useRef(false);
+  useEffect(() => {
+    if (highlightStep.step !== "idle" || !focusPencil.current) return;
+    focusPencil.current = false;
+    pencil.current?.focus({ preventScroll: true });
+  }, [highlightStep.step]);
+  const mapArea = useRef<HTMLElement>(null);
+  const reviewBody = useRef<HTMLDivElement>(null);
+  // The match data behind snapshot pictures, asked for once per visit to the review. A game read again (a re-import)
+  // is asked for afresh on the next visit.
+  const [pictureCache] = useState(newPictureCache);
+  useEffect(() => () => endPictureVisit(pictureCache), [pictureCache]);
+  const { flush: flushEvaluation } = evaluation;
+  const evaluationButton = useRef<HTMLButtonElement>(null);
+  const closingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Closing sends any typing still waiting to be saved. The focus goes back to the Evaluations button, unless the
+  // page was closed by choosing a view.
+  const closeEvaluation = useCallback((returnFocus = true) => {
+    if (evaluationView !== "open") return;
+    flushEvaluation();
+    setEvaluationView("closing");
+    const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    closingTimer.current = setTimeout(() => {
+      setEvaluationView("closed");
+      if (returnFocus) evaluationButton.current?.focus();
+    }, reduced ? 0 : closeTime);
+  }, [evaluationView, flushEvaluation]);
+  // The review can't be reached under the page, so the replay stops while the coach writes.
+  const openEvaluation = useCallback(() => {
+    clearTimeout(closingTimer.current);
+    // The page the toast points to is open, so the toast has nothing more to say.
+    setSavedCount(0);
+    pause();
+    setEvaluationView("open");
+  }, [pause]);
+  const toggleEvaluation = useCallback(() => {
+    if (evaluationView === "open") return closeEvaluation();
+    openEvaluation();
+  }, [evaluationView, closeEvaluation, openEvaluation]);
+  const selectTab = useCallback((next: ReviewTab) => {
+    if (next !== "Replay") pause();
+    setTab(next);
+    closeEvaluation(false);
+  }, [pause, setTab, closeEvaluation]);
+  useEffect(() => () => clearTimeout(closingTimer.current), []);
+  const covered = evaluationView !== "closed";
+  const [askOpen, setAskOpen] = useState(Boolean(visit.ask));
+  const askOpener = useRef<HTMLButtonElement>(null);
+  const askField = useRef<HTMLInputElement>(null);
+  const [typing, setTyping] = useState(false);
+  // The panel hides under the Evaluations page, and while the camera or the pencil is used so the side panel under it
+  // can be picked. It shows again as it was once they are done, but only opening it moves the focus.
+  const showAsk = askOpen && !covered && snapshot.step === "idle" && highlightStep.step === "idle";
+  useEffect(() => {
+    if (askOpen) askField.current?.focus({ preventScroll: true });
+  }, [askOpen]);
+  // A question asked from the pencil's box moves the focus to Ask, open or not before.
+  const focusAsk = useRef(false);
+  useEffect(() => {
+    if (!showAsk || !focusAsk.current) return;
+    focusAsk.current = false;
+    askField.current?.focus({ preventScroll: true });
+  }, [showAsk]);
+  const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
+  const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
+  // The replay's key and notes sit in the Appearance menu, so the map has the room above it.
+  const [mapKey, setMapKey] = useState<HTMLElement | null>(null);
+  const appearanceMenu = getMapByName(detail.game.map)
+    && <AppearanceMenu change={setAppearance} keyList={tab === "Replay" ? setMapKey : undefined} />;
+  // With Pick rounds on, the round bar picks rounds for the heat instead of choosing one to replay.
+  const picking = tab === "Heatmap" && heat.picking;
+  // The tab that gets the focus once it is on screen: the button that took the coach there is gone.
+  const focusTab = useRef<ReviewTab | null>(visit.back ? "Replay" : null);
+  // The side panel of the Utility, Stats or Heatmap tab: only one is on screen at a time.
+  const sidePanel = useRef<HTMLElement>(null);
+  const economy = tab === "Stats" && stats.view === "Economy";
+  // The Economy view shows each team’s loadout. The winner of the same round would read as the buy's result.
+  const showWinner = !economy;
+
+  function closeAsk() {
+    setAskOpen(false);
+    askOpener.current?.focus();
+    // Nor does it open by itself when the page is read again after a visit to another game.
+    if (visit.ask) void navigate(location, { replace: true, state: { ...location.state, ask: false } });
+  }
+
+  const spikeEnding = showWinner && round && duration !== null && seconds >= duration
+    ? roundResult(round, detail.game.teams).spikeEnding
+    : undefined;
+  const frame = spikeEnding ? { ...playback.frame, spike: { kind: spikeEnding } } : playback.frame;
+
+  // Puts the round bar on a moment in a round, never past the recorded end of that round. A round not in the record
+  // leaves the bar where it is.
+  function goTo(roundNumber: number, seconds: number) {
+    playback.jumpTo(detail.rounds?.findIndex((item) => item.number === roundNumber) ?? -1, seconds);
+  }
+
+  // Open the Replay at a moment in a round.
+  function watch(roundNumber: number, seconds: number) {
+    goTo(roundNumber, seconds);
+    focusTab.current = "Replay";
+    setTab("Replay");
+  }
+
+  // The Economy chart picks a round by its number. It goes through the playback, as the round bar does, so both
+  // choose rounds the same way.
+  const { selectRound: selectRoundIndex } = playback;
+  const selectRound = useCallback((roundNumber: number) => {
+    selectRoundIndex(detail.rounds?.findIndex((item) => item.number === roundNumber) ?? -1);
+  }, [detail.rounds, selectRoundIndex]);
+
+  // The button that was pressed is gone. Land on the tab, so the next Tab key reaches the map.
+  useEffect(() => {
+    if (focusTab.current !== tab) return;
+    focusTab.current = null;
+    document.getElementById(`tab-${tab}`)?.focus();
+  }, [tab]);
+
+  function onPlaybackKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
+    const target = event.target instanceof Element ? event.target : null;
+    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+    if (target?.closest(typingFields) || event.defaultPrevented || nativeEvent.isComposing
+      || event.altKey || event.ctrlKey || event.metaKey) return;
+    // The review tabs, the round buttons and the time slider use the arrow keys themselves. Space has nothing to do there,
+    // because the tab or the round with the focus is the chosen one already, so it plays and pauses like anywhere else.
+    const ownArrows = target?.closest("input, [role='tab']");
+    switch (event.key) {
+      case " ": case "Spacebar":
+        if (!ownArrows && target?.closest("button, a, [role='button'], [role='link']")) return;
+        if (!event.repeat) playback.toggle();
+        break;
+      case "ArrowLeft": case "ArrowRight": {
+        if (ownArrows) return;
+        const step = event.shiftKey ? 5 : 1;
+        playback.seek(seconds + (event.key === "ArrowRight" ? step : -step));
+        break;
+      }
+      case "[": playback.selectRound(index - 1); break;
+      case "]": playback.selectRound(index + 1); break;
+      default: return;
+    }
+    event.preventDefault();
+  }
+
+  function onKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
+    // The drawing shortcuts work from the whole page: the time slider, the rounds, the tabs, and while nothing has the
+    // focus. Keys pressed in the Utility, Stats or Heatmap panel are the panel's own, and while the Evaluations page is
+    // open every key is the page's.
+    if (covered || snapshot.step !== "idle" || highlightStep.step !== "idle"
+      || (event.target instanceof Node && sidePanel.current?.contains(event.target))) return;
+    editor.onKeyDown(event);
+    if (active) onPlaybackKeyDown(event);
+  }
+
+  const onBodyKeyDown = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.target === document.body) onKeyDown(event);
+  });
+  useEffect(() => {
+    const listener = (event: globalThis.KeyboardEvent) => onBodyKeyDown(event);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, []);
+
+  // What the review shows now, as a snapshot needs it.
+  function mapNow(): MapNow | null {
+    let shows: MapNow["shows"];
+    if (tab === "Heatmap") {
+      const heatmap = heatChoiceOf(heat);
+      const { who } = shownOf(heat.answer.data ?? heat.answer.roster, heat, detail.game.teams);
+      shows = { kind: "heat_map", heatmap, words: heatWords(heatmap, who) };
+    } else if (tab === "Utility") {
+      const { choice, words } = utilityChoiceOf(utility, opponentTeam?.id ?? coachTeam?.id);
+      shows = { kind: "utility_map", utility: choice, words };
+    } else if (tab === "Stats" && stats.view === "Duels") {
+      // The fights the Stats map shows: the cell pointed at, or else the open one.
+      const shown = shownPair(stats, detail.game, detail.rounds, coachTeam?.id, opponentTeam?.id);
+      shows = shown
+        ? { kind: "stats_map", stats: "duels", pair: { row_player_id: shown.pair.row, col_player_id: shown.pair.col },
+          words: `${shown.names} fights` }
+        : { kind: "stats_map", stats: "duels", pair: null, words: "" };
+    } else if (tab === "Stats" && round) {
+      // Economy: every kill in the round bar's round.
+      shows = { kind: "stats_map", stats: "economy", words: `kills in round ${round.number}` };
+    } else if (tab !== "Stats" && round) {
+      shows = { kind: "replay_map", round_number: round.number, seconds };
+    } else return null;
+    const square = mapSquare(mapArea.current);
+    const unit = square ? MAP_SIZE / square.size : 1;
+    return { mapName: detail.game.map, viewFrom, unit, floor, drawings: editor.drawings, shows };
+  }
+
+  function reviewNow() {
+    const moment = round ? { round_number: round.number, seconds } : null;
+    return { map: mapNow(), heatmap: heatChoiceOf(heat), utility: utilityChoiceOf(utility, opponentTeam?.id ?? coachTeam?.id), moment };
+  }
+
+  // `at` is where the pick is on screen and `part` its element, if it has one, so the note can find it again.
+  function takeSnapshot(target: PartTarget, at: Rect, part: Element | null, from: HTMLElement | null) {
+    const taken = snapshotOf(target, reviewNow());
+    // What can't be taken says why, and the coach can still pick something else.
+    if ("why" in taken) {
+      setSnapshot({ step: "picking", problem: taken.why });
+      return;
+    }
+    setSnapshot({
+      step: "note", taken, pick: pickedNow(target, at, part, () => mapArea.current),
+      prefer: target.part === "map" ? "right" : "left", from, saving: false, failure: null,
+    });
+  }
+
+  // The replay stops while the coach picks, so the snapshot keeps the moment on screen.
+  function startPicking() {
+    // A snapshot on its way is never left behind: the note stays until it is saved or says why not.
+    if (snapshot.step === "note" && snapshot.saving) return;
+    pause();
+    closeEvaluation(false);
+    setSavedCount(0);
+    setHighlightStep({ step: "idle" });
+    setSnapshot({ step: "picking", problem: null });
+  }
+
+  // What the review shows now, in the words the Ask panel puts under a highlight: "Replay: round 4, 0:32".
+  function viewWords() {
+    if (tab === "Utility") return `Utility: ${utilityChoiceOf(utility, opponentTeam?.id ?? coachTeam?.id).words}`;
+    if (tab === "Heatmap") {
+      const { who } = shownOf(heat.answer.data ?? heat.answer.roster, heat, detail.game.teams);
+      return `Heatmap: ${heatWords(heatChoiceOf(heat), who)}`;
+    }
+    if (tab === "Stats") return `Stats: ${stats.view}${economy && round ? `, round ${round.number}` : ""}`;
+    return round ? `Replay: round ${round.number}, ${clockLabel(seconds)}` : "Replay";
+  }
+
+  // Little homie's pencil: the replay stops while the coach highlights, as for the camera.
+  function startHighlighting() {
+    if (snapshot.step === "note" && snapshot.saving) return;
+    pause();
+    closeEvaluation(false);
+    setSavedCount(0);
+    setSnapshot({ step: "idle" });
+    setHighlightStep({ step: "picking", problem: null });
+  }
+
+  // The pencil takes the focus back once it is on screen again: it steps away while the question box is open.
+  function stopHighlighting() {
+    setHighlightStep({ step: "idle" });
+    focusPencil.current = true;
+  }
+
+  // What can't be highlighted says why, and the coach can pick something else.
+  function takeHighlight(target: PartTarget, at: Rect, part: Element | null) {
+    const picked = highlightOf(target, reviewNow(), part?.getAttribute("data-snapshot-label") ?? "", viewWords());
+    if ("why" in picked) {
+      setHighlightStep({ step: "picking", problem: picked.why });
+      return;
+    }
+    setHighlightStep({
+      step: "asking", picked, pick: pickedNow(target, at, part, () => mapArea.current),
+      prefer: target.part === "map" ? "right" : "left", panel: target.part !== "map",
+    });
+  }
+
+  // Leaving the question box keeps the highlight for the next question while Ask is open, as on the board. Otherwise
+  // the one before it stays.
+  function cancelHighlight() {
+    if (highlightStep.step === "asking" && askOpen && !covered) setHighlight(highlightStep.picked);
+    stopHighlighting();
+  }
+
+  // What little homie is told with a question: the highlighted places, and the view that was highlighted or else the
+  // one on screen. A tab with nothing to show on its map sends no view. The coach's drawings stay here.
+  function askAbout(about: Highlight | null): AskAbout {
+    const shown = about ?? snapshotOf({ part: "map" }, reviewNow());
+    const view = "view" in shown ? shown.view : null;
+    return {
+      team_id: blueTeamId ?? "",
+      highlighted: about ? highlightedPlaces(detail.game.map, about) : [],
+      view: view && "drawings" in view ? { ...view, drawings: [] } : view,
+    };
+  }
+
+  function forgetHighlight() {
+    setHighlight(null);
+    clearHomie();
+    // Nor is it there again when the page is read again after a visit to another game.
+    if (visit.highlight) void navigate(location, { replace: true, state: { ...location.state, highlight: null } });
+  }
+
+  // A round behind an answer opens in Replay with Ask still open, so the coach can go through them one by one.
+  function openAnswerRound(roundNumber: number, at: number | null, otherGameId?: string) {
+    if (otherGameId !== undefined) {
+      // This game keeps its round, time and Ask in the history, so the browser's Back lands there as the link does.
+      const to = round ? roundAddress(detail.game.id, round.number, seconds) : location.pathname;
+      const here: Visit = { ...visit, ask: true, highlight };
+      void navigate(to, { replace: true, state: here });
+      void navigate(roundAddress(otherGameId, roundNumber, at), {
+        state: { back: { name: matchTitle(detail), to, visit: here } } satisfies Visit,
+      });
+      return;
+    }
+    // zero-ok: the round bar's start, not a count. A round with no recorded moment opens there.
+    goTo(roundNumber, at ?? 0);
+    setTab("Replay");
+    showMap();
+  }
+
+  // On a tablet or a phone the map is above Ask, and can be out of sight when something in an answer changes it.
+  function showMap() {
+    // After the panel it changes to has its place on the page.
+    requestAnimationFrame(() => mapArea.current?.scrollIntoView?.({ block: "nearest" }));
+  }
+
+  // The panel behind an answer is under Ask, so Ask closes. Its button brings the conversation back.
+  function openAnswerView(view: SnapshotView) {
+    setAskOpen(false);
+    openSnapshot(view);
+  }
+
+  // A question from the box goes to Ask with what was highlighted, and Ask opens on it.
+  function askAboutHighlight(question: string) {
+    if (highlightStep.step !== "asking" || !questions.canAsk || questions.asking) return;
+    questions.ask(question, highlightStep.picked, askAbout(highlightStep.picked));
+    setHighlight(highlightStep.picked);
+    setHighlightStep({ step: "idle" });
+    setAskOpen(true);
+    focusAsk.current = true;
+  }
+
+  // Leaving the note or the picking puts the focus back on what started it.
+  function stopSnapshot(from: HTMLElement | null = null) {
+    if (snapshotNow.current.step === "note" && snapshotNow.current.saving) return;
+    setSnapshot({ step: "idle" });
+    (from?.isConnected ? from : camera.current)?.focus({ preventScroll: true });
+  }
+
+  // "Saved to Evaluations" shows only once the snapshot is saved. Until then the note stays open; if it was not saved,
+  // the note keeps its text and says why.
+  async function saveSnapshot(note: string, byLittleHomie: boolean) {
+    if (snapshot.step !== "note" || snapshot.saving) return;
+    const open = snapshot;
+    setSnapshot({ ...open, saving: true, failure: null });
+    const result = await evaluation.addSnapshot({ view: open.taken.view, title: open.taken.title, note, note_by_little_homie: byLittleHomie });
+    // The note can't be closed while it is saving, so it is still open.
+    if (result.saved) {
+      setSavedCount((count) => count + 1);
+      setSnapshot({ step: "idle" });
+      (open.from?.isConnected ? open.from : camera.current)?.focus({ preventScroll: true });
+      return;
+    }
+    setSnapshot({ ...open, saving: false, failure: notSavedWords(result) });
+  }
+
+  // Back to where a snapshot came from: its tab, round and moment, and its filters, as far as the review has them.
+  function openSnapshot(view: SnapshotView) {
+    let next: ReviewTab;
+    switch (view.kind) {
+      case "replay_map":
+        goTo(view.round_number, view.seconds);
+        next = "Replay";
+        break;
+      case "round_team":
+        goTo(view.round_number, view.seconds);
+        next = "Replay";
+        break;
+      case "utility_map":
+      case "utility_choice":
+      case "utility_places":
+        utility.restore(view.utility);
+        next = "Utility";
+        break;
+      case "heat_map":
+      case "heat_player":
+      case "heat_players":
+      case "heat_notes":
+        heat.restore(view.heatmap);
+        next = "Heatmap";
+        break;
+      case "duels_table":
+        stats.setView("Duels");
+        next = "Stats";
+        break;
+      case "economy_chart":
+        stats.setView("Economy");
+        next = "Stats";
+        break;
+      case "duel":
+        stats.setView("Duels");
+        stats.setOpenPair({ row: view.row_player_id, col: view.col_player_id });
+        next = "Stats";
+        break;
+      case "economy_team":
+      case "economy_player":
+        stats.setView("Economy");
+        goTo(view.round_number, 0);
+        next = "Stats";
+        break;
+      case "stats_map":
+        if (view.pair) {
+          stats.setView("Duels");
+          stats.setPointedPair(undefined);
+          stats.setOpenPair({ row: view.pair.row_player_id, col: view.pair.col_player_id });
+        } else stats.setView("Economy");
+        next = "Stats";
+        break;
+    }
+    // The round bar goes back to where it was too, on the tabs that keep it.
+    if ("moment" in view && view.moment) goTo(view.moment.round_number, view.moment.seconds);
+    focusTab.current = next;
+    setTab(next);
+    closeEvaluation(false);
+    if (next === tab) document.getElementById(`tab-${next}`)?.focus();
+  }
+
+  const controls: SnapshotControls = {
+    picking: snapshot.step === "picking",
+    take: (target, part, from) => {
+      const element = part ?? from;
+      takeSnapshot(target, element?.getBoundingClientRect() ?? onScreen(reviewBody.current), element, from);
+    },
+  };
+  const publicMatch = useMemo(() => sharedMatch(detail.game, matchTitle(detail), blueTeamId), [detail, blueTeamId]);
+  const pictureGame: PictureGame = useMemo(() => ({ detail, coachTeamId: blueTeamId, colours, cache: pictureCache }),
+    [detail, blueTeamId, colours, pictureCache]);
+  const cameraButton = (
+    <SnapshotCamera ref={camera} on={snapshot.step === "picking"} off={highlightStep.step === "asking"}
+      toggle={() => snapshot.step === "picking" ? stopSnapshot() : startPicking()} />
+  );
+  // The pencil steps away while the camera is used or the question box is open, as on the board.
+  const pencilButton = (
+    <AskPencil ref={pencil} on={highlightStep.step === "picking"} off={snapshot.step !== "idle" || highlightStep.step === "asking"}
+      toggle={() => highlightStep.step === "picking" ? stopHighlighting() : startHighlighting()} />
+  );
+
+  return (
+    <div className="game-review" onKeyDown={onKeyDown}>
+      <MatchHeader key={detail.game.id} detail={detail} colours={colours} back={visit.back} />
+      <StableTabs active={tab} select={selectTab} evaluationOpen={evaluationView === "open"}
+        evaluationButton={evaluationButton} toggleEvaluation={toggleEvaluation} />
+      <div ref={reviewBody} className="review-body">
+      {/* Under the Evaluations page the review can't be reached, so the keyboard stays on the page. */}
+      <div className="review-covered" inert={covered}>
+      <SnapshotContext.Provider value={controls}>
+      <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid">
+        <aside className="review-tools review-draw-tools" aria-label="Tools">
+          <StableDrawingTools editor={editor} returnToMap={returnToMap} />
+          {placeNotices && <div className="review-notices" ref={placeNotices} />}
+        </aside>
+        <section ref={mapArea} className="review-map" aria-label={tab === "Heatmap" ? "Heat map" : `${tab} map`}>
+          {tab === "Heatmap" ? (
+            <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
+              {drawingLayer}
+            </HeatmapMap>
+          ) : tab === "Stats" ? (
+            <StatsMap game={detail.game} rounds={detail.rounds} coachTeamId={coachTeam?.id} opponentTeamId={opponentTeam?.id}
+              state={stats} round={round} request={request}>
+              {drawingLayer}
+            </StatsMap>
+          ) : tab === "Utility" ? (
+            <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={utility}
+              watch={watch}>
+              {drawingLayer}
+            </UtilityMap>
+          ) : (
+            <ReplayMap game={detail.game} round={round} frame={frame} frameAt={playback.frameAt} start={start}
+              seconds={seconds} request={request} blueTeamId={blueTeamId} glide={playback.glide} keySlot={{ element: mapKey }}>
+              {drawingLayer}
+            </ReplayMap>
+          )}
+          {appearanceMenu}
+          <ClearHomieDrawing layer={homieLayer} clear={() => { clearHomie(); returnToMap(); }} />
+          <EraseArea editor={editor} area={eraseArea} />
+          <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => setAskOpen(true)}
+            state={questions.homie({ revealed, asksSoon: highlightStep.step !== "idle" || (showAsk && typing) })}>
+            {cameraButton}
+            {pencilButton}
+          </AskDock>
+        </section>
+        {tab === "Heatmap" ? (
+          <aside ref={sidePanel} className="review-heat-side" aria-label="Heatmap filters" inert={showAsk}>
+            <HeatmapPanel game={detail.game} colours={colours} state={heat} covered={showAsk} />
+          </aside>
+        ) : tab === "Utility" ? (
+          <UtilityPanel ref={sidePanel} coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} inert={showAsk} />
+        ) : tab === "Stats" ? (
+          <StatsPanel ref={sidePanel} gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
+            opponentTeam={opponentTeam} selectedRound={round?.number} selectRound={selectRound}
+            watch={watch} state={stats} inert={showAsk} />
+        ) : (
+          <aside className="review-side" aria-label="Round details" inert={showAsk}>
+            <RoundRoster round={round} frame={frame} teams={detail.game.teams} colours={colours}
+              seconds={seconds} duration={duration} hasSamples={Boolean(request.data?.players?.length)} loading={request.loading} />
+          </aside>
+        )}
+        <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField} onTyping={setTyping}
+          highlight={highlight} clearHighlight={forgetHighlight}
+          picture={(view) => <SnapshotPicture view={view} game={pictureGame} />}
+          about={askAbout} gameId={detail.game.id} mapName={detail.game.map}
+          openRound={openAnswerRound} openView={openAnswerView} revealed={revealed} onAnswer={markAnswer} showOnMap={(marks) => { showPlan(marks); showMap(); }} />
+      </div>
+      </SnapshotContext.Provider>
+      {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
+      <RoundBar detail={detail} colours={colours} playback={playback} selectRoundNumber={selectRound} tab={tab}
+        showResult={showWinner} pick={picking ? heat : undefined} economy={stats.economy} />
+      </div>
+      {covered && (
+        <EvaluationPage editor={evaluation} matchTitle={publicMatch.title} match={publicMatch}
+          closing={evaluationView === "closing"} close={closeEvaluation}
+          snapshots={{
+            picture: (view) => <SnapshotPicture view={view} game={pictureGame} />,
+            clock: (view) => <SnapshotClock view={view} rounds={detail.rounds} />,
+            open: openSnapshot,
+            take: startPicking,
+          }} />
+      )}
+      {snapshot.step === "picking" && (
+        <SnapshotPicker mapArea={() => mapArea.current} review={() => reviewBody.current} cancel={() => stopSnapshot()} problem={snapshot.problem}
+          take={(target, at, part) => takeSnapshot(target, at, part, camera.current)} />
+      )}
+      {highlightStep.step === "picking" && (
+        <SnapshotPicker mode="highlight" mapArea={() => mapArea.current} review={() => reviewBody.current}
+          cancel={stopHighlighting} problem={highlightStep.problem} take={takeHighlight} />
+      )}
+      {highlightStep.step === "asking" && (
+        <HighlightComposer key={JSON.stringify(highlightStep.picked)} name={highlightStep.picked.name}
+          pick={highlightStep.pick} prefer={highlightStep.prefer} outlined={highlightStep.panel}
+          bounds={() => onScreen(reviewBody.current)}
+          stopAt={() => mapArea.current?.getBoundingClientRect().right ?? window.innerWidth}
+          suggestions={suggestionsFor(economy || aboutEconomy(highlightStep.picked), questions.questions)}
+          canAsk={questions.canAsk && !questions.asking} ask={askAboutHighlight} cancel={cancelHighlight} />
+      )}
+      {snapshot.step === "note" && (
+        <SnapshotNote key={snapshot.taken.title} title={snapshot.taken.title} pick={snapshot.pick} prefer={snapshot.prefer}
+          bounds={() => onScreen(reviewBody.current)}
+          clock={<SnapshotClock view={snapshot.taken.view} rounds={detail.rounds} />}
+          picture={<SnapshotPicture view={snapshot.taken.view} game={pictureGame} />}
+          canSave={evaluation.load.state === "ready"} saving={snapshot.saving} failure={snapshot.failure}
+          problem={evaluation.load.state === "failed" ? { message: evaluation.load.message, retry: evaluation.retryLoad } : null}
+          save={saveSnapshot} cancel={() => stopSnapshot(snapshot.from)}
+          write={coachTeam && !isHosted()
+            ? (signal) => writeSnapshotNote(detail.game.id, { team_id: coachTeam.id, view: snapshot.taken.view }, signal)
+            : undefined} />
+      )}
+      {savedCount > 0 && snapshot.step === "idle" && evaluationView === "closed" && (
+        <SnapshotToast key={savedCount} beside={evaluationButton} open={() => { setSavedCount(0); openEvaluation(); }}
+          done={toastDone} />
+      )}
+      </div>
+    </div>
   );
 }
 
-function ReviewFrame({ detail, team }: { detail: GameDetail; team: ReturnType<typeof useCoachTeam> }) {
-  const { colours, blueTeamId, error: teamError } = team;
+function ReviewWithDrawings({ detail, team }: ReviewProps) {
+  // The playback clock updates the child without re-running the drawing editor or the other tabs' filters.
+  const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
+  const questions = useQuestions(detail.game.id);
   const [tab, setTab] = useState<ReviewTab>("Replay");
-  const [position, setPosition] = useState({ roundNumber: detail.rounds?.[0]?.number, seconds: 0 });
-  const round = detail.rounds?.find((item) => item.number === position.roundNumber);
-  const winner = detail.game.teams.find((team) => team.id === round?.winner_team_id);
-
+  // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.
+  const stats = useStatsState(detail.game.id, tab === "Stats");
+  // The opponent first, the team a coach scouts: the Utility tab opens on the side that team played first.
+  const utilityTeam = detail.game.teams.find((item) => item.id !== team.blueTeamId) ?? detail.game.teams[0];
+  const utility = useUtilityState(detail.game.id, tab === "Utility", detail.rounds, utilityTeam?.id);
+  // The same for the Heatmap: its filters and the pictures already counted stay for the visit.
+  const heat = useHeatmapState(detail.game.id, detail.rounds, team.blueTeamId, tab === "Heatmap");
+  const [appearance, setAppearance] = useStoredAppearance();
   return (
-    <div className="game-review">
-      <MatchHeader game={detail.game} colours={colours} />
-      <ReviewTabs active={tab} select={setTab} />
-      <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="review-grid">
-        <aside className="review-tools" aria-label="Tools"><h2>Tools</h2></aside>
-        {tab === "Replay" ? (
-          <section className="review-map" aria-label="Replay map">
-            {round
-              ? <ReplayMap game={detail.game} round={round} seconds={position.seconds} blueTeamId={blueTeamId} />
-              : <p>No round is available to replay.</p>}
-          </section>
-        ) : <div className="review-placeholder"><h2>{tab}</h2></div>}
-        <aside className="review-side" aria-label="Round details">
-          <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
-          {round && <dl><dt>Winner</dt><dd title={round.missing.winner_team_id}>{winner?.name ?? "Unknown"}</dd></dl>}
-        </aside>
-      </div>
-      {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
-      <RoundBar detail={detail} colours={colours} round={round} seconds={position.seconds}
-        selectRound={(roundNumber) => setPosition({ roundNumber, seconds: 0 })}
-        seek={(seconds) => setPosition((current) => ({ ...current, seconds }))} />
-    </div>
+    <AppearanceContext value={appearance}>
+      <ReviewFrame detail={detail} team={team} editor={editor} tab={tab} setTab={setTab} setAppearance={setAppearance}
+        stats={stats} utility={utility} heat={heat} questions={questions} />
+    </AppearanceContext>
   );
 }
 
 export function GameReview() {
   const { gameId = "" } = useParams();
+  const { back } = (useLocation().state ?? {}) as Visit;
   const load = useCallback((signal: AbortSignal) => getGame(gameId, signal), [gameId]);
   const { loading, error, data } = useApi(load);
   const team = useCoachTeam(data?.game.teams ?? []);
   return (
     <>
       <title>Game review | Team Scouter</title>
-      {!error && (loading || team.loading) && <p role="status">Loading game...</p>}
+      {!error && (loading || team.loading) && <LoadingPlaceholder label="Loading game..." variant="review" />}
       {error && <p role="alert">{error.message}</p>}
-      {data && !team.loading && <ReviewFrame key={gameId} detail={data} team={team} />}
+      {error && back && <BackLink back={back} />}
+      {data && !team.loading && <ReviewWithDrawings key={gameId} detail={data} team={team} />}
     </>
   );
 }

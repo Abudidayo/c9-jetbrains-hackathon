@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { calloutDisplayName } from "./callouts";
 import { gameToNormalized } from "./coordinates";
-import { getOrientation, rotateNormalized } from "./orientation";
+import { getOrientation, rotateNormalized, turnedBack } from "./orientation";
 import type { Rotation, Side } from "./orientation";
+import { mapProjection } from "./projection";
 import type { MapInfo } from "./types";
 import snapshot from "./data/map-metadata.json";
 
@@ -17,27 +18,24 @@ function viewed(map: MapInfo, side: Side, spawnName: string) {
   return rotateNormalized(spawn(map, spawnName), getOrientation(map, side).rotation);
 }
 
+const mapNamed = (name: string) => {
+  const map = snapshot.maps.find((m) => m.name === name);
+  if (!map) throw new Error(`${name} missing`);
+  return map;
+};
+
 describe("getOrientation", () => {
   for (const map of snapshot.maps) {
-    const hasBoth =
-      map.callouts.some((c) => calloutDisplayName(c) === "Attacker Side Spawn") &&
-      map.callouts.some((c) => calloutDisplayName(c) === "Defender Side Spawn");
-
-    it(`${map.name}: both views put the viewer's spawn at the bottom and the other side's at the top`, () => {
-      if (!hasBoth) return;
-      const attackerView = {
-        mine: viewed(map, "attacker", "Attacker Side Spawn"),
-        theirs: viewed(map, "attacker", "Defender Side Spawn"),
-      };
-      expect(attackerView.mine.ny, "attacker spawn, attacker view").toBeGreaterThan(0.5);
-      expect(attackerView.theirs.ny, "defender spawn, attacker view").toBeLessThan(0.5);
-      const defenderView = {
-        mine: viewed(map, "defender", "Defender Side Spawn"),
-        theirs: viewed(map, "defender", "Attacker Side Spawn"),
-      };
-      expect(defenderView.mine.ny, "defender spawn, defender view").toBeGreaterThan(0.5);
-      expect(defenderView.theirs.ny, "attacker spawn, defender view").toBeLessThan(0.5);
+    it(`${map.name}: both views put the spawns top and bottom, the viewer's at the bottom`, () => {
       expect(getOrientation(map, "attacker").derivedFromSpawns).toBe(true);
+      for (const side of ["attacker", "defender"] as const) {
+        const mine = viewed(map, side, side === "attacker" ? "Attacker Side Spawn" : "Defender Side Spawn");
+        const theirs = viewed(map, side, side === "attacker" ? "Defender Side Spawn" : "Attacker Side Spawn");
+        expect(mine.ny, `${side} view, own spawn`).toBeGreaterThan(0.5);
+        expect(theirs.ny, `${side} view, other spawn`).toBeLessThan(0.5);
+        // Never left and right: the spawns are further apart up and down than across.
+        expect(Math.abs(mine.ny - theirs.ny), `${side} view`).toBeGreaterThanOrEqual(Math.abs(mine.nx - theirs.nx));
+      }
     });
 
     it(`${map.name}: the defender view is the attacker view turned by 180`, () => {
@@ -48,19 +46,14 @@ describe("getOrientation", () => {
   }
 
   it("matches what the minimaps show: Ascent has attackers on the right, Bind at the bottom, Icebox on the left", () => {
-    const rotationOf = (name: string): Rotation => {
-      const map = snapshot.maps.find((m) => m.name === name);
-      if (!map) throw new Error(name);
-      return getOrientation(map, "attacker").rotation;
-    };
+    const rotationOf = (name: string): Rotation => getOrientation(mapNamed(name), "attacker").rotation;
     expect(rotationOf("Ascent")).toBe(90);
     expect(rotationOf("Bind")).toBe(0);
     expect(rotationOf("Icebox")).toBe(270);
   });
 
-  it("returns 0 and flags it when a spawn callout is missing", () => {
-    const ascent = snapshot.maps.find((map) => map.name === "Ascent");
-    if (!ascent) throw new Error("Ascent missing");
+  it("shows the image as it comes and says so when a spawn callout is missing", () => {
+    const ascent = mapNamed("Ascent");
     const noDefender: MapInfo = {
       ...ascent,
       callouts: ascent.callouts.filter((c) => calloutDisplayName(c) !== "Defender Side Spawn"),
@@ -72,11 +65,9 @@ describe("getOrientation", () => {
     }
   });
 
-  it("returns 0 and flags it when both spawns sit on the same spot", () => {
-    const ascent = snapshot.maps.find((map) => map.name === "Ascent");
-    if (!ascent) throw new Error("Ascent missing");
+  it("shows the image as it comes and says so when both spawns sit on the same spot", () => {
     const stacked: MapInfo = {
-      ...ascent,
+      ...mapNamed("Ascent"),
       callouts: [
         { region: "Spawn", superRegion: "Attacker Side", x: 1, y: 1 },
         { region: "Spawn", superRegion: "Defender Side", x: 1, y: 1 },
@@ -95,13 +86,29 @@ describe("rotateNormalized", () => {
     expect(rotateNormalized(topLeft, 270)).toEqual({ nx: 0, ny: 1 });
   });
 
-  it("four quarter turns are the identity and the centre never moves", () => {
+  it("four quarter turns are the identity, each turn is undone by turning back, and the centre never moves", () => {
     const p = { nx: 0.3, ny: 0.8 };
     let q = p;
     for (let i = 0; i < 4; i++) q = rotateNormalized(q, 90);
     expect(q.nx).toBeCloseTo(p.nx, 12);
     expect(q.ny).toBeCloseTo(p.ny, 12);
-    for (const r of [0, 90, 180, 270] as const)
+    for (const r of [0, 90, 180, 270] as const) {
       expect(rotateNormalized({ nx: 0.5, ny: 0.5 }, r)).toEqual({ nx: 0.5, ny: 0.5 });
+      const back = rotateNormalized(rotateNormalized(p, r), turnedBack(r));
+      expect(back.nx).toBeCloseTo(p.nx, 12);
+      expect(back.ny).toBeCloseTo(p.ny, 12);
+    }
+  });
+
+  it("brings a point back to the same game spot on every map, from either side", () => {
+    const point = { x: 1234, y: -2345 };
+    for (const map of snapshot.maps) {
+      for (const side of ["attacker", "defender"] as const) {
+        const { project, unproject } = mapProjection(map, side);
+        const back = unproject(project(point));
+        expect(back.x, `${map.name}, ${side}`).toBeCloseTo(point.x, 6);
+        expect(back.y, `${map.name}, ${side}`).toBeCloseTo(point.y, 6);
+      }
+    }
   });
 });

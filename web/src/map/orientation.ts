@@ -10,7 +10,8 @@ export interface Orientation {
   rotation: Rotation;
   /**
    * `false` when the map lacks the "Attacker Side Spawn" or "Defender Side Spawn" callout (or both sit on the same
-   * spot). The rotation is then 0, the image's own orientation, and the view cannot be put on a side.
+   * spot). Nothing then says where either spawn is, so the view cannot be put on a side: both sides show the image as
+   * it comes (rotation 0) rather than claim a spawn is at the bottom.
    */
   derivedFromSpawns: boolean;
 }
@@ -18,8 +19,11 @@ export interface Orientation {
 const ATTACKER_SPAWN = "Attacker Side Spawn";
 const DEFENDER_SPAWN = "Defender Side Spawn";
 
+const halfRound = (rotation: Rotation) => ((rotation + 180) % 360) as Rotation;
+
 /**
- * How to rotate the map image so a side's spawn is at the bottom of the screen.
+ * How to rotate the map image so the spawns are always at the top and bottom of the screen, never left and right, with
+ * the chosen side's spawn at the bottom (DECISIONS D-043).
  *
  * Rule: take the vector from the defender spawn to the attacker spawn in the image (normalized, y down) and snap its
  * dominant axis to a screen direction. The attacker view rotates the image clockwise by the turn that makes that
@@ -31,17 +35,16 @@ const DEFENDER_SPAWN = "Defender Side Spawn";
 export function getOrientation(map: MapInfo, side: Side): Orientation {
   const attacker = map.callouts.find((callout) => calloutDisplayName(callout) === ATTACKER_SPAWN);
   const defender = map.callouts.find((callout) => calloutDisplayName(callout) === DEFENDER_SPAWN);
-  if (!attacker || !defender) return { rotation: 0, derivedFromSpawns: false };
+  const from = defender && gameToNormalized(map, defender);
+  const to = attacker && gameToNormalized(map, attacker);
+  if (!from || !to || (from.nx === to.nx && from.ny === to.ny)) {
+    return { rotation: 0, derivedFromSpawns: false };
+  }
 
-  const from = gameToNormalized(map, defender);
-  const to = gameToNormalized(map, attacker);
   const dx = to.nx - from.nx;
   const dy = to.ny - from.ny;
-  if (dx === 0 && dy === 0) return { rotation: 0, derivedFromSpawns: false };
-
   const attackerRotation: Rotation = Math.abs(dy) >= Math.abs(dx) ? (dy >= 0 ? 0 : 180) : dx > 0 ? 90 : 270;
-  const rotation = (side === "attacker" ? attackerRotation : (attackerRotation + 180) % 360) as Rotation;
-  return { rotation, derivedFromSpawns: true };
+  return { rotation: side === "attacker" ? attackerRotation : halfRound(attackerRotation), derivedFromSpawns: true };
 }
 
 /**
@@ -59,4 +62,9 @@ export function rotateNormalized(point: NormalizedPoint, rotation: Rotation): No
     case 270:
       return { nx: point.ny, ny: 1 - point.nx };
   }
+}
+
+/** The turn that undoes `rotation`. */
+export function turnedBack(rotation: Rotation): Rotation {
+  return ((360 - rotation) % 360) as Rotation;
 }

@@ -43,11 +43,11 @@ With uv installed, start the service from the repository root:
 uv run --locked --directory service python server.py
 ```
 
-Open the web app and sign in to see the game list. With no local dataset, the service shows an invented
-practice game. See [service setup and tests](service/README.md) and the [API contract](docs/API_CONTRACT.md).
+Open the web app and sign in to see the game list. With no local dataset, the service shows two invented
+games: a short practice drill and a full match. See [service setup and tests](service/README.md) and the [API contract](docs/API_CONTRACT.md).
 
 Working with real match data needs the licensed GRID starter repository cloned **next to** this repo
-(`../stl-hackathon-2026-grid-starter`, or set `STL_DATA_DIR`). See `docs/DATA_LICENSING.md` and `docs/TESTING.md`.
+(`../stl-hackathon-2026-grid-starter`, or set `STL_DATA_DIR`). Git worktrees find it beside the main checkout. See `docs/DATA_LICENSING.md` and `docs/TESTING.md`.
 
 ## Sign in setup
 
@@ -78,3 +78,15 @@ Games and licensed only for the hackathon; it is loaded from a local clone at ru
 ## Licence
 
 Code: MIT (`LICENSE`). The licence does not extend to the hackathon data.
+
+## Sharing an evaluation
+
+In Evaluations select **Copy public link**. Review the checked text and deselect anything private or based on
+restricted match data. Select **Copy link** to copy a fixed, read-only version. Anyone who gets the URL can read
+it without an account. A copied link cannot be revoked or updated. Select fewer blocks if the link is too long.
+
+Only the selected title, headings and body text are carried in the URL fragment. Snapshots, captions,
+assistant replies and game records remain local. The reader runs entirely in the recipient's browser.
+Its two static files are in `web/public/evaluation/`. The default reader is hosted at
+https://team-scouter-notes.vercel.app/. To use a different host, set `VITE_EVALUATION_READER_URL` to its
+full HTTPS URL in `web/.env.local` and restart Vite.

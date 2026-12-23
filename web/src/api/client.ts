@@ -1,4 +1,5 @@
 import type { components, operations } from "./schema";
+import { apiDate } from "./time";
 
 type ResponseBody<Response> = Response extends { content: { "application/json": infer Body } } ? Body : void;
 
@@ -18,6 +19,9 @@ type WorkKind = keyof WorkReads;
 type WorkDocument<Kind extends WorkKind> = SuccessBody<operations[WorkReads[Kind]]["responses"]>;
 type EvaluationStatuses = SuccessBody<operations["listEvaluationStatuses"]["responses"]>;
 
+// The latest save of the team choice, so a page opened before it has finished can wait for it.
+let teamSave: Promise<void> | undefined;
+
 // A fresh document gets fresh memory, including on reload or in a duplicated tab.
 let tabTeam: MyTeam | undefined;
 const tabDocuments: { [Kind in WorkKind]: Map<string, WorkDocument<Kind>> } = {
@@ -27,14 +31,62 @@ const tabDocuments: { [Kind in WorkKind]: Map<string, WorkDocument<Kind>> } = {
 };
 
 const serviceUnavailable = "Could not reach the local match service. Check that it is running.";
+const sampleUnavailable = "The sample game could not be loaded. Reload the page in a minute to try again.";
+const unreadableResponse = "The match service returned an unreadable response.";
+const sampleRetryBudget = 120_000;
+const sampleNoticeDelay = 3_000;
+const sampleRetryStatuses = new Set([502, 503, 504]);
+const askLost = "The connection was lost before little homie answered. Try again in a minute.";
+const isAsk = (path: string) => path.endsWith("/ask");
+/** What the hosted site says when it can't be reached. A reload would lose a judge's questions, so they aren't told to. */
+const unavailableFor = (path: string) => isAsk(path) ? "Little homie can't be reached right now. Try again in a minute."
+  : path.startsWith("/auth/") ? "Could not sign in. Try again in a minute." : sampleUnavailable;
+
+let waitingRequests = 0;
+const waitingListeners = new Set<() => void>();
+
+export const sampleWaiting = {
+  subscribe(listener: () => void) {
+    waitingListeners.add(listener);
+    return () => { waitingListeners.delete(listener); };
+  },
+  getSnapshot: () => waitingRequests,
+};
+
+function changeWaitingRequests(change: number) {
+  waitingRequests += change;
+  for (const listener of waitingListeners) listener();
+}
 
 export const signedOutEvent = "scouter:signed-out";
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number | null = null) {
+  constructor(
+    message: string,
+    readonly status: number | null = null,
+    // True only for the service's own error answers: JSON with a detail, sent instead of doing the request.
+    // A plain answer from something in between, such as the development server's proxy after losing the
+    // connection, or from the service's server after an unexpected failure, does not show what was done.
+    readonly fromService = false,
+  ) {
     super(message);
     this.name = "ApiError";
   }
+}
+
+const nothingSaved = "No saved work here yet.";
+
+// Only the service's own answer that nothing is saved shows there is no saved work. Another 404, such as the
+// service's answer for a path it doesn't know or a plain one from something in between, does not.
+export function isNothingSaved(error: unknown) {
+  return error instanceof ApiError && error.status === 404 && error.fromService && error.message === nothingSaved;
+}
+
+const unreadableWork = "The saved work could not be read.";
+
+// The service's own answer when saved work is there but can't be read, such as a file that isn't valid JSON.
+export function isUnreadableWork(error: unknown) {
+  return error instanceof ApiError && error.status === 503 && error.fromService && error.message === unreadableWork;
 }
 
 function request<Operation extends keyof operations>(
@@ -42,45 +94,480 @@ function request<Operation extends keyof operations>(
   options: RequestInit,
 ): Promise<SuccessBody<operations[Operation]["responses"]>>;
 async function request(path: string, options: RequestInit): Promise<unknown> {
+  if (!isHosted()) {
+    const response = await requestResponse(path, options);
+    return response.status === 204 ? undefined : readJson(response, options.signal);
+  }
+
+  let waiting = false;
+  // An answer takes little homie longer than this. Ask says so itself, and the sign-in in it does too.
+  const noticeTimer = isAsk(path) || path.startsWith("/auth/") ? undefined : setTimeout(() => {
+    waiting = true;
+    changeWaitingRequests(1);
+  }, sampleNoticeDelay);
+
+  try {
+    return await retryHosted(path, options);
+  } catch (error) {
+    if (error instanceof ApiError && error.message === sampleUnavailable) throw new ApiError(unavailableFor(path), error.status);
+    throw error;
+  } finally {
+    clearTimeout(noticeTimer);
+    if (waiting) changeWaitingRequests(-1);
+  }
+}
+
+// The local service's answer, asked for once. The hosted site's calls are tried again in retryHosted instead, and it
+// keeps the coach's own work in the tab, so it never reads that work through here.
+function requestResponse(path: string, options: RequestInit) {
+  return fetchResponse(path, options, isHosted());
+}
+
+/**
+ * The hosted sample's service sleeps after a quiet spell. A first call can then hang while it wakes, or get a plain
+ * 502 from Render. Calls are tried again until the service answers, for at most two minutes in all.
+ */
+async function retryHosted(path: string, options: RequestInit): Promise<unknown> {
+  const { signal } = options;
+  // A lost connection or a late answer can mean the question was asked, and a judge has only so many a day. So it is
+  // sent again only while the service isn't up.
+  const asks = isAsk(path);
+  const deadline = Date.now() + sampleRetryBudget;
+  let delay = 1_000;
+  while (true) {
+    signal?.throwIfAborted();
+    const attempt = new AbortController();
+    const stop = () => attempt.abort(signal?.reason);
+    signal?.addEventListener("abort", stop, { once: true });
+    // A call still hanging at the two minutes is stopped, so the visitor is told to reload.
+    let overdue = false;
+    const cutoff = setTimeout(() => {
+      overdue = true;
+      attempt.abort();
+    }, Math.max(deadline - Date.now(), 0));
+    try {
+      const response = await fetchResponse(path, { ...options, signal: attempt.signal }, true);
+      return response.status === 204 ? undefined : await readSampleJson(response, attempt.signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (asks && (overdue || (error instanceof ApiError && (error.status === null || error.status === 504)
+        && !error.fromService))) throw new ApiError(askLost);
+      if (overdue) throw new ApiError(sampleUnavailable);
+      if (!(error instanceof ApiError) || error.fromService
+        || (error.status !== null && !sampleRetryStatuses.has(error.status))) {
+        throw error;
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw error;
+      await waitForRetry(Math.min(delay, remaining), signal);
+      if (Date.now() >= deadline) throw error;
+      delay = Math.min(delay * 2, 5_000);
+    } finally {
+      clearTimeout(cutoff);
+      signal?.removeEventListener("abort", stop);
+    }
+  }
+}
+
+/** The answer's JSON. A connection lost while reading it is tried again, like one lost before the answer came. */
+async function readSampleJson(response: Response, signal: AbortSignal) {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new ApiError(sampleUnavailable);
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new ApiError(unreadableResponse, response.status);
+  }
+}
+
+async function waitForRetry(delay: number, signal?: AbortSignal | null) {
+  signal?.throwIfAborted();
+  await new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, delay);
+    signal?.addEventListener("abort", finish, { once: true });
+  });
+  signal?.throwIfAborted();
+}
+
+async function fetchResponse(path: string, options: RequestInit, hosted: boolean) {
   const { signal } = options;
   let response: Response;
   try {
     response = await fetch(`/api${path}`, options);
   } catch {
     signal?.throwIfAborted();
-    throw new ApiError(serviceUnavailable);
+    throw new ApiError(hosted ? sampleUnavailable : serviceUnavailable);
   }
 
-  if (response.status === 502) {
+  if (!hosted && response.status === 502) {
     throw new ApiError(serviceUnavailable, response.status);
   }
   if (!response.ok) {
     signal?.throwIfAborted();
     if (response.status === 401) window.dispatchEvent(new Event(signedOutEvent));
-    const error: components["schemas"]["ErrorResponse"] | null = await response.json().catch(() => null);
+    const error = await readError(response, signal, hosted);
     signal?.throwIfAborted();
-    const message = typeof error?.detail === "string"
-      ? error.detail
-      : `The match service request failed (HTTP ${response.status}).`;
-    throw new ApiError(message, response.status);
+    const detail = error?.detail;
+    let message = hosted ? sampleUnavailable : "The local match service could not answer. Check that it is running, then try again.";
+    if (typeof detail === "string" && detail.trim()) {
+      message = detail;
+    } else if (response.status === 422 && Array.isArray(detail)) {
+      message = detail.some((issue) => issue?.loc?.[0] === "body" && issue.loc[1] === "path")
+        ? "Enter the full path to a game file or folder."
+        : "Some information was missing or invalid. Check the details and try again.";
+    }
+    const fromService = typeof error === "object" && error !== null && "detail" in error;
+    throw new ApiError(message, response.status, fromService);
   }
 
-  if (response.status === 204) return;
+  return response;
+}
 
+/**
+ * An error answer's JSON, or null when it isn't JSON. On the hosted site a connection lost while it is read is tried
+ * again like one lost before any answer came, as the service may still be waking.
+ */
+async function readError(response: Response, signal: AbortSignal | null | undefined, hosted: boolean) {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    signal?.throwIfAborted();
+    if (hosted) throw new ApiError(sampleUnavailable);
+    return null;
+  }
+  try {
+    return JSON.parse(text) as { detail?: unknown } | null;
+  } catch {
+    return null;
+  }
+}
+
+async function readJson(response: Response, signal?: AbortSignal | null) {
   try {
     return await response.json();
   } catch {
     signal?.throwIfAborted();
-    throw new ApiError("The match service returned an unreadable response.", response.status);
+    throw new ApiError(unreadableResponse, response.status);
   }
 }
 
-export function listGames(signal?: AbortSignal) {
-  return request<"listGames">("/games", { signal });
+export function isUnreadableResponse(error: Error | null): error is ApiError {
+  return error instanceof ApiError && !error.fromService && error.message === unreadableResponse;
 }
 
-export function getGame(gameId: operations["getGame"]["parameters"]["path"]["game_id"], signal?: AbortSignal) {
-  return request<"getGame">(`/games/${encodeURIComponent(gameId)}`, { signal });
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function nonemptyText(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function nullableText(value: unknown) {
+  return value === null || typeof value === "string";
+}
+
+function optionalText(value: unknown) {
+  return value === undefined || nullableText(value);
+}
+
+function optionalRetry(value: unknown) {
+  return value === undefined || typeof value === "boolean";
+}
+
+// Only check the game fields the card uses. Other metadata and round contents belong to Review.
+function isGameCard(game: unknown) {
+  return isRecord(game) && nonemptyText(game.id)
+    && nullableText(game.map) && nullableText(game.event) && nullableText(game.stage) && nullableText(game.started_at)
+    && Array.isArray(game.teams) && game.teams.every((team: unknown) => isRecord(team)
+      && typeof team.id === "string" && nullableText(team.name)
+      && (team.rounds_won === null || (typeof team.rounds_won === "number" && Number.isFinite(team.rounds_won))));
+}
+
+function isMissingMap(value: unknown) {
+  return isRecord(value) && Object.values(value).every((reason) => typeof reason === "string");
+}
+
+function nullableDateTime(value: unknown) {
+  return value === null || (typeof value === "string" && Number.isFinite(Date.parse(value)));
+}
+
+function nullableInteger(value: unknown) {
+  return value === null || Number.isInteger(value);
+}
+
+function isGame(game: unknown) {
+  return isRecord(game) && isGameCard(game) && typeof game.added === "boolean" && nullableDateTime(game.started_at)
+    && (game.source === "local" || game.source === "invented") && game.score_scope === "all rounds in this game"
+    && isMissingMap(game.missing) && Array.isArray(game.teams) && game.teams.every((team: unknown) =>
+      isRecord(team) && nullableInteger(team.rounds_won) && isMissingMap(team.missing));
+}
+
+function isRoundTeam(team: unknown) {
+  return isRecord(team) && typeof team.team_id === "string" && nullableText(team.side)
+    && nullableInteger(team.credits) && nullableInteger(team.loadout_value) && isMissingMap(team.missing);
+}
+
+function isTeamScore(score: unknown) {
+  return isRecord(score) && typeof score.team_id === "string" && Number.isInteger(score.rounds_won);
+}
+
+const clockShows = new Set<unknown>(["buy_phase", "round", "spike", "spike_defused", "spike_detonated", "round_over"]);
+const finite = (value: unknown) => typeof value === "number" && Number.isFinite(value);
+
+function isClockStretch(stretch: unknown) {
+  return isRecord(stretch) && clockShows.has(stretch.shows) && finite(stretch.starts)
+    && (stretch.zero_at === null || finite(stretch.zero_at)) && nullableText(stretch.unknown);
+}
+
+// A service from before the clock sends none: the time left is then unknown. One from before the barrier drop was
+// sent leaves it out, so the drop has no mark.
+function isRoundClock(clock: unknown) {
+  return clock === undefined || clock === null || (isRecord(clock) && finite(clock.round_seconds)
+    && finite(clock.spike_seconds) && (clock.barriers_drop === undefined || clock.barriers_drop === null
+      || finite(clock.barriers_drop))
+    && Array.isArray(clock.stretches) && clock.stretches.every(isClockStretch));
+}
+
+function isRound(round: unknown) {
+  return isRecord(round) && Number.isInteger(round.number) && nullableDateTime(round.started_at)
+    && nullableDateTime(round.ended_at) && nullableText(round.winner_team_id) && nullableText(round.end_reason)
+    && Array.isArray(round.teams) && round.teams.every(isRoundTeam) && isMissingMap(round.missing)
+    && (round.score_after === null || (Array.isArray(round.score_after) && round.score_after.every(isTeamScore)))
+    && isRoundClock(round.clock);
+}
+
+function isLibraryAvailability(value: Record<string, unknown>) {
+  return typeof value.already_in_library === "boolean"
+    && optionalText(value.library_copy_problem) && optionalText(value.library_records_missing);
+}
+
+function isUnreadableGame(game: unknown) {
+  return isRecord(game) && (game.id === null || nonemptyText(game.id)) && nonemptyText(game.reason);
+}
+
+export async function listGames(signal?: AbortSignal) {
+  const listing = await request<"listGames">("/games", { signal });
+  if (!isRecord(listing) || !Array.isArray(listing.games) || !listing.games.every(isGameCard)
+    || !Array.isArray(listing.unreadable) || !listing.unreadable.every(isUnreadableGame)) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return listing;
+}
+
+type LibraryQueryBody = operations["listLibraryGames"]["requestBody"]["content"]["application/json"];
+export type LibraryQuery = Omit<LibraryQueryBody, "statuses">;
+
+const evaluationStatuses = new Set<unknown>(["Not started", "In progress", "Done"]);
+
+function isLibraryGames(list: unknown) {
+  return isRecord(list) && Array.isArray(list.games) && list.games.every((item: unknown) =>
+    isRecord(item) && isGameCard(item.game) && (item.status === null || evaluationStatuses.has(item.status))
+      && isMissingMap(item.missing))
+    && Array.isArray(list.teams) && list.teams.every((team: unknown) => isLibraryTeam(team) && isCount(team.games))
+    && Array.isArray(list.maps) && list.maps.every((name: unknown) => typeof name === "string")
+    && Array.isArray(list.unreadable) && list.unreadable.every(isUnreadableGame)
+    && isCount(list.matching_games) && isCount(list.total_games)
+    && isCount(list.unreadable_games);
+}
+
+export async function listLibraryGames(query: LibraryQuery, signal?: AbortSignal) {
+  // The cards show each game's status, so the listing waits for an evaluation save still on its way.
+  await evaluationSavesSettled();
+  signal?.throwIfAborted();
+  const statuses = isHosted() ? tabEvaluationStatuses() : undefined;
+  const list = await request<"listLibraryGames">("/library/games", postJson({ ...query, statuses } satisfies LibraryQueryBody, signal));
+  if (!isLibraryGames(list)) throw new ApiError(unreadableResponse, 200);
+  return list;
+}
+
+type TeamSource = operations["listLibraryTeams"]["parameters"]["query"]["source"];
+// The team comes as its own argument.
+export type TeamGameQuery = Omit<operations["listTeamGames"]["parameters"]["query"], "team_id">;
+
+function isCount(value: unknown) {
+  return Number.isInteger(value) && (value as number) >= 0;
+}
+
+function nullableCount(value: unknown) {
+  return value === null || isCount(value);
+}
+
+const outcomes = new Set<unknown>(["win", "loss"]);
+
+function nullableOutcome(value: unknown) {
+  return value === null || outcomes.has(value);
+}
+
+function isLibraryTeam(team: unknown): team is Record<string, unknown> {
+  return isRecord(team) && typeof team.id === "string" && nullableText(team.name) && isMissingMap(team.missing);
+}
+
+// My team checks every field its pages read, as the Library checks what its game cards read.
+function isTeamGames(list: unknown) {
+  return isRecord(list) && Array.isArray(list.games) && list.games.every((item: unknown) =>
+    isRecord(item) && isGameCard(item.game) && nullableOutcome(item.outcome) && isMissingMap(item.missing))
+    && isCount(list.matching_games) && isCount(list.total_games);
+}
+
+function isPlayerRatio(kd: unknown) {
+  return isRecord(kd) && (kd.ratio === null || (typeof kd.ratio === "number" && Number.isFinite(kd.ratio)))
+    && isCount(kd.kills) && isCount(kd.deaths) && isCount(kd.games) && isMissingMap(kd.missing);
+}
+
+function isTeamPlayer(player: unknown) {
+  return isRecord(player) && typeof player.id === "string" && nullableText(player.name)
+    && nullableText(player.main_agent) && (player.agents === null || (Array.isArray(player.agents)
+      && player.agents.every((item: unknown) => isRecord(item) && typeof item.agent === "string" && isCount(item.games))))
+    && isCount(player.games_with_agent) && isCount(player.observed_games)
+    && (player.kd === null || isPlayerRatio(player.kd)) && isMissingMap(player.missing);
+}
+
+// The recent results show each game's date, so it must read as a date the way the page reads it.
+function isDateTime(value: unknown) {
+  return typeof value === "string" && Number.isFinite(apiDate(value).getTime());
+}
+
+function isRecentGame(game: unknown) {
+  return isRecord(game) && nonemptyText(game.game_id) && isDateTime(game.started_at)
+    && (game.opponent === null || isLibraryTeam(game.opponent)) && nullableOutcome(game.outcome)
+    && isMissingMap(game.missing);
+}
+
+function isTeamOverview(overview: unknown) {
+  if (!isRecord(overview)) return false;
+  const { record, recent, players, opponents, maps } = overview;
+  return isLibraryTeam(overview.team)
+    && isRecord(record) && nullableCount(record.wins) && nullableCount(record.losses)
+    && isCount(record.scored_games) && isMissingMap(record.missing)
+    && isRecord(recent) && (recent.games === null || (Array.isArray(recent.games) && recent.games.every(isRecentGame)))
+    && isCount(recent.shown_games) && isCount(recent.dated_games) && isCount(recent.undated_games)
+    && isCount(recent.total_games) && isMissingMap(recent.missing)
+    && (players === null || (Array.isArray(players) && players.every(isTeamPlayer)))
+    && isCount(overview.games_with_players) && isCount(overview.games_checked) && isCount(overview.games_unreadable)
+    && Array.isArray(opponents) && opponents.every((team: unknown) => isLibraryTeam(team) && isCount(team.games))
+    && Array.isArray(maps) && maps.every((name: unknown) => typeof name === "string")
+    && isTeamGames(overview.game_list) && isMissingMap(overview.missing);
+}
+
+export async function listLibraryTeams(source: TeamSource, signal?: AbortSignal) {
+  const directory = await request<"listLibraryTeams">(`/teams?${new URLSearchParams({ source })}`, { signal });
+  if (!isRecord(directory) || !Array.isArray(directory.teams) || !directory.teams.every(isLibraryTeam)) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return directory;
+}
+
+export async function getTeamLineups(teamId: string, source: TeamSource, mapName: string, signal?: AbortSignal) {
+  const params = new URLSearchParams({ team_id: teamId, source, map_name: mapName });
+  const lineups = await request<"getTeamLineups">(`/teams/lineups?${params}`, { signal });
+  if (!isRecord(lineups) || Object.values(lineups).some(names =>
+    !Array.isArray(names) || names.length !== 5 || !names.every(nonemptyText))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return lineups;
+}
+
+export const TEAM_PAGE_SIZE = 12;
+// The Library's cards come a page at a time too: 24 fills whole rows of two, three or four cards.
+export const LIBRARY_PAGE_SIZE = 24;
+
+export async function getTeamOverview(teamId: string, source: TeamSource, signal?: AbortSignal,
+  options: Pick<operations["getTeamOverview"]["parameters"]["query"], "limit" | "include_players"> = {}) {
+  // A team ID can hold any text, so it goes in the query, where a slash or ".." stays part of it.
+  const query = new URLSearchParams({ team_id: teamId, source });
+  if (options.limit != null) query.set("limit", String(options.limit));
+  if (options.include_players === false) query.set("include_players", "false");
+  const overview = await request<"getTeamOverview">(`/teams/overview?${query}`, { signal });
+  if (!isTeamOverview(overview)) throw new ApiError(unreadableResponse, 200);
+  return overview;
+}
+
+export async function listTeamGames(teamId: string, query: TeamGameQuery, signal?: AbortSignal) {
+  const parameters = new URLSearchParams({ team_id: teamId, source: query.source });
+  if (query.opponent) parameters.set("opponent", query.opponent);
+  if (query.opponent_name) parameters.set("opponent_name", query.opponent_name);
+  if (query.map_name) parameters.set("map_name", query.map_name);
+  if (query.result) parameters.set("result", query.result);
+  if (query.order) parameters.set("order", query.order);
+  if (query.limit != null) parameters.set("limit", String(query.limit));
+  if (query.offset) parameters.set("offset", String(query.offset));
+  const games = await request<"listTeamGames">(`/teams/games?${parameters}`, { signal });
+  if (!isTeamGames(games)) throw new ApiError(unreadableResponse, 200);
+  return games;
+}
+
+type GamePick = operations["checkLibraryGame"]["requestBody"]["content"]["application/json"];
+type ImportJob = components["schemas"]["ImportJob"];
+const importStatuses = new Set<ImportJob["status"]>(["checking", "copying", "done", "failed"]);
+
+// A reply the page can follow names the job and one of its four statuses, and has a message, which a
+// failed job must fill with the reason to show the coach.
+function requireImportJob(job: ImportJob, status: number, gameId?: string | null): ImportJob {
+  if (!nonemptyText(job?.job_id) || !importStatuses.has(job.status) || typeof job.message !== "string"
+    || !optionalRetry(job.can_retry) || (job.status === "failed" && !nonemptyText(job.message))
+    || (job.game_id != null && (!nonemptyText(job.game_id) || (gameId != null && job.game_id !== gameId)))) {
+    throw new ApiError(unreadableResponse, status);
+  }
+  return job;
+}
+
+export async function checkLibraryGame(pick: GamePick, signal?: AbortSignal) {
+  const result = await request<"checkLibraryGame">("/library/check", postJson(pick, signal));
+  if (!isRecord(result) || !isLibraryAvailability(result) || typeof result.readable !== "boolean"
+    || typeof result.message !== "string" || !optionalRetry(result.can_retry)
+    || (result.game_id != null && !nonemptyText(result.game_id))
+    || (result.game != null && !isGameCard(result.game))
+    || (result.choices != null && (!Array.isArray(result.choices)
+      || !result.choices.every((choice: unknown) =>
+        isRecord(choice) && isLibraryAvailability(choice) && isGameCard(choice.game))))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  const reported = result.game_id ?? null;
+  const cardId = result.game?.id ?? null;
+  // Without choices, a reply about one game needs that game's card, or the page has nothing to show.
+  const aboutOneGame = !result.choices?.length && (reported !== null || result.readable || result.already_in_library);
+  if ((aboutOneGame && cardId === null) || (reported !== null && cardId !== null && cardId !== reported)) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  // A check by ID can return no match, but it can't identify another game or ask the coach to choose again.
+  const picked = pick.game_id;
+  if (picked != null && ((reported != null && reported !== picked) || (cardId != null && cardId !== picked)
+    || ((result.readable || result.already_in_library) && reported !== picked) || result.choices?.length)) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return result;
+}
+
+export async function addLibraryGame(pick: GamePick, signal?: AbortSignal) {
+  return requireImportJob(await request<"addLibraryGame">("/library/imports", postJson(pick, signal)), 202, pick.game_id);
+}
+
+export async function getLibraryImport(jobId: string, gameId: string, signal?: AbortSignal) {
+  const job = requireImportJob(await request<"getLibraryImport">(`/library/imports/${encodeURIComponent(jobId)}`, { signal }), 200, gameId);
+  if (job.job_id !== jobId) throw new ApiError(unreadableResponse, 200);
+  return job;
+}
+
+// Add a game and Review use the same validation for complete game details.
+export async function getGame(gameId: operations["getGame"]["parameters"]["path"]["game_id"], signal?: AbortSignal) {
+  const detail = await request<"getGame">(`/games/${encodeURIComponent(gameId)}`, { signal });
+  if (!isRecord(detail) || !isGame(detail.game) || detail.game.id !== gameId || !isMissingMap(detail.missing)
+    || (detail.rounds !== null && (!Array.isArray(detail.rounds) || !detail.rounds.every(isRound)))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return detail;
 }
 
 export function getRound(
@@ -91,13 +578,113 @@ export function getRound(
   return request<"getRoundTimeline">(`/games/${encodeURIComponent(gameId)}/rounds/${roundNumber}`, { signal });
 }
 
-function usesTabWork() {
+export function getEconomy(
+  gameId: operations["getEconomy"]["parameters"]["path"]["game_id"],
+  signal?: AbortSignal,
+) {
+  return request<"getEconomy">(`/games/${encodeURIComponent(gameId)}/stats/economy`, { signal });
+}
+
+export function getGameDuels(
+  gameId: operations["getGameDuels"]["parameters"]["path"]["game_id"],
+  signal?: AbortSignal,
+) {
+  return request<"getGameDuels">(`/games/${encodeURIComponent(gameId)}/stats/duels`, { signal });
+}
+
+/** The Heatmap's filters, as the service names them. Each one is left out of the request when it is not set. */
+export interface HeatFilters {
+  side?: operations["getHeatmap"]["parameters"]["query"]["side"];
+  part?: operations["getHeatmap"]["parameters"]["query"]["part"];
+  rounds?: number[];
+}
+
+function heatQuery(filters: HeatFilters, gameIds: string[] = []) {
+  const query = new URLSearchParams();
+  for (const gameId of gameIds) query.append("game_id", gameId);
+  if (filters.side) query.set("side", filters.side);
+  if (filters.part) query.set("part", filters.part);
+  for (const round of filters.rounds ?? []) query.append("round", String(round));
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
+
+/** Where players were in one game. Every layer, team and player comes back at once, so those switch without asking again. */
+export function getGameHeatmap(
+  gameId: operations["getGameHeatmap"]["parameters"]["path"]["game_id"],
+  filters: HeatFilters,
+  signal?: AbortSignal,
+) {
+  return request<"getGameHeatmap">(`/games/${encodeURIComponent(gameId)}/stats/heatmap${heatQuery(filters)}`, { signal });
+}
+
+/** The same across several games. The service answers 422 when they are not all on one map. */
+export function getHeatmap(gameIds: string[], filters: HeatFilters, signal?: AbortSignal) {
+  return request<"getHeatmap">(`/stats/heatmap${heatQuery(filters, gameIds)}`, { signal });
+}
+
+type UtilityQuery = NonNullable<operations["getGameUtility"]["parameters"]["query"]>;
+
+/** Where and when each ability was used in one game, counted by the service over the side and part asked for. */
+export function getGameUtility(
+  gameId: operations["getGameUtility"]["parameters"]["path"]["game_id"],
+  filters: Pick<UtilityQuery, "side" | "part">,
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams();
+  if (filters.side) query.set("side", filters.side);
+  if (filters.part) query.set("part", filters.part);
+  const search = query.size ? `?${query}` : "";
+  return request<"getGameUtility">(`/games/${encodeURIComponent(gameId)}/stats/utility${search}`, { signal });
+}
+
+export type Answer = SuccessBody<operations["askLittleHomie"]["responses"]>;
+export type AskRequest = operations["askLittleHomie"]["requestBody"]["content"]["application/json"];
+
+// The sign-in still on its way, if there is one. A question waits for it, so it isn't asked before the judge is signed in.
+let signingIn: Promise<unknown> = Promise.resolve();
+
+/** Little homie's checked answer about the open game. The service on this machine answers one question at a time. */
+export async function askLittleHomie(
+  gameId: operations["askLittleHomie"]["parameters"]["path"]["game_id"],
+  question: AskRequest,
+  signal?: AbortSignal,
+) {
+  await new Promise<void>((resolve, reject) => {
+    void signingIn.then(() => resolve());
+    signal?.addEventListener("abort", () => reject(signal.reason as Error), { once: true });
+  });
+  return request<"askLittleHomie">(`/games/${encodeURIComponent(gameId)}/ask`, postJson(question, signal));
+}
+
+/** The hosted sample site: invented games only, where judges sign in to ask little homie and nobody else signs in. */
+export function isHosted() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
+}
+
+/** The hosted sample site saves no coach work on the service. Work is kept in this tab's memory and a reload clears it. */
+export function keepsWorkInTab() {
+  return isHosted();
+}
+
+// Evaluation saves still on their way. The game cards wait for them, so a card shows the status the coach just set.
+const evaluationSaves = new Set<Promise<unknown>>();
+
+/** Counts an evaluation save, including the saves queued behind it, until it settles. */
+export function trackEvaluationSave(save: Promise<unknown>) {
+  evaluationSaves.add(save);
+  void save.catch(() => {}).finally(() => evaluationSaves.delete(save));
+}
+
+/** Waits until no evaluation save is on its way, so a read finds the coach's latest save. */
+export async function evaluationSavesSettled() {
+  while (evaluationSaves.size) await Promise.allSettled(evaluationSaves);
 }
 
 function readTabWork<T>(document: T | undefined, signal?: AbortSignal): T {
   signal?.throwIfAborted();
-  if (document === undefined) throw new ApiError("No saved work here yet.", 404);
+  // The tab's own store stands in for the service, so its answer counts as the service's.
+  if (document === undefined) throw new ApiError(nothingSaved, 404, true);
   return structuredClone(document);
 }
 
@@ -111,28 +698,44 @@ function jsonPut(document: unknown, signal?: AbortSignal): RequestInit {
 }
 
 export async function getMyTeam(signal?: AbortSignal) {
-  if (usesTabWork()) return readTabWork(tabTeam, signal);
-  return request<"getMyTeam">("/work/my-team", { signal });
+  if (isHosted()) return readTabWork(tabTeam, signal);
+  // A page opened while a new choice is still being saved shows that choice, or the old one if the save fails.
+  await teamSave?.catch(() => undefined);
+  const team = await request<"getMyTeam">("/work/my-team", { signal });
+  if (!nonemptyText(team?.team_id)) throw new ApiError(unreadableResponse, 200);
+  return team;
+}
+
+function tabEvaluationStatuses(): Record<string, components["schemas"]["EvaluationStatus"]> {
+  return Object.fromEntries(Array.from(tabDocuments.evaluation, ([gameId, { status }]) => [gameId, status]));
 }
 
 export async function listEvaluationStatuses(signal?: AbortSignal): Promise<EvaluationStatuses> {
-  if (usesTabWork()) {
+  await evaluationSavesSettled();
+  if (isHosted()) {
     signal?.throwIfAborted();
-    return Object.fromEntries(Array.from(tabDocuments.evaluation, ([gameId, { status }]) => [gameId, status]));
+    return tabEvaluationStatuses();
   }
-  return request<"listEvaluationStatuses">("/work/evaluation-statuses", { signal });
+  const statuses = await request<"listEvaluationStatuses">("/work/evaluation-statuses", { signal });
+  // Null is a game whose saved evaluation could not be read.
+  if (!isRecord(statuses) || !Object.values(statuses).every((status) =>
+    status === null || evaluationStatuses.has(status))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return statuses;
 }
 
 export async function saveMyTeam(
   team: operations["saveMyTeam"]["requestBody"]["content"]["application/json"],
   signal?: AbortSignal,
 ) {
-  if (usesTabWork()) {
+  if (isHosted()) {
     signal?.throwIfAborted();
     tabTeam = structuredClone(team);
     return;
   }
-  return request<"saveMyTeam">("/work/my-team", jsonPut(team, signal));
+  teamSave = request<"saveMyTeam">("/work/my-team", jsonPut(team, signal));
+  return teamSave;
 }
 
 function gameWorkPath(gameId: string, kind: WorkKind) {
@@ -140,14 +743,14 @@ function gameWorkPath(gameId: string, kind: WorkKind) {
 }
 
 export async function getGameWork<Kind extends WorkKind>(gameId: string, kind: Kind, signal?: AbortSignal) {
-  if (usesTabWork()) return readTabWork(tabDocuments[kind].get(gameId), signal);
+  if (isHosted()) return readTabWork(tabDocuments[kind].get(gameId), signal);
   return request<WorkReads[Kind]>(gameWorkPath(gameId, kind), { signal });
 }
 
 export async function saveGameWork<Kind extends WorkKind>(
   gameId: string, kind: Kind, document: WorkDocument<Kind>, signal?: AbortSignal,
 ) {
-  if (usesTabWork()) {
+  if (isHosted()) {
     signal?.throwIfAborted();
     tabDocuments[kind].set(gameId, structuredClone(document));
     return;
@@ -155,11 +758,61 @@ export async function saveGameWork<Kind extends WorkKind>(
   return request<"saveEvaluation" | "saveDrawings" | "saveQuestions">(gameWorkPath(gameId, kind), jsonPut(document, signal));
 }
 
+/** The saved evaluation and its version. The version is null on the hosted sample site, where only this tab writes. */
+export async function getEvaluation(gameId: string, signal?: AbortSignal) {
+  if (isHosted()) return { document: readTabWork(tabDocuments.evaluation.get(gameId), signal), etag: null };
+  const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { signal, cache: "no-store" });
+  const etag = response.headers.get("ETag");
+  if (!etag) throw new ApiError("The saved evaluation could not be read.", response.status);
+  const document: WorkDocument<"evaluation"> = await readJson(response, signal);
+  return { document, etag };
+}
+
+/**
+ * Saves the evaluation over the version it was made from (null when nothing was saved yet) and returns the new
+ * version. If it was saved from another tab since, the service answers 412 and nothing is written.
+ */
+export async function saveEvaluation(gameId: string, document: WorkDocument<"evaluation">, etag: string | null) {
+  if (isHosted()) {
+    await saveGameWork(gameId, "evaluation", document);
+    return null;
+  }
+  const options = jsonPut(document);
+  const headers = new Headers(options.headers);
+  if (etag === null) headers.set("If-None-Match", "*");
+  else headers.set("If-Match", etag);
+  const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { ...options, headers });
+  return response.headers.get("ETag");
+}
+
+export async function getDrawings(gameId: string, signal?: AbortSignal) {
+  if (isHosted()) return { document: readTabWork(tabDocuments.drawings.get(gameId), signal), etag: null };
+  const response = await requestResponse(gameWorkPath(gameId, "drawings"), { signal, cache: "no-store" });
+  const etag = response.headers.get("ETag");
+  if (!etag) throw new ApiError("The saved drawings for this game could not be read.", response.status);
+  const document: WorkDocument<"drawings"> = await readJson(response, signal);
+  return { document, etag };
+}
+
+export function saveDrawings(gameId: string, document: WorkDocument<"drawings">, etag: string | null) {
+  if (isHosted()) return saveGameWork(gameId, "drawings", document);
+  const options = jsonPut(document);
+  const headers = new Headers(options.headers);
+  if (etag === null) headers.set("If-None-Match", "*");
+  else headers.set("If-Match", etag);
+  return request<"saveDrawings">(gameWorkPath(gameId, "drawings"), { ...options, headers });
+}
+
 type AuthBody<Operation extends "signIn" | "createAccount" | "forgotPassword"> =
   operations[Operation]["requestBody"]["content"]["application/json"];
 
-function postJson(body: unknown): RequestInit {
-  return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+function postJson(body: unknown, signal?: AbortSignal): RequestInit {
+  return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal };
+}
+
+/** Little homie's note on a snapshot of the open game. Nothing is saved by it. */
+export function writeSnapshotNote(gameId: string, body: components["schemas"]["SnapshotNoteRequest"], signal?: AbortSignal) {
+  return request<"writeSnapshotNote">(`/games/${encodeURIComponent(gameId)}/snapshot-note`, postJson(body, signal));
 }
 
 export function getSession(signal?: AbortSignal) {
@@ -167,7 +820,9 @@ export function getSession(signal?: AbortSignal) {
 }
 
 export function signIn(details: AuthBody<"signIn">) {
-  return request<"signIn">("/auth/sign-in", postJson(details));
+  const signedIn = request<"signIn">("/auth/sign-in", postJson(details));
+  signingIn = signedIn.catch(() => undefined);
+  return signedIn;
 }
 
 export function createAccount(details: AuthBody<"createAccount">) {

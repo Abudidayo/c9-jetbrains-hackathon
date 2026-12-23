@@ -1,110 +1,230 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ApiError, getMyTeam, listEvaluationStatuses, listGames } from "../api/client";
+import { LoadingPlaceholder } from "../LoadingPlaceholder";
+import { LIBRARY_PAGE_SIZE, listLibraryGames, type LibraryQuery } from "../api/client";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
+import { GameCardPages } from "./MoreOnScroll";
+import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
+import { gameCount, teamFromKey, teamKey } from "./teamLabels";
+import "./my-team.css";
 
 interface GamePageProps {
   sampleDataLoaded: boolean;
-  hosted?: boolean;
+  canAddGames?: boolean;
 }
 
-interface GameListProps extends GamePageProps {
-  library: boolean;
-  coachTeamId: string | null;
+const defaultFilters = { order: "newest" } satisfies Partial<LibraryQuery>;
+type LibraryFilters = Omit<LibraryQuery, "source" | "search" | "offset" | "limit">;
+type LibrarySearch = Omit<LibraryQuery, "offset" | "limit">;
+const evaluations = [
+  ["", "All"], ["Not started", "Not started"], ["In progress", "In progress"], ["Done", "Done"],
+] as const;
+
+function AddGameTile() {
+  return (
+    <li>
+      <Link to="add" className="add-game-link">
+        <span className="add-game-icon" aria-hidden="true">+</span>
+        <span className="font-display text-[22px] font-semibold tracking-[.08em] uppercase">
+          Add a game
+        </span>
+        <span className="text-[13px] text-muted">Pick a team, a map and a year</span>
+      </Link>
+    </li>
+  );
 }
 
-function GameList({ library, coachTeamId, sampleDataLoaded, hosted }: GameListProps) {
-  const { data, loading: loadingGames, error } = useApi(listGames);
-  const evaluations = useApi(listEvaluationStatuses);
-  const source = sampleDataLoaded ? "invented" : "local";
-  const games = data?.games.filter((game) => (
-    game.source === source && (library || game.teams.some((team) => team.id === coachTeamId))
-  ));
-  const unreadable = library ? (data?.unreadable ?? []) : [];
-  const loading = loadingGames || (Boolean(games?.length) && evaluations.loading);
+function GameList({ source, canAddGames }: {
+  source: LibraryQuery["source"];
+  canAddGames?: boolean;
+}) {
+  const [search, setSearch] = useState("");
+  // The search the service was asked for. It follows the box once typing pauses.
+  const [searched, setSearched] = useState("");
+  const [filters, setFilters] = useState<LibraryFilters>(defaultFilters);
+  const searchInput = useRef<HTMLInputElement>(null);
+  // The first page of games. The answer keeps the search it was for, so later pages are of the same search.
+  const load = useCallback(async (signal: AbortSignal) => {
+    const query: LibrarySearch = { source, search: searched, ...filters };
+    const list = await listLibraryGames({ ...query, offset: 0, limit: LIBRARY_PAGE_SIZE }, signal);
+    return { query, list };
+  }, [source, searched, filters]);
+  const { data, loading, error } = useApi(load);
+  const [answer, setAnswer] = useState(data);
+  // Each answer shown starts its cards again from its first page.
+  const [answers, setAnswers] = useState(0);
+
+  useEffect(() => {
+    if (search === searched) return;
+    const timer = window.setTimeout(() => setSearched(search), 250);
+    return () => window.clearTimeout(timer);
+  }, [search, searched]);
+
+  // While the coach types, an answer to an earlier search is already out of date.
+  const waiting = loading || search !== searched;
+  // The last answer stays on screen until the next one is in, so the cards don't flash on every change.
+  if (!waiting && data && data !== answer) {
+    setAnswer(data);
+    setAnswers(answers + 1);
+  }
+  const library = answer?.list;
+  const problem = waiting ? null : error;
+  const shown = problem ? null : library;
+  const teamChosen = filters.team_id != null || filters.team_name != null;
+  const activeFilters = [
+    teamChosen, filters.map_name, filters.evaluation, filters.order === "oldest",
+  ].filter(Boolean).length;
+  const hasGames = Boolean(library?.total_games);
+  const empty = shown?.total_games === 0 && shown.unreadable_games === 0;
+  const noMatch = hasGames && !waiting && shown?.matching_games === 0;
+
+  function reset() {
+    setFilters(defaultFilters);
+  }
+
+  function clear() {
+    reset();
+    setSearch("");
+    setSearched("");
+    searchInput.current?.focus();
+  }
 
   return (
     <>
-      {unreadable.length > 0 && (
+      {library && library.unreadable_games > 0 && (
         <details className="mt-3 text-muted">
           <summary className="w-fit cursor-pointer">
-            {unreadable.length} {unreadable.length === 1 ? "game" : "games"} couldn't be read
+            {gameCount(library.unreadable_games)} couldn't be read
           </summary>
           <ul className="mt-2 list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
-            {unreadable.map(({ id, reason }, index) => (
+            {library.unreadable.map(({ id, reason }, index) => (
               <li key={index}>{id && `Game ${id} - `}{reason}</li>
             ))}
           </ul>
         </details>
       )}
-      <ul className="game-grid" aria-label="Games" role="list">
-        {library && !hosted && (
-          <li>
-            <Link to="add" className="add-game-link">
-              <span className="add-game-icon" aria-hidden="true">+</span>
-              <span className="font-display text-[22px] font-semibold tracking-[.08em] uppercase">
-                Add a game
-              </span>
-              <span className="text-[13px] text-muted">Pick a team, a map and a year</span>
-            </Link>
-          </li>
-        )}
-        {loading && (
-          <>
-            <li className="game-skeleton"><span className="sr-only" role="status">Loading games</span></li>
-            <li className="game-skeleton" aria-hidden="true" />
-            <li className="game-skeleton" aria-hidden="true" />
-          </>
-        )}
-        {error && <li className="game-list-message" role="alert">{error.message}</li>}
-        {games?.length === 0 && unreadable.length === 0 && (
-          <li className="game-list-message" role="status">
-            {library ? "Your library is empty." : "No games for your team yet."}
-          </li>
-        )}
-        {!loading && games?.map((game) => (
-          <li key={game.id}>
-            <GameCard
-              game={game}
-              status={evaluations.error ? null : (evaluations.data?.[game.id] ?? "Not started")}
-              coachTeamId={coachTeamId}
+      {library && hasGames && (
+        <div className="library-tools">
+          <div className="library-status">
+            <p className="library-count text-muted" role="status">
+              {waiting ? "Loading games…" : shown && (shown.matching_games === shown.total_games
+                ? gameCount(shown.total_games)
+                : `${shown.matching_games} of ${gameCount(shown.total_games)}`)}
+            </p>
+            {/* With no match, the message below has this button, as in the prototype. */}
+            {(search !== "" || activeFilters > 0) && !noMatch && (
+              <button type="button" className="library-clear" onClick={clear}>Clear search and filters</button>
+            )}
+          </div>
+          <label className="library-search">
+            Search games
+            <input
+              ref={searchInput}
+              type="search"
+              placeholder="Search teams, maps or tournaments"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
             />
-          </li>
-        ))}
-      </ul>
+          </label>
+          <TeamDisclosure
+            label="Sort and filter"
+            className="my-team-filters"
+            active={activeFilters > 0}
+            badge={activeFilters}
+          >
+            {(close) => (
+              <GameFilterPanel
+                teamLabel="Team"
+                allTeamsLabel="All teams"
+                teams={library.teams}
+                selectedTeam={teamChosen
+                  ? teamKey({ id: filters.team_id ?? "", name: filters.team_name })
+                  : undefined}
+                onTeam={(key) => {
+                  const chosen = teamFromKey(key);
+                  setFilters({ ...filters, team_id: chosen.id, team_name: chosen.name });
+                }}
+                totalGames={library.total_games}
+                maps={library.maps}
+                map={filters.map_name ?? undefined}
+                onMap={(map_name) => setFilters({ ...filters, map_name })}
+                reset={reset}
+                close={close}
+              >
+                <FilterChoices
+                  label="Evaluation" choices={evaluations} selected={filters.evaluation ?? ""}
+                  onSelect={(evaluation) => setFilters({ ...filters, evaluation: evaluation || undefined })}
+                />
+                <GameOrderChoices
+                  selected={filters.order ?? "newest"}
+                  onSelect={(order) => setFilters({ ...filters, order })}
+                />
+              </GameFilterPanel>
+            )}
+          </TeamDisclosure>
+        </div>
+      )}
+      {answer && shown && shown.matching_games > 0 ? (
+        <GameCardPages
+          key={answers}
+          first={shown}
+          loadPage={(offset, signal) => (
+            listLibraryGames({ ...answer.query, offset, limit: LIBRARY_PAGE_SIZE }, signal)
+          )}
+          pageSize={LIBRARY_PAGE_SIZE}
+          filtered={shown.matching_games !== shown.total_games}
+          className="game-grid"
+          lead={canAddGames && <AddGameTile />}
+          busy={waiting}
+          paused={waiting}
+          card={({ game, status }) => <GameCard game={game} status={status} />}
+        />
+      ) : !empty && (canAddGames || (waiting && !library) || problem) && (
+        <ul className="game-grid" aria-label="Games" role="list" aria-busy={waiting && Boolean(library)}>
+          {canAddGames && <AddGameTile />}
+          {waiting && !library && (
+            <li className="library-loading">
+              <LoadingPlaceholder variant="cards" label="Loading games" />
+            </li>
+          )}
+          {problem && <li className="game-list-message" role="alert">{problem.message}</li>}
+        </ul>
+      )}
+      {empty && (
+        <div className="my-team-empty">
+          <strong className="text-ink" role="status">
+            {canAddGames ? "No games on this computer yet." : "No games in the Library yet."}
+          </strong>
+          {canAddGames && (
+            <>
+              <p>Add a game from a file or folder and it will show up here.</p>
+              <Link to="add" className="my-team-button library-add-button">Add a game</Link>
+            </>
+          )}
+        </div>
+      )}
+      {noMatch && (
+        <div className="my-team-empty">
+          <p>No games match your search and filters.</p>
+          <button type="button" className="my-team-button" onClick={clear}>Clear search and filters</button>
+        </div>
+      )}
     </>
   );
 }
 
-function GamesPage({ library, sampleDataLoaded, hosted }: GamePageProps & { library: boolean }) {
-  const team = useApi(getMyTeam);
-  const coachTeamId = team.data?.team_id ?? null;
-  const noSavedTeam = team.error instanceof ApiError && team.error.status === 404;
-  const title = library ? "Library" : "My team";
+export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
+  const source = sampleDataLoaded ? "invented" : "local";
 
   return (
-    <>
-      <title>{`${title} | Team Scouter`}</title>
-      <h1 className="page-title">{title}</h1>
-      {library && !hosted && (
-        <p className="mt-2 text-muted">Every game you have added. Open one to review it, or add a new one.</p>
+    <div className="library-page">
+      <title>Library | Team Scouter</title>
+      <h1 className="page-title">Library</h1>
+      {canAddGames && (
+        <p className="mt-2 text-muted">Every game on this computer, in one place. Open one to review it.</p>
       )}
-      {team.error && !noSavedTeam && (
-        <p className="mt-2 text-muted" role="alert">Could not load your team choice.</p>
-      )}
-      {!library && team.loading && <p className="mt-2 text-muted" role="status">Loading your team</p>}
-      {!library && noSavedTeam && <p className="mt-2 text-muted">No team chosen yet.</p>}
-      {(library || coachTeamId) && (
-        <GameList library={library} coachTeamId={coachTeamId} sampleDataLoaded={sampleDataLoaded} hosted={hosted} />
-      )}
-    </>
+      <GameList key={source} source={source} canAddGames={canAddGames} />
+    </div>
   );
-}
-
-export function LibraryPage(props: GamePageProps) {
-  return <GamesPage {...props} library />;
-}
-
-export function MyTeamPage(props: GamePageProps) {
-  return <GamesPage {...props} library={false} />;
 }

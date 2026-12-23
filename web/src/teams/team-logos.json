@@ -1,0 +1,476 @@
+{
+  "source": {
+    "site": "https://www.vlr.gg",
+    "compiledFrom": [
+      "https://www.vlr.gg/event/2682/vct-2026-americas-kickoff",
+      "https://www.vlr.gg/event/2684/vct-2026-emea-kickoff",
+      "https://www.vlr.gg/event/2683/vct-2026-pacific-kickoff",
+      "https://www.vlr.gg/event/2685/vct-2026-china-kickoff"
+    ],
+    "retrievedOn": "2026-12-14",
+    "note": "Public team names and the logo each team's vlr.gg page shows, from the participant lists of the four VCT 2026 Kickoff events (every partner team of the four leagues, Cloud9 and Team Liquid among them). Nothing here comes from the match data. Logos are their owners' trademarks; see docs/DECISIONS.md D-039."
+  },
+  "teams": [
+    {
+      "name": "100 Thieves",
+      "aliases": [
+        "100T"
+      ],
+      "region": "Americas",
+      "vlrTeamId": 120,
+      "logoUrl": "https://owcdn.net/img/603c00d5c5a08.png"
+    },
+    {
+      "name": "Cloud9",
+      "aliases": [
+        "C9",
+        "Cloud9 GC",
+        "C9 GC",
+        "Cloud9 Game Changers",
+        "C9 Game Changers"
+      ],
+      "region": "Americas",
+      "vlrTeamId": 188,
+      "logoUrl": "https://owcdn.net/img/628addcbd509e.png"
+    },
+    {
+      "name": "Evil Geniuses",
+      "aliases": [
+        "EG"
+      ],
+      "region": "Americas",
+      "vlrTeamId": 5248,
+      "logoUrl": "https://owcdn.net/img/667462f046618.png",
+      "invert": true
+    },
+    {
+      "name": "FURIA",
+      "aliases": [
+        "FURIA Esports"
+      ],
+      "region": "Americas",
+      "vlrTeamId": 2406,
+      "logoUrl": "https://owcdn.net/img/632be843b7d51.png"
+    },
+    {
+      "name": "KRÜ Esports",
+      "aliases": [
+        "KRU Esports",
+        "KRÜ",
+        "KRU"
+      ],
+      "region": "Americas",
+      "vlrTeamId": 2355,
+      "logoUrl": "https://owcdn.net/img/63976677069e1.png"
+    },
+    {
+      "name": "Leviatán",
+      "aliases": [
+        "LEVIATÁN",
+        "Leviatan",
+        "LEV"
+      ],
+      "region": "Americas",
+      "vlrTeamId": 2359,
+      "logoUrl": "https://owcdn.net/img/61b8888cc3860.png"
+    },
+    {
+      "name": "LOUD",
+      "aliases": [],
+      "region": "Americas",
+      "vlrTeamId": 6961,
+      "logoUrl": "https://owcdn.net/img/62bbec8dc1b9f.png"
+    },
+    {
+      "name": "MIBR",
+      "aliases": [
+        "Made in Brazil"
+      ],
+      "region": "Americas",
+      "vlrTeamId": 7386,
+      "logoUrl": "https://owcdn.net/img/632be7626d6d9.png",
+      "invert": true
+    },
+    {
+      "name": "NRG",
+      "aliases": [
+        "NRG Esports"
+      ],
+      "region": "Americas",
+      "vlrTeamId": 1034,
+      "logoUrl": "https://owcdn.net/img/6610f026c1a9e.png"
+    },
+    {
+      "name": "Sentinels",
+      "aliases": [
+        "SEN"
+      ],
+      "region": "Americas",
+      "vlrTeamId": 2,
+      "logoUrl": "https://owcdn.net/img/62875027c8e06.png"
+    },
+    {
+      "name": "G2 Esports",
+      "aliases": [
+        "G2"
+      ],
+      "region": "Americas",
+      "vlrTeamId": 11058,
+      "logoUrl": "https://owcdn.net/img/633822848a741.png"
+    },
+    {
+      "name": "ENVY",
+      "aliases": [
+        "Team Envy",
+        "Envy Gaming"
+      ],
+      "region": "Americas",
+      "vlrTeamId": 427,
+      "logoUrl": "https://owcdn.net/img/5f3ca822464a3.png",
+      "invert": true
+    },
+    {
+      "name": "BBL Esports",
+      "aliases": [
+        "BBL"
+      ],
+      "region": "EMEA",
+      "vlrTeamId": 397,
+      "logoUrl": "https://owcdn.net/img/65b8ccef5e273.png"
+    },
+    {
+      "name": "FNATIC",
+      "aliases": [
+        "FNC"
+      ],
+      "region": "EMEA",
+      "vlrTeamId": 2593,
+      "logoUrl": "https://owcdn.net/img/62a40cc2b5e29.png"
+    },
+    {
+      "name": "FUT Esports",
+      "aliases": [
+        "FUT"
+      ],
+      "region": "EMEA",
+      "vlrTeamId": 1184,
+      "logoUrl": "https://owcdn.net/img/632be9976b8fe.png",
+      "invert": true
+    },
+    {
+      "name": "Gentle Mates",
+      "aliases": [
+        "M8"
+      ],
+      "region": "EMEA",
+      "vlrTeamId": 12694,
+      "logoUrl": "https://owcdn.net/img/6670153fa9120.png",
+      "invert": true
+    },
+    {
+      "name": "GIANTX",
+      "aliases": [
+        "GX"
+      ],
+      "region": "EMEA",
+      "vlrTeamId": 14419,
+      "logoUrl": "https://owcdn.net/img/657b2f3fcd199.png",
+      "invert": true
+    },
+    {
+      "name": "Karmine Corp",
+      "aliases": [
+        "KC",
+        "Karmine"
+      ],
+      "region": "EMEA",
+      "vlrTeamId": 8877,
+      "logoUrl": "https://owcdn.net/img/627403a0d9e48.png",
+      "invert": true
+    },
+    {
+      "name": "Natus Vincere",
+      "aliases": [
+        "NAVI",
+        "Na'Vi"
+      ],
+      "region": "EMEA",
+      "vlrTeamId": 4915,
+      "logoUrl": "https://owcdn.net/img/62a4109ddbd7f.png"
+    },
+    {
+      "name": "Team Heretics",
+      "aliases": [
+        "Heretics",
+        "TH"
+      ],
+      "region": "EMEA",
+      "vlrTeamId": 1001,
+      "logoUrl": "https://owcdn.net/img/637b755224c12.png"
+    },
+    {
+      "name": "Team Liquid",
+      "aliases": [
+        "Liquid",
+        "TL"
+      ],
+      "region": "EMEA",
+      "vlrTeamId": 474,
+      "logoUrl": "https://owcdn.net/img/640c381f0603f.png"
+    },
+    {
+      "name": "Team Vitality",
+      "aliases": [
+        "Vitality",
+        "VIT"
+      ],
+      "region": "EMEA",
+      "vlrTeamId": 2059,
+      "logoUrl": "https://owcdn.net/img/6466d79e1ed40.png",
+      "invert": true
+    },
+    {
+      "name": "ULF Esports",
+      "aliases": [
+        "ULF"
+      ],
+      "region": "EMEA",
+      "vlrTeamId": 18019,
+      "logoUrl": "https://owcdn.net/img/67d59bfc9eb2a.png",
+      "invert": true
+    },
+    {
+      "name": "PCIFIC Esports",
+      "aliases": [
+        "PCIFIC"
+      ],
+      "region": "EMEA",
+      "vlrTeamId": 3478,
+      "logoUrl": "https://owcdn.net/img/656e2ae2b8a48.png"
+    },
+    {
+      "name": "DetonatioN FocusMe",
+      "aliases": [
+        "DFM",
+        "DetonatioN Gaming"
+      ],
+      "region": "Pacific",
+      "vlrTeamId": 278,
+      "logoUrl": "https://owcdn.net/img/63972e548cdc9.png"
+    },
+    {
+      "name": "DRX",
+      "aliases": [
+        "KIWOOM DRX",
+        "DRX Esports"
+      ],
+      "region": "Pacific",
+      "vlrTeamId": 8185,
+      "logoUrl": "https://owcdn.net/img/6a353ee73ab25.png"
+    },
+    {
+      "name": "FULL SENSE",
+      "aliases": [
+        "FS"
+      ],
+      "region": "Pacific",
+      "vlrTeamId": 4050,
+      "logoUrl": "https://owcdn.net/img/6537a7954d915.png"
+    },
+    {
+      "name": "Gen.G",
+      "aliases": [
+        "Gen.G Esports",
+        "GENG"
+      ],
+      "region": "Pacific",
+      "vlrTeamId": 17,
+      "logoUrl": "https://owcdn.net/img/6970c986eddc6.png"
+    },
+    {
+      "name": "Global Esports",
+      "aliases": [
+        "GE"
+      ],
+      "region": "Pacific",
+      "vlrTeamId": 918,
+      "logoUrl": "https://owcdn.net/img/629f316ddd4dd.png"
+    },
+    {
+      "name": "Paper Rex",
+      "aliases": [
+        "PRX"
+      ],
+      "region": "Pacific",
+      "vlrTeamId": 624,
+      "logoUrl": "https://owcdn.net/img/62bbeba74d5cb.png",
+      "invert": true
+    },
+    {
+      "name": "Rex Regum Qeon",
+      "aliases": [
+        "RRQ"
+      ],
+      "region": "Pacific",
+      "vlrTeamId": 878,
+      "logoUrl": "https://owcdn.net/img/629f17f51e7a3.png"
+    },
+    {
+      "name": "T1",
+      "aliases": [],
+      "region": "Pacific",
+      "vlrTeamId": 14,
+      "logoUrl": "https://owcdn.net/img/62fe0b8f6b084.png"
+    },
+    {
+      "name": "Team Secret",
+      "aliases": [
+        "TS"
+      ],
+      "region": "Pacific",
+      "vlrTeamId": 6199,
+      "logoUrl": "https://owcdn.net/img/629f13085ead6.png",
+      "invert": true
+    },
+    {
+      "name": "ZETA DIVISION",
+      "aliases": [
+        "ZETA"
+      ],
+      "region": "Pacific",
+      "vlrTeamId": 5448,
+      "logoUrl": "https://owcdn.net/img/62a411783d94d.png",
+      "invert": true
+    },
+    {
+      "name": "VARREL",
+      "aliases": [],
+      "region": "Pacific",
+      "vlrTeamId": 11229,
+      "logoUrl": "https://owcdn.net/img/6b097b6d04016.png"
+    },
+    {
+      "name": "Nongshim RedForce",
+      "aliases": [
+        "NS RedForce",
+        "NS"
+      ],
+      "region": "Pacific",
+      "vlrTeamId": 11060,
+      "logoUrl": "https://owcdn.net/img/6399bb707aacb.png"
+    },
+    {
+      "name": "All Gamers",
+      "aliases": [
+        "AG"
+      ],
+      "region": "China",
+      "vlrTeamId": 1119,
+      "logoUrl": "https://owcdn.net/img/6549c2b905061.png"
+    },
+    {
+      "name": "Bilibili Gaming",
+      "aliases": [
+        "Guangzhou Huadu Bilibili Gaming",
+        "BLG"
+      ],
+      "region": "China",
+      "vlrTeamId": 12010,
+      "logoUrl": "https://owcdn.net/img/63f25d72216c1.png"
+    },
+    {
+      "name": "EDward Gaming",
+      "aliases": [
+        "EDG"
+      ],
+      "region": "China",
+      "vlrTeamId": 1120,
+      "logoUrl": "https://owcdn.net/img/62c82049253b2.png"
+    },
+    {
+      "name": "FunPlus Phoenix",
+      "aliases": [
+        "FPX"
+      ],
+      "region": "China",
+      "vlrTeamId": 11328,
+      "logoUrl": "https://owcdn.net/img/65a17b313b131.png"
+    },
+    {
+      "name": "JDG Esports",
+      "aliases": [
+        "JD Mall JDG Esports",
+        "JD Gaming",
+        "JDG"
+      ],
+      "region": "China",
+      "vlrTeamId": 13576,
+      "logoUrl": "https://owcdn.net/img/64f9825408326.png"
+    },
+    {
+      "name": "Nova Esports",
+      "aliases": [
+        "NOVA"
+      ],
+      "region": "China",
+      "vlrTeamId": 12064,
+      "logoUrl": "https://owcdn.net/img/6404c0174250b.png"
+    },
+    {
+      "name": "Titan Esports Club",
+      "aliases": [
+        "Wuxi Titan Esports Club",
+        "Titan",
+        "TEC"
+      ],
+      "region": "China",
+      "vlrTeamId": 14137,
+      "logoUrl": "https://owcdn.net/img/65487414b8562.png"
+    },
+    {
+      "name": "Trace Esports",
+      "aliases": [
+        "TE",
+        "Trace"
+      ],
+      "region": "China",
+      "vlrTeamId": 12685,
+      "logoUrl": "https://owcdn.net/img/6433a2cc3ae72.png"
+    },
+    {
+      "name": "TYLOO",
+      "aliases": [],
+      "region": "China",
+      "vlrTeamId": 731,
+      "logoUrl": "https://owcdn.net/img/63eb60fb08390.png"
+    },
+    {
+      "name": "Wolves Esports",
+      "aliases": [
+        "Wolves",
+        "WOL"
+      ],
+      "region": "China",
+      "vlrTeamId": 13790,
+      "logoUrl": "https://owcdn.net/img/651d33f8e6a1f.png"
+    },
+    {
+      "name": "Xi Lai Gaming",
+      "aliases": [
+        "XLG"
+      ],
+      "region": "China",
+      "vlrTeamId": 13581,
+      "logoUrl": "https://owcdn.net/img/671742f863b9b.png"
+    },
+    {
+      "name": "Dragon Ranger Gaming",
+      "aliases": [
+        "DRG"
+      ],
+      "region": "China",
+      "vlrTeamId": 11981,
+      "logoUrl": "https://owcdn.net/img/642233fc01f26.png"
+    }
+  ]
+}

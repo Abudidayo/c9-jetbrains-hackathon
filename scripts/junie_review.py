@@ -101,6 +101,13 @@ def render(template: str, values: dict[str, Any]) -> str:
 
 
 VERDICTS = ("Safe to merge", "Merge after fixes", "Do not merge")
+# Inline code and quoted text on one line. A verdict written there is a quote (a finding about the parser, say),
+# never the reply's own verdict.
+QUOTED_RE = re.compile(r"`[^`\n]+`|\"[^\"\n]*\"|“[^”\n]*”")
+
+
+def unquoted(text: str) -> str:
+    return QUOTED_RE.sub("", text)
 
 
 def verdict_named(mention: str) -> str | None:
@@ -114,11 +121,13 @@ def verdict_named(mention: str) -> str | None:
 def parse_review(text: str) -> dict[str, Any]:
     """Pull the verdict and finding counts out of Junie's reply. Anything ambiguous gives verdict 'Unclear'.
 
-    Every "Verdict:" that names a verdict must name the same one, so a verdict quoted in a nit can't override or fake
-    the real one. Nits are only what follows "Nits:": the rest of that line, or else the bullets right under it, up to
-    the first one that mentions a verdict.
+    Every "Verdict:" that names a verdict must name the same one, so a verdict mentioned in a nit can't override or
+    fake the real one. A "Verdict:" inside inline code or double quotes is a quote and is ignored. Nits are only what
+    follows "Nits:": the rest of that line, or else the bullets right under it, up to the first one that mentions a
+    verdict. Every [P1] or [P2] tag counts as a finding, even in code, so a finding can't hide from the count.
+    The replies in scripts/fixtures/junie/ are golden tests for this.
     """
-    named = {v for v in map(verdict_named, re.split(r"Verdict:", text)[1:]) if v}
+    named = {v for v in map(verdict_named, re.split(r"Verdict:", unquoted(text))[1:]) if v}
     verdict = named.pop() if len(named) == 1 and named <= set(VERDICTS) else "Unclear"
 
     nits = 0
@@ -129,7 +138,7 @@ def parse_review(text: str) -> dict[str, Any]:
             nits = 0 if re.match(r"None\b", inline) else 1
         else:
             for line in re.findall(r"^[ \t]*[-*][ \t]+(\S[^\n]*)", below, re.MULTILINE):
-                if any(map(verdict_named, line.split("Verdict:")[1:])):
+                if any(map(verdict_named, unquoted(line).split("Verdict:")[1:])):
                     break
                 nits += 0 if re.match(r"None\b", line) else 1
 
@@ -186,11 +195,13 @@ def build_log_rows(pr: int, markers: list[dict[str, Any]], existing: str, decisi
         asked = f"Review PR #{pr}, round {m['round']}, at `{m['head'][:7]}`"
         if asked in existing:
             continue
+        # Reviews recorded before incremental rounds carry no range.
+        reviewed = f" ({m['range']})" if m.get("range") else ""
         later = index + 1 < len(markers)
         changed = f"Followed by review round {markers[index + 1]['round']}" if later else decision
         rows.append(
             f"| {m['date']} | {m['who']} | Junie CLI, {m['model']} ({m['effort']}), "
-            f"via {m.get('via', 'a T3 automation')} | {asked} "
+            f"via {m.get('via', 'a T3 automation')} | {asked}{reviewed} "
             f"| {m['findings']} findings, {m['nits']} nits, {m['verdict']}; {credits_text(m['credits'])} | {changed} |"
         )
     return rows
@@ -235,11 +246,16 @@ def changed_files(old: str, new: str) -> list[str]:
     return split_paths(sh("git", "diff", "--name-only", "-z", "--no-renames", old, new))
 
 
-def review_status(merge_base: str, reviewed: str, head: str) -> tuple[bool, str]:
-    if reviewed == head:
-        return True, "reviewed head is current"
+BUILD_LOG_PATH = "docs/build-log.md"
 
-    # Compare with the tree we'd have if the branch had only brought in changes from the base.
+
+def replay(merge_base: str, reviewed: str) -> tuple[Optional[str], list[str]]:
+    """The reviewed changes applied to `merge_base` (the version of main the branch includes now), as a tree.
+
+    This is what the branch would hold if, since the review, it had only merged main. Comparing it with the head shows
+    what the author changed since the review, without what came from main. Returns (tree, conflicting paths); the tree
+    is None when Git can't apply the reviewed changes at all (for example the reviewed commit is unknown).
+    """
     merged = subprocess.run(
         ["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", merge_base, reviewed],
         cwd=ROOT,
@@ -248,18 +264,98 @@ def review_status(merge_base: str, reviewed: str, head: str) -> tuple[bool, str]
         check=False,
     )
     tree, _, conflict_paths = merged.stdout.partition("\0")
+    conflicts = split_paths(conflict_paths)
+    if merged.returncode not in (0, 1) or not tree:
+        return None, conflicts
+    return tree, conflicts
+
+
+def review_status(merge_base: str, reviewed: str, head: str) -> tuple[bool, str]:
+    if reviewed == head:
+        return True, "reviewed head is current"
+
+    tree, conflicts = replay(merge_base, reviewed)
     # Every pull request adds build-log rows, so a conflict in the build log alone is expected. The build log is left
     # out of the comparison below.
-    conflicts = [path for path in split_paths(conflict_paths) if path != "docs/build-log.md"]
+    conflicts = [path for path in conflicts if path != BUILD_LOG_PATH]
     if conflicts:
         return False, f"head moved since review because the reviewed changes conflict in {', '.join(conflicts)}"
-    if merged.returncode not in (0, 1) or not tree:
+    if tree is None:
         return False, "head moved since review and Git could not apply the reviewed changes"
 
-    since = [path for path in changed_files(tree, head) if path != "docs/build-log.md"]
+    since = [path for path in changed_files(tree, head) if path != BUILD_LOG_PATH]
     if since:
         return False, f"head moved since review with changes in {', '.join(since)}"
     return True, "reviewed head is current"
+
+
+def is_ancestor(commit: str, head: str) -> bool:
+    """False also when Git doesn't know the commit, for example after a force-push removed it."""
+    done = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", commit, head], cwd=ROOT, capture_output=True, check=False
+    )
+    return done.returncode == 0
+
+
+def count_commits(head: str, *excluded: str) -> int:
+    """The author's own commits: not merges, and not anything that came from main."""
+    return int(sh("git", "rev-list", "--count", "--no-merges", head, *(f"^{c}" for c in excluded)).strip())
+
+
+def review_scope(markers: list[dict[str, Any]], merge_base: str, base: str, head: str) -> dict[str, Any]:
+    """What this round reviews.
+
+    Round 1 reviews the whole pull request against main. A later round reviews only what the author changed since the
+    head the last review saw: the diff from the replayed tree (see replay) to the head, so whatever came in by merging
+    main is left out. It falls back to the whole pull request, and says why, when the last reviewed head is gone from
+    the branch (force-push or rebase) or when main and the reviewed changes conflict, because then the new changes
+    can't be told apart from main's. The merge gate uses the same replayed tree to decide whether a review is current.
+    """
+    full = {"scope": "full", "diff_from": merge_base, "since": None, "since_round": None, "why_full": None}
+    full["commits"] = count_commits(head, merge_base, base)
+    if not markers:
+        return full
+    last = markers[-1]
+    since, since_round = last["head"], last["round"]
+    if not is_ancestor(since, head):
+        why = (
+            f"round {since_round}'s commit `{since[:7]}` is no longer in the branch's history (the branch was "
+            "force-pushed or rebased), so the changes since then can't be worked out"
+        )
+        return {**full, "why_full": why}
+    tree, conflicts = replay(merge_base, since)
+    code_conflicts = [path for path in conflicts if path != BUILD_LOG_PATH]
+    if tree is None or code_conflicts:
+        where = f" in {', '.join(f'`{p}`' for p in code_conflicts)}" if code_conflicts else ""
+        why = (
+            f"main, merged into the branch since round {since_round}, conflicts with the reviewed changes{where}, so "
+            "the new changes can't be told apart from main's"
+        )
+        return {**full, "why_full": why}
+    return {
+        "scope": "changes",
+        "diff_from": tree,
+        "since": since,
+        "since_round": since_round,
+        "why_full": None,
+        "commits": count_commits(head, since, base),
+        "merged_main": int(sh("git", "rev-list", "--count", "--merges", head, f"^{since}").strip()) > 0,
+        # A build log that conflicted holds conflict markers in the replayed tree; it is left out of the diff.
+        "build_log_conflict": BUILD_LOG_PATH in conflicts,
+    }
+
+
+def plural(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def range_text(state: dict[str, Any]) -> str:
+    """The range a round reviewed, for the verdict comment and the build log."""
+    head = state["head"][:7]
+    counts = f"{plural(state['commits'], 'commit')}, {plural(state['files'], 'file')}"
+    if state["scope"] == "changes":
+        return f"Reviewed {state['since'][:7]}..{head}, the changes since round {state['since_round']}, {counts}"
+    return f"Reviewed {state['merge_base'][:7]}..{head}, the whole pull request, {counts}"
 
 
 def fetch(pr: int, base: str) -> None:
@@ -307,6 +403,15 @@ def guard_passes(checkout: Path, head: str) -> bool:
     return run_guard(checkout, head).returncode == 0
 
 
+def junie_errors(result_file: Path) -> str:
+    """The errors Junie wrote to its report. Its own output keeps only the last one, which hides a rejected key."""
+    try:
+        errors = json.loads(result_file.read_text()).get("errors") or []
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return "; ".join(str(error) for error in errors)[:600]
+
+
 def balance_left(session_id: str) -> Optional[float]:
     """The account's credits left as Junie last reported them (it lags about one task behind)."""
     events = SESSIONS / session_id / "events.jsonl"
@@ -328,10 +433,55 @@ def out(payload: dict[str, Any]) -> None:
 # ---------------------------------------------------------------- subcommands
 
 
+def scope_brief(state: dict[str, Any], excludes: str) -> str:
+    """The brief's "what to review" part for this round's scope."""
+    if state["scope"] == "changes":
+        since, base, tree = state["since"], state["base"], state["diff_from"]
+        build_log = f" ':(exclude){BUILD_LOG_PATH}'" if state["build_log_conflict"] else ""
+        return (
+            f"Review only what changed since round {state['since_round']}, which reviewed commit {since}. "
+            "Get those changes:\n"
+            f"- `git diff {tree} HEAD -- . {excludes}{build_log}`\n"
+            f"  {tree[:7]} is round {state['since_round']}'s reviewed code on top of the version of main this branch "
+            "now includes, so changes that came in by merging main are left out.\n"
+            f"- `git log --no-merges --format='%h %s' {since}..HEAD ^{base}` lists the "
+            f"{plural(state['commits'], 'new commit')}.\n"
+            f"- `git diff {state['merge_base']} HEAD` is the whole pull request. Read it, or other unchanged code, "
+            "only to understand how the new changes fit in. Don't review it again."
+        )
+    text = f"Review the whole pull request. Get the change:\n- `git diff {state['merge_base']} HEAD -- . {excludes}`"
+    if state["why_full"]:
+        why = f"This is a full review, not only the changes since the last round, because {state['why_full']}."
+        text = f"{why}\n\n{text}"
+    return text
+
+
+def rereview_brief(state: dict[str, Any], last: Optional[dict[str, Any]]) -> str:
+    """Round 2 and later: the last round's reply, and how to treat it."""
+    if not last:
+        return ""
+    if state["scope"] == "changes":
+        how = (
+            "Don't audit unchanged code again. For each finding above, decide whether the new changes fix it; a "
+            "finding in code the new changes don't touch is still open. New findings must be about the changed lines, "
+            "or about how they interact with the rest of the code."
+        )
+    else:
+        how = "Check which earlier findings still apply to the pull request, then look for new findings."
+    return (
+        f"Round {last['round']} (commit {last['head'][:7]}) reported:\n\n{last['body']}\n\n{how}\n\n"
+        f"Start your reply with `Earlier findings:` and one line for each finding of round {last['round']}, for "
+        f'example "Round {last["round"]} finding 2 - fixed" or "Round {last["round"]} finding 3 - still open". Under '
+        "Findings, list every finding that is still open again in full, with its tag, then the new ones, so this "
+        "reply stands on its own.\n\n"
+    )
+
+
 def prepare(args: argparse.Namespace) -> None:
     info = pr_info(args.pr)
     head = info["headRefOid"]
     fetch(args.pr, info["baseRefName"])
+    base = sh("git", "rev-parse", f"origin/{info['baseRefName']}").strip()
     merge_base = pull_request_base(info["baseRefName"], head)
     files = changed_files(merge_base, head)
     markers = pr_markers(args.pr)
@@ -359,6 +509,12 @@ def prepare(args: argparse.Namespace) -> None:
             return out(state)
         force = force or "force" in body
 
+    scope = review_scope(markers, merge_base, base, head)
+    in_scope = files if scope["scope"] == "full" else changed_files(scope["diff_from"], head)
+    if scope.get("build_log_conflict"):
+        in_scope = [f for f in in_scope if f != BUILD_LOG_PATH]
+    state.update(scope, base=base, merge_base=merge_base, files=len(in_scope))
+
     skip = None
     if info["state"] != "OPEN":
         skip = "closed"
@@ -368,6 +524,9 @@ def prepare(args: argparse.Namespace) -> None:
         skip = "already-reviewed"
     elif all(is_docs(f) for f in files):
         skip = "docs-only"
+    elif scope["scope"] == "changes" and all(f == BUILD_LOG_PATH for f in in_scope):
+        # The merge gate counts the last review as current too, so another round would only spend credits.
+        skip = "nothing-new"
     elif len(markers) >= args.max_rounds and not force:
         skip = "round-cap"
     elif not guard_passes(folder / "guard-checkout", head):
@@ -379,21 +538,12 @@ def prepare(args: argparse.Namespace) -> None:
         (folder / "state.json").write_text(json.dumps(state, indent=2))
         return out(state)
 
-    last = markers[-1] if markers else None
-    rereview = ""
-    if last:
-        rereview = (
-            f"This is a re-review of the full pull request diff. Round {last['round']} "
-            f"(commit {last['head'][:7]}) reported:\n\n{last['body']}\n\n"
-            "Check which earlier findings still apply to the pull request, then look for new findings. "
-            "Refer to earlier findings by round and number, without a [P1] or [P2] tag. "
-            "Tag only findings that are still open.\n\n"
-        )
     if args.issue_file:
         issue = Path(args.issue_file).read_text().strip()
     else:
         issue = "No Linear issue was given. Review against the pull request description:\n\n" + (info["body"] or "")
-    excluded = sorted(f for f in files if is_excluded(f))
+    excludes = " ".join(f"':(exclude,glob){g}'" for g in EXCLUDED_GLOBS)
+    excluded = sorted(f for f in in_scope if is_excluded(f))
     brief = render(
         BRIEF.read_text(),
         {
@@ -402,15 +552,14 @@ def prepare(args: argparse.Namespace) -> None:
             "round": state["round"],
             "max_rounds": args.max_rounds,
             "head": head,
-            "diff_base": merge_base,
-            "excludes": " ".join(f"':(exclude,glob){g}'" for g in EXCLUDED_GLOBS),
+            "scope": scope_brief(state, excludes),
             "excluded_names": ", ".join(f"`{f}`" for f in excluded) or "none in this change",
-            "rereview": rereview,
+            "rereview": rereview_brief(state, markers[-1] if markers else None),
             "issue": issue,
         },
     )
     (folder / "brief.md").write_text(brief)
-    state.update({"status": "ready", "diff_base": merge_base, "brief": str(folder / "brief.md")})
+    state.update({"status": "ready", "brief": str(folder / "brief.md")})
     (folder / "state.json").write_text(json.dumps(state, indent=2))
     out(state)
 
@@ -455,7 +604,9 @@ def run(args: argparse.Namespace) -> None:
         remove_checkout(checkout)
     if done.returncode != 0 or not result_file.exists():
         tail = (done.stderr or done.stdout).strip()[-600:]
-        raise SystemExit(f"Junie failed (exit {done.returncode}): {tail}")
+        reported = junie_errors(result_file)
+        why = f"\nJunie reported: {reported}" if reported else ""
+        raise SystemExit(f"Junie failed (exit {done.returncode}): {tail}{why}")
 
     junie = json.loads(result_file.read_text())
     text = github_links(junie.get("result") or "", str(checkout), REPO_SLUG, state["head"])
@@ -514,7 +665,25 @@ SKIP_NOTES = {
     "data-guard": "The data guard failed on this head, so it was not sent to Junie. Fix that first; the CI run "
     "shows which files.",
     "fork": "This pull request comes from a fork. Junie reviews only branches in this repository.",
+    "nothing-new": "Since round {since_round} reviewed `{since:.7}`, the branch has only merged main or changed the "
+    "build log, so Junie has nothing new to review. Round {since_round}'s verdict still applies, and the merge gate "
+    "counts it.",
 }
+
+
+def record_json(record: dict[str, Any]) -> str:
+    """The record as JSON that can't end the HTML comment it sits in, even if a path in it contains "-->"."""
+    return json.dumps(record, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e")
+
+
+def scope_note(state: dict[str, Any]) -> str:
+    """The verdict comment's line saying what was reviewed, and why a later round reviewed everything again."""
+    note = f"**{range_text(state)}.**"
+    if state["scope"] == "changes" and state.get("merged_main"):
+        note += " Changes merged in from main are left out."
+    if state.get("why_full"):
+        note += f" This is a full review, not only the changes since the last round, because {state['why_full']}."
+    return note
 
 
 def comment(args: argparse.Namespace) -> None:
@@ -531,8 +700,14 @@ def comment(args: argparse.Namespace) -> None:
         who = args.who or result["account"].capitalize()
         record = {
             "head": state["head"],
-            "diff_base": state["diff_base"],
             "round": state["round"],
+            "scope": state["scope"],
+            "diff_from": state["diff_from"],
+            "since": state["since"],
+            "commits": state["commits"],
+            "files": state["files"],
+            "range": range_text(state),
+            "full_because": state["why_full"],
             "verdict": result["verdict"],
             "findings": result["findings"],
             "nits": result["nits"],
@@ -550,10 +725,11 @@ def comment(args: argparse.Namespace) -> None:
             f"## Junie review - {result['verdict']}\n\n"
             f"Round {state['round']} of {state['max_rounds']} on `{state['head'][:7]}` - Junie CLI, {result['model']} "
             f"({result['effort']}) - {credits_text(result['credits'])}, {who}'s account{left_note}\n\n"
+            f"{scope_note(state)}\n\n"
             f"{result['text'].strip()}\n\n"
             "<sub>After fixing, push and comment `/junie review`. CI and the data guard are checked by the merge gate, "
             "not by Junie.</sub>\n\n"
-            f"<!-- junie-review {json.dumps(record, separators=(',', ':'))} -->\n"
+            f"<!-- junie-review {record_json(record)} -->\n"
         )
     body_file = Path(state["folder"]) / "comment.md"
     body_file.write_text(body)

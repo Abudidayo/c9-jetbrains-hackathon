@@ -36,13 +36,30 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
 | App shell, game card, review frame, map view | The shared interface parts every screen is built from | Foundation |
 | Numbers | Works out every count the app shows. Screens and little homie both read from here | Stats, Utility, Heatmap |
 | Screens | What the coach sees | Library, My team, Replay, Utility, Stats, Heatmap, Evaluations |
-| Little homie harness | Tools, checker, model and the character on screen (`research/assistant-harness.md`) | Little homie agent harness |
+| Little homie harness | Tools, checker, model and the character on screen (`research/assistant-harness.md`). The tools in `service/scouter/harness/` reuse the panels' counting code. The checker turns down a draft whose numbers or rounds are missing from the tool results. | Little homie agent harness |
 
 ## What exists today
 
 - `scripts/check_no_restricted_data.py`, the pre-commit hook and the CI job that keep data out of the repo.
 - The local service reads the starter indexes and feeds directly, with an invented sample for demos and tests. See
   [the API contract](API_CONTRACT.md).
+- Over named round sets, the harness counts buy levels with `economy`, player matchups with `duels`, kills and deaths
+  by area with `count_kills`, recorded positions by area with `position_heat`, ability uses with `ability_use`, pairs of
+  abilities with `ability_order`, plants and defuses with `spike`, and guns held or used for kills with `weapon_use`.
+  `compare` puts two of these counts side by side.
+- `map_areas` names the places on a map, and `agent_abilities` says what each ability does, in Riot's own words. Neither
+  is match data.
+- `answer_question` takes a question about the open game from start to finish. It builds the game state from the
+  open game's record and the coach's view. It gets the rounds ready, lets the model run counts and name the rows
+  that answer, then writes the sentences from those rows and checks them (D-054). Until the real model is connected,
+  the tests run it with scripted replies on invented games.
+- A question about what a team usually does, or about another team, reads that team's games in the library: this game,
+  then the same map, then other maps when asked. `harness/whose.py` reads whose side and buys the question
+  means, `harness/reach.py` picks the games, and `harness/wide.py` writes each row the model picks once for this game
+  and once for each opponent.
+- A question about how teams play against what the open round shows reads every team's games on that map.
+  `harness/similar.py` finds the rounds that look like the open one and counts what the other side did in them, and
+  `harness/setup_answer.py` reads the question and writes the answer, each team on its own.
 
 ## Principles
 

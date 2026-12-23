@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { agentPortraitUrl, mapImageUrl } from "./mapImages";
+import { agentPortraitUrl, gunPictureUrl, mapImageUrl } from "./mapImages";
 
 // Invented installed catalog and Vite output. Exercises the same name and path lookups as the app.
 vi.mock(import("./installedAssets"), () => ({
@@ -8,6 +8,7 @@ vi.mock(import("./installedAssets"), () => ({
     missingImages: ["minimap/dune.png", "portrait/ash.png"],
     mapPictures: [{ id: "harbor", name: "Harbor" }, { id: "dune", name: "Dune" }],
     agents: [{ id: "light", name: "Bolt/Light" }, { id: "ash", name: "Ash" }],
+    weapons: [{ id: "g1", name: "Practice Rifle" }, { id: "g2", name: "Practice Pistol" }],
   },
   installedImages: {
     "./game-assets/minimap/harbor.png": "/assets/harbor-minimap.png",
@@ -15,6 +16,7 @@ vi.mock(import("./installedAssets"), () => ({
     "./game-assets/portrait/ash.png": "/assets/old-ash.png",
     "./game-assets/card/harbor.png": "/assets/harbor-card.png",
     "./game-assets/portrait/light.png": "/assets/bolt-light.png",
+    "./game-assets/weapon/g1.png": "/assets/practice-rifle.png",
   },
 }));
 
@@ -40,4 +42,10 @@ it("honours disabled map pictures even when the files are installed", () => {
   expect(mapImageUrl("Harbor")).toBeUndefined();
   expect(mapImageUrl("Harbor", "card")).toBeUndefined();
   expect(agentPortraitUrl("Bolt/Light")).toBe("/assets/bolt-light.png");
+});
+
+it("finds an installed gun picture by the gun's name, and nothing for a gun without one", () => {
+  expect(gunPictureUrl(" practice RIFLE ")).toBe("/assets/practice-rifle.png");
+  expect(gunPictureUrl("Practice Pistol")).toBeUndefined();
+  expect(gunPictureUrl("Invented Gun")).toBeUndefined();
 });

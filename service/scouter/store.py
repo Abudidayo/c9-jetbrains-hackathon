@@ -1,17 +1,31 @@
 """Local files owned by the coach. Match data is never opened for a save."""
 
+import json
 import os
 from collections.abc import Callable, Iterable
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Lock
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from fastapi import APIRouter, HTTPException
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from fastapi import APIRouter, Header, HTTPException, Response
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    ValidationError,
+    ValidationInfo,
+    ValidatorFunctionWrapHandler,
+    field_validator,
+    model_validator,
+)
 
-from .models import ErrorResponse
+from .models import ErrorResponse, HeatLayerKind, Side
+from .round_parts import RoundPart
 
 DEFAULT_STORE = Path(__file__).resolve().parents[2] / "data" / "coach-work"
 type EvaluationStatus = Literal["Not started", "In progress", "Done"]
@@ -28,8 +42,451 @@ class WorkDocument(BaseModel):
     content: JsonValue
 
 
+TEXT_LIMIT = 20_000
+BLOCK_LIMIT = 500
+# Read with this context, a saved evaluation opens even when it is over today's limits, so the coach can shorten it.
+STORED = {"stored": True}
+
+
+def _stored(info: ValidationInfo) -> bool:
+    return bool(info.context and info.context.get("stored"))
+
+
+def _text_fits(text: str, info: ValidationInfo) -> str:
+    if len(text) > TEXT_LIMIT and not _stored(info):
+        raise ValueError(f"A text holds up to {TEXT_LIMIT:,} characters.")
+    return text
+
+
+type BlockId = Annotated[str, Field(min_length=1, max_length=64)]
+type BlockText = Annotated[str, AfterValidator(_text_fits), Field(json_schema_extra={"maxLength": TEXT_LIMIT})]
+
+
+class Block(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: BlockId
+
+
+class HeadingBlock(Block):
+    kind: Literal["heading"]
+    text: BlockText
+
+
+class TextBlock(Block):
+    """Body text the coach writes."""
+
+    kind: Literal["text"]
+    text: BlockText
+
+
+type ViewId = Annotated[str, Field(min_length=1, max_length=200)]
+type RoundNumber = Annotated[int, Field(strict=True, ge=1)]
+# The most drawing one snapshot keeps, as the length of its drawings written as compact JSON: a long pen line or two
+# fits, a whole board of long lines does not. A snapshot saved before the limit still opens and saves as it is.
+SNAPSHOT_DRAWINGS_LIMIT = 200_000
+TOO_MUCH_DRAWING = (
+    f"A snapshot keeps up to {SNAPSHOT_DRAWINGS_LIMIT:,} characters of drawings. "
+    "Take a smaller box or clear some drawings."
+)
+
+
+def drawings_size(drawings: list[JsonValue]) -> int:
+    return len(json.dumps(drawings, ensure_ascii=False, separators=(",", ":"), allow_nan=False))
+
+
+# A drawing is kept as the web app saved it in the drawings document, which the service keeps opaque too.
+type SnapshotDrawings = Annotated[
+    list[JsonValue],
+    Field(
+        max_length=500,
+        json_schema_extra={"description": f"Up to {SNAPSHOT_DRAWINGS_LIMIT:,} characters written as compact JSON."},
+    ),
+]
+
+
+class ViewModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class MapRegion(ViewModel):
+    """The box the coach dragged on the map, in game coordinates, the units the drawings are saved in."""
+
+    x_min: float
+    y_min: float
+    x_max: float
+    y_max: float
+
+    @model_validator(mode="after")
+    def has_area(self) -> Self:
+        if self.x_max <= self.x_min or self.y_max <= self.y_min:
+            raise ValueError("A region needs a width and a height.")
+        return self
+
+
+class MapPart(ViewModel):
+    """The map or a box on it. The marks on it are drawn again from the match data each time it is shown."""
+
+    region: MapRegion | None = Field(description="Null when the coach took the whole map.")
+    drawings: SnapshotDrawings = Field(description="The coach's drawings when the snapshot was taken.")
+
+
+class UtilityChoice(ViewModel):
+    """The Utility tab's filters and choices, as far as the view needs them."""
+
+    side: Side | None
+    part: RoundPart | None
+    team_id: ViewId | None
+    player_id: ViewId | None
+    agent: ViewId | None
+    ability_id: ViewId | None
+    place: Annotated[str, Field(max_length=200)] | None = Field(description="The place kept in the WHERE list.")
+
+
+class HeatChoice(ViewModel):
+    """The Heatmap tab's filters and choices."""
+
+    team_id: ViewId | None
+    player_id: ViewId | None = Field(description="Null for the whole team.")
+    side: Side
+    part: RoundPart | None = Field(description="Null for the whole round.")
+    kind: HeatLayerKind
+    rounds: Annotated[list[RoundNumber], Field(max_length=100)] | None = Field(description="Picked rounds, or null.")
+    other_games: Annotated[list[ViewId], Field(max_length=50)] = Field(description="Games added to this one.")
+
+
+type Seconds = Annotated[float, Field(ge=0, le=36_000)]
+
+
+class RoundMoment(ViewModel):
+    """The round and moment the round bar was on, so Open in review goes back to them."""
+
+    round_number: RoundNumber
+    seconds: Seconds = Field(description="Seconds from the start of the round.")
+
+
+class ReplayMapView(MapPart):
+    kind: Literal["replay_map"]
+    round_number: RoundNumber
+    seconds: Seconds = Field(description="Seconds from the start of the round.")
+
+
+# The tabs that show the round bar without drawing a moment of it keep where the bar was.
+MOMENT_DESCRIPTION = "The round and moment the round bar was on, or null when the game has no rounds."
+
+
+class UtilityMapView(MapPart):
+    kind: Literal["utility_map"]
+    utility: UtilityChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class HeatMapView(MapPart):
+    kind: Literal["heat_map"]
+    heatmap: HeatChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class HeatPlayerView(ViewModel):
+    """One player's small map on the Heatmap tab."""
+
+    kind: Literal["heat_player"]
+    heatmap: HeatChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+    @model_validator(mode="after")
+    def names_a_player(self) -> Self:
+        if self.heatmap.player_id is None:
+            raise ValueError("A player's heat needs the player.")
+        return self
+
+
+class DuelView(ViewModel):
+    """One cell of the Duels grid: a player of the coach's team against one of the opponents."""
+
+    kind: Literal["duel"]
+    row_player_id: ViewId
+    col_player_id: ViewId
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class EconomyTeamView(ViewModel):
+    """What one team bought in one round, on the Economy view."""
+
+    kind: Literal["economy_team"]
+    team_id: ViewId
+    round_number: RoundNumber
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+    @model_validator(mode="before")
+    @classmethod
+    def earlier_without_moment(cls, data: object, info: ValidationInfo) -> object:
+        # Saved before an Economy snapshot kept the moment: it opens at the start of its round.
+        if _stored(info) and isinstance(data, dict) and "moment" not in data:
+            return data | {"moment": None}
+        return data
+
+
+class StatsPair(ViewModel):
+    """A cell of the Duels grid: a player of the coach's team against one of the opponents."""
+
+    row_player_id: ViewId
+    col_player_id: ViewId
+
+
+class StatsMapView(MapPart):
+    """The map beside the Stats tab: the fights of a Duels cell, or every kill in the round bar's round on Economy."""
+
+    kind: Literal["stats_map"]
+    stats: Literal["duels", "economy"] = Field(description="The Stats view the map was beside.")
+    pair: StatsPair | None = Field(description="The Duels cell whose fights the map showed. Null on Economy.")
+    moment: RoundMoment | None = Field(description=f"{MOMENT_DESCRIPTION} On Economy it names the round shown.")
+
+    @model_validator(mode="after")
+    def shows_something(self) -> Self:
+        if self.stats == "duels" and self.pair is None:
+            raise ValueError("The Duels map needs the cell whose fights it showed.")
+        if self.stats == "economy" and (self.pair is not None or self.moment is None):
+            raise ValueError("The Economy map needs the round it showed, and no Duels cell.")
+        return self
+
+
+class UtilityChoiceView(ViewModel):
+    """The Utility panel's choice of team, player and ability."""
+
+    kind: Literal["utility_choice"]
+    utility: UtilityChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class UtilityPlacesView(ViewModel):
+    """The Utility panel's ability with its list of places and uses."""
+
+    kind: Literal["utility_places"]
+    utility: UtilityChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class DuelsTableView(ViewModel):
+    """The whole Duels table: every player of the coach's team against every opponent."""
+
+    kind: Literal["duels_table"]
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class EconomyChartView(ViewModel):
+    """The whole Economy chart, with the round the round bar was on chosen."""
+
+    kind: Literal["economy_chart"]
+    moment: RoundMoment | None = Field(description=f"{MOMENT_DESCRIPTION} It names the round chosen on the chart.")
+
+
+class EconomyPlayerView(ViewModel):
+    """One player's loadout in one round, a row of a team's loadouts on the Economy view."""
+
+    kind: Literal["economy_player"]
+    team_id: ViewId
+    player_id: ViewId
+    round_number: RoundNumber
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class HeatPlayersView(ViewModel):
+    """The Heatmap panel's Each player list: a small map for every player of the team shown."""
+
+    kind: Literal["heat_players"]
+    heatmap: HeatChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class HeatNotesView(ViewModel):
+    """The Heatmap's legend and notes under the map: what the heat is built from and what it leaves out."""
+
+    kind: Literal["heat_notes"]
+    heatmap: HeatChoice
+    moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
+
+
+class RoundTeamView(ViewModel):
+    """One team's block in the Replay's round roster, at a moment of a round."""
+
+    kind: Literal["round_team"]
+    team_id: ViewId
+    round_number: RoundNumber
+    seconds: Seconds = Field(description="Seconds from the start of the round.")
+
+
+type SnapshotView = Annotated[
+    ReplayMapView
+    | UtilityMapView
+    | HeatMapView
+    | HeatPlayerView
+    | DuelView
+    | EconomyTeamView
+    | StatsMapView
+    | UtilityChoiceView
+    | UtilityPlacesView
+    | DuelsTableView
+    | EconomyChartView
+    | EconomyPlayerView
+    | HeatPlayersView
+    | HeatNotesView
+    | RoundTeamView,
+    Field(discriminator="kind"),
+]
+
+
+class SnapshotBlock(Block):
+    """A part of the review the coach took with the camera, and the coach's note. It keeps where it came from, never
+    what was counted there: the picture is drawn again from the match data each time it is shown (DECISIONS D-037)."""
+
+    kind: Literal["snapshot"]
+    title: BlockText
+    note: BlockText
+    note_by_little_homie: bool = Field(description="Little homie wrote the note, at the coach's request.")
+    view: SnapshotView | None = Field(
+        description="Where the snapshot came from. Null for a snapshot saved before the camera kept it, or one this "
+        "version can no longer read: it has no picture, and its note is kept."
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def earlier_without_view(cls, data: object, info: ValidationInfo) -> object:
+        # The previous API kept a snapshot with no view. Read from disk, it opens with no picture.
+        if _stored(info) and isinstance(data, dict) and "view" not in data:
+            return data | {"view": None}
+        return data
+
+    @field_validator("view", mode="wrap")
+    @classmethod
+    def unreadable_view(cls, value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> object:
+        # A saved view this version can't read loses its picture, never the whole evaluation. A save is still checked.
+        try:
+            return handler(value)
+        except ValidationError:
+            if _stored(info):
+                return None
+            raise
+
+
+class LittleHomieBlock(Block):
+    """Text little homie wrote and the coach kept. Little homie never puts a number of its own in it."""
+
+    kind: Literal["little_homie"]
+    text: BlockText
+
+
+type EvaluationBlock = Annotated[
+    HeadingBlock | TextBlock | SnapshotBlock | LittleHomieBlock, Field(discriminator="kind")
+]
+
+
+class EvaluationContent(BaseModel):
+    """The coach's write-up of one game: a title, then its blocks in the order the coach set."""
+
+    model_config = ConfigDict(extra="forbid")
+    title: BlockText
+    blocks: Annotated[list[EvaluationBlock], Field(json_schema_extra={"maxItems": BLOCK_LIMIT})]
+
+    @field_validator("blocks")
+    @classmethod
+    def distinct_ids(cls, blocks: list[Block], info: ValidationInfo) -> list[Block]:
+        if len(blocks) > BLOCK_LIMIT and not _stored(info):
+            raise ValueError(f"An evaluation holds up to {BLOCK_LIMIT} blocks.")
+        if len({block.id for block in blocks}) != len(blocks):
+            raise ValueError("Each block needs its own ID.")
+        return blocks
+
+
 class EvaluationDocument(WorkDocument):
+    content: EvaluationContent
     status: EvaluationStatus
+
+
+class EarlierEvaluation(WorkDocument):
+    """An evaluation saved before D-036, when its content was a list the web app chose, as in the contract's example
+    `[{"heading": "Practice review"}]`. It is read as a document of blocks, so nothing the coach saved is lost."""
+
+    content: list[JsonValue] | str
+    status: EvaluationStatus
+
+
+def _earlier_block(index: int, item: JsonValue) -> dict[str, str] | None:
+    if item is None or item == "":
+        return None
+    kind, text = "text", item
+    if isinstance(item, dict) and len(item) == 1:
+        [(key, value)] = item.items()
+        if key in ("heading", "text") and isinstance(value, str):
+            kind, text = key, value
+    if not isinstance(text, str):
+        # Anything else is kept as it was written, as body text the coach can edit or remove.
+        text = json.dumps(text, ensure_ascii=False)
+    return {"id": f"earlier-{index + 1}", "kind": kind, "text": text}
+
+
+def _from_earlier(earlier: EarlierEvaluation) -> EvaluationDocument:
+    items = earlier.content if isinstance(earlier.content, list) else [earlier.content]
+    blocks = [block for index, item in enumerate(items) if (block := _earlier_block(index, item))]
+    content = {"title": "", "blocks": blocks}
+    return EvaluationDocument.model_validate(earlier.model_dump() | {"content": content}, context=STORED)
+
+
+def _etag(payload: bytes) -> str:
+    return f'"{sha256(payload).hexdigest()}"'
+
+
+def _read_bytes(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise HTTPException(503, "The saved work could not be read.") from None
+
+
+def _parse_document[T: BaseModel](payload: bytes, model: type[T]) -> T:
+    try:
+        return model.model_validate_json(payload)
+    except ValidationError:
+        raise HTTPException(503, "The saved work could not be read.") from None
+
+
+def _parse_evaluation(payload: bytes) -> EvaluationDocument:
+    try:
+        return EvaluationDocument.model_validate_json(payload, context=STORED)
+    except ValidationError:
+        pass
+    try:
+        return _from_earlier(EarlierEvaluation.model_validate_json(payload, context=STORED))
+    except ValidationError:
+        raise HTTPException(503, "The saved work could not be read.") from None
+
+
+def _snapshot_drawings(document: EvaluationDocument) -> dict[str, list[JsonValue]]:
+    return {
+        block.id: block.view.drawings
+        for block in document.content.blocks
+        if isinstance(block, SnapshotBlock) and isinstance(block.view, MapPart)
+    }
+
+
+def _check_snapshot_drawings(document: EvaluationDocument, store: CoachStore, game_id: str) -> None:
+    """Refuses a snapshot with more drawing than one keeps. One already saved with that much, before the limit, is
+    saved again as it is, so the coach can still edit the rest of the evaluation."""
+    over = {
+        block_id: drawings
+        for block_id, drawings in _snapshot_drawings(document).items()
+        if drawings_size(drawings) > SNAPSHOT_DRAWINGS_LIMIT
+    }
+    if not over:
+        return
+    try:
+        saved = store.read_evaluation(game_id)
+    except HTTPException:
+        saved = None
+    kept = _snapshot_drawings(saved[0]) if saved else {}
+    if any(kept.get(block_id) != drawings for block_id, drawings in over.items()):
+        raise HTTPException(422, TOO_MUCH_DRAWING)
 
 
 class CoachStore:
@@ -42,12 +499,8 @@ class CoachStore:
         return self.root / "games" / sha256(game_id.encode()).hexdigest()
 
     def read[T: BaseModel](self, path: Path, model: type[T]) -> T | None:
-        try:
-            return model.model_validate_json(path.read_bytes())
-        except FileNotFoundError:
-            return None
-        except OSError, ValidationError:
-            raise HTTPException(503, "The saved work could not be read.") from None
+        payload = _read_bytes(path)
+        return None if payload is None else _parse_document(payload, model)
 
     def load[T: BaseModel](self, path: Path, model: type[T]) -> T:
         document = self.read(path, model)
@@ -55,18 +508,51 @@ class CoachStore:
             raise HTTPException(404, "No saved work here yet.")
         return document
 
-    def save(self, path: Path, document: BaseModel) -> None:
+    def read_evaluation(self, game_id: str) -> tuple[EvaluationDocument, str] | None:
+        payload = _read_bytes(self.game_dir(game_id) / "evaluation.json")
+        return None if payload is None else (_parse_evaluation(payload), _etag(payload))
+
+    def evaluation_status(self, game_id: str) -> EvaluationStatus:
+        """Raises 503 when the saved evaluation could not be read."""
+        saved = self.read_evaluation(game_id)
+        return saved[0].status if saved else "Not started"
+
+    def load_drawings(self, game_id: str) -> tuple[WorkDocument, str]:
+        payload = _read_bytes(self.game_dir(game_id) / "drawings.json")
+        if payload is None:
+            raise HTTPException(404, "No saved work here yet.")
+        return _parse_document(payload, WorkDocument), _etag(payload)
+
+    def save(
+        self,
+        path: Path,
+        document: BaseModel,
+        *,
+        if_match: str | None = None,
+        if_none_match: str | None = None,
+        changed: str = "The saved drawings changed before this save.",
+    ) -> str:
+        """Writes the document and returns its new ETag. With If-Match or If-None-Match, it only replaces the version
+        the save was made from."""
+        payload = document.model_dump_json().encode()
         try:
             with self._write_lock:
+                if if_match is not None or if_none_match is not None:
+                    current = _read_bytes(path)
+                    if (if_match is not None and (current is None or if_match != _etag(current))) or (
+                        if_none_match is not None and (if_none_match != "*" or current is not None)
+                    ):
+                        raise HTTPException(412, changed)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with NamedTemporaryFile(dir=path.parent, delete_on_close=False) as staging:
-                    staging.write(document.model_dump_json().encode())
+                    staging.write(payload)
                     staging.flush()
                     os.fsync(staging.fileno())
                     staging.close()
                     os.replace(staging.name, path)
         except OSError:
             raise HTTPException(503, "The saved work could not be written.") from None
+        return _etag(payload)
 
     def remove(self, game_id: str) -> None:
         path = self.game_dir(game_id)
@@ -95,28 +581,83 @@ def work_router(store: CoachStore, game_ids: Callable[[], Iterable[str]]) -> API
         store.save(team, document)
 
     @router.get("/evaluation-statuses", operation_id="listEvaluationStatuses")
-    def evaluation_statuses() -> dict[str, EvaluationStatus]:
-        statuses = {}
+    def evaluation_statuses() -> dict[str, EvaluationStatus | None]:
+        """Each game's evaluation status. Null for a game whose saved evaluation could not be read, so one bad file
+        never hides the status of the others."""
+        statuses: dict[str, EvaluationStatus | None] = {}
         for game_id in game_ids():
-            evaluation = store.read(store.game_dir(game_id) / "evaluation.json", EvaluationDocument)
-            statuses[game_id] = evaluation.status if evaluation else "Not started"
+            try:
+                statuses[game_id] = store.evaluation_status(game_id)
+            except HTTPException:
+                statuses[game_id] = None
         return statuses
 
-    @router.get("/games/{game_id}/evaluation", operation_id="getEvaluation", responses=missing)
-    def get_evaluation(game_id: str) -> EvaluationDocument:
-        return store.load(store.game_dir(game_id) / "evaluation.json", EvaluationDocument)
+    tagged = {"headers": {"ETag": {"required": True, "schema": {"type": "string"}}}}
 
-    @router.put("/games/{game_id}/evaluation", operation_id="saveEvaluation", status_code=204)
-    def save_evaluation(game_id: str, document: EvaluationDocument) -> None:
-        store.save(store.game_dir(game_id) / "evaluation.json", document)
+    @router.get(
+        "/games/{game_id}/evaluation",
+        operation_id="getEvaluation",
+        responses={**missing, 200: tagged},
+        response_model=EvaluationDocument,
+    )
+    def get_evaluation(game_id: str) -> Response:
+        saved = store.read_evaluation(game_id)
+        if saved is None:
+            raise HTTPException(404, "No saved work here yet.")
+        evaluation, tag = saved
+        # Sent as read: an evaluation saved before today's limits opens even when it is over them.
+        return Response(evaluation.model_dump_json(), media_type="application/json", headers={"ETag": tag})
 
-    @router.get("/games/{game_id}/drawings", operation_id="getDrawings", responses=missing)
-    def get_drawings(game_id: str) -> WorkDocument:
-        return store.load(store.game_dir(game_id) / "drawings.json", WorkDocument)
+    @router.put(
+        "/games/{game_id}/evaluation",
+        operation_id="saveEvaluation",
+        status_code=204,
+        responses={
+            204: tagged,
+            412: {"model": ErrorResponse, "description": "The saved evaluation changed before this save"},
+        },
+    )
+    def save_evaluation(
+        game_id: str,
+        document: EvaluationDocument,
+        response: Response,
+        if_match: Annotated[str | None, Header()] = None,
+        if_none_match: Annotated[str | None, Header()] = None,
+    ) -> None:
+        """Saves the whole evaluation. With If-Match (or If-None-Match: * for a first save) it only replaces the version
+        the coach's changes were made from, so a save from another tab is never overwritten unseen."""
+        _check_snapshot_drawings(document, store, game_id)
+        response.headers["ETag"] = store.save(
+            store.game_dir(game_id) / "evaluation.json",
+            document,
+            if_match=if_match,
+            if_none_match=if_none_match,
+            changed="The saved evaluation changed before this save.",
+        )
 
-    @router.put("/games/{game_id}/drawings", operation_id="saveDrawings", status_code=204)
-    def save_drawings(game_id: str, document: WorkDocument) -> None:
-        store.save(store.game_dir(game_id) / "drawings.json", document)
+    @router.get(
+        "/games/{game_id}/drawings",
+        operation_id="getDrawings",
+        responses={**missing, 200: {"headers": {"ETag": {"required": True, "schema": {"type": "string"}}}}},
+    )
+    def get_drawings(game_id: str, response: Response) -> WorkDocument:
+        document, tag = store.load_drawings(game_id)
+        response.headers["ETag"] = tag
+        return document
+
+    @router.put(
+        "/games/{game_id}/drawings",
+        operation_id="saveDrawings",
+        status_code=204,
+        responses={412: {"model": ErrorResponse, "description": "The saved drawings changed before this save"}},
+    )
+    def save_drawings(
+        game_id: str,
+        document: WorkDocument,
+        if_match: Annotated[str | None, Header()] = None,
+        if_none_match: Annotated[str | None, Header()] = None,
+    ) -> None:
+        store.save(store.game_dir(game_id) / "drawings.json", document, if_match=if_match, if_none_match=if_none_match)
 
     @router.get("/games/{game_id}/questions", operation_id="getQuestions", responses=missing)
     def get_questions(game_id: str) -> WorkDocument:

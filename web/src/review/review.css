@@ -1,202 +1,768 @@
+/* The review fills the window under the app header, like the prototype's 1640 x 960 board. */
 .game-review {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  min-height: calc(100svh - 52px);
+  min-height: 0;
   margin: calc(-1 * var(--spacing-section)) calc(-1 * var(--shell-gutter)) calc(-1 * var(--shell-gutter));
 }
 
-.review-match, .review-team, .review-metadata, .review-event, .review-tabs,
-.review-round-row, .review-clock {
+.review-team, .review-tabs, .review-legend {
   display: flex;
   align-items: center;
 }
 
 .review-match {
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  padding: 14px var(--shell-gutter);
-  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  font: 400 14px/1.35 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
 }
+.review-match-bar .review-match { flex-wrap: wrap; }
+.app-header-context .review-match { flex: none; width: max-content; }
+.review-match-bar { padding: 8px var(--shell-gutter); border-bottom: 1px solid var(--color-border); }
 
 .review-scoreline {
-  display: grid;
-  grid-template-columns: minmax(0, auto) max-content minmax(0, auto);
-  align-items: center;
+  display: flex;
   max-width: 100%;
-  gap: 12px;
-  font-size: 18px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-ink);
+  font: inherit;
   font-weight: 600;
 }
+.review-scoreline .review-team {
+  display: block;
+  min-width: 0;
+  line-height: 20px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.review-scoreline .review-monogram {
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  vertical-align: top;
+  outline: none;
+  border: 0;
+  background: transparent;
+}
+/* The second team's logo follows its name, and stays in view when a long name is cut short. */
+.review-scoreline .review-team[data-logo="after"] .review-monogram { float: right; margin: 0 0 0 6px; }
+.review-score {
+  flex: none;
+  margin: 0 3px;
+  font: 600 17px/1 var(--font-display);
+  letter-spacing: .04em;
+}
+.review-match > .review-sample { color: var(--color-sample); font-size: 12px; }
+/* The way back to the game whose answer brought the coach here. */
+.review-back { color: var(--color-accent); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.review-back:hover { color: var(--color-ink); }
+.review-match-bar .review-back { white-space: normal; }
 
-.review-team { gap: 7px; overflow-wrap: anywhere; }
+/* Team names: the coach's team teal, the opponent red, after the team's logo, or its initials when it has none. */
+.review-team { gap: 7px; }
 .review-monogram {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border: 1px solid var(--color-border-strong);
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--team-colour, var(--color-border-strong));
   border-radius: 50%;
   background: var(--color-header);
-  color: var(--color-muted);
-  font: 600 12px/1 var(--font-display);
+  color: var(--color-ink);
+  font: 600 10px/1 var(--font-display);
   text-transform: uppercase;
 }
-
-.review-score {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  font: 700 24px/1 var(--font-display);
-  white-space: nowrap;
-}
-.review-score-label { color: var(--color-muted); font: 600 12px/1.2 var(--font-sans); }
-.review-team-error { padding: 8px var(--shell-gutter); }
-.review-metadata {
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  max-width: 100%;
-  padding-left: 16px;
-  border-left: 1px solid var(--color-border-strong);
-  color: var(--color-muted);
-  overflow-wrap: anywhere;
-}
-
-.review-metadata strong { color: var(--color-ink); }
-.review-event { flex-wrap: wrap; gap: 4px 12px; }
-.review-sample { margin-left: auto; color: var(--color-sample); font-size: 12px; }
+.game-review [data-team="coach"], .review-match [data-team="coach"] { --team-colour: var(--color-team-coach); }
+.game-review [data-team="opponent"], .review-match [data-team="opponent"] { --team-colour: var(--color-team-opponent); }
+.review-team-error { padding: 8px 24px; }
 
 .review-tabs {
-  gap: clamp(12px, 2vw, 28px);
-  padding: 0 var(--shell-gutter);
+  flex: none;
+  gap: 28px;
+  height: 50px;
+  padding: 0 24px;
   overflow-x: auto;
   border-bottom: 1px solid var(--color-border);
+  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-width: thin;
 }
-
 .review-tabs button {
-  min-height: 50px;
-  border-bottom: 2px solid transparent;
+  min-height: 36px;
+  border-bottom: 2px solid var(--color-border-strong);
   color: var(--color-muted);
   cursor: pointer;
   font: 700 24px/1 var(--font-display);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  transition: color .18s ease-out, border-color .18s ease-out;
+}
+.review-tab-list { display: flex; flex: none; align-items: center; gap: 28px; }
+/* Evaluations, at the right end of the row, opens its page over the review. */
+.review-tabs .review-evaluations { flex: none; margin-left: auto; }
+.review-tabs button:hover, .review-tabs button[aria-selected="true"], .review-tabs button[aria-expanded="true"] {
+  color: var(--color-ink);
+}
+.review-tabs button[aria-selected="true"], .review-tabs button[aria-expanded="true"] { border-color: var(--color-accent); }
+.review-tabs button:focus-visible, .review-grid:focus-visible { outline-offset: -3px; }
+
+/* Everything under the tabs. The Evaluations page slides in over it, from the right. */
+.review-body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
-.review-tabs button:last-child { margin-left: auto; }
-.review-tabs button:hover, .review-tabs button[aria-selected="true"] { color: var(--color-ink); }
-.review-tabs button[aria-selected="true"] { border-color: var(--color-accent); }
-.review-tabs button:focus-visible, .review-grid:focus-visible { outline-offset: -3px; }
+.review-covered { display: contents; }
 
 .review-grid {
   flex: 1;
+  position: relative;
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr) clamp(220px, 31.7vw, 520px);
-  min-height: 320px;
+  grid-template-rows: minmax(0, 1fr);
+  /* Low enough that a 1280 x 640 window keeps the round bar on screen without scrolling the page. */
+  min-height: 240px;
 }
 
-.review-tools, .review-side { padding: 20px 16px; }
-.review-tools { border-right: 1px solid var(--color-border); }
-.review-side { border-left: 1px solid var(--color-border); }
+.review-tools { min-width: 0; padding: 16px 12px; border-right: 1px solid var(--color-border); }
+.review-draw-tools {
+  padding: 10px 12px 16px;
+  /* The drawing panel scrolls inside its column instead of setting the row's height, so the map
+     keeps its size when a marker label, map text or a message appears in the panel. */
+  contain: size;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+}
+/* The hosted site's notices sit at the foot of the tools column, in the room the board leaves under the tools, so
+   the review keeps the whole window. A short window scrolls the column to them. */
+.review-notices { margin-top: auto; padding-top: 20px; }
+.review-notices .site-notices { flex-direction: column; gap: 6px; }
 .review-grid h2 {
   margin: 0;
-  font: 600 17px/1.2 var(--font-display);
-  letter-spacing: .08em;
+  color: var(--color-muted);
+  font: 600 12.5px/1.2 var(--font-display);
+  letter-spacing: .14em;
   text-transform: uppercase;
 }
 
-.review-side dl {
+/* The side panel scrolls on its own, so a long list never pushes the round bar off the screen. */
+.review-side, .review-grid > .stats-panel, .review-grid > .utility-panel {
+  min-width: 0;
+  border-left: 1px solid var(--color-border);
+  overflow-y: auto;
+  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-width: thin;
+}
+.review-side { container-type: inline-size; padding: 16px 22px 24px; }
+.review-side-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--color-muted); }
+.review-side-head h2 { font-size: 14px; letter-spacing: .09em; }
+
+/* The board sets the round's line a little lower than the panel's top edge. */
+.review-roster-heading { padding-top: 12px; }
+.review-roster-heading > span { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.review-roster-plant, .review-spike-carrier {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-sample);
+}
+.review-roster-plant { margin-left: auto; }
+.review-roster-plant svg { width: 14px; height: 14px; }
+.review-roster-empty { margin-top: 10px; color: var(--color-muted); font-size: 12px; }
+
+.review-roster-team { margin-top: 14px; }
+/* Keep the team headings in place while the round's player rows arrive. */
+.review-roster-team .loading-players { grid-template-columns: 1fr; gap: 0; padding: 0; }
+.review-roster-team .loading-players > span {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--color-border);
+  height: 46px;
+  padding: 0;
+  border: none;
+  background: none;
+}
+.review-roster-team .loading-players > span::before { width: 34px; height: 34px; }
+.review-roster-team .loading-players > span::after { width: 52%; margin: 0; }
+.review-roster-team-head {
+  display: flex;
+  /* A team name too long to share its line with "3 alive" keeps its words whole: the count moves under it. */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  min-height: 32px;
+  border-bottom: 1px solid var(--color-border-strong);
+  color: var(--color-muted);
+  font-size: 13px;
+}
+/* "3 alive", as on the board: right-aligned in the heading, before the camera. */
+.review-roster-alive { flex: none; margin-left: auto; color: var(--color-muted); font-size: 13px; font-weight: 400; white-space: nowrap; }
+.review-roster-camera { margin: -4px -4px -4px auto; }
+.review-roster-alive + .review-roster-camera { margin-left: 0; }
+.review-roster-team h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-ink);
+  font: 600 17px/1.2 var(--font-display);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.review-roster-team h3 small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted);
+  font: 600 12px/1.35 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.review-roster-team h3 small::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-border-hover);
 }
 
-.review-side dt, .review-tools h2 { color: var(--color-muted); }
-.review-map { position: relative; min-width: 0; }
-.review-map > .map-view { position: absolute; inset: 0; }
-.review-map > p { padding: 12px; }
-.review-map, .review-placeholder {
+.review-roster-player {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 46px;
+  padding: 4px 4px 4px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.review-roster-player[data-carrier] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--color-sample) 10%, transparent), transparent 75%);
+}
+.review-roster-portrait {
   display: grid;
   place-items: center;
-  background: var(--color-header);
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
+  border: 2px solid var(--team-colour, var(--color-border-strong));
+  border-radius: 50%;
+  background: var(--color-canvas);
+  font: 600 14px/1 var(--font-display);
+}
+.review-roster-portrait img { width: 100%; height: 100%; object-fit: cover; }
+.review-roster-identity { min-width: 0; overflow-wrap: anywhere; }
+.review-roster-identity strong { font-size: 14.5px; font-weight: 500; }
+.review-spike-carrier { margin-left: 2px; vertical-align: -2px; }
+.review-spike-carrier svg { width: 15px; height: 15px; }
+.review-roster-player small { display: block; color: var(--color-muted); font-size: 12px; line-height: 1.15; }
+.review-roster-health { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* What a player has left: bright, or faded when an ability is used, not bought or not ready. The whole row dims once
+   they are dead. */
+.review-abilities { display: flex; gap: 10px; }
+.review-abilities li { position: relative; width: 26px; height: 26px; --left: 1; }
+.review-abilities li[data-ultimate] { margin-left: 4px; }
+/* Astra's stars: the count left on the icon, as for any charge, and how many she placed this round beside it. */
+.review-abilities li[data-stars] { display: flex; align-items: center; gap: 9px; width: auto; }
+.review-abilities li[data-stars] .utility-icon, .review-abilities li[data-stars] .utility-icon-letters { flex: 0 0 26px; }
+.review-abilities li[data-stars] b { right: auto; left: 20px; }
+.review-abilities li[data-stars] small {
+  color: var(--color-muted);
+  font: 500 11px/1 var(--font-display);
+  white-space: nowrap;
+  opacity: var(--alive, 1);
+}
+.review-abilities li[data-left="false"] { --left: .2; }
+.review-abilities li[data-left="unknown"] { --left: .45; }
+.review-abilities .utility-icon, .review-abilities .utility-icon-letters {
+  width: 100%;
+  height: 100%;
+  opacity: calc(var(--left) * var(--alive, 1));
+}
+.review-abilities .utility-icon-letters {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-border-hover);
+  font: 600 13px/1 var(--font-display);
+}
+.review-abilities b {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  padding: 0 2px;
+  background: var(--color-canvas);
+  font: 600 12px/1.2 var(--font-display);
+  opacity: var(--alive, 1);
+}
+.review-abilities li[data-ultimate][data-left="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 3px -6px;
+  height: 2px;
+  background: var(--color-ink);
+  opacity: var(--alive, 1);
+}
+
+.review-roster-player[data-dead="true"] { --alive: .25; }
+.review-roster-player[data-dead="true"] .review-roster-portrait {
+  border-color: var(--color-border-strong);
+  filter: grayscale(1);
+  opacity: .5;
+}
+.review-roster-player[data-dead="true"] strong { color: var(--color-faint); }
+.review-roster-portrait, .review-roster-identity strong, .review-abilities li > * {
+  transition: opacity .2s ease-out, filter .2s ease-out, border-color .2s ease-out, color .2s ease-out;
+}
+
+/* In a narrow panel the abilities take a line of their own, so a name keeps its room. */
+@container (max-width: 300px) {
+  .review-roster-player { padding-bottom: 9px; }
+  .review-abilities, .review-roster-player > small { grid-column: 2 / -1; justify-self: end; }
+}
+
+.review-map { position: relative; min-width: 0; }
+.review-map-content {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.review-map-content > .map-view { grid-row: 1; }
+.review-map-notices { grid-row: 2; padding: 4px 12px; font-size: 12.5px; }
+.review-map-key { font-size: 12.5px; overflow-wrap: anywhere; }
+.review-kills { pointer-events: none; }
+.review-kill-line { fill: none; stroke: var(--team-colour); stroke-width: 3; stroke-linecap: round; }
+.review-kill-head { fill: var(--team-colour); }
+.review-map > p { padding: 12px; }
+.review-map {
+  display: grid;
+  place-items: center;
   color: var(--color-muted);
 }
-.review-placeholder { font: 600 22px/1.2 var(--font-display); }
 
+/* The round bar: who is which colour, the rounds by half, then the chosen round's clock. */
 .review-round-bar {
-  padding: 14px var(--shell-gutter);
-  border-top: 1px solid var(--color-border-strong);
+  flex: none;
+  display: grid;
+  /* The last column grows to fit a long result such as "Team Liquid won, all of Cloud9 killed" on one line. */
+  grid-template-columns: 236px minmax(0, 1fr) minmax(196px, max-content);
+  grid-template-rows: 45px minmax(38px, auto);
+  grid-template-areas: "legend rounds score" "lead clock result";
+  align-content: center;
+  gap: 10px 20px;
+  min-height: 112px;
+  padding: 0 24px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-muted);
 }
 
-.review-round-row { gap: 20px; color: var(--color-muted); }
-.review-legend { flex: none; display: grid; gap: 4px; font-weight: 600; }
-.game-review [data-team="coach"] { --team-colour: var(--color-team-coach); }
-.game-review [data-team="opponent"] { --team-colour: var(--color-team-opponent); }
-.review-team[data-team] { color: var(--team-colour); }
+/* Each part of the round bar has its own place, so a part that is not shown leaves its place empty. */
+.review-legend { grid-area: legend; }
+.review-rounds, .review-rounds-missing { grid-area: rounds; }
+.review-round-score { grid-area: score; }
+.review-clock-lead { grid-area: lead; }
+.review-clock { grid-area: clock; }
+.review-round-result { grid-area: result; }
+/* A problem with an added game's saved copy takes a row of its own, only when there is one. */
+.review-round-problem { grid-column: 1 / -1; font-size: 13px; }
 
+.review-legend { align-self: end; flex-wrap: wrap; gap: 4px 16px; min-height: 26px; font-size: 13px; font-weight: 600; }
+.review-legend .review-team { color: var(--team-colour); }
+
+/*
+ * The chips never overlap. A half is never narrower than its chips at their smallest or than its whole label, so when
+ * the bar is too narrow the rounds scroll sideways inside it. The padding keeps the chosen round's pointer and the
+ * focus ring from being clipped.
+ */
 .review-rounds {
-  flex: 1;
+  --chip-min: 20px;
+  --chip-gap: 3px;
   display: flex;
-  gap: 4px;
+  gap: 18px;
   min-width: 0;
-  padding: 5px;
+  margin: 0 -4px -8px;
+  padding: 0 4px 8px;
+  border: 0;
   overflow-x: auto;
+  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-width: thin;
 }
+.review-rounds-missing { align-self: end; font-size: 13px; }
+.review-half {
+  flex: var(--rounds) 1 0;
+  /* The widest of the label (it never wraps or clips) and the chips at their smallest. */
+  min-width: min-content;
+}
+.review-half-label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--color-faint);
+  font: 600 12px/14px var(--font-display);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.review-half-rounds { display: flex; gap: var(--chip-gap); }
 .review-round {
-  flex: 1 0 30px;
-  max-width: 56px;
   position: relative;
+  flex: 1 1 0;
+  min-width: var(--chip-min);
+  max-width: 56px;
   color: var(--team-colour, var(--color-muted));
   cursor: pointer;
 }
-.review-round[data-after-half] { margin-left: 16px; }
 .review-round input {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  margin: 0;
   opacity: 0;
   cursor: pointer;
 }
+.review-round { --chip-tint: 13%; --chip-hover: 18%; }
+.review-round[data-team="coach"] { --chip-tint: 14%; --chip-hover: 30%; }
+.review-round[data-team="opponent"] { --chip-tint: 12%; --chip-hover: 26%; }
 .review-round span {
   display: grid;
   place-items: center;
-  height: 34px;
-  border-bottom: 2px solid currentColor;
-  background: color-mix(in srgb, currentColor 12%, transparent);
-  font: 600 17px/1 var(--font-display);
+  height: 26px;
+  background: color-mix(in srgb, var(--team-colour, var(--color-muted)) var(--chip-tint), transparent);
+  font: 600 14px/1 var(--font-display);
+  transition: background-color .18s ease-out, color .18s ease-out, box-shadow .18s ease-out;
 }
-.review-round:hover span { background: color-mix(in srgb, currentColor 22%, transparent); }
-.review-round input:checked + span { box-shadow: inset 0 0 0 2px var(--color-ink); }
+/* Hover brightens the chip's tint (Work .y-c:hover). On the stronger red tint the round number turns a lighter red,
+   so it keeps 4.5:1. A chosen or picked chip sets its own fill and colour, so neither changes it. */
+.review-round:hover { --chip-tint: var(--chip-hover); }
+.review-round[data-team="opponent"]:hover { color: #ff8a93; }
+.review-round input:checked + span { background: var(--team-colour, var(--color-ink)); color: var(--color-canvas); }
+/* The chosen round points down at its clock. */
+.review-round input:checked + span::after {
+  content: "";
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  margin-left: -4px;
+  border: 4px solid transparent;
+  border-top-color: var(--color-ink);
+}
 .review-round input:focus-visible + span { outline: var(--focus-ring); outline-offset: 2px; }
-
-.review-clock {
-  gap: 12px;
-  margin-top: 10px;
-  padding: 10px 0 0;
-  border-top: 1px solid var(--color-border);
-  color: var(--color-muted);
+/*
+ * A round's buys glow softly around its chip, in the coach's team's kind of round (D-057), with the Economy chart's
+ * level colours: eco amber, half buy slate, full buy green. A pistol round and a kind the data couldn't name have none.
+ */
+.review-round[data-buy="eco"] { --buy: var(--color-buy-eco); }
+.review-round[data-buy="half"] { --buy: var(--color-buy-half); }
+.review-round[data-buy="full"] { --buy: var(--color-buy-full); }
+.review-round[data-buy] {
+  --chip-glow: 0 0 0 1px color-mix(in srgb, var(--buy) 45%, transparent), 0 0 9px color-mix(in srgb, var(--buy) 55%, transparent);
 }
-.review-clock b { color: var(--color-ink); }
-.review-clock input { flex: 1; min-width: 0; accent-color: var(--color-accent); }
-.review-clock output { min-width: 4ch; }
+.review-round[data-buy] span { box-shadow: var(--chip-glow); }
+.review-round[data-buy]:hover {
+  --chip-glow: 0 0 0 1px color-mix(in srgb, var(--buy) 75%, transparent), 0 0 11px color-mix(in srgb, var(--buy) 70%, transparent);
+}
+
+/* The card stays above the chips so hovering the next one still works. On short screens scroll the rows
+   inside the card, leaving the round bar in place. */
+.round-buy-card {
+  position: fixed;
+  z-index: 40;
+  box-sizing: border-box;
+  width: min(940px, calc(100vw - 32px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-card);
+  box-shadow: 0 16px 40px rgb(0 0 0 / .6);
+  color: var(--color-muted);
+  font-size: 12.5px;
+}
+.round-buy-card:focus-visible { outline: var(--focus-ring); }
+@media (max-width: 400px) {
+  .round-buy-card { padding-inline: 8px; }
+  .round-buy-card .economy-player :is(img, i) { display: block; width: 20px; height: 20px; }
+}
+.round-buy-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; }
+.round-buy-title b { color: var(--color-ink); font: 600 15px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
+.round-buy-blocked { margin: 4px 0 0; color: var(--color-ink); }
+.round-buy-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 24px; }
+.round-buy-team-block { min-width: 0; margin-top: 8px; container-type: inline-size; }
+.round-buy-team-block[data-team="coach"] { --team-colour: var(--color-team-coach); }
+.round-buy-team-block[data-team="opponent"] { --team-colour: var(--color-team-opponent); }
+.round-buy-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+  min-height: 28px;
+  border-bottom: 1px solid var(--color-border-strong);
+}
+.round-buy-team { min-width: 0; color: var(--color-ink); font: 600 15px/18px var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
+.round-buy-team .review-team { gap: 8px; }
+.round-buy-team .review-monogram { width: 18px; height: 18px; font-size: 8px; }
+.round-buy-facts { display: flex; flex: 1 0 auto; justify-content: flex-end; gap: 0 10px; white-space: nowrap; }
+.round-buy-facts b { color: var(--color-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+/* The kind of round, with the same soft glow its chip has, so the card says what the colour means. */
+.round-buy-kind { display: inline-flex; align-items: center; gap: 6px; color: var(--color-ink); font-weight: 600; }
+.round-buy-kind::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-border-hover); }
+.round-buy-kind[data-buy="eco"] { --buy: var(--color-buy-eco); }
+.round-buy-kind[data-buy="half"] { --buy: var(--color-buy-half); }
+.round-buy-kind[data-buy="full"] { --buy: var(--color-buy-full); }
+.round-buy-kind[data-buy]::before { background: var(--buy); box-shadow: 0 0 6px color-mix(in srgb, var(--buy) 70%, transparent); }
+.round-buy-note { margin: 6px 0 0; }
+.round-buy-key { margin: 8px 0 0; color: var(--color-faint); font-size: 11.5px; }
+.round-buy-card .economy-loadouts tbody :is(th, td) { height: 30px; }
+
+.review-round-score {
+  display: flex;
+  align-self: end;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.review-round-score b { color: var(--color-ink); font: 600 20px/1 var(--font-display); }
+
+.review-clock-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* The prototype's controls: a round play button, then the speed in a small square box in its soft grey. */
+.review-clock-lead button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 26px;
+  border: 1px solid var(--color-border-strong);
+  color: #b7c1c8;
+  cursor: pointer;
+  transition: color .15s ease-out, border-color .15s ease-out, background-color .15s ease-out;
+}
+.review-clock-lead button:hover:not(:disabled) { border-color: var(--color-border-hover); color: var(--color-ink); }
+.review-clock-lead button:disabled { cursor: default; }
+.review-round-bar:not([data-idle]) .review-clock-lead button:disabled { opacity: .4; }
+.review-clock-lead .review-play-toggle { width: 38px; height: 38px; border-radius: 50%; color: var(--color-ink); }
+.review-clock-lead .review-play-toggle:hover:not(:disabled) { background: var(--color-raised); }
+.review-play-toggle svg { width: 14px; height: 16px; }
+/* The triangle's weight sits left of its box, so it moves right to look centred, as in the prototype. */
+.review-play-toggle svg[data-glyph="play"] { margin-left: 3px; }
+.review-clock-lead .review-speed { font: 600 13px/1 var(--font-display); }
+/* "ROUND" big, its number small and muted, then the clock, all on one line. */
+.review-playback-time {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.review-playback-time b {
+  color: var(--color-ink);
+  font: 600 18px/1 var(--font-display);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.review-playback-time b span { color: var(--color-muted); font-size: 12.5px; }
+.review-clock { position: relative; min-width: 0; }
+.review-events-unavailable { font-size: 12px; }
+
+.review-scrubber { position: relative; height: 38px; min-width: 0; --scrubber-thumb: 14px; }
+.review-scrubber-track {
+  position: absolute;
+  inset: calc(50% - 2px) calc(var(--scrubber-thumb) / 2) auto;
+  height: 4px;
+  background: var(--color-border-strong);
+  pointer-events: none;
+}
+.review-scrubber-fill { width: 100%; height: 100%; background: var(--color-accent); transform-origin: left; }
+.review-scrubber input {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.review-scrubber input:disabled { cursor: default; }
+.review-round-bar:not([data-idle]) .review-scrubber input:disabled { opacity: .55; }
+.review-scrubber input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--scrubber-thumb);
+  height: var(--scrubber-thumb);
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-canvas);
+}
+.review-scrubber input::-moz-range-thumb {
+  width: var(--scrubber-thumb);
+  height: var(--scrubber-thumb);
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-canvas);
+}
+.review-mark {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 2px;
+  height: 14px;
+  background: var(--team-colour, var(--color-muted));
+  box-shadow: 0 0 0 1px var(--color-canvas);
+  transform: translate(-50%, -50%);
+}
+.review-mark[data-kind="end"] { height: 20px; }
+/* The barrier drop: a muted line with its name under the bar, kept inside the bar at either end. */
+.review-mark[data-kind="barriers"] { height: 20px; background: var(--color-muted); }
+.review-mark-name {
+  position: absolute;
+  top: calc(100% + 1px);
+  left: 50%;
+  color: var(--color-muted);
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.review-mark[data-edge="start"] .review-mark-name { left: 0; transform: none; }
+.review-mark[data-edge="end"] .review-mark-name { right: 0; left: auto; transform: none; }
+.review-mark[data-kind="planted"] {
+  width: 18px;
+  height: 18px;
+  background: var(--color-canvas);
+  color: var(--color-sample);
+  box-shadow: none;
+}
+.review-mark[data-kind="planted"] svg { width: 100%; height: 100%; }
+.review-mark[data-kind="defused"] {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+.review-mark svg { width: 14px; height: 14px; }
+.review-mark-tip {
+  position: absolute;
+  z-index: 2;
+  bottom: 100%;
+  left: clamp(0%, calc(var(--mark-position) - 7rem), max(0px, 100% - 14rem));
+  width: max-content;
+  max-width: min(14rem, 100%);
+  padding: 5px 8px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-header);
+  color: var(--color-ink);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.review-round-result { align-self: center; color: var(--team-colour, var(--color-muted)); font-size: 13px; text-wrap: balance; }
+
+/* Off the Replay the clock, its controls, the score and the result change nothing: dimmed and still, as in the
+   prototype. The round chips stay bright, as the Economy view and Pick rounds still use them. */
+.review-clock-lead, .review-clock, .review-round-score, .review-round-result { transition: opacity .2s ease-out; }
+.review-round-bar[data-idle] :is(.review-clock-lead, .review-clock, .review-round-score, .review-round-result) { opacity: .35; }
+.review-round-bar[data-idle] :is(.review-clock-lead, .review-clock) { pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .review-tabs button, .review-round span, .review-roster-portrait, .review-roster-identity strong, .review-abilities li > *,
+  .review-clock-lead, .review-clock-lead button, .review-clock, .review-round-score, .review-round-result { transition: none; }
+}
+
+/* On a phone the tabs get smaller so all five fit on one row; narrower still, the row scrolls. */
+@media (max-width: 36rem) {
+  .review-tabs, .review-tab-list { gap: 16px; }
+  .review-tabs button { font-size: 20px; }
+}
 
 @media (max-width: 52rem) {
-  .review-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
-  .review-map, .review-placeholder { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
-  .review-tools, .review-side { border-top: 1px solid var(--color-border); }
-  .review-side { border-left: 0; }
-  .review-round-row { align-items: stretch; flex-direction: column; gap: 6px; }
-  .review-legend { display: flex; flex-wrap: wrap; gap: 12px; }
+  /* Stacked, the grid takes the height of what it holds and the page scrolls, so the round bar comes after the tools
+     and the side panel instead of over them. */
+  .review-grid { flex: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto; }
+  .review-map { grid-area: 1 / 1 / 2 / -1; min-height: 220px; }
+  .review-tools, .review-side, .review-grid > .stats-panel, .review-grid > .utility-panel { border-top: 1px solid var(--color-border); }
+  .review-draw-tools { contain: none; overflow-y: visible; }
+  .review-side, .review-grid > .stats-panel, .review-grid > .utility-panel { border-left: 0; }
+  .review-round-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: none;
+    grid-template-areas: "legend score" "rounds rounds" "lead result" "clock clock";
+    padding-block: 12px;
+  }
+}
+
+@media (max-width: 52rem) {
+  /* Stacked, the map keeps a square board the width of the screen (never taller than most of the window) under its
+     notes, instead of sharing a short row with them: at 320px the notes once left it 47px tall. */
+  .review-map { min-height: 0; }
+  .review-map-content, .heat-map { position: relative; inset: auto; }
+  .review-map-content > .map-view, .heat-board > .map-view { position: relative; inset: auto; height: auto; }
+  .review-map-content .map-board, .heat-board .map-board { height: auto; max-height: 75vh; }
+  .review-heat-side { border-left: 0; border-top: 1px solid var(--color-border); }
+  /* Little homie and its tools wait under the board, not over its edge, where players stand at the spawns. The coach
+     can still drag it onto the map. */
+  .review-map:has(> .ask-dock) { padding-bottom: 60px; }
+  .review-map > .ask-dock { bottom: 4px; }
+}
+
+/* On a phone the side panel and the tools each take the whole width, one under the other, so their labels and names
+   keep room. The round's details come straight after the map, the drawing tools last. */
+@media (max-width: 36rem) {
+  .review-grid { grid-template-columns: minmax(0, 1fr); }
+  .review-tools { order: 1; }
+  .review-grid > .ask-panel { grid-area: 2 / 1; }
 }
 
 @media (max-width: 30rem) {
-  .review-scoreline { grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr); gap: 8px; width: 100%; }
-  .review-scoreline .review-monogram { display: none; }
-  .review-scoreline > .review-team:last-child { justify-content: end; }
-  .review-tabs { gap: 12px; }
-  .review-tabs button { font-size: 18px; }
-  .review-metadata { padding-left: 0; border: 0; }
+  .review-round-bar {
+    grid-template-areas: "legend score" "rounds rounds" "lead lead" "clock clock" "result result";
+  }
 }
+
+/* Replay cues, attached to the cast origin even after the player moves. */
+.cast-pin { color: var(--team-colour, var(--color-ink)); }
+.cast-pin[data-wall] { color: #64f974; }
+.cast-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--color-canvas);
+  border: 2px solid currentColor;
+  border-radius: 6px;
+  height: 100%;
+  font: 600 18px/1 var(--font-display);
+}
+.cast-chip .utility-icon { width: 22px; height: 22px; }
+.cast-chip span:last-child { color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cast-chip[data-compact] { border-radius: 50%; }
+/* Utility placed from afar (Astra's stars, Brimstone's and Omen's smokes): the tag is where the player stood only. */
+.cast-pin[data-afar] .cast-chip { border-style: dashed; }

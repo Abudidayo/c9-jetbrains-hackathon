@@ -1,0 +1,504 @@
+/* Evaluations: the coach's write-up, a page that slides in from the right under the review tabs (prototype board
+   "Evaluations"). The review shows through a dimmed scrim to its left. */
+@keyframes evaluation-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes evaluation-slide { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes evaluation-pop {
+  from { opacity: 0; transform: translate(-50%, 6px) scale(.98); }
+  to { opacity: 1; transform: translateX(-50%); }
+}
+
+.evaluation-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  background: rgba(5, 9, 13, .6);
+  animation: evaluation-fade .22s ease-out;
+  transition: opacity .18s ease-in;
+}
+.evaluation-scrim.is-closing { opacity: 0; }
+
+.evaluation-page {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, clamp(480px, 39vw, 580px));
+  border-left: 1px solid var(--color-border-strong);
+  background: var(--color-header);
+  box-shadow: -24px 0 48px rgba(0, 0, 0, .35);
+  animation: evaluation-slide .22s ease-out;
+  transition: transform .18s ease-in;
+}
+.evaluation-page.is-closing { transform: translateX(100%); }
+.evaluation-page:focus { outline: none; }
+
+/* The board's bar: 56px high, its controls at the right. */
+.evaluation-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 20px 0 24px;
+  border-bottom: 1px solid var(--color-border);
+  container-type: inline-size;
+}
+
+/* The block count, then whether the document is saved, quiet at the right of the same line. The board has no such
+   line, but nothing else tells the coach where their work is kept, so it stays, smaller than the count beside it. */
+.evaluation-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 16px;
+}
+.evaluation-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  min-width: 0;
+  color: var(--color-faint);
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.evaluation-saved.is-failed { color: #ff8a93; }
+.evaluation-saved button {
+  flex: none;
+  padding: 0 2px;
+  color: var(--color-accent);
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.evaluation-saved button:hover { text-decoration: underline; }
+
+/* Keep the status menu above the scrolling document. */
+.evaluation-status { position: relative; flex: none; z-index: 5; display: flex; align-items: center; margin-right: 10px; }
+.evaluation-status-label { margin-right: 10px; color: var(--color-faint); font-size: 12px; }
+.evaluation-status button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 11px;
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+  transition: background-color .15s ease-out, border-color .15s ease-out;
+}
+.evaluation-status > button { border: 1px solid var(--color-border-strong); }
+.evaluation-status > button:hover { border-color: var(--color-border-hover); }
+.evaluation-status button:is(:hover, :focus-visible, [aria-expanded="true"], [aria-checked="true"]) {
+  background: var(--color-border);
+}
+.evaluation-status-icon { color: var(--color-muted); }
+.evaluation-status-icon[data-status="In progress"] { color: var(--color-sample); }
+.evaluation-status-icon[data-status="Done"] { color: var(--color-accent); }
+.evaluation-status-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  min-width: 150px;
+  padding: 4px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-raised);
+  box-shadow: 0 12px 24px #0006;
+}
+.evaluation-status-menu button { width: 100%; }
+.evaluation-status-menu button:focus-visible { outline-offset: -2px; }
+
+.evaluation-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 13.5px;
+  white-space: nowrap;
+  transition: border-color .15s ease-out;
+}
+/* In a narrow page the bar keeps its controls on one line: the Status label goes first, then Close's word. */
+@container (max-width: 470px) {
+  .evaluation-status-label { display: none; }
+}
+@container (max-width: 400px) {
+  .evaluation-close { padding: 0 7px; }
+  .evaluation-close span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+.evaluation-button svg { flex: none; width: 16px; height: 16px; }
+.evaluation-button:hover { border-color: var(--color-border-hover); }
+.evaluation-button.is-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-canvas);
+  font-weight: 600;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
+}
+.evaluation-button.is-primary:hover { border-color: var(--color-accent-hover); background: var(--color-accent-hover); }
+
+.evaluation-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+/* The column leaves room on its left for the drag handle and on its right for the block's buttons. */
+.evaluation-column {
+  position: relative;
+  width: calc(100% - 96px);
+  margin: 0 auto;
+  padding: 30px 0 72px;
+}
+
+.evaluation-eyebrow {
+  display: block;
+  color: var(--color-muted);
+  font: 600 12px/1.4 var(--font-display);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+/* Text is edited where it stands: a box shows only on hover and while typing. */
+.evaluation-text {
+  display: block;
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  outline: none;
+  background: none;
+  color: var(--color-ink);
+  resize: none;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
+}
+.evaluation-text:hover { border-color: var(--color-border); }
+/* The box itself shows where the cursor is, so the focus ring is left off, as on the prototype. */
+.evaluation-text:focus, .evaluation-text:focus-visible {
+  border-color: var(--color-border-strong);
+  outline: none;
+  background: var(--color-canvas);
+}
+.evaluation-text::placeholder { color: var(--color-faint); }
+.evaluation-text.is-title { margin-top: 6px; font: 600 32px/1.15 var(--font-display); letter-spacing: .02em; }
+/* A title the coach cleared shows the match quietly in its place. */
+.evaluation-text.is-title::placeholder { color: var(--color-muted); }
+/* A new evaluation shows the match as its title, as on the board. It is only shown, never saved or shared as text. */
+.evaluation-text.is-title[data-match-shown]::placeholder { color: var(--color-ink); opacity: 1; }
+/* The board's text sizes (Evaluations .ev-h, .ev-p); the rest of the page keeps its smaller size. */
+.evaluation-text.is-heading { font: 600 23px/1.2 var(--font-display); letter-spacing: .03em; }
+.evaluation-text.is-text, .evaluation-text.is-little_homie { color: #d5d9dc; font: 400 15px/1.55 var(--font-sans); }
+.evaluation-text.is-snapshot { color: #d5d9dc; font: 400 14.5px/1.5 var(--font-sans); }
+.evaluation-text[aria-invalid="true"], .evaluation-text[aria-invalid="true"]:hover { border-color: #ff8a93; }
+
+/* Text the service could not save, and how far over the limit it is. */
+.evaluation-limit { margin: 6px 0 0; color: #ff8a93; font-size: 13px; line-height: 1.4; }
+
+.evaluation-blocks { position: relative; margin-top: 12px; }
+.evaluation-block { position: relative; padding-top: 20px; }
+.evaluation-block.is-dragging { z-index: 8; }
+.evaluation-block.is-dragging .evaluation-block-body {
+  background: var(--color-raised);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .5);
+}
+
+/* Between two blocks: add a heading or body text right there. */
+.evaluation-insert {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 20px;
+  opacity: 0;
+  transition: opacity .12s ease-out;
+}
+.evaluation-insert::before {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  content: "";
+}
+.evaluation-insert:hover, .evaluation-insert:focus-within { opacity: 1; }
+
+.evaluation-add {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-header);
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 13px;
+  transition: border-color .15s ease-out;
+}
+.evaluation-add svg { width: 14px; height: 14px; color: var(--color-accent); }
+.evaluation-add:hover { border-color: var(--color-accent); }
+.evaluation-add[aria-disabled="true"] { cursor: default; opacity: .4; }
+.evaluation-add[aria-disabled="true"]:hover { border-color: var(--color-border-strong); }
+
+.evaluation-block-body { position: relative; }
+/* The gutters keep the block hovered on the way to its handle and its buttons. */
+.evaluation-block-body::before, .evaluation-block-body::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 48px;
+  content: "";
+}
+.evaluation-block-body::before { right: 100%; }
+.evaluation-block-body::after { left: 100%; }
+
+.evaluation-grip {
+  position: absolute;
+  top: 0;
+  left: -44px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--color-border-hover);
+  cursor: grab;
+  opacity: 0;
+  touch-action: none;
+  transition: opacity .12s ease-out, color .12s ease-out;
+}
+.evaluation-grip:hover { color: var(--color-ink); }
+
+.evaluation-tools {
+  position: absolute;
+  top: 0;
+  right: -46px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s ease-out;
+}
+.evaluation-block-body:hover > .evaluation-grip,
+.evaluation-block-body:focus-within > .evaluation-grip,
+.evaluation-block-body:hover > .evaluation-tools,
+.evaluation-block-body:focus-within > .evaluation-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.evaluation-tool {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: color .12s ease-out, border-color .12s ease-out;
+}
+.evaluation-tool:hover { border-color: var(--color-border-strong); color: var(--color-ink); }
+.evaluation-tool.is-remove:hover { color: #ff4655; }
+.evaluation-tool[aria-disabled="true"] { cursor: default; opacity: .3; }
+.evaluation-tool[aria-disabled="true"]:hover { border-color: transparent; color: var(--color-muted); }
+
+.evaluation-homie {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-muted);
+  font-size: 12.5px;
+}
+.evaluation-homie .little-homie-face { flex: none; }
+.evaluation-homie-head { margin: 0 0 4px; }
+
+.evaluation-snapshot { padding-top: 6px; }
+.evaluation-snapshot-title {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--color-ink);
+  font: 600 18px/1.2 var(--font-display);
+  letter-spacing: .03em;
+  overflow-wrap: anywhere;
+}
+/* The title is edited where it stands: the same font and place, with a faint pencil to show it can be. */
+.evaluation-snapshot-title.is-editable {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: text;
+}
+.evaluation-snapshot-title.is-editable svg {
+  display: inline-block;
+  margin-left: 8px;
+  color: var(--color-muted);
+  opacity: 0;
+  vertical-align: -1px;
+  transition: opacity .15s ease-out;
+}
+.evaluation-snapshot-title.is-editable:hover svg,
+.evaluation-snapshot-title.is-editable:focus-visible svg { opacity: .8; }
+.evaluation-snapshot-title.is-editable:hover { text-decoration: underline dotted var(--color-faint) 1px; text-underline-offset: 4px; }
+.evaluation-snapshot-title.is-editable:focus-visible { outline: 1px solid var(--color-border-strong); outline-offset: 3px; }
+/* A screen with no hover has no way to find the pencil, so it stays faintly in view. */
+@media (hover: none) {
+  .evaluation-snapshot-title.is-editable svg { opacity: .5; }
+}
+.evaluation-snapshot-title.is-editing {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  /* The box is two pixels taller than its text, so the title below it doesn't move. */
+  margin-bottom: 8px;
+  outline: 1px solid var(--color-border-strong);
+  outline-offset: 3px;
+  background: var(--color-canvas);
+  border-radius: 1px;
+  resize: none;
+  overflow: hidden;
+}
+.evaluation-snapshot-foot { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 4px; }
+/* The picture: drawn again from the match data each time the page opens. */
+.evaluation-snapshot-picture {
+  position: relative;
+  overflow: hidden;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-canvas);
+}
+.evaluation-snapshot .evaluation-text.is-snapshot { margin-top: 10px; }
+.evaluation-edit-title, .evaluation-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin: 0 -4px 0 auto;
+  padding: 0 4px;
+  color: var(--color-muted);
+  cursor: pointer;
+  font-size: 13px;
+  transition: color .15s ease-out;
+}
+.evaluation-edit-title { margin: 0; }
+.evaluation-open svg { width: 14px; height: 14px; }
+.evaluation-edit-title:hover, .evaluation-open:hover { color: var(--color-accent); }
+
+/* Where a dragged block will land. */
+.evaluation-drop {
+  position: absolute;
+  right: -10px;
+  left: -10px;
+  z-index: 9;
+  display: none;
+  height: 2px;
+  background: var(--color-accent);
+  pointer-events: none;
+}
+.evaluation-drop.is-shown { display: block; }
+
+.evaluation-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 26px;
+  padding-top: 16px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--color-border);
+}
+.evaluation-end .evaluation-add { background: none; }
+.evaluation-full { margin: 0 0 0 4px; color: var(--color-muted); font-size: 13px; }
+
+.evaluation-message { padding: 16px 0 0; color: var(--color-muted); }
+/* As on the board: the empty page says so in the middle of the column, with the camera's button under it. */
+.evaluation-empty { padding: 48px 0 8px; text-align: center; }
+.evaluation-empty b, .evaluation-message b {
+  display: block;
+  color: var(--color-ink);
+  font: 600 20px var(--font-display);
+  letter-spacing: .04em;
+}
+.evaluation-message b { font-size: 17px; }
+.evaluation-empty p { margin: 4px 0 0; color: var(--color-muted); font-size: 14px; }
+.evaluation-message p { margin: 4px 0 0; color: var(--color-muted); font-size: 13px; }
+.evaluation-empty .evaluation-button { margin-top: 18px; }
+.evaluation-message .evaluation-button { margin-top: 10px; }
+
+.evaluation-undo {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  min-height: 44px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-selected);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+  color: var(--color-ink);
+  font-size: 14px;
+  transform: translateX(-50%);
+  animation: evaluation-pop .18s ease-out;
+}
+.evaluation-undo button {
+  height: 32px;
+  padding: 0 12px;
+  color: var(--color-accent);
+  cursor: pointer;
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.evaluation-undo button[aria-disabled="true"] { cursor: default; opacity: .4; }
+
+/* On a narrow screen the bar wraps rather than run off the page. */
+@media (max-width: 40rem) {
+  .evaluation-top { flex-wrap: wrap; row-gap: 6px; padding: 10px 16px; }
+  .evaluation-status { margin-right: auto; }
+  .evaluation-status-menu { left: 0; right: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .evaluation-page, .evaluation-scrim, .evaluation-undo { animation: none; transition: none; }
+  .evaluation-text, .evaluation-insert, .evaluation-grip, .evaluation-tools, .evaluation-tool, .evaluation-add,
+  .evaluation-status button, .evaluation-button { transition: none; }
+}

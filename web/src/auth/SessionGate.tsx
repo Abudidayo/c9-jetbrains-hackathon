@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, useMatch } from "react-router-dom";
+import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ApiError, getSession, signedOutEvent } from "../api/client";
 import { SessionContext, type Coach } from "./session";
 import { SignInPage } from "./SignInPage";
@@ -49,7 +50,15 @@ export function SessionGate({ children }: { children: ReactNode }) {
     };
   }, [known, attempt]);
 
-  if (!known && !error) return null;
+  if (!known && !error) {
+    return (
+      <div className="sign-in">
+        <div className="lg-panel">
+          <LoadingPlaceholder variant="rows" label="Checking your session…" />
+        </div>
+      </div>
+    );
+  }
   if (coach && onSignIn) return <Navigate to="/my-team" replace />;
   if (coach === null && !onSignIn) return <Navigate to="/sign-in" replace />;
   return (

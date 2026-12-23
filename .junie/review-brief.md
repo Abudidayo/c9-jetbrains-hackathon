@@ -4,8 +4,7 @@ or comment anywhere.
 Pull request: #{{pr}} "{{title}}"
 Review round {{round}} of {{max_rounds}}. The head commit {{head}} is checked out in this folder.
 
-Get the change:
-- `git diff {{diff_base}} HEAD -- . {{excludes}}`
+{{scope}}
 - Left out of that diff (lockfiles and generated files): {{excluded_names}}. Open one only if a finding needs it.
 
 {{rereview}}What the Linear issue asks for:
@@ -35,7 +34,8 @@ What counts as a finding (anything else is a nit):
 Don't review phone or small-screen sizing (layout, breakpoints, touch target sizes). The app is used on desktop.
 Leave it out entirely, not even as a nit.
 
-Reply in exactly this format, plain English, plain hyphens, file paths relative to the repository root:
+Reply in exactly this format, plain English, plain hyphens, file paths relative to the repository root. In a later
+round it starts with the `Earlier findings:` lines asked for above.
 
 Findings:
 1. [P1|P2] path:line - what is wrong - how it fails (the input that triggers it)

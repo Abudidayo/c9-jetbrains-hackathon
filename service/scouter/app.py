@@ -1,19 +1,118 @@
+import logging
 import os
-from compression.zstd import ZstdError
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, contextmanager, nullcontext
+from dataclasses import replace
 from functools import cache, lru_cache
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from pydantic import AfterValidator, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .ask_turns import STILL_BUSY, AskTurns, JudgeTurns
 from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
-from .catalog import DEFAULT_DATA, SAMPLE, Entry, catalog
+from .catalog import DEFAULT_DATA, Entry, sample_catalog
+from .duels import collect_duel_evidence, count_duels, names_a_player
+from .economy import economy
 from .feed import read_game
-from .library import Library, default_library, library_router
-from .models import ErrorResponse, GameDetail, GameList, Timeline
+from .harness.answer import Answer, answer_question
+from .harness.local_model import LocalModel
+from .harness.model import HeldModel, ModelUnavailable, QuestionModel
+from .harness.note import SnapshotNote, SnapshotNoteRequest, write_note
+from .harness.openai_model import OpenAIModel
+from .harness.prompt import Asked
+from .harness.source import CatalogGameSource
+from .heatmap import LAYERS, HeatQuery, MapMismatch, collect_heat_evidence, count_heat, shared_map, unknown_filter
+from .library import (
+    READ_ERRORS,
+    CopyVersion,
+    Library,
+    PickError,
+    ReplayReadFallback,
+    copy_version,
+    default_library,
+    library_router,
+    read_version,
+    validate_timelines,
+)
+from .library_games import LibraryGames, LibraryQuery, query_library
+from .models import (
+    BuyKind,
+    DuelStats,
+    Economy,
+    ErrorResponse,
+    GameDetail,
+    GameList,
+    HeatLayerKind,
+    HeatStats,
+    RefusedRequest,
+    Side,
+    Timeline,
+    UtilityStats,
+)
+from .round_parts import RoundPart
 from .store import DEFAULT_STORE, CoachStore, work_router
+from .teams import teams_router
+from .totals import GameTotals
+from .utility import collect_utility_evidence, count_utility
+
+logger = logging.getLogger("uvicorn.error")
+
+
+class AskRequest(Asked):
+    team_id: str = Field(description="The coach's team in this game.")
+
+
+def duel_player_ids(player_ids: list[str] | None) -> list[str] | None:
+    """The players to filter Duels pairs by: distinct, and none blank, as a blank ID names no player."""
+    if player_ids is not None and len(player_ids) != len(set(player_ids)):
+        raise ValueError("Player IDs must be distinct.")
+    if player_ids is not None and not all(names_a_player(player_id) for player_id in player_ids):
+        raise ValueError("A blank player ID names no player.")
+    return player_ids
+
+
+@contextmanager
+def match_feed_errors():
+    try:
+        yield
+    except READ_ERRORS:  # The same failures Find games reports as records that could not be read.
+        raise HTTPException(503, "The local match feed could not be read.") from None
+
+
+@contextmanager
+def match_read_errors():
+    try:
+        yield
+    except PickError as exc:
+        raise HTTPException(503, str(exc)) from None
+    except READ_ERRORS:
+        raise HTTPException(503, "The local match feed could not be read.") from None
+
+
+def heat_query(
+    side: Annotated[Side | None, Query(description="Only this side. A team's side is read for each round.")] = None,
+    part: Annotated[RoundPart | None, Query(description="Only before or only after the spike is planted.")] = None,
+    round: Annotated[
+        list[Annotated[int, Field(ge=1)]] | None,
+        Query(description="Only these round numbers. They apply to every game asked for."),
+    ] = None,
+    team_id: Annotated[str | None, Query(description="Only this team.")] = None,
+    player_id: Annotated[list[str] | None, Query(description="Only these players.")] = None,
+    show: Annotated[
+        list[HeatLayerKind] | None, Query(description="Which layers to return. All three when empty.")
+    ] = None,
+) -> HeatQuery:
+    return HeatQuery(
+        side=side,
+        part=part,
+        rounds=tuple(dict.fromkeys(round or ())),
+        team_id=team_id,
+        player_ids=tuple(dict.fromkeys(player_id or ())),
+        show=tuple(kind for kind in LAYERS if not show or kind in show),
+    )
 
 
 def create_app(
@@ -23,25 +122,51 @@ def create_app(
     library_dir: Path | None = None,
     hosted: bool = False,
     auth0: Auth0 | None = None,
+    model: QuestionModel | None = None,
 ) -> FastAPI:
+    # The coach's own service only ever uses the model on this machine, whatever the settings hold. OpenAI's model is
+    # for the hosted sample site, which reads nothing but the invented sample (DECISIONS D-060).
+    ask_turns = JudgeTurns.from_environment() if hosted else AskTurns()
+    local_model = LocalModel() if model is None and not hosted else None
+    question_model = model or (OpenAIModel() if hosted else local_model)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            if local_model is not None:
+                local_model.stop()
+
     app = FastAPI(
         title="Team Scouter local match service",
         version="0.1.0",
         docs_url=None,
         redoc_url=None,
+        lifespan=lifespan,
         responses={
             **({} if hosted else {401: {"model": ErrorResponse, "description": SIGN_IN_REQUIRED}}),
             503: {"model": ErrorResponse, "description": "Service unavailable"},
         },
     )
-    # The hosted sample site reads only the invented sample and keeps no coach work, so it has no sign-in
-    # (DECISIONS D-030). Sign-in is installed before TrustedHost so the host check stays outermost.
+    # The hosted sample site reads only the invented sample and keeps no coach work, so it opens without sign-in
+    # (DECISIONS D-030). Only asking little homie there needs one. Sign-in is installed before TrustedHost so the host
+    # check stays outermost.
+    render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME") if hosted else None
     store = None
-    if not hosted:
+    if hosted and ask_turns is not None:
+        provider = auth0 or Auth0.from_environment()
+        if provider.configured:
+            install_auth(app, provider, None, secure=bool(render_host))
+        else:
+            # A judge would be told to edit a .env file. Without sign-in the site doesn't take questions.
+            logger.error("Little homie's ask route is off: the Auth0 settings are missing.")
+            ask_turns = None
+    elif not hosted:
         store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
         install_auth(app, auth0 or Auth0.from_environment(), store)
     allowed_hosts = ["127.0.0.1", "localhost"]
-    if hosted and (render_host := os.environ.get("RENDER_EXTERNAL_HOSTNAME")):
+    if render_host:
         allowed_hosts.append(render_host)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
 
@@ -54,25 +179,114 @@ def create_app(
         app.include_router(library_router(library))
     read_lock = library.lock if library is not None else nullcontext()
 
-    @cache
-    def sample_catalog():
-        return catalog(SAMPLE)
+    hosted_catalog = cache(sample_catalog)
 
     def get_catalog(*, refresh: bool = False):
         if library is None:
-            return sample_catalog()
+            return hosted_catalog()
         return library.catalog(refresh=refresh)
 
-    @lru_cache(maxsize=1)
+    if ask_turns is not None:
+        judge_errors = {
+            401: {"model": ErrorResponse, "description": SIGN_IN_REQUIRED},
+            403: {"model": ErrorResponse},
+            429: {"model": ErrorResponse},
+        }
+
+        @app.post(
+            "/games/{game_id}/ask",
+            operation_id="askLittleHomie",
+            responses={
+                **(judge_errors if hosted else {}),
+                404: {"model": ErrorResponse},
+                409: {"model": ErrorResponse},
+            },
+        )
+        def ask_little_homie(game_id: str, request: AskRequest, http_request: Request) -> Answer:
+            email = http_request.state.coach.email
+            with ask_turns.turn(email):
+                with read_lock:
+                    listing = get_catalog(refresh=True)
+                    entry = listing.entries.get(game_id)
+                    if entry is None:
+                        raise HTTPException(404, "Game not found.")
+                    if request.team_id not in {team.id for team in entry.game.teams}:
+                        raise HTTPException(404, "Team not found.")
+                # The harness reads the game itself and tells the coach when it can't, even mid-question.
+                source = CatalogGameSource(listing)
+                asked = Asked(**dict(request))
+                ask_turns.count(email)
+                try:
+                    with HeldModel(question_model) as model:
+                        return answer_question(asked, model, source, game_id, request.team_id, clock=model.clock)
+                except ModelUnavailable as error:
+                    logger.exception("Little homie's model could not answer.")
+                    raise HTTPException(503, str(error)) from None
+
+    if not hosted:
+
+        @app.post(
+            "/games/{game_id}/snapshot-note",
+            operation_id="writeSnapshotNote",
+            responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+        )
+        def write_snapshot_note(game_id: str, request: SnapshotNoteRequest, http_request: Request) -> SnapshotNote:
+            # Little homie does one thing at a time, so a note waits for no question and no question waits for a note.
+            with ask_turns.turn(http_request.state.coach.email, busy=STILL_BUSY):
+                with read_lock:
+                    listing = get_catalog(refresh=True)
+                    entry = listing.entries.get(game_id)
+                    if entry is None:
+                        raise HTTPException(404, "Game not found.")
+                    if request.team_id not in {team.id for team in entry.game.teams}:
+                        raise HTTPException(404, "Team not found.")
+                source = CatalogGameSource(listing)
+                try:
+                    with HeldModel(question_model) as model:
+                        return write_note(request.view, model, source, game_id, request.team_id, clock=model.clock)
+                except ModelUnavailable as error:
+                    logger.exception("Little homie's model could not write the note.")
+                    raise HTTPException(503, str(error)) from None
+
     def read_entry(entry: Entry):
-        try:
-            return read_game(entry)
-        except OSError, EOFError, KeyError, ValueError, ZstdError:
-            raise HTTPException(503, "The local match feed could not be read.") from None
+        # The replay cache is keyed by each copy's file versions, so a replaced added game is read again.
+        with match_read_errors():
+            try:
+                return read_version(copy_version(entry))
+            except ReplayReadFallback as fallback:
+                return fallback.replay
+
+    def cache_evidence(collect):
+        # Each game's evidence is kept per file version, like the replay: changing a filter never reads the
+        # feed again, and a replaced game file is read and counted again.
+        @lru_cache(maxsize=32)
+        def collect_version(version: CopyVersion):
+            with match_read_errors():
+                detail, rounds = read_version(version)
+            with match_feed_errors():
+                # Added copies already passed the timeline checks in read_version.
+                if not version.entry.game.added:
+                    validate_timelines(version.entry, rounds)
+                return collect(detail, rounds)
+
+        def evidence_for(entry: Entry):
+            with match_read_errors():
+                version = copy_version(entry)
+            try:
+                return collect_version(version)
+            except ReplayReadFallback as fallback:
+                with match_feed_errors():
+                    return collect(*fallback.replay)
+
+        return evidence_for
+
+    duel_evidence = cache_evidence(collect_duel_evidence)
+    heat_evidence = cache_evidence(collect_heat_evidence)
+    utility_evidence = cache_evidence(collect_utility_evidence)
 
     def load(game_id: str):
         with read_lock:
-            entry = get_catalog().entries.get(game_id)
+            entry = get_catalog(refresh=True).entries.get(game_id)
             if entry is None:
                 raise HTTPException(404, "Game not found.")
             return read_entry(entry)
@@ -81,6 +295,10 @@ def create_app(
     def list_games() -> GameList:
         listing = get_catalog(refresh=True)
         return GameList(games=[entry.game for entry in listing.entries.values()], unreadable=listing.unreadable)
+
+    @app.post("/library/games", operation_id="listLibraryGames")
+    def list_library_games(query: LibraryQuery) -> LibraryGames:
+        return query_library(get_catalog(refresh=True), query, store)
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})
     def get_game(game_id: str) -> GameDetail:
@@ -95,8 +313,129 @@ def create_app(
         _, rounds = load(game_id)
         if round_number not in rounds:
             raise HTTPException(404, "Round not found.")
-        return rounds[round_number].timeline(game_id)
+        with match_feed_errors():
+            return rounds[round_number].timeline(game_id, every_player=True)
 
+    def duels_for_games(game_ids: list[str], player_ids: list[str] | None = None) -> DuelStats:
+        with read_lock:
+            entries = get_catalog(refresh=True).entries
+            requested = []
+            for game_id in dict.fromkeys(game_ids):
+                entry = entries.get(game_id)
+                if entry is None:
+                    raise HTTPException(404, "Game not found.")
+                requested.append(entry)
+            games = [duel_evidence(entry) for entry in requested]
+        return count_duels(games, frozenset(player_ids or []))
+
+    duel_errors = {404: {"model": ErrorResponse}}
+
+    @app.get("/games/{game_id}/stats/duels", operation_id="getGameDuels", responses=duel_errors)
+    def get_game_duels(game_id: str) -> DuelStats:
+        return duels_for_games([game_id])
+
+    @app.get("/stats/duels", operation_id="getDuels", responses=duel_errors)
+    def get_duels(
+        game_id: Annotated[list[str], Query(min_length=1)],
+        player_id: Annotated[
+            list[str] | None,
+            Query(max_length=2, description="Filter pairs by up to two distinct player IDs."),
+            AfterValidator(duel_player_ids),
+        ] = None,
+    ) -> DuelStats:
+        return duels_for_games(game_id, player_id)
+
+    def heat_for_games(game_ids: list[str], query: HeatQuery) -> HeatStats:
+        with read_lock:
+            entries = get_catalog(refresh=True).entries
+            requested = []
+            for game_id in dict.fromkeys(game_ids):
+                entry = entries.get(game_id)
+                if entry is None:
+                    raise HTTPException(404, "Game not found.")
+                requested.append(entry)
+            games = [heat_evidence(entry) for entry in requested]
+        try:
+            shared_map(games)  # One grid is never built from two maps.
+        except MapMismatch as error:
+            raise HTTPException(422, str(error)) from None
+        if (problem := unknown_filter(games, query)) is not None:
+            raise HTTPException(404, problem)
+        return count_heat(games, query)
+
+    heat_errors = {
+        404: {"model": ErrorResponse},
+        422: {"model": RefusedRequest, "description": "Games on different maps, or a filter that could not be read"},
+    }
+
+    @app.get("/games/{game_id}/stats/heatmap", operation_id="getGameHeatmap", responses=heat_errors)
+    def get_game_heatmap(game_id: str, query: Annotated[HeatQuery, Depends(heat_query)]) -> HeatStats:
+        return heat_for_games([game_id], query)
+
+    @app.get("/stats/heatmap", operation_id="getHeatmap", responses=heat_errors)
+    def get_heatmap(
+        game_id: Annotated[list[str], Query(min_length=1)], query: Annotated[HeatQuery, Depends(heat_query)]
+    ) -> HeatStats:
+        return heat_for_games(game_id, query)
+
+    def utility_for_games(game_ids: list[str], **filters) -> UtilityStats:
+        with read_lock:
+            entries = get_catalog(refresh=True).entries
+            requested = []
+            for game_id in dict.fromkeys(game_ids):
+                entry = entries.get(game_id)
+                if entry is None:
+                    raise HTTPException(404, "Game not found.")
+                requested.append(entry)
+            games = [utility_evidence(entry) for entry in requested]
+        return count_utility(games, **filters)
+
+    utility_errors = {404: {"model": ErrorResponse}}
+
+    @app.get("/games/{game_id}/stats/utility", operation_id="getGameUtility", responses=utility_errors)
+    def get_game_utility(
+        game_id: str,
+        side: Annotated[Side | None, Query(description="Only uses by a team on this side.")] = None,
+        part: Annotated[RoundPart | None, Query(description="Only uses in this part of the round.")] = None,
+        team_id: Annotated[str | None, Query(description="Only this team.")] = None,
+        player_id: Annotated[str | None, Query(description="Only this player.")] = None,
+        ability: Annotated[str | None, Query(description="Only this ability.")] = None,
+    ) -> UtilityStats:
+        return utility_for_games([game_id], side=side, part=part, team_id=team_id, player_id=player_id, ability=ability)
+
+    @app.get("/stats/utility", operation_id="getUtility", responses=utility_errors)
+    def get_utility(
+        game_id: Annotated[list[str], Query(min_length=1)],
+        side: Annotated[Side | None, Query(description="Only uses by a team on this side.")] = None,
+        part: Annotated[RoundPart | None, Query(description="Only uses in this part of the round.")] = None,
+        team_id: Annotated[str | None, Query(description="Only this team.")] = None,
+        player_id: Annotated[str | None, Query(description="Only this player.")] = None,
+        ability: Annotated[str | None, Query(description="Only this ability.")] = None,
+    ) -> UtilityStats:
+        return utility_for_games(game_id, side=side, part=part, team_id=team_id, player_id=player_id, ability=ability)
+
+    @app.get("/games/{game_id}/stats/economy", operation_id="getEconomy", responses={404: {"model": ErrorResponse}})
+    def game_economy(
+        game_id: str,
+        kind: Annotated[list[BuyKind] | None, Query(description="Only these kinds of round.")] = None,
+        team_id: Annotated[str | None, Query(description="Only this team.")] = None,
+    ) -> Economy:
+        detail, rounds = load(game_id)
+        if team_id is not None and team_id not in {team.id for team in detail.game.teams}:
+            raise HTTPException(404, "Team not found.")
+        return economy(detail, set(kind or ()), team_id, rounds=rounds)
+
+    def read_team_game(entry: Entry):
+        # My team reads players and K/D from the match feed alone, so a missing or unreadable ability file
+        # can't hide them. Rounds that Replay can't build make the game unreadable here too.
+        game = replace(entry, supplement=None)
+        totals = GameTotals()
+        _, rounds = read_game(game, observe=totals.observe)
+        validate_timelines(game, rounds)
+        return rounds, totals.final
+
+    # My team has its own versioned cache and needs to distinguish I/O errors from unreadable feeds.
+    app.include_router(teams_router(get_catalog, read_team_game, read_lock))
     if store is not None:
         app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
     return app

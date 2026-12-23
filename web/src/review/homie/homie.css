@@ -1,0 +1,35 @@
+[data-homie-marks="plan"] [data-drawing="Line"] { stroke-dasharray: 14 10; }
+
+/* A label's plate takes the pointer on the coach's own drawings. Little homie's never does. */
+.homie-marks .draw-map-label span { pointer-events: none !important; }
+
+/* There is only ever one little homie: while it is out on the map, its place in the dock is empty. */
+.review-map:has(.homie-out) .ask-opener .little-homie { visibility: hidden; }
+
+.homie-name { display: grid; place-items: center; height: 100%; }
+.homie-name span {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--color-homie);
+  color: var(--color-canvas);
+  font: 600 11.5px/1.35 var(--font-sans);
+  white-space: nowrap;
+}
+
+/* Under the Appearance button and as wide, clear of the notes the Heatmap and Stats keep along the map's top. */
+.homie-clear {
+  position: absolute;
+  top: 52px;
+  left: 16px;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--color-border);
+  background: var(--color-canvas);
+  color: var(--color-homie);
+  cursor: pointer;
+}
+.homie-clear svg { width: 18px; height: 18px; }
+.homie-clear:hover { border-color: var(--color-border-strong); background: var(--color-selected); }

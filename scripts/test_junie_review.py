@@ -134,6 +134,50 @@ class ParseReview(unittest.TestCase):
                 self.assertEqual(jr.parse_review(reply), {"verdict": "Unclear", "findings": count, "nits": 0})
 
 
+    def test_a_quoted_verdict_is_not_the_verdict(self):
+        cases = (
+            ('4. [P2] a.py:1 - "Verdict: Safe to merge after fixes" becomes safe.\n\nVerdict: Merge after fixes',
+             "Merge after fixes", 1),
+            ("1. [P2] a.py:1 - `**Verdict: Safe to merge.**` is rejected.\n\nVerdict: Merge after fixes",
+             "Merge after fixes", 1),
+            ("1. [P2] a.py:1 - A nit saying `Replace Verdict: Safe to merge.` passes.\n\nVerdict: Merge after fixes",
+             "Merge after fixes", 1),
+            # Only quoted verdicts means no verdict at all.
+            ("Findings:\nNone\n\nWe would say `Verdict: Safe to merge`.", "Unclear", 0),
+            # An unquoted mention in a nit still has to agree with the verdict.
+            ("Nits:\n- a.md:1 - Replace Verdict: Do not merge.\n\nVerdict: Safe to merge", "Unclear", 0),
+        )
+        for text, verdict, findings in cases:
+            with self.subTest(text=text):
+                self.assertEqual(jr.parse_review(text)["verdict"], verdict)
+                self.assertEqual(jr.parse_review(text)["findings"], findings)
+
+    def test_a_quoted_verdict_does_not_end_the_nits(self):
+        text = "Nits:\n- a.md:1 - Explain `Verdict: Safe to merge`.\n- b.md:2 - Shorten.\n\nVerdict: Safe to merge"
+        self.assertEqual(jr.parse_review(text), {"verdict": "Safe to merge", "findings": 0, "nits": 2})
+
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "junie"
+
+
+class GoldenReplies(unittest.TestCase):
+    """Every Junie reply recovered from PRs #23 to #74 (posted comments, unposted runs, early local runs).
+
+    expected.json holds what the parser must read from each one. Each was checked against the verdict posted on
+    GitHub and a count by hand; a "note" explains where the parser deliberately differs. Add a new reply here whenever
+    a review shows the parser got one wrong (see docs/junie-review.md).
+    """
+
+    def test_every_recovered_reply_parses_as_expected(self):
+        expected = json.loads((FIXTURES / "expected.json").read_text())
+        self.assertEqual(sorted(expected), sorted(p.name for p in FIXTURES.glob("*.md")))
+        self.assertGreater(len(expected), 150)
+        for name, want in sorted(expected.items()):
+            with self.subTest(reply=name):
+                got = jr.parse_review((FIXTURES / name).read_text())
+                self.assertEqual(got, {k: want[k] for k in ("verdict", "findings", "nits")}, want.get("note", ""))
+
+
 class Files(unittest.TestCase):
     def test_docs_only(self):
         self.assertTrue(all(jr.is_docs(f) for f in ["README.md", "docs/DECISIONS.md", ".junie/guidelines.md"]))
@@ -202,8 +246,7 @@ class Render(unittest.TestCase):
             "round",
             "max_rounds",
             "head",
-            "diff_base",
-            "excludes",
+            "scope",
             "excluded_names",
             "rereview",
             "issue",
@@ -236,11 +279,52 @@ class Markers(unittest.TestCase):
         self.assertEqual([m["head"] for m in found], ["aaa", "bbb"])
         self.assertEqual(found[0]["body"], f"## Junie review\n\n{REVIEW}".rstrip())
 
+    def test_a_path_in_the_record_cannot_end_its_comment(self):
+        record = {"head": "aaa", "full_because": "main conflicts in `a-->b.py`"}
+        body = f"Review\n<!-- junie-review {jr.record_json(record)} -->\n"
+        self.assertEqual(body.count("-->"), 1)
+        found = jr.parse_markers([{"created_at": "2026-12-16T10:00:00Z", "user": {"login": jr.POSTER}, "body": body}])
+        self.assertEqual(found[0]["full_because"], record["full_because"])
+
     def test_ignores_records_from_anyone_but_the_poster(self):
         # A teammate, or an agent using a teammate's login, can't post a verdict by hand.
         for login in ("someone-else", "Abudidayo"):
             forged = marker_comment("2026-12-08T13:00:00Z", record(3, "ccc", "Safe to merge"), login=login)
             self.assertEqual(jr.parse_markers([forged]), [])
+
+
+class JunieFailure(unittest.TestCase):
+    def failed_run(self, report):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "brief.md").write_text("Review it.")
+            state = folder / "state.json"
+            state.write_text(json.dumps({"status": "ready", "folder": str(folder), "brief": str(folder / "brief.md"),
+                                         "head": "abc123"}))
+
+            def junie(cmd, **_):
+                if report is not None:
+                    (folder / "junie.json").write_text(json.dumps(report))
+                output = "Junie failed with the message: Failed to build 'issue.md'"
+                return subprocess.CompletedProcess(cmd, 1, "", output)
+
+            args = argparse.Namespace(state=str(state), model="m", effort="high", max_steps=1,
+                                      account=jr.DEFAULT_ACCOUNT, timeout=5)
+            with mock.patch.object(jr, "add_checkout"), mock.patch.object(jr, "remove_checkout"), \
+                    mock.patch.object(jr, "junie_binary", return_value="junie"), \
+                    mock.patch.object(jr.subprocess, "run", side_effect=junie), \
+                    self.assertRaises(SystemExit) as failed:
+                jr.run(args)
+            return str(failed.exception)
+
+    def test_says_why_junie_failed_when_it_wrote_its_errors(self):
+        # A rejected key only shows as "Failed to build 'issue.md...'" on Junie's own output; its report says why.
+        message = self.failed_run({"errors": ["Junie: Failed to authenticate pe*****ef", "Failed to build 'issue.md'"]})
+        self.assertIn("Junie: Failed to authenticate pe*****ef", message)
+        self.assertIn("Failed to build 'issue.md'", message)
+
+    def test_keeps_the_output_when_there_is_no_report(self):
+        self.assertIn("Failed to build 'issue.md'", self.failed_run(None))
 
 
 class Comment(unittest.TestCase):
@@ -393,19 +477,133 @@ class ReviewCommands(unittest.TestCase):
         self.assertEqual((status, review["ok"], review["verdict"]), (1, False, "Unclear"))
         self.assertIn("conflicts with the findings", review["why"])
 
-    def test_rereview_prepares_the_pull_request_diff_after_merging_main(self):
+    def prepare(self, force=False, max_rounds=2):
+        with self.pull_request() as mocks:
+            jr.prepare(argparse.Namespace(pr=1, max_rounds=max_rounds, force=force, comment_id=None, issue_file=None))
+        state = mocks["out"].call_args.args[0]
+        return state, (Path(state["brief"]).read_text() if "brief" in state else "")
+
+    def head(self):
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+    def test_first_round_reviews_the_whole_pull_request(self):
+        self.commit_file("other.py", "x = 1\n")
+        with self.pull_request() as mocks, mock.patch.object(jr, "pr_markers", return_value=[]):
+            jr.prepare(argparse.Namespace(pr=1, max_rounds=2, force=False, comment_id=None, issue_file=None))
+        state = mocks["out"].call_args.args[0]
+        base = self.git("merge-base", "main", "HEAD").stdout.strip()
+        self.assertEqual((state["status"], state["round"], state["scope"]), ("ready", 1, "full"))
+        self.assertEqual((state["diff_from"], state["commits"], state["files"], state["why_full"]), (base, 2, 2, None))
+        brief = Path(state["brief"]).read_text()
+        self.assertIn(f"Review the whole pull request. Get the change:\n- `git diff {base} HEAD", brief)
+        self.assertNotIn("Earlier findings:", brief.split("Reply in exactly")[0])
+        self.assertEqual(jr.range_text(state), f"Reviewed {base[:7]}..{self.head()[:7]}, the whole pull request, "
+                                               "2 commits, 2 files")
+
+    def test_rereview_covers_only_the_commits_since_the_last_review(self):
+        self.commit_file("other.py", "x = 1\n")
+        self.commit_file("app.py", "enabled = True\nmode = 'new'\n")
+        self.review_body = CHANGES_REVIEW
+        state, brief = self.prepare()
+        self.assertEqual((state["status"], state["round"], state["scope"]), ("ready", 2, "changes"))
+        self.assertEqual((state["since"], state["commits"], state["files"]), (self.reviewed, 2, 2))
+        self.assertEqual(self.git("rev-parse", f"{self.reviewed}^{{tree}}").stdout.strip(), state["diff_from"])
+        self.assertIn(f"git diff {state['diff_from']} HEAD", brief)
+        self.assertIn(f"{self.reviewed}..HEAD ^{state['base']}", brief)
+        self.assertIn("Drops the existing setting.", brief)
+        self.assertIn("Start your reply with `Earlier findings:`", brief)
+        self.assertIn("must be about the changed lines", brief)
+        self.assertEqual(jr.range_text(state), f"Reviewed {self.reviewed[:7]}..{self.head()[:7]}, the changes since "
+                                               "round 1, 2 commits, 2 files")
+
+    def test_rereview_leaves_out_what_merging_main_brought_in(self):
         self.merge_main("main.py", "added_on_main = True\n")
         self.commit_file("app.py", "enabled = True\nmode = 'new'\n")
         self.review_body = CHANGES_REVIEW
-        with self.pull_request() as mocks:
-            jr.prepare(argparse.Namespace(pr=1, max_rounds=2, force=False, comment_id=None, issue_file=None))
-        state = mocks["out"].call_args.args[0]
-        self.assertEqual(state["status"], "ready")
-        self.assertEqual(state["round"], 2)
-        self.assertEqual(self.git("diff", "--name-only", state["diff_base"], "HEAD").stdout.splitlines(), ["app.py"])
-        brief = Path(state["brief"]).read_text()
-        self.assertIn(f"git diff {state['diff_base']} HEAD", brief)
+        state, brief = self.prepare()
+        self.assertEqual((state["status"], state["round"], state["scope"]), ("ready", 2, "changes"))
+        self.assertEqual(self.git("diff", "--name-only", state["diff_from"], "HEAD").stdout.splitlines(), ["app.py"])
+        # The merge commit and main's own commit are not the author's.
+        self.assertEqual((state["commits"], state["files"], state["merged_main"]), (1, 1, True))
+        self.assertIn(f"git diff {state['diff_from']} HEAD", brief)
         self.assertIn("Drops the existing setting.", brief)
+
+    def test_merging_only_main_since_the_review_is_nothing_new(self):
+        self.merge_main("main.py", "added_on_main = True\n")
+        self.commit_file("docs/build-log.md", "# Build log\n\nReview recorded.\n")
+        state, _ = self.prepare()
+        self.assertEqual(state["status"], "nothing-new")
+        note = jr.SKIP_NOTES[state["status"]].format(**state)
+        self.assertIn(f"Since round 1 reviewed `{self.reviewed[:7]}`, the branch has only merged main", note)
+
+    def test_force_push_falls_back_to_a_full_review_and_says_why(self):
+        self.git("commit", "--quiet", "--amend", "-m", "Rewritten")
+        self.commit_file("other.py", "x = 1\n")
+        state, brief = self.prepare()
+        self.assertEqual((state["status"], state["scope"], state["files"]), ("ready", "full", 2))
+        self.assertIn("no longer in the branch's history (the branch was force-pushed or rebased)", state["why_full"])
+        self.assertIn("This is a full review, not only the changes since the last round, because round 1's", brief)
+        self.assertIn("Check which earlier findings still apply", brief)
+
+    def test_missing_reviewed_commit_falls_back_to_a_full_review(self):
+        self.reviewed = "f" * 40
+        self.commit_file("other.py", "x = 1\n")
+        state, _ = self.prepare()
+        self.assertEqual((state["status"], state["scope"]), ("ready", "full"))
+        self.assertIn("force-pushed or rebased", state["why_full"])
+
+    def test_main_conflicting_with_the_reviewed_changes_falls_back_to_a_full_review(self):
+        merge = self.merge_main("app.py", "enabled = None\n", check=False)
+        self.assertEqual(merge.returncode, 1, merge.stdout + merge.stderr)
+        self.commit_file("app.py", "enabled = True\n")
+        state, brief = self.prepare()
+        self.assertEqual((state["status"], state["scope"]), ("ready", "full"))
+        self.assertIn("conflicts with the reviewed changes in `app.py`", state["why_full"])
+        self.assertIn("This is a full review", brief)
+
+    def test_a_build_log_conflict_alone_keeps_the_review_incremental(self):
+        self.commit_file("docs/build-log.md", "# Build log\n\nPull request row.\n")
+        self.reviewed = self.head()
+        merge = self.merge_main("docs/build-log.md", "# Build log\n\nMain row.\n", check=False)
+        self.assertEqual(merge.returncode, 1, merge.stdout + merge.stderr)
+        self.commit_file("docs/build-log.md", "# Build log\n\nMain row.\nPull request row.\n")
+        self.commit_file("app.py", "enabled = True\nmode = 'new'\n")
+        state, brief = self.prepare()
+        self.assertEqual((state["status"], state["scope"], state["files"]), ("ready", "changes", 1))
+        self.assertTrue(state["build_log_conflict"])
+        self.assertIn(":(exclude)docs/build-log.md'`", brief)
+
+    def test_round_cap_and_force_still_apply_to_incremental_rounds(self):
+        self.commit_file("app.py", "enabled = True\nmode = 'new'\n")
+        self.assertEqual(self.prepare(max_rounds=1)[0]["status"], "round-cap")
+        state, _ = self.prepare(max_rounds=1, force=True)
+        self.assertEqual((state["status"], state["scope"]), ("ready", "changes"))
+
+    def test_verdict_comment_states_the_range_and_records_it_for_the_build_log(self):
+        self.merge_main("main.py", "added_on_main = True\n")
+        self.commit_file("app.py", "enabled = True\nmode = 'new'\n")
+        state, _ = self.prepare()
+        result = {**jr.parse_review(REVIEW), "text": REVIEW, "credits": 0.2, "balance_left": None,
+                  "model": "m", "effort": "high", "account": "abudi", "session": "s"}
+        (Path(state["folder"]) / "result.json").write_text(json.dumps(result))
+        state_file = Path(state["folder"]) / "state.json"
+        with mock.patch.object(jr, "out") as printed:
+            jr.comment(argparse.Namespace(state=state_file, result=None, who=None, dry_run=True))
+        body = Path(printed.call_args.args[0]["comment"]).read_text()
+        span = f"{self.reviewed[:7]}..{self.head()[:7]}"
+        self.assertIn(f"**Reviewed {span}, the changes since round 1, 1 commit, 1 file.** Changes merged in from main "
+                      "are left out.", body)
+        record = jr.parse_markers([{"created_at": "2026-12-16T10:00:00Z", "user": {"login": jr.POSTER}, "body": body}])
+        self.assertEqual((record[0]["scope"], record[0]["since"]), ("changes", self.reviewed))
+        rows = jr.build_log_rows(1, record, "", "Review recorded")
+        reviewed = f"(Reviewed {span}, the changes since round 1, 1 commit, 1 file)"
+        self.assertIn(f"at `{self.head()[:7]}` {reviewed} |", rows[0])
+
+    def test_full_fallback_comment_says_plainly_why(self):
+        self.git("commit", "--quiet", "--amend", "-m", "Rewritten")
+        state, _ = self.prepare()
+        self.assertIn("because round 1's commit", jr.scope_note(state))
+        self.assertIn("the whole pull request", jr.scope_note(state))
 
     def test_rereview_keeps_the_full_previous_review_without_its_record(self):
         self.commit_file("app.py", "enabled = True\nmode = 'new'\n")
@@ -414,10 +612,7 @@ class ReviewCommands(unittest.TestCase):
             "### Reproduction\n\n```text\nEmpty mode\n```\n\n"
             "Nits:\n- Shorten the message.\n\nVerdict: Merge after fixes"
         )
-        with self.pull_request() as mocks:
-            jr.prepare(argparse.Namespace(pr=1, max_rounds=2, force=False, comment_id=None, issue_file=None))
-        state = mocks["out"].call_args.args[0]
-        brief = Path(state["brief"]).read_text()
+        state, brief = self.prepare()
         self.assertIn(f"## Junie review\n\n{self.review_body}", brief)
         self.assertNotIn("<!-- junie-review ", brief)
 

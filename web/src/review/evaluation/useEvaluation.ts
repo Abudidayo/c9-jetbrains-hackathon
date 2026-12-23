@@ -1,0 +1,465 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ApiError, evaluationSavesSettled, getEvaluation, isNothingSaved, saveEvaluation, trackEvaluationSave,
+} from "../../api/client";
+import { blockLimit, textLimit } from "../../api/limits";
+import type { components } from "../../api/schema";
+
+export type EvaluationBlock = components["schemas"]["EvaluationBlock"];
+export type EvaluationStatus = components["schemas"]["EvaluationStatus"];
+/** The blocks a coach adds with the add buttons. Snapshots come from the camera, and little homie's text after C9-46. */
+export type NewBlockKind = "heading" | "text";
+export type SnapshotView = components["schemas"]["SnapshotView"];
+/** "failed" can be tried again as it is. "refused" can't: the coach has to change something first. */
+export type SaveState = "idle" | "waiting" | "saving" | "saved" | "failed" | "refused";
+
+export interface Evaluation {
+  title: string;
+  blocks: EvaluationBlock[];
+  status: EvaluationStatus;
+}
+
+/**
+ * How saving a snapshot went. It joins the evaluation only once it is saved, so one the service refuses never holds
+ * up later saves. `words` are the service's own plain words, when it sent some.
+ */
+export type SnapshotSave =
+  | { saved: true }
+  | { saved: false; reason: "failed"; words: string | null }
+  | { saved: false; reason: "refused" | "too_long" | "full" | "too_much_drawing" };
+
+/** A removed block and where it stood, so Undo can put it back. */
+export interface RemovedBlock {
+  block: EvaluationBlock;
+  index: number;
+}
+
+export const evaluationStatuses: EvaluationStatus[] = ["Not started", "In progress", "Done"];
+
+// What the service takes, read from its schema: the characters one text holds and the blocks one evaluation holds.
+export { blockLimit, textLimit };
+// The most drawing one snapshot keeps, as the length of its drawings written as compact JSON (SNAPSHOT_DRAWINGS_LIMIT).
+// service-value-ok: the service's schema gives this limit only in words, not as a number the web app can read.
+// Until it does, this copy must match service/scouter/store.py; the service refuses a larger snapshot either way.
+export const snapshotDrawingsLimit = 200_000;
+
+/** Whether a snapshot holds more drawing than one keeps. A snapshot saved before the limit still opens. */
+export const tooMuchDrawing = (view: SnapshotView | null) =>
+  Boolean(view && "drawings" in view && JSON.stringify(view.drawings).length > snapshotDrawingsLimit);
+
+/** How many characters a text has, counted as the service counts them. */
+export const characters = (text: string) => Array.from(text).length;
+
+function texts({ title, blocks }: Evaluation) {
+  return [title, ...blocks.flatMap(block => block.kind === "snapshot" ? [block.title, block.note] : [block.text])];
+}
+
+const tooLong = (evaluation: Evaluation) => texts(evaluation).some(text => characters(text) > textLimit);
+
+/** What stops an evaluation from being saved as it is, in the coach's words. An earlier save can be over a limit. */
+function overLimit(evaluation: Evaluation) {
+  if (tooLong(evaluation)) return shorten;
+  const over = evaluation.blocks.length - blockLimit;
+  return over > 0 ? tooManyBlocks(over) : null;
+}
+
+export const tooManyBlocks = (over: number) =>
+  `An evaluation holds up to ${blockLimit} blocks. Remove ${over} to save it.`;
+
+// The service's own plain words, or that it could not be reached. Anything else gets the plain fallback.
+function plainMessage(error: unknown, fallback: string) {
+  if (!(error instanceof ApiError)) return fallback;
+  const unreachable = error.status === null || error.status === 502;
+  return unreachable || (error.status === 503 && error.fromService) ? error.message : fallback;
+}
+
+/** The version of the evaluation last read from or saved on the service. Null when nothing is saved yet. */
+interface Saved {
+  evaluation: Evaluation | null;
+  etag: string | null;
+}
+
+interface Kept {
+  evaluation: Evaluation;
+  saved: Saved;
+  state: "failed" | "refused";
+  message: string;
+}
+
+/**
+ * Changes that could not be saved, kept in this tab's memory until they are. A save can fail after the coach has
+ * left the review, so the next time the evaluation opens it offers them again instead of the older saved one.
+ */
+const unsaved = new Map<string, Kept>();
+
+/**
+ * Games with a change that is not saved yet: waiting for the typing pause, on its way, waiting behind another save
+ * or failed. While there is one, wherever the coach is in the app, the browser asks before the page closes.
+ */
+const unconfirmed = new Set<string>();
+const confirmLeave = (event: BeforeUnloadEvent) => event.preventDefault();
+
+function changedUnsaved(gameId: string) {
+  unconfirmed.add(gameId);
+  window.addEventListener("beforeunload", confirmLeave);
+}
+
+function allSaved(gameId: string) {
+  unsaved.delete(gameId);
+  unconfirmed.delete(gameId);
+  if (!unconfirmed.size) window.removeEventListener("beforeunload", confirmLeave);
+}
+
+const nothingYet: Evaluation = { title: "", blocks: [], status: "Not started" };
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * This tab's changes on top of what another tab saved since this one read the evaluation: each part this tab
+ * changed (the title, the blocks, the status) is this tab's, every other part is the other tab's. Moving the status
+ * to In progress by itself is not a change of the coach's.
+ */
+function merge(mine: Evaluation, base: Evaluation | null, saved: Evaluation, statusChosen: boolean): Evaluation {
+  const from = base ?? nothingYet;
+  const statusChanged = base ? mine.status !== base.status : statusChosen;
+  return {
+    title: same(mine.title, from.title) ? saved.title : mine.title,
+    blocks: same(mine.blocks, from.blocks) ? saved.blocks : mine.blocks,
+    status: statusChanged ? mine.status : saved.status,
+  };
+}
+
+function fromDocument(document: { content: { title: string; blocks: EvaluationBlock[] }; status: EvaluationStatus }) {
+  return { title: document.content.title, blocks: document.content.blocks, status: document.status };
+}
+
+// Typing is saved once the coach pauses. Adding, moving, removing and the status are saved straight away.
+const typingPause = 500;
+const schemaVersion = 1;
+
+let fallbackId = 0;
+function newBlockId() {
+  return globalThis.crypto?.randomUUID?.() ?? `block-${Date.now()}-${++fallbackId}`;
+}
+
+export function moveItem<T>(items: T[], from: number, to: number) {
+  const next = items.slice();
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
+}
+
+function editedText(block: EvaluationBlock, text: string): EvaluationBlock {
+  return block.kind === "snapshot" ? { ...block, note: text } : { ...block, text };
+}
+
+const notSaved = "Your evaluation could not be saved.";
+const shorten = "A text is too long. Shorten the one marked below.";
+const changedElsewhere = 412;
+const refusedVersion = "The local match service would not take this version. Your next change is tried again.";
+
+type Load = { state: "loading" } | { state: "ready" } | { state: "failed"; message: string };
+
+/**
+ * The coach's evaluation of one game. It is read when the page first opens and stays for the visit. Every change is
+ * saved as a whole document, one save after another, so the last change always wins. The status moves from Not
+ * started to In progress on the first save of an edit and never moves to Done by itself. A new evaluation has no
+ * title: the page shows the match in its place, and only what the coach types is saved (DECISIONS D-036).
+ */
+export function useEvaluation(gameId: string, active: boolean) {
+  const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const [evaluation, setEvaluation] = useState<Evaluation>({ title: "", blocks: [], status: "Not started" });
+  const [save, setSave] = useState<{ state: SaveState; message: string | null }>({ state: "idle", message: null });
+  const latest = useRef(evaluation);
+  const loaded = useRef(false);
+  // True once a save of this evaluation exists or has been sent, or once the coach has chosen a status.
+  const statusSettled = useRef(false);
+  // True once the coach has chosen a status in this tab.
+  const statusChosen = useRef(false);
+  const saved = useRef<Saved>({ evaluation: null, etag: null });
+  const dirty = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const running = useRef<Promise<void> | null>(null);
+
+  useEffect(() => {
+    if (!active || loaded.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    (async () => {
+      let next: Evaluation;
+      // A review reopened while its last save is on its way reads after that save.
+      await evaluationSavesSettled();
+      if (signal.aborted) return;
+      const kept = unsaved.get(gameId);
+      if (kept) {
+        // Changes that could not be saved are newer than the saved evaluation, so they are offered again.
+        next = kept.evaluation;
+        saved.current = kept.saved;
+        statusSettled.current = true;
+        dirty.current = true;
+        setSave({ state: kept.state, message: kept.message });
+      } else {
+        try {
+          const read = await getEvaluation(gameId, signal);
+          next = fromDocument(read.document);
+          saved.current = { evaluation: next, etag: read.etag };
+          statusSettled.current = true;
+        } catch (error) {
+          if (signal.aborted) return;
+          if (!isNothingSaved(error)) {
+            // Never start from an empty page when a saved evaluation could not be read: a save would replace it.
+            setLoad({ state: "failed", message: plainMessage(error, "The saved evaluation could not be read.") });
+            return;
+          }
+          next = nothingYet;
+          saved.current = { evaluation: null, etag: null };
+        }
+      }
+      if (signal.aborted) return;
+      loaded.current = true;
+      latest.current = next;
+      setEvaluation(next);
+      setLoad({ state: "ready" });
+    })();
+    return () => controller.abort();
+  }, [active, attempt, gameId]);
+
+  const flush = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    if (running.current || !dirty.current) return;
+    const run = (async () => {
+      while (dirty.current) {
+        const draft = latest.current;
+        // The service would refuse a text or a block count over the limit, so nothing is sent until it fits.
+        const over = overLimit(draft);
+        if (over) {
+          unsaved.set(gameId, { evaluation: draft, saved: saved.current, state: "refused", message: over });
+          setSave({ state: "refused", message: over });
+          return;
+        }
+        dirty.current = false;
+        statusSettled.current = true;
+        const { title, blocks, status } = draft;
+        setSave({ state: "saving", message: null });
+        try {
+          const etag = await saveEvaluation(gameId, {
+            schema_version: schemaVersion,
+            updated_at: new Date().toISOString(),
+            content: { title, blocks },
+            status,
+          }, saved.current.etag);
+          saved.current = { evaluation: draft, etag };
+        } catch (caught) {
+          dirty.current = true;
+          let error = caught;
+          if (error instanceof ApiError && error.status === changedElsewhere) {
+            // Saved from another tab since this one read it: keep what that tab saved where this one changed nothing.
+            try {
+              const read = await getEvaluation(gameId);
+              const theirs = fromDocument(read.document);
+              const next = merge(latest.current, saved.current.evaluation, theirs, statusChosen.current);
+              saved.current = { evaluation: theirs, etag: read.etag };
+              latest.current = next;
+              setEvaluation(next);
+              continue;
+            } catch (readError) {
+              error = readError;
+            }
+          }
+          // The same document would be refused again, so it is not offered as is.
+          const refused = error instanceof ApiError && error.status === 422;
+          const state = refused ? "refused" : "failed";
+          const message = refused ? refusedVersion : plainMessage(error, notSaved);
+          unsaved.set(gameId, { evaluation: latest.current, saved: saved.current, state, message });
+          setSave({ state, message });
+          return;
+        }
+      }
+      allSaved(gameId);
+      setSave({ state: "saved", message: null });
+    })().finally(() => { running.current = null; });
+    running.current = run;
+    trackEvaluationSave(run);
+  }, [gameId]);
+
+  const change = useCallback((update: (current: Evaluation) => Evaluation, delay = 0) => {
+    let next = update(latest.current);
+    if (next === latest.current) return;
+    if (!statusSettled.current && next.status === "Not started") next = { ...next, status: "In progress" };
+    latest.current = next;
+    setEvaluation(next);
+    dirty.current = true;
+    changedUnsaved(gameId);
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    if (running.current) return; // The save on its way sends this change after it.
+    const over = overLimit(next);
+    setSave(over ? { state: "refused", message: over } : { state: "waiting", message: null });
+    if (delay) timer.current = setTimeout(flush, delay);
+    else flush();
+  }, [flush, gameId]);
+
+  // Leaving the review sends what is waiting for the typing pause, so nothing typed is lost.
+  useEffect(() => () => {
+    if (timer.current !== undefined) flush();
+  }, [flush]);
+
+  const setTitle = useCallback((title: string) => change(current => ({ ...current, title }), typingPause), [change]);
+
+  const setText = useCallback((id: string, text: string) => change(current => ({
+    ...current,
+    blocks: current.blocks.map(block => block.id === id ? editedText(block, text) : block),
+  }), typingPause), [change]);
+
+  const setSnapshotTitle = useCallback((id: string, title: string) => change(current => ({
+    ...current,
+    blocks: current.blocks.map(block => block.id === id && block.kind === "snapshot" ? { ...block, title } : block),
+  }), typingPause), [change]);
+
+  const add = useCallback((kind: NewBlockKind, index: number) => {
+    if (latest.current.blocks.length >= blockLimit) return null;
+    const block: EvaluationBlock = { id: newBlockId(), kind, text: "" };
+    change(current => {
+      const blocks = current.blocks.slice();
+      blocks.splice(index, 0, block);
+      return { ...current, blocks };
+    });
+    return block.id;
+  }, [change]);
+
+  /**
+   * Saves a snapshot at the end of the evaluation, as the camera takes it, after any save on its way. The snapshot
+   * joins the evaluation only once the service has it, so the camera's note can stay open with its text when it is
+   * not saved, and a snapshot the service refuses never holds up later saves.
+   */
+  const addSnapshot = useCallback(async (
+    snapshot: { view: SnapshotView; title: string; note: string; note_by_little_homie?: boolean },
+  ): Promise<SnapshotSave> => {
+    if (tooMuchDrawing(snapshot.view)) return { saved: false, reason: "too_much_drawing" };
+    const block: EvaluationBlock = { id: newBlockId(), kind: "snapshot", note_by_little_homie: false, ...snapshot };
+    // What is waiting for the typing pause goes first, then one save after another.
+    if (timer.current !== undefined) flush();
+    while (running.current) await running.current;
+    const withSnapshot = (current: Evaluation): Evaluation => {
+      const next = { ...current, blocks: [...current.blocks, block] };
+      return !statusSettled.current && next.status === "Not started" ? { ...next, status: "In progress" } : next;
+    };
+    // The evaluation this snapshot is added to, and that with the snapshot on its end.
+    let source = latest.current;
+    if (source.blocks.length >= blockLimit) return { saved: false, reason: "full" };
+    let draft = withSnapshot(source);
+    if (tooLong(draft)) return { saved: false, reason: "too_long" };
+    let outcome: SnapshotSave = { saved: true };
+    const notAdded = (result: SnapshotSave) => {
+      outcome = result;
+      // The evaluation is as it was. Changes that could not be saved before are still waiting.
+      const kept = unsaved.get(gameId);
+      setSave(kept ? { state: kept.state, message: kept.message } : { state: "idle", message: null });
+    };
+    const run = (async () => {
+      setSave({ state: "saving", message: null });
+      // The hosted sample keeps the evaluation in the tab and has no version, so the version can be null once saved.
+      let etag: string | null = null;
+      let sent = false;
+      while (!sent) {
+        try {
+          etag = await saveEvaluation(gameId, {
+            schema_version: schemaVersion,
+            updated_at: new Date().toISOString(),
+            content: { title: draft.title, blocks: draft.blocks },
+            status: draft.status,
+          }, saved.current.etag);
+          sent = true;
+        } catch (caught) {
+          let error = caught;
+          if (error instanceof ApiError && error.status === changedElsewhere) {
+            // Saved from another tab since this one read it: take that tab's version, keep this tab's changes on top
+            // of it and send the snapshot again with them.
+            try {
+              const read = await getEvaluation(gameId);
+              const theirs = fromDocument(read.document);
+              source = merge(latest.current, saved.current.evaluation, theirs, statusChosen.current);
+              saved.current = { evaluation: theirs, etag: read.etag };
+              // A saved evaluation exists now, so its status is the one saved, never moved on by this snapshot.
+              statusSettled.current = true;
+              latest.current = source;
+              setEvaluation(source);
+              if (source.blocks.length >= blockLimit) return notAdded({ saved: false, reason: "full" });
+              draft = withSnapshot(source);
+              if (tooLong(draft)) return notAdded({ saved: false, reason: "too_long" });
+              continue;
+            } catch (readError) {
+              error = readError;
+            }
+          }
+          return notAdded(error instanceof ApiError && error.status === 422
+            ? { saved: false, reason: "refused" }
+            : { saved: false, reason: "failed", words: plainMessage(error, "") || null });
+        }
+      }
+      statusSettled.current = true;
+      saved.current = { evaluation: draft, etag };
+      // Anything changed while the snapshot was on its way is kept, with the snapshot added after it.
+      const current = latest.current;
+      const status = current.status === source.status ? draft.status : current.status;
+      const next = current === source ? draft : { ...current, blocks: [...current.blocks, block], status };
+      latest.current = next;
+      setEvaluation(next);
+      if (current === source) {
+        dirty.current = false;
+        allSaved(gameId);
+        setSave({ state: "saved", message: null });
+      } else {
+        dirty.current = true;
+      }
+    })().finally(() => { running.current = null; });
+    running.current = run;
+    trackEvaluationSave(run);
+    await run;
+    if (dirty.current && latest.current !== source) flush();
+    return outcome;
+  }, [flush, gameId]);
+
+  const moveTo = useCallback((from: number, to: number) => change(current => {
+    if (from === to || from < 0 || to < 0 || from >= current.blocks.length || to >= current.blocks.length) return current;
+    return { ...current, blocks: moveItem(current.blocks, from, to) };
+  }), [change]);
+
+  const remove = useCallback((id: string): RemovedBlock | null => {
+    const index = latest.current.blocks.findIndex(block => block.id === id);
+    if (index < 0) return null;
+    const removed = { block: latest.current.blocks[index], index };
+    change(current => ({ ...current, blocks: current.blocks.filter(block => block.id !== id) }));
+    return removed;
+  }, [change]);
+
+  // A removed block goes back only while there is room for it.
+  const restore = useCallback(({ block, index }: RemovedBlock) => change(current => {
+    if (current.blocks.length >= blockLimit || current.blocks.some(item => item.id === block.id)) return current;
+    const blocks = current.blocks.slice();
+    blocks.splice(Math.min(index, blocks.length), 0, block);
+    return { ...current, blocks };
+  }), [change]);
+
+  const setStatus = useCallback((status: EvaluationStatus) => {
+    // The status is the coach's from the moment they choose one. The first choice is saved even when it is the
+    // status already shown, so a later edit can't move it.
+    const firstChoice = !statusSettled.current;
+    statusSettled.current = true;
+    statusChosen.current = true;
+    change(current => current.status === status && !firstChoice ? current : { ...current, status });
+  }, [change]);
+
+  const retryLoad = useCallback(() => {
+    setLoad({ state: "loading" });
+    setAttempt(value => value + 1);
+  }, []);
+
+  return {
+    load, evaluation, save, flush, retryLoad, setTitle, setText, setSnapshotTitle, add, addSnapshot, moveTo, remove,
+    restore, setStatus,
+  };
+}
+
+export type EvaluationEditor = ReturnType<typeof useEvaluation>;

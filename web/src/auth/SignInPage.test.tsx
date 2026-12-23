@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -44,7 +44,9 @@ it.each(["/", "/my-team", "/library", "/library/add", "/library/games/practice",
   "shows only the sign-in screen when signed out at %s", async (path) => {
     openApp(path);
     expect(screen.queryByRole("main")).toBeNull();
+    expect(screen.getByText("Checking your session…").closest('[role="status"]')).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Review any pro game." })).toBeVisible();
+    expect(screen.queryByText("Checking your session…")).toBeNull();
     expect(screen.getByTestId("path")).toHaveTextContent("/sign-in");
     expect(screen.queryByRole("banner")).toBeNull();
     expect(screen.queryByRole("navigation")).toBeNull();
@@ -68,7 +70,7 @@ it.each([false, true])("authenticates and opens My team (create account = %s), t
   }
   await user.type(screen.getByLabelText("Email"), coach.email);
   await user.type(screen.getByLabelText("Password"), "practice password{Enter}");
-  expect(await screen.findByRole("heading", { name: "My team" })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("heading", { name: "My team" })).toBeVisible());
   expect(screen.getByTestId("path")).toHaveTextContent("/my-team");
   const body = { email: coach.email, password: "practice password" };
   expect(fetchApi).toHaveBeenCalledWith(create ? "/api/auth/create-account" : "/api/auth/sign-in", {
@@ -87,7 +89,7 @@ it.each([false, true])("authenticates and opens My team (create account = %s), t
 it("redirects a signed-in coach away from sign-in", async () => {
   fetchApi.mockResolvedValueOnce(Response.json(coach));
   openApp("/sign-in");
-  expect(await screen.findByRole("heading", { name: "My team" })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("heading", { name: "My team" })).toBeVisible());
   expect(screen.getByTestId("path")).toHaveTextContent("/my-team");
 });
 
@@ -105,7 +107,8 @@ it("announces offline and online changes", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(offline);
   online.mockReturnValue(true);
   act(() => { window.dispatchEvent(new Event("online")); });
-  expect(screen.queryByRole("alert")).toBeNull();
+  // The page can start listening a moment after it shows the message, and checks the connection again then.
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   online.mockReturnValue(false);
   act(() => { window.dispatchEvent(new Event("offline")); });
   expect(screen.getByRole("alert")).toHaveTextContent(offline);
@@ -146,7 +149,7 @@ it("lets an offline coach with a valid session in once the local service starts"
   expect(screen.getByRole("alert")).toHaveTextContent("Could not reach the local match service.");
   await act(() => vi.advanceTimersByTimeAsync(recheckAfter));
 
-  expect(await screen.findByRole("heading", { name: "My team" })).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("heading", { name: "My team" })).toBeVisible());
   expect(screen.getByText(coach.name)).toBeVisible();
   expect(screen.getByTestId("path")).toHaveTextContent("/my-team");
   await act(() => vi.advanceTimersByTimeAsync(recheckAfter * 2));

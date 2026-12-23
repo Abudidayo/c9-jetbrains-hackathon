@@ -1,0 +1,267 @@
+/* Utility sits in the review's side panel beside the map (the prototype's Utility board). Sizes, colours and type
+   follow the prototype's source. */
+.review-grid > .utility-panel { padding: 16px 22px 24px; }
+.utility-panel { container-type: inline-size; }
+
+/* As on the board (Lineups), the panel opens with the players' faces. The team being looked at is two logo tiles at
+   the end of that row, the size of a face, drawn like the Heatmap's whole-team tile. */
+.utility-who { display: flex; align-items: flex-start; gap: 8px; }
+.utility-who > .utility-shown { flex: 1; min-width: 0; }
+.utility-teams { display: flex; flex: none; gap: 6px; margin-left: auto; }
+.utility-teams button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  background: var(--color-raised);
+  cursor: pointer;
+  opacity: .55;
+  transition: opacity .15s ease-out, border-color .15s ease-out, background-color .15s ease-out;
+}
+.utility-teams .review-monogram { flex: none; }
+.utility-teams button:hover { opacity: .85; }
+.utility-teams button:focus-visible { opacity: 1; }
+.utility-teams button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-canvas));
+  opacity: 1;
+}
+
+/* The side and part of the round, under the abilities: the prototype's Heatmap filter rows. */
+.utility-filters { margin: 0 0 16px; border-bottom: 1px solid var(--color-border); }
+.utility-filter {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  min-height: 40px;
+  border-top: 1px solid var(--color-border);
+}
+.utility-filter > span {
+  color: var(--color-muted);
+  font: 600 12.5px var(--font-display);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+/* On a phone the name goes above its choices, so each choice keeps its word whole. */
+@container (max-width: 300px) {
+  .utility-filter { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 6px 0; }
+}
+.utility-seg { display: flex; width: 100%; border: 1px solid var(--color-border-strong); }
+.utility-seg button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 30px;
+  padding: 3px 2px;
+  color: var(--color-muted);
+  cursor: pointer;
+  font: 600 12.5px/1.15 var(--font-display);
+  text-align: center;
+  /* In a narrow pane a label wraps inside its own segment instead of crossing the dividers. */
+  overflow-wrap: break-word;
+  transition: color .15s ease-out, background-color .15s ease-out;
+}
+.utility-seg button + button { border-left: 1px solid var(--color-border-strong); }
+.utility-seg button:hover { color: var(--color-ink); }
+.utility-seg button[aria-pressed="true"] { background: var(--color-border-strong); color: var(--color-ink); }
+.utility-seg button:focus-visible { outline-offset: -2px; }
+
+/* The team's colour marks the chosen ability, its bars and its marks on the map. */
+.utility-panel { --utility-team: var(--color-team-opponent); }
+.utility-panel:has(.utility-teams [aria-pressed="true"][data-team="coach"]) { --utility-team: var(--color-team-coach); }
+
+/* Agent faces and ability tiles. */
+.utility-pick { margin-bottom: 12px; }
+.utility-faces { display: flex; flex-wrap: wrap; gap: 8px; }
+.utility-face {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  cursor: pointer;
+  font: 600 16px var(--font-display);
+  opacity: .55;
+  transition: opacity .15s ease-out, border-color .15s ease-out;
+}
+.utility-face img { display: block; width: 100%; height: 100%; }
+.utility-face:hover { opacity: .85; }
+.utility-face[aria-pressed="true"] { border-color: var(--color-accent); opacity: 1; }
+.utility-face:focus-visible { opacity: 1; }
+
+.utility-abilities { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+/* On a phone the panel is too narrow for two ability tiles side by side, so they stack. */
+@container (max-width: 300px) {
+  .utility-abilities { grid-template-columns: minmax(0, 1fr); }
+}
+.utility-ability {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-raised);
+  color: var(--color-muted);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+  transition: border-color .15s ease-out, color .15s ease-out;
+}
+.utility-ability .utility-icon { width: 20px; height: 20px; opacity: .6; }
+.utility-ability span { flex: 1; min-width: 0; overflow-wrap: break-word; }
+.utility-ability em { flex: none; font-size: 12.5px; font-style: normal; }
+.utility-ability:hover { border-color: var(--color-border-strong); }
+.utility-ability[aria-pressed="true"] { border-color: var(--utility-team); color: var(--color-ink); }
+.utility-ability[aria-pressed="true"] .utility-icon { opacity: 1; }
+
+/* The chosen ability: "KILLJOY TURRET", and how often over which rounds. */
+.utility-name h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font: 600 24px/1.2 var(--font-display);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.utility-name h3 .utility-icon { width: 24px; height: 24px; }
+.utility-name p { margin: 2px 0 0; color: var(--color-muted); font-size: 13.5px; }
+
+.utility-muted, .utility-notes { color: var(--color-muted); font-size: 13px; }
+.utility-muted { margin: 6px 0 0; }
+.utility-unrecorded { margin-top: 8px; font-size: 12.5px; }
+.utility-notes { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; }
+.utility-hint { margin-top: 14px; }
+.utility-rule { margin-top: 6px; font-size: 12.5px; }
+
+.utility-hd {
+  margin: 14px 0 4px;
+  color: var(--color-muted);
+  font: 600 12.5px/1.2 var(--font-display);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+/* WHERE: one row per place, with a bar for the share of rounds. */
+.utility-places { margin: 0; padding: 0; list-style: none; }
+.utility-place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 80px;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--color-border);
+  color: inherit;
+  cursor: pointer;
+  font-size: 13.5px;
+  text-align: left;
+}
+.utility-place:hover, .utility-place[data-pointed] { background: var(--color-raised); }
+.utility-place[aria-pressed="true"] { background: var(--color-selected); box-shadow: inset 2px 0 0 var(--color-ink); }
+.utility-place:focus-visible { outline-offset: -2px; }
+.utility-place-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.utility-place-name small { margin-left: 7px; color: var(--color-muted); font-size: 12.5px; }
+.utility-place em { font-style: normal; text-align: right; }
+.utility-bar { display: block; height: 4px; background: var(--color-border); }
+.utility-bar i { display: block; height: 4px; background: var(--utility-team); }
+
+/* The kept place's rounds, each a way into the Replay. */
+.utility-kept { margin-top: 6px; }
+.utility-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.utility-chip {
+  min-width: 46px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-raised);
+  cursor: pointer;
+  font: 600 15px var(--font-display);
+  text-align: center;
+}
+.utility-chip:hover { border-color: var(--color-border-strong); }
+
+/* The key line, first in the map's notices row above the map, so it never covers a notice or the map. */
+.utility-key { font-size: 12.5px; }
+
+/* While the next filter's answer loads, the last one stays, dimmed, under a line that says what it is for. */
+.utility-loading { margin: 0 0 8px; color: var(--color-ink); font-size: 13px; }
+.utility-shown, .utility-marks { transition: opacity .15s ease-out; }
+.utility-shown[data-stale], .utility-marks[data-stale] { opacity: .5; }
+
+/* A mark on the map: the ability's icon where the player stood. Sizes are in map units (44 is the prototype's 30px). */
+.utility-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0;
+  border: 3px solid var(--color-team-opponent);
+  border-radius: 50%;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  cursor: pointer;
+  font: 600 16px/1 var(--font-display);
+  transition: opacity .2s ease-out;
+}
+.utility-mark[data-team="coach"] { border-color: var(--color-team-coach); }
+.utility-mark .utility-icon { width: 64%; height: 64%; }
+/* Uses so close their marks would cover one another are one mark with their number. */
+.utility-mark-count {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 11px;
+  background: var(--color-ink);
+  color: var(--color-canvas);
+  font: 600 14px/22px var(--font-display);
+  text-align: center;
+}
+
+/* The uses of one mark, each a way into the Replay. Sized in screen pixels beside the mark. */
+.utility-uses {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-canvas);
+  box-shadow: 0 4px 16px rgb(0 0 0 / .35);
+}
+.utility-uses button {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  overflow: hidden;
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 12.5px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.utility-uses button + button { border-top: 1px solid var(--color-border); }
+.utility-uses button:hover { background: var(--color-raised); }
+.utility-uses button:focus-visible { outline-offset: -2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .utility-teams button, .utility-seg button, .utility-face, .utility-ability, .utility-mark, .utility-shown,
+  .utility-marks { transition: none; }
+}
+
+/* Utility placed from afar (Astra's stars, Brimstone's and Omen's smokes): the mark is where the player stood only,
+   dashed as its tag is in the Replay. */
+.utility-marks[data-afar] .utility-mark { border-style: dashed; }
+.utility-afar { margin: 0 0 6px; font-size: 12.5px; }

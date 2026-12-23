@@ -5,6 +5,32 @@
   margin-top: 20px;
 }
 
+.game-grid:has(.library-loading) {
+  container-type: inline-size;
+}
+
+.library-loading {
+  grid-column: 1 / -1;
+}
+
+/* When two 284px cards and the gap fit, leave the first column for Add a game. */
+@container (min-width: 584px) {
+  .library-loading:not(:first-child) {
+    grid-column-start: 2;
+  }
+}
+
+.library-loading .loading-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 284px), 1fr));
+  padding-block: 0;
+}
+
+/* The next page's placeholder cards line up with the Library's cards. */
+.library-page .game-list-more .loading-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 284px), 1fr));
+  padding-block: 0;
+}
+
 .game-grid .add-game-link {
   width: 100%;
 }
@@ -14,16 +40,128 @@
   color: var(--color-muted);
 }
 
-.game-card,
-.game-skeleton {
+/* Sort and filter stays on the right when it wraps, because its panel lines up with the button's right edge. */
+.library-tools {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.library-status {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 14px;
+}
+
+.library-count {
+  min-width: max-content;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.library-clear {
+  min-width: 6em;
+  min-height: 24px;
+  color: var(--color-accent);
+  text-align: left;
+}
+
+.library-clear:hover {
+  text-decoration: underline;
+}
+
+.library-search {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  font-weight: 600;
+}
+
+.library-search input {
+  width: 276px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-control);
+  font-weight: 600;
+}
+
+/* As on the board (.qsearch): typed text is bold and the hint is not; focus is the accent ring, not the white one. */
+.library-search input::placeholder {
+  color: var(--color-muted);
+  font-weight: 400;
+}
+
+.library-search input:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.library-tools .my-team-button {
+  min-height: 34px;
+}
+
+.library-tools .my-team-segment button {
+  padding-inline: 7px;
+}
+
+.library-filter-badge {
+  min-width: 20px;
+  padding: 0 4px;
+  background: var(--color-accent);
+  color: var(--color-canvas);
+  text-align: center;
+}
+
+.library-tools + .game-grid {
+  margin-top: 16px;
+}
+
+.library-page .my-team-empty {
+  margin-top: 16px;
+}
+
+.library-page .library-add-button {
+  background: var(--color-accent);
+  color: var(--color-canvas);
+}
+
+.library-page .library-add-button:hover {
+  background: var(--color-accent-hover);
+}
+
+@media (max-width: 38rem) {
+  .library-search {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    order: -1;
+  }
+
+  .library-search input {
+    width: min(276px, 100%);
+  }
+
+  .library-tools .my-team-filters .my-team-panel:not([hidden]) {
+    width: calc(100vw - 2 * var(--shell-gutter));
+  }
+}
+
+.game-card {
   display: flex;
   flex-direction: column;
   min-height: 196px;
   border: 1px solid var(--color-border);
-  background: var(--color-header);
+  background: var(--color-card);
 }
 
-.game-card:hover {
+a.game-card:hover {
   border-color: var(--color-accent);
 }
 
@@ -44,6 +182,34 @@
   opacity: .7;
 }
 
+@keyframes game-enter {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.game-grid, .my-team-game-grid) > li:has(.game-card) {
+    animation: game-enter .26s ease-out backwards;
+    animation-delay: min(385ms, (sibling-index() - 1) * 35ms);
+  }
+
+  .game-card {
+    transition: transform .18s ease-out, border-color .18s ease-out, box-shadow .18s ease-out;
+  }
+
+  .game-card:is(:hover, :focus-visible) {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 26px rgb(0 0 0 / 40%);
+  }
+
+  .game-art-image {
+    transition: transform .4s ease-out;
+  }
+
+  .game-card:is(:hover, :focus-visible) .game-art-image {
+    transform: scale(1.04);
+  }
+}
+
 .game-art-empty {
   position: absolute;
   inset: 0;
@@ -53,15 +219,29 @@
   color: var(--color-muted);
 }
 
-.game-map-name,
-.game-meta,
-.game-evaluation {
+.game-art-foot,
+.game-meta {
   position: absolute;
   z-index: 1;
 }
 
+/* The map name and the evaluation status share a row when both fit. When they don't (a long map name beside "Status
+   unavailable" on a 224px card), the status moves up to its own row, so the map name is never cut short for it. */
+.game-art-foot {
+  inset: auto 10px 8px 14px;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: flex-end;
+  gap: 4px 8px;
+}
+
+.game-art-foot .game-evaluation {
+  margin-left: auto;
+}
+
 .game-map-name {
-  inset: auto 116px 8px 14px;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   font: 600 24px/1.2 var(--font-display);
   letter-spacing: .08em;
@@ -71,6 +251,7 @@
   white-space: nowrap;
 }
 
+/* The board's date, with the stage line under it on a Library card. */
 .game-meta {
   inset: 10px 10px auto auto;
   display: flex;
@@ -87,23 +268,14 @@
   line-height: 16px;
   white-space: nowrap;
 }
-
-.game-stage {
+.game-meta-row {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding-right: 2px;
-  font-size: 12.5px;
-  font-weight: 600;
-  text-shadow: 0 1px 2px var(--color-canvas), 0 0 6px var(--color-canvas);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
 }
 
-.game-stage-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.game-invented { color: var(--color-sample); }
 
 .game-monogram {
   display: grid;
@@ -117,6 +289,26 @@
   text-transform: uppercase;
 }
 
+/* The board's stage line: the tournament's mark and the stage word, lifted off the picture by a shadow. */
+.game-stage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding-right: 2px;
+  color: #f3f0ea;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(5, 9, 13, .95), 0 0 6px rgba(5, 9, 13, .8);
+}
+
+.game-stage-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .game-stage .game-monogram {
   width: 16px;
   height: 16px;
@@ -125,8 +317,9 @@
 }
 
 .game-evaluation {
-  inset: auto 10px 10px auto;
   display: flex;
+  flex: none;
+  margin-bottom: 2px;
   align-items: center;
   gap: 6px;
 }
@@ -149,10 +342,14 @@
   background: #5bd69a;
 }
 
+/* As on the board (LibA .qline), each name keeps its whole width on one line and the score sits in the middle while
+   both names fit in half the row; a longer name takes room from the shorter one. Nothing comes nearer the score than
+   the board's 10px gap. Only when the two can't fit side by side at all does GameCard mark the row crowded: a name
+   that fits in half the row stays whole, and the longer one takes the rest and is cut short. */
 .game-matchup {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(auto, 1fr) auto minmax(auto, 1fr);
   align-items: center;
   gap: 10px;
   padding: 6px 16px;
@@ -167,26 +364,30 @@
   text-transform: uppercase;
 }
 
+.game-matchup[data-crowded] {
+  grid-template-columns: minmax(0, max-content) auto minmax(0, max-content);
+  justify-content: space-between;
+}
+
 .game-team:last-child {
   flex-direction: row-reverse;
   text-align: right;
 }
 
-.game-team[data-side="coach"] {
-  color: var(--color-team-coach);
+.game-team-label {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
 }
 
-.game-team[data-side="opponent"] {
-  color: var(--color-team-opponent);
-}
-
+/* A name stays on one line, as on the board. Only a name too long for its half of the card is cut short; the label's
+   title and its text keep the full name. */
 .game-team-name {
-  display: -webkit-box;
+  display: block;
   min-width: 0;
   overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .game-score {
@@ -203,8 +404,12 @@
   font: 600 23px/1 var(--font-display);
 }
 
+/* "Rounds won" sits centred under the score. It is wider than most scores, so the score column takes its width and the
+   board's 10px gap is kept from it as well as from the score, and a name never runs into it. */
 .game-score-label {
-  font: 600 11px/1 var(--font-sans);
+  font: 600 10.5px/1 var(--font-display);
+  letter-spacing: .02em;
+  white-space: nowrap;
 }
 
 .game-score [data-leading="true"] {
@@ -215,23 +420,77 @@
   font-size: 16px;
 }
 
-.game-skeleton::before {
-  height: 136px;
-  background: var(--color-border);
-  content: "";
+/* A team's own page: "vs Opponent" on the left and that team's score first, on one line. */
+.game-versus {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 0 12px;
 }
 
-.game-skeleton::after {
-  align-self: center;
-  width: 68%;
-  height: 12px;
-  margin-block: auto;
-  background: var(--color-border);
-  content: "";
+.game-versus-team {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.game-versus-word {
+  flex: none;
+  color: var(--color-muted);
+}
+
+.game-versus .game-team {
+  min-width: 0;
+  flex-direction: row;
+  font-size: 17px;
+  text-align: left;
+}
+
+/* Only the name is cut short. The number that tells same-named opponents apart always stays in view. */
+.game-versus .game-team-label {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.game-versus .game-team-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-line-clamp: unset;
+}
+
+.game-team-note {
+  flex: none;
+  white-space: pre;
+}
+
+/* "Rounds won" sits under the score, right-aligned, and takes no width of its own, so the opponent's name keeps the
+   room the prototype gives it on a 224px card. Its text runs leftwards under the end of the name. */
+.game-versus .game-score {
+  justify-items: end;
+}
+
+.game-versus .game-score-label {
+  display: block;
+  width: 0;
+  min-width: 0;
+  direction: rtl;
+  white-space: nowrap;
+}
+
+.game-versus .game-score-value {
+  font-size: 21px;
 }
 
 @media (min-width: 84rem) {
-  .game-grid {
+  .game-grid,
+  .library-page .game-list-more .loading-cards {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* One row of placeholders, as wide as a row of cards. */
+  .library-page .game-list-more .loading-cards > span:nth-child(n + 5) {
+    display: none;
   }
 }

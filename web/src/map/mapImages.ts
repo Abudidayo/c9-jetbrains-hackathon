@@ -21,3 +21,17 @@ export function agentPortraitUrl(agent: string | null): string | undefined {
   const id = getAgentByName(agent)?.id;
   return id ? installedImage(`portrait/${id}.png`) : undefined;
 }
+
+/** An ability's icon, installed by `npm run fetch:assets` under the agent's ID and the ability's slot. */
+export function abilityIconUrl(agentId: string, slot: string): string | undefined {
+  return installedImage(`ability/${agentId}-${slot.toLowerCase()}.png`);
+}
+
+const gunKey = (name: string) => name.trim().toLowerCase();
+const gunIds = new Map(installedCatalog?.weapons?.map(({ id, name }) => [gunKey(name), id]));
+
+/** A gun's kill-feed picture by its name, installed by `npm run fetch:assets`. */
+export function gunPictureUrl(name: string): string | undefined {
+  const id = gunIds.get(gunKey(name));
+  return id ? installedImage(`weapon/${id}.png`) : undefined;
+}

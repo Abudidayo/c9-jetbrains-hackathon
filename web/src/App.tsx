@@ -1,8 +1,16 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Navigate, Outlet, Route, Routes, useMatch } from "react-router-dom";
-import { LibraryPage, MyTeamPage } from "./games/GamePages";
+import { AddGamePage } from "./games/AddGamePage";
+import { LibraryPage } from "./games/GamePages";
+import { MyTeamPage } from "./games/MyTeamPage";
 import { SessionGate } from "./auth/SessionGate";
 import { Header } from "./Header";
+import { HeaderSlot } from "./headerSlot";
+import { hostedStartPath } from "./hostedStart";
+import { NoticePlace } from "./noticePlace";
+import { SampleWaitingNotice } from "./SampleWaitingNotice";
+import { SiteNotices } from "./SiteNotices";
 import { GameReview } from "./review/GameReview";
 
 interface AppProps {
@@ -12,26 +20,28 @@ interface AppProps {
 
 function AppShell({ sampleDataLoaded = false, hosted = false }: AppProps) {
   const addGame = useMatch("/library/add");
-  const gameReview = useMatch("/library/games/:gameId");
-  const context = addGame ? "Add a game" : gameReview ? "Game review" : undefined;
+  // The game review puts its match in the header slot instead of a page name.
+  const context = addGame ? "Add a game" : undefined;
+  const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
+  // A page that fills the window gives the notices a place of its own. Every other page has them in its footer.
+  const [noticePlace, setNoticePlace] = useState<HTMLElement | null>(null);
 
   return (
-    <>
+    <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <Header context={context} sampleDataLoaded={sampleDataLoaded} />
-      {hosted && (
-        <aside aria-label="Demo notices" className="space-y-1 border-b border-border px-gutter py-2 text-sm">
-          <p>Changes you make here are temporary.</p>
-          <p className="text-muted">
-            Team Scouter was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by
-            Riot Games. Riot Games does not endorse or sponsor this project.
-          </p>
-        </aside>
-      )}
-      <main id="main-content" tabIndex={-1} className="px-gutter pt-section pb-gutter">
-        <Outlet />
+      <Header context={context} contextSlot={setHeaderSlot} sampleDataLoaded={sampleDataLoaded} />
+      {hosted && <SampleWaitingNotice />}
+      <main id="main-content" tabIndex={-1} className="app-main px-gutter pt-section pb-gutter">
+        <HeaderSlot value={headerSlot}>
+          <NoticePlace value={hosted ? setNoticePlace : null}>
+            <Outlet />
+          </NoticePlace>
+        </HeaderSlot>
       </main>
-    </>
+      {hosted && (noticePlace
+        ? createPortal(<SiteNotices />, noticePlace)
+        : <footer className="app-footer"><SiteNotices /></footer>)}
+    </div>
   );
 }
 
@@ -53,18 +63,17 @@ function Page({ title, description, children }: PageProps) {
 }
 
 export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
+  const canAddGames = !hosted && !sampleDataLoaded;
   const routes = (
     <Routes>
       <Route element={<AppShell sampleDataLoaded={sampleDataLoaded} hosted={hosted} />}>
-        <Route index element={<Navigate to={hosted ? "/library" : "/my-team"} replace />} />
-        <Route path="my-team" element={<MyTeamPage sampleDataLoaded={sampleDataLoaded} />} />
+        <Route index element={<Navigate to={hosted ? hostedStartPath : "/my-team"} replace />} />
+        <Route path="my-team" element={<MyTeamPage sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />} />
         <Route path="library">
-          <Route index element={<LibraryPage sampleDataLoaded={sampleDataLoaded} hosted={hosted} />} />
+          <Route index element={<LibraryPage sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />} />
           <Route
             path="add"
-            element={hosted
-              ? <Navigate to="/library" replace />
-              : <Page title="Add a game" description="Game selection is coming soon." />}
+            element={canAddGames ? <AddGamePage /> : <Navigate to="/library" replace />}
           />
           <Route path="games/:gameId" element={<GameReview />} />
         </Route>

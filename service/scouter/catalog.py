@@ -1,11 +1,52 @@
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .models import Game, Team, UnreadableGame
 
 SAMPLE = Path(__file__).resolve().parents[1] / "sample"
-DEFAULT_DATA = SAMPLE.parents[2] / "stl-hackathon-2026-grid-starter"
+# The invented sample is two collections: the two-round practice drill in `sample/` and the full match that
+# `sample/generate_full_match.py` writes to `sample/full-match/`. Each has its own games and series index.
+FULL_MATCH = SAMPLE / "full-match"
+SAMPLE_COLLECTIONS = (SAMPLE, FULL_MATCH)
+REPO = SAMPLE.parents[1]
+STARTER = "stl-hackathon-2026-grid-starter"
+
+
+def main_checkout(repo: Path) -> Path:
+    """The main checkout when `repo` is a git worktree, else `repo` itself.
+
+    A worktree's `.git` is a file naming `<main>/.git/worktrees/<name>`, so the main checkout is read from it without
+    running git.
+    """
+    marker = repo / ".git"
+    if not marker.is_file():
+        return repo
+    text = marker.read_text(encoding="utf-8").strip()
+    if not text.startswith("gitdir:"):
+        return repo
+    gitdir = Path(text.removeprefix("gitdir:").strip())
+    if not gitdir.is_absolute():
+        gitdir = (repo / gitdir).resolve()
+    if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
+        return gitdir.parent.parent.parent
+    return repo
+
+
+def default_data_dir(repo: Path = REPO) -> Path:
+    """The starter clone beside this checkout, or else beside the main checkout when this is a worktree.
+
+    Worktrees live away from the main checkout, so without the second place a worktree never finds the match data
+    and quietly shows only the invented sample.
+    """
+    beside = repo.parent / STARTER
+    if beside.is_dir():
+        return beside
+    shared = main_checkout(repo).parent / STARTER
+    return shared if shared.is_dir() else beside
+
+
+DEFAULT_DATA = default_data_dir()
 
 
 @dataclass(eq=False)
@@ -15,12 +56,15 @@ class Entry:
     session: int
     feed: Path
     supplement: Path | None
+    # Whether the games index marks the game as finished. Only finished games can be added.
+    finished: bool = True
 
 
 @dataclass
 class Catalog:
     entries: dict[str, Entry]
     unreadable: list[UnreadableGame]
+    unreadable_folders: dict[str, str] = field(default_factory=dict)
 
     def contains(self, game_id: str) -> bool:
         return game_id in self.entries or any(problem.id == game_id for problem in self.unreadable)
@@ -35,6 +79,15 @@ def rows(path: Path):
         yield from csv.DictReader(stream)
 
 
+def indexed_game_id(row: dict) -> str:
+    return f"{row['series_id']}.{row['session']}.{row['game_id']}"
+
+
+SAMPLE_GAME_IDS = frozenset(
+    indexed_game_id(row) for root in SAMPLE_COLLECTIONS for row in rows(root / "meta/games.csv")
+)
+
+
 def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *, added: bool) -> Entry:
     teams = []
     for prefix in ("team1", "team2"):
@@ -43,6 +96,8 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
             rounds_won = int(score) if score and (row["finished"] or "").lower() == "true" else None
         except ValueError:
             raise InvalidScore from None
+        if rounds_won is not None and rounds_won < 0:
+            raise InvalidScore
         teams.append(
             Team(
                 id=row[f"{prefix}_id"],
@@ -50,10 +105,11 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
                 rounds_won=rounds_won,
             )
         )
+    invented = root in SAMPLE_COLLECTIONS or game_id in SAMPLE_GAME_IDS or row.get("source") == "invented"
     game = Game(
         id=game_id,
         added=added,
-        source="invented" if root == SAMPLE else "local",
+        source="invented" if invented else "local",
         map=row["map"] or None,
         started_at=row["started_at"] or None,
         stage=info["stage"] or None,
@@ -66,15 +122,17 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
         session,
         root / info["file"],
         root / info["ability_supplement"] if info["ability_supplement"] else None,
+        (row["finished"] or "").lower() == "true",
     )
 
 
 def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None, feed: Path | None = None):
     series = {row["series_id"]: row for row in rows(root / "val/series.csv")}
     for row in rows(root / "meta/games.csv"):
-        if row["title"] != "val" or (row["session_valid"] or "").lower() != "true":
-            continue
-        indexed_id = f"{row['series_id']}.{row['session']}.{row['game_id']}"
+        title, valid = (row["title"] or "").strip(), (row["session_valid"] or "").strip().lower()
+        if (title and title != "val") or (valid and valid != "true"):
+            continue  # Another game's row, or a session the index marks as not valid.
+        indexed_id = indexed_game_id(row)
         if game_id is not None and indexed_id != game_id:
             continue
         try:
@@ -84,6 +142,10 @@ def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None
         except ValueError:
             yield UnreadableGame(id=None, reason="This game is missing a usable ID.")
             continue
+        if not title or not valid:
+            # A blank title or validity is not recorded, which is not the same as another game or an invalid session.
+            yield UnreadableGame(id=indexed_id, reason="The game index does not say whether this is a valid game.")
+            continue
         try:
             info = series[row["series_id"]]
             if feed is not None and (root / info["file"]).resolve() != feed:
@@ -92,17 +154,39 @@ def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None
         except InvalidScore:
             yield UnreadableGame(id=indexed_id, reason="The recorded final score could not be read.")
         except ValueError, TypeError, KeyError, OSError:
-            yield UnreadableGame(id=indexed_id, reason="The game details could not be read from the index.")
+            yield UnreadableGame(id=indexed_id, reason="The game details could not be read from its files.")
         else:
             yield row, info, entry
 
 
 def catalog(root: Path, *, added: bool = False) -> Catalog:
     result = Catalog({}, [])
+    rows_by_id = {}
     for item in indexed_games(root, added=added):
         if isinstance(item, UnreadableGame):
             result.unreadable.append(item)
-        else:
-            _, _, entry = item
-            result.entries[entry.game.id] = entry
+            continue
+        row, info, entry = item
+        game_id = entry.game.id
+        if game_id in rows_by_id and rows_by_id[game_id] != (row, info):
+            # Two rows that give one game differently can't both be right, and picking one would hide the other.
+            if result.entries.pop(game_id, None) is not None:
+                result.unreadable.append(UnreadableGame(id=game_id, reason=TWO_ROWS))
+            continue
+        rows_by_id[game_id] = (row, info)
+        if not any(problem.id == game_id and problem.reason == TWO_ROWS for problem in result.unreadable):
+            result.entries[game_id] = entry
     return result
+
+
+def sample_catalog() -> Catalog:
+    """Every invented sample game: the practice drill and the full match."""
+    result = Catalog({}, [])
+    for root in SAMPLE_COLLECTIONS:
+        listing = catalog(root)
+        result.entries |= listing.entries
+        result.unreadable += listing.unreadable
+    return result
+
+
+TWO_ROWS = "The game index lists this game twice, with different details."

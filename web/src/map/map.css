@@ -1,7 +1,7 @@
 .map-view {
   position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -21,29 +21,80 @@
 
 .map-art { opacity: .46; }
 
+/* The area names, small and grey with a dark edge, as on the board: 15 units tall with a 4 unit edge. */
 .map-areas {
   pointer-events: none;
-  fill: var(--color-ink);
+  fill: var(--color-sample-text);
   stroke: var(--color-canvas);
-  stroke-width: 3px;
+  stroke-width: calc(var(--map-label-size, 15px) * 4 / 15);
   stroke-linejoin: round;
   paint-order: stroke;
   text-anchor: middle;
   dominant-baseline: central;
-  font: 600 20px var(--font-display);
-}
-
-.map-site {
-  font-size: 26px;
-  font-weight: 700;
+  font: 600 var(--map-label-size, 15px) var(--font-display);
+  letter-spacing: .13em;
   text-transform: uppercase;
 }
 
-.map-leaders {
+.map-names {
   pointer-events: none;
   fill: var(--color-ink);
-  stroke: var(--color-muted);
+  stroke: var(--color-canvas);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+
+/* The arrow on a moving player's face, in the team's colour with a dark edge so it reads on the map and on the face. */
+.map-facing {
+  pointer-events: none;
+  fill: var(--color-team-opponent);
+  stroke: var(--color-canvas);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.map-facing[data-team="coach"] { fill: var(--color-team-coach); }
+/* The copy of the hovered or focused face over the others is only seen. */
+.map-player-top { pointer-events: none; }
+
+.map-motion, .map-trail, .map-route, .map-spike { pointer-events: none; }
+
+/* Recorded spots: a fading trail of the last few recorded places. */
+.map-trail line { stroke-width: 2; stroke-linecap: round; }
+.map-trail circle { stroke: var(--color-canvas); stroke-width: 1; }
+.map-trail[data-dead="true"] { opacity: .5; }
+
+/* Routes: the way so far this round, and a soft ring that grows while the last recorded place gets older. */
+.map-route polyline { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .6; }
+.map-route[data-dead="true"] polyline { opacity: .3; }
+.map-reach { r: var(--reach); }
+
+/* During playback a new recorded place, a ring starting over and a fading trail change gently, never at once. */
+@media (prefers-reduced-motion: no-preference) {
+  .map-view[data-glide="true"] .map-reach { transition: r .25s ease-out, fill-opacity .25s ease-out, stroke-opacity .25s ease-out; }
+  .map-view[data-glide="true"] .map-trail > g { transition: opacity .25s ease-out; }
+}
+.map-spike {
+  color: var(--color-sample);
+}
+.map-plant-wave {
+  fill: none;
+  stroke: var(--color-sample);
   stroke-width: 2;
+  transform-origin: 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .map-plant-wave { animation: spike-wave 1.6s ease-out infinite; }
+  @keyframes spike-wave {
+    from { transform: scale(.75); opacity: 1; }
+    to { transform: scale(2.4); opacity: 0; }
+  }
 }
 
 .map-player {
@@ -54,7 +105,7 @@
   height: 100%;
   box-sizing: border-box;
   padding: 0;
-  border: 3px solid var(--color-team-opponent);
+  border: 2.5px solid var(--color-team-opponent);
   border-radius: 50%;
   background: var(--color-header);
   color: var(--color-ink);
@@ -63,20 +114,34 @@
 }
 
 .map-player[data-team="coach"] { border-color: var(--color-team-coach); }
-.map-player[data-dead="true"] { opacity: .45; }
-.map-player[data-dead="true"] img { filter: grayscale(1); }
+/* Smooth: the way to the next recorded place is unknown. */
+.map-player[data-uncertain="true"] { border-style: dashed; }
 .map-player img { width: 100%; height: 100%; border-radius: 50%; }
+
+/* The coach's choice of icon background. Light is each icon's own dark one. On a solid one, an icon's letters are dark. */
+.map-view[data-icon-background="none"] :is(.map-player, .utility-mark) { background: none; }
+.map-view[data-icon-background="solid"] :is(.map-player:where([data-dead="false"]), .utility-mark) {
+  background: var(--color-team-opponent);
+  color: var(--color-canvas);
+}
+.map-view[data-icon-background="solid"] :is(.map-player:where([data-dead="false"]), .utility-mark)[data-team="coach"] { background: var(--color-team-coach); }
+
+.map-player[data-dead="true"] {
+  border: none;
+  background: transparent;
+  color: var(--color-team-opponent);
+}
+.map-player[data-dead="true"][data-team="coach"] { color: var(--color-team-coach); }
+.map-death { width: 100%; height: 100%; }
 
 .map-carrier {
   position: absolute;
-  right: -7px;
-  bottom: -6px;
-  width: 23px;
-  height: 23px;
-  padding: 3px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  background: var(--color-canvas);
+  right: -6px;
+  bottom: -5px;
+  width: 18px;
+  height: 18px;
+  padding: 1px;
+  filter: drop-shadow(0 1px 2px var(--color-canvas)) drop-shadow(0 0 1px var(--color-canvas));
   color: var(--color-sample);
 }
 
@@ -99,8 +164,54 @@
 }
 
 .map-tip small { grid-column: 1 / -1; color: var(--color-muted); }
-.map-notices { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-.map-notices:not(:empty) { padding: 4px 10px; }
-.map-notices, .map-missing { color: var(--color-muted); font-size: 13px; }
+.map-notices { order: -1; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 16px; text-align: center; }
+.map-notices:not(:empty) { padding: 8px 10px 4px; }
+.map-notices, .map-missing { color: var(--color-muted); font-size: 12px; }
+/* After a key, the map's notes run on in smaller type and wrap to a second line rather than hide. */
+.map-note-inline { font-size: 11.5px; color: var(--color-muted); }
+/* The static explanations sit behind a marker after them, one hover or Tab away. */
+.map-notes { position: relative; display: inline-flex; margin-left: -10px; }
+.map-notes-button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--color-faint);
+  cursor: help;
+  transition: color .15s ease-out;
+}
+.map-notes-button:hover, .map-notes-button[aria-expanded="true"], .map-notes-button:focus-visible { color: var(--color-ink); }
+.map-notes-card {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: max-content;
+  max-width: 300px;
+  padding: 9px 12px 10px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-card);
+  box-shadow: 0 16px 40px rgb(0 0 0 / .6);
+  color: #b7c1c8;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 4px);
+  transition: opacity .16s ease-out, transform .16s ease-out, visibility 0s linear .16s;
+}
+.map-notes-card[data-open] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition: opacity .16s ease-out, transform .16s ease-out, visibility 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-notes-card, .map-notes-card[data-open] { transition: none; }
+}
 .map-planted { display: inline-flex; align-items: center; gap: 5px; color: var(--color-sample); }
 .map-planted svg { width: 16px; height: 16px; }
