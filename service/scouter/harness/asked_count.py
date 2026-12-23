@@ -1,10 +1,11 @@
-"""What a question asks to have counted, when its own words leave no doubt.
+"""The count a question asks for, where the real model has been seen to send another one, or none.
 
-The real model sometimes answers one question with the count for another: who had a gun for who got kills with it, or
-kills in a place for being there. Each fact is true, but a coach reads it as the answer to the question. This reads
-common wordings only, as the checker does, and says nothing about a question it can't place."""
+It once answered who got kills with a gun with who had it, and whether players were in a place with their kills there.
+Each fact is true, but a coach reads it as the answer to the question. Only those two mistakes are sent back: any other
+rows may be the better answer, so they stay the model's choice. This reads common wordings only, as the checker does."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 
@@ -13,39 +14,32 @@ from ..weapons import GUNS_BY_KEY
 from .results import CountResult
 
 NO_CASE = re.IGNORECASE
-# Words that only say when, such as "before the plant", "after they get a kill" and "when Pell has the Operator".
+# Words that only say when, such as "before the plant" and "when Pell has the Operator".
 WHEN = re.compile(
     r"\b(?:before|after)\s+(?:(?:the|a|our|their)\s+)?(?:spike\s+)?plant(?:s|ed|ing)?\b|"
-    r"\b(?:(?:before|after)\s+(?:(?:they|we|he|she|i|you)\s+(?!(?:us|throw|cast)|threw)|(?:los|winn|gett|kill|sav)ing\b)|"
-    r"(?:when(?:ever)?|while|if|once)\b(?!\s+(?:do|does|did|is|are|was|were|will)\b))[^,.;?!]*",
+    r"\b(?:when(?:ever)?|while|if|once)\b(?!\s+(?:do|does|did|is|are|was|were|will)\b)[^,.;?!]*",
     NO_CASE,
 )
-# "How do we stop their Operator kills?" is answered with where they are, not with those kills.
+# Advice, and what goes well or badly, can be answered with either count.
 ADVICE = re.compile(
-    r"\b(?:how|what)\s+(?:to|(?:do|can|could|should|would)\s+(?:we|i))\b|\b(?:should|can|could)\s+(?:we|i)\b", NO_CASE
+    r"\b(?:should|could|would|how\s+to|where\s+to|how\s+(?:do|can)\s+(?:we|i)|best|better|worst|worse|good|bad|worth)\b",
+    NO_CASE,
 )
-GUNS = rf"(?:{'|'.join(GUNS_BY_KEY.values())}|gun|weapon|rifle|op|awp)s?"
-GUN = re.compile(rf"\b{GUNS}\b", NO_CASE)
+GUN = re.compile(rf"\b(?:{'|'.join(GUNS_BY_KEY.values())}|gun|weapon|rifle|op|awp)s?\b", NO_CASE)
 KILLS = re.compile(r"\b(?:kill(?:s|ed|ing)?|frag(?:s|ged|ging)?)\b", NO_CASE)
-# "Who had the Operator?" and "which guns do they buy?". Not "how do they hold B with the Operator?" or "a full buy".
 HAD = re.compile(
-    rf"\b(?:had|have|has|having|hold(?:s|ing)?|held|carr(?:y|ies|ied|ying)|buy(?:s|ing)?|bought)\s+"
-    rf"(?:(?!with\b)[\w'\u2019-]+\s+){{0,3}}{GUNS}\b|"
-    rf"\b{GUNS}\b[^.;?!]*?\b(?:do|does|did)\s+(?:[\w'\u2019-]+\s+){{1,3}}(?:have|hold|carry|buy)\b",
+    r"\b(?:ha(?:d|ve|s|ving)|h(?:old|olds|olding|eld)|carr(?:y|ies|ied|ying)|bu(?:y|ys|ying)|bought)\b", NO_CASE
+)
+# "Were they recorded in B Site?", "are they on A?", "where do they stand?". A small "a" is the word, as in "on a buy".
+PLACE = r"(?:the\s+)?(?:(?-i:[ABCbc])|mid|site|here|there)\b"
+BEING_THERE = re.compile(
+    rf"\brecorded\b|\bwhere\b[^.;?!]*\bst(?:and|ands|ood|anding)\b|\b(?:do|does|did)\s+\S+\s+stand\b|"
+    rf"\b(?:is|are|was|were)\s+[\w'\u2019-]+\s+(?:(?:ever|usually|often|always|all)\s+)?(?:in|on|at)\s+{PLACE}",
     NO_CASE,
 )
-WHERE = re.compile(r"\bwhere\b", NO_CASE)
-USED = re.compile(r"\b(?:use|uses|used|using|util\w*)\b", NO_CASE)
-STOOD = re.compile(
-    r"\brecorded\b|\bwhere\b[^.;?!]*\b(?:stand|stood|standing|sit|sits|sitting|play|plays|playing|hold|holds|holding|"
-    r"positioned|set\s+up|setting\s+up)\b",
-    NO_CASE,
-)
-# Anything else a question about a place can ask to have counted there.
-SOMETHING_ELSE = re.compile(
-    r"\b(?:kill\w*|frag\w*|die|dies|died|dying|deaths?|dead|fights?|duels?|trade\w*|plant\w*|defus\w*|buy\w*|bought|"
-    r"sav(?:e|es|ed|ing)|abilit\w*|util\w*|ult\w*|smok\w*|flash\w*|moll\w*|drones?|use|uses|used|using|throw\w*|threw|"
-    r"cast\w*|win|wins|won|lose|loses|lost|losing)\b",
+FIGHTS = re.compile(
+    r"\b(?:kill\w*|frag\w*|pick(?:s|ed)?|die|dies|died|dying|deaths?|dead|fights?|duels?|trade\w*|caught|punish\w*|"
+    r"first\s+blood\w*|win|wins|won|lose|loses|lost|losing)\b",
     NO_CASE,
 )
 ORDER = re.compile(
@@ -55,22 +49,35 @@ ORDER = re.compile(
 
 @dataclass(frozen=True)
 class AskedCount:
-    what: str
-    tools: tuple[str, ...]
-    run: str
-    # Whether guns held or kills with them were asked for.
-    action: str | None = None
+    # What counts it, for a model that gives up.
+    hint: str
+    # The tool, and its action, whose rows were sent instead, and what to tell the model about them.
+    mistaken_tool: str | None = None
+    mistaken_action: str | None = None
+    reason: str = ""
 
-    def counted_by(self, result: CountResult) -> bool:
-        return result.tool in self.tools and self.action in (None, getattr(result, "action", None))
+    def mistaken(self, results: Sequence[CountResult]) -> bool:
+        """Whether every result is the count this one gets mistaken for. A row of any other kind lets them all stay."""
+        return bool(results) and all(
+            result.tool == self.mistaken_tool and self.mistaken_action in (None, getattr(result, "action", None))
+            for result in results
+        )
 
-    @property
-    def wrong_count(self) -> str:
-        return f"The question asks {self.what}, and these rows don't count that. {self.run}"
 
-    @property
-    def fits(self) -> str:
-        return f"A count fits: the question asks {self.what}. {self.run}"
+KILLS_WITH_A_GUN = AskedCount(
+    "weapon_use with action kill counts kills with a gun.",
+    "weapon_use",
+    "had",
+    "These rows count who had the gun, and the question asks about kills with it. Run weapon_use with action kill, "
+    "and send its rows.",
+)
+WHERE_THEY_WERE = AskedCount(
+    "position_heat counts where players were.",
+    "count_kills",
+    None,
+    "These rows count kills or deaths, and the question asks where players were. Run position_heat for the same "
+    "rounds and place, and send its rows.",
+)
 
 
 @cache
@@ -89,31 +96,17 @@ def _named_abilities(question: str) -> list[str]:
 
 
 def asked_count(question: str) -> AskedCount | None:
-    question = WHEN.sub(" ", question)
-    if ADVICE.search(question):
-        return None
-    abilities = _named_abilities(question)
-    if len(abilities) == 2 and ORDER.search(question) and not WHERE.search(question):
+    asked = WHEN.sub(" ", question)
+    if len(abilities := _named_abilities(asked)) == 2 and ORDER.search(asked):
         first, second = abilities
         return AskedCount(
-            f"about {first} and {second} close together",
-            ("ability_order",),
-            f"Run ability_order with ability {first} and with_ability {second}, and send its rows.",
+            f"ability_order with ability {first} and with_ability {second} counts how often they were used close "
+            "together, and which came first. ability_use counts each on its own."
         )
-    if gun := next((part for part in re.split(r"[.;?!]", question) if GUN.search(part)), None):
-        killed, had = KILLS.search(gun), HAD.search(gun)
-        # No count says where a gun was, and "which guns have they used?" can mean either.
-        if killed and not had and not WHERE.search(gun):
-            return AskedCount(
-                "about kills with a gun", ("weapon_use",), "Run weapon_use with action kill, and send its rows.", "kill"
-            )
-        if had and not killed and not WHERE.search(gun) and not USED.search(gun):
-            return AskedCount(
-                "who had a gun", ("weapon_use",), "Run weapon_use with action had, and send its rows.", "had"
-            )
+    if ADVICE.search(asked):
         return None
-    if STOOD.search(question) and not abilities and not SOMETHING_ELSE.search(question):
-        # An ability's row says where the player stood too.
-        tools = ("position_heat", "ability_use")
-        return AskedCount("where players were", tools, "Run position_heat for that place, and send its rows.")
+    if GUN.search(asked) and KILLS.search(asked) and not HAD.search(asked):
+        return KILLS_WITH_A_GUN
+    if BEING_THERE.search(asked) and not FIGHTS.search(question):
+        return WHERE_THEY_WERE
     return None

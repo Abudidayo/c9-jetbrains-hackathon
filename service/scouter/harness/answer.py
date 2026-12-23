@@ -646,9 +646,9 @@ class _Question:
         return self.spread(CitedClaim(Claim(text=text, result=result.name, rounds=claim_rounds(row)), result, row))
 
     def _not_covered(self, claims: list[CitedClaim]) -> str | None:
-        """Why the rows don't answer the question: they count something else, or other rounds."""
-        if self.asked_count and not any(self.asked_count.counted_by(item.result) for item in claims):
-            return self.asked_count.wrong_count
+        """Why the rows don't answer the question: they are the count it gets mistaken for, or about other rounds."""
+        if self.asked_count and self.asked_count.mistaken([item.result for item in claims]):
+            return self.asked_count.reason
         return self.asked_rounds.not_covered(
             [(item.row, round_set_for(item.result, self.runner.results)) for item in claims]
         )
@@ -686,13 +686,6 @@ class _Question:
         feedback = "\n".join(f"{problem.part}: {problem.reason}" for problem in problems)
         return Verdict(problems=problems, notes=verdict.notes), feedback
 
-    def missing_count(self) -> str | None:
-        """What to run, when the question names a count that hasn't been run."""
-        counted = [result for result in self.runner.results if isinstance(result, CountResult)]
-        if self.asked_count is None or any(map(self.asked_count.counted_by, counted)):
-            return None
-        return self.asked_count.fits
-
     def finish(self, *, ran_out: bool = False) -> Answer:
         """Show what passed in the last draft with usable claims. Without one, a question that ran out of time or calls
         shows the first fact of its latest counts."""
@@ -719,7 +712,7 @@ class _Question:
         for result in reversed(self.runner.results):
             if not isinstance(result, CountResult):
                 continue
-            if self.asked_count and not self.asked_count.counted_by(result):
+            if self.asked_count and self.asked_count.mistaken([result]):
                 continue
             rounds = round_set_for(result, self.runner.results)
             for shown in shown_rows(result, self.runner.results, **self.context):
@@ -857,12 +850,12 @@ def answer_question(
                     args = tools.parse(call.name, call.arguments)
                     if call.name == "write_answer":
                         if args.get("cannot_answer") and not args.get("rows"):
-                            # Giving up goes back once, or twice without the count the question names.
-                            missing = question.missing_count() if runner.remaining_calls else None
-                            if sent_back >= (2 if missing else 1):
+                            # Giving up goes back once, or twice before any count when the question names one.
+                            hint = question.asked_count.hint if question.asked_count else None
+                            if sent_back >= (2 if hint and not question.model_counts else 1):
                                 return question.finish(ran_out=not runner.remaining_calls)
                             sent_back += 1
-                            raise ValueError(missing or SENT_BACK)
+                            raise ValueError(f"{SENT_BACK} {hint}" if hint else SENT_BACK)
                         drafts += 1
                         verdict, content = question.draft(args)
                         if verdict.passed:
