@@ -694,10 +694,18 @@ C9-53. The steps below come from trying a real model on invented questions, whic
 - **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
   chosen row fits all of them at once, the draft goes back. A question about what one team did, such as "where did they
   plant", takes rows about that team only. This reads common wordings only, as the checker does.
+- **The model is asked once about two mix-ups** (added 2026-12-23, after the run on Abdullah's Mac in D-058): who had a
+  gun, for a question that seems to be about kills with it, and kills or deaths, for one that seems to be about where
+  players stood or were recorded. When every chosen row is of that kind, the draft goes back once. The model hears what
+  its rows count, and which count to run if the question asks for that. If it sends the same rows again, they stay: a
+  word list can't be sure what a question means, so it never costs the coach an answer. It isn't asked on its last draft
+  or with no calls left, when it couldn't count again. This holds for answers from other games too, but not for how
+  teams play against a setup.
 - **Three drafts at most.** After that, or when time or calls run out, the parts that passed are checked again together
   and shown. When time or calls ran out, the answer says so. If there is no usable draft by then, it shows up to three
   checked facts that fit the question's rounds. "I can't answer" goes back once, as the model sometimes gave up with a
-  count that fits.
+  count that fits. For kills with a gun, where players were, or two abilities together or in order, the model also hears
+  which count that is, and is asked a second time if it still hasn't run any count.
 - **What the data lacks is answered by code,** before the model is asked. So is a question that asks why a round or the
   game was won or lost, such as "why did we lose?": no count can say why, so it gets no answer and a question it can
   answer instead (added 2026-12-21: the real model sometimes answered it with counts, which reads as the cause). This
@@ -797,13 +805,30 @@ runs on his Mac laptop (spec section 9).
 - **Memory:** about 14 GB while it runs: 12.5 GB of weights held for the graphics chip and 1 to 2 GB for the server.
   The target is Abdullah's 36 GB Mac. On Jessica's 24 GB Mac it runs, but macOS compresses and swaps other apps'
   memory while it does.
-- **Time,** on Jessica's 24 GB MacBook Pro (M5 Pro), invented sample only (`service/time_little_homie.py`), in two
-  runs:
-  - Example 1 answered and checked in 7 to 8 seconds, and in about 4 seconds when asked again.
-  - The first question also waits 3 to 12 seconds for the model to load.
-  - All 21 invented questions: median 4.4 to 4.7 seconds, longest 13.4 to 14.4. 16 matched their expected answers in
-    both runs; the other 5 were true, checked answers built from other rows.
-  - The time on Abdullah's Mac is still to be written down.
+- **Time,** invented sample only (`service/time_little_homie.py`). Abdullah's Mac is the target.
+
+  | | Abdullah's 36 GB Mac (M5 Max), 23 Dec | Jessica's 24 GB MacBook Pro (M5 Pro), 21 Dec, two runs |
+  |---|---|---|
+  | Example 1, answered and checked | 7.0 s | 7.0 s and 8.3 s |
+  | Example 1, asked again | 3.8 s | 3.5 s and 4.2 s |
+  | Loading the model before the first question | 2.5 s | 4.1 s and 11.2 s |
+  | Every question: median, longest | 24 questions: 3.5 s, 13.1 s | 21 questions: 4.7 s, 13.4 s and 4.4 s, 14.4 s |
+  | Matched the expected answer | 15 of 24 (13 of the same 21) | 16 of 21, both times |
+
+  On the same 21 questions, the median on Abdullah's Mac was 3.9 seconds.
+- **What didn't match.** On Jessica's Mac, the 5 others were true, checked answers built from other rows. On Abdullah's,
+  6 of the 9 others were too: the same 5, and one new question. The other 3 were poor answers:
+  - "Which Cloud9 players got kills with the Vandal?" was answered with who had one.
+  - "Were they recorded in B Site before the plant on defense ecos?" was answered with their kills there, in 1 of 2
+    rounds. They were recorded there in 2 of 2.
+  - "Did they use ZERO/point before Recon Bolt on defense?" got no answer, though a count has it.
+
+  All 3 matched on Jessica's Mac. For the first and the third, the app sends the model exactly the same words and
+  settings as it did then, so our changes didn't cause them. The two Macs have different chips and llama.cpp versions
+  (builds 10964 and 12977), and which of the two matters wasn't tested. For the second, the app now says "eco rounds"
+  where it said "buy level eco", so the cause is unknown.
+  Since then plain code asks the model again in all three cases, and names the count that fits (D-054). How the real
+  model takes that is still to be seen on Abdullah's Mac.
 - **What the real model needed:** with a highlighted place, the app looks up what our agents' abilities can do before
   the model starts, and plain code turns away a question that asks why a round or the game was won or lost (both in
   D-054).
