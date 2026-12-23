@@ -57,6 +57,9 @@ a zero that comes from counting an empty list after a failed read, not from a fa
 sweep doesn't open; a raw code built from parts at run time; a rule constant copied into `web/` that the types don't
 carry. The merge gate checks the CI results, not you, so never base the verdict on them.
 
+Don't check phone or small-screen sizing (layout, breakpoints, touch target sizes). The app is used on desktop, so
+leave it out entirely, not even as a nit.
+
 ## What not to do
 
 - Don't run the code under review: no scripts, tests or Python from the checkout. Read it. Use only read-only commands
