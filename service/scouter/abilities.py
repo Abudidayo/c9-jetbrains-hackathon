@@ -68,6 +68,17 @@ def _ultimates() -> dict[str, str]:
     }
 
 
+@cache
+def _roles() -> dict[str, str]:
+    return {agent_name(agent["id"]): agent["role"] for agent in json.loads(MAP_DATA.read_text())["agents"]}
+
+
+def site_opening_rank(agent: str) -> int:
+    """How early to name an agent for getting onto a place, by Riot's own role for it: Duelists and Initiators open one,
+    Controllers cover the way in, and Sentinels mostly watch a place. An agent the list doesn't have is in between."""
+    return {"Duelist": 0, "Initiator": 0, "Sentinel": 2}.get(_roles().get(agent_name(agent), ""), 1)
+
+
 def is_ultimate(agent: str | None, ability_id: str) -> bool:
     """Whether a recorded ability is its agent's ultimate, by the catalog's slots. An unknown agent has none."""
     return bool(agent) and _ultimates().get(agent_name(agent)) == name_key(ability_id)

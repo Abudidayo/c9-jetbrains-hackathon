@@ -126,6 +126,24 @@ def test_a_question_not_about_the_open_round_keeps_their_defense_first(question)
     assert "The question is about the open round" not in system
 
 
+@pytest.mark.parametrize(
+    "question, first",
+    [
+        ("How do we get onto the site?", ["Fade", "Raze", "Breach"]),
+        ("How do we hold this?", ["Cypher", "Fade", "Viper"]),
+    ],
+)
+def test_agents_who_open_a_site_come_first_for_getting_onto_it(question, first):
+    # The model takes its options from the top of the list, also when it asks for the abilities itself.
+    ours = ["Cypher", "Fade", "Viper", "Raze", "Breach"]
+    model = ScriptedModel([call("agent_abilities", agents=ours), call("write_answer", rows=[GOOD])])
+    ask(model, question=question, highlighted=["B Site"])
+    prepared = model.turns[0].messages[0]["content"].split("Our agents' abilities, for options:")[1]
+    for listed in (prepared, model.turns[1].messages[-1]["content"]):
+        named = list(dict.fromkeys(line.split(" - ")[0] for line in listed.splitlines() if " - " in line))
+        assert [name for name in named if name in ours][:3] == first
+
+
 def test_no_view_keeps_the_original_prompt_and_default_highlight_order():
     case = CASES["example-1"]
     answer, model = scripted({key: value for key, value in case.items() if key != "view"})

@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field
 
+from ..abilities import site_opening_rank
 from ..agents import NAMES_BY_KEY, agent_name, name_key
 from ..models import Observation
 from ..places import MapPlace, places_for_map
@@ -25,6 +26,7 @@ from .model import Model, ModelReply, ModelTimeout
 from .other_agents import ONE_OTHER, OtherAgents, find_other_agents
 from .prompt import Asked, first_messages
 from .reach import HABIT, Look, Reach, other_games, read_reach
+from .reference import AgentAbilities
 from .results import (
     CountResult,
     CountRow,
@@ -40,6 +42,7 @@ from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, 
 from .scope import (
     AskedRounds,
     asks_about_the_open_round,
+    asks_to_get_past,
     asks_why_won_or_lost,
     buy_filter,
     buys_in,
@@ -623,6 +626,10 @@ class _Question:
         return answer.model_copy(update={"title": card.title(team)})
 
     def show(self, result: ToolResult) -> str:
+        if isinstance(result, AgentAbilities) and asks_to_get_past(self.context["question"]):
+            # The model takes its options from the top of this list.
+            in_order = sorted(result.agents, key=lambda kit: site_opening_rank(kit.agent))
+            result = result.model_copy(update={"agents": in_order})
         return table(result, self.runner.results, **self.context)
 
     def spread(self, item: CitedClaim) -> list[CitedClaim]:

@@ -164,6 +164,22 @@ def may_need_options(question: str, *, about_us: bool) -> bool:
     return (about_us or bool(ASKS_HOW.search(question))) and not ASKS_WHAT_HAPPENED.search(question)
 
 
+# "How do we get onto B?", "our options to take A", "the best way past A Main".
+GETS_PAST = re.compile(
+    r"\b(?:onto|into|past|through|tak(?:e|ing)|hit(?:ting)?|enter\w*|break\w*|crack\w*|clear\w*|open(?:ing)?|"
+    r"attack\w*|execut\w*)\b",
+    re.IGNORECASE,
+)
+# "How do we stop them getting onto B?" is about holding it.
+HOLDS = re.compile(r"\b(?:stop\w*|hold\w*|held|defend\w*|defen[cs]e|keep|prevent\w*|retak\w*)\b", re.IGNORECASE)
+
+
+def asks_to_get_past(question: str) -> bool:
+    """Whether a sentence of the question is about getting onto, into or past a place. This only decides which abilities
+    are named first."""
+    return any(GETS_PAST.search(part) and not HOLDS.search(part) for part in re.split(r"[.;?!]", question))
+
+
 def asks_about_the_open_round(question: str) -> bool:
     """Whether the question points at the round open in the review. A question that names a side asks about that side,
     as in "Do they hold B like this on defense too?", so it keeps it."""

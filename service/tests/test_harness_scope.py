@@ -8,6 +8,7 @@ from scouter.harness.runner import ToolRunner
 from scouter.harness.scope import (
     AskedRounds,
     asks_about_the_open_round,
+    asks_to_get_past,
     asks_why_won_or_lost,
     buys_in,
     doer_in,
@@ -193,6 +194,24 @@ def test_who_won_the_rounds_in_a_question(question, winner):
 )
 def test_words_that_point_at_the_open_round(question, about_it):
     assert asks_about_the_open_round(question) is about_it
+
+
+@pytest.mark.parametrize(
+    "question, past",
+    [
+        ("How do we get onto B against their setup?", True),
+        ("Sentinels hold B like this. How do we get onto the site?", True),
+        ("Best way past A Main for us here?", True),
+        ("Give me some options to take A.", True),
+        ("How do we break their A hold? They stack it.", False),
+        ("How do we hold B?", False),
+        ("How do we stop them getting onto B?", False),
+        ("B retake options from here?", False),
+        ("What do they do on eco rounds?", False),
+    ],
+)
+def test_questions_about_getting_past_a_place(question, past):
+    assert asks_to_get_past(question) is past
 
 
 @pytest.mark.parametrize(
