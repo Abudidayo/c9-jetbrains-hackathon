@@ -319,6 +319,46 @@
   background: var(--color-ink);
   opacity: var(--alive, 1);
 }
+/* Ability timers (D-061): a ring as a used charge comes back, a slim fuel bar, and a short note under the icon. */
+.review-ability-ring {
+  position: absolute;
+  inset: -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+  opacity: var(--alive, 1);
+}
+.review-ability-ring circle { fill: none; stroke: var(--color-border-strong); stroke-width: 2; }
+.review-ability-ring circle[data-done] { stroke: var(--color-ink); }
+.review-ability-fuel {
+  position: absolute;
+  inset: auto 0 -6px;
+  height: 3px;
+  background: var(--color-border-strong);
+  opacity: var(--alive, 1);
+}
+.review-ability-fuel > span { display: block; height: 100%; background: var(--color-ink); }
+.review-ability-fuel[data-unknown] {
+  background: repeating-linear-gradient(90deg, var(--color-border-hover) 0 3px, transparent 3px 6px);
+}
+.review-ability-note {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--color-muted);
+  font: 600 10px/1 var(--font-display);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: var(--alive, 1);
+}
+/* The note says when the ultimate is ready, in place of the line under it. */
+.review-abilities li[data-ultimate][data-timer]::after { display: none; }
+.review-abilities li[data-ultimate] .review-ability-note { left: auto; right: -2px; transform: none; }
+/* With timers the icons sit at the top of the row, so the notes fit under them in the row's own height. A taller row
+   would move everything under the roster once the round loads, such as the place kept in an answer. */
+.review-roster-team[data-timers] .review-abilities { align-self: start; }
 
 .review-roster-player[data-dead="true"] { --alive: .25; }
 .review-roster-player[data-dead="true"] .review-roster-portrait {

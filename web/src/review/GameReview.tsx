@@ -739,7 +739,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
         ) : (
           <aside className="review-side" aria-label="Round details" inert={showAsk}>
             <RoundRoster round={round} frame={frame} teams={detail.game.teams} colours={colours}
-              seconds={seconds} duration={duration} hasSamples={Boolean(request.data?.players?.length)} loading={request.loading} />
+              seconds={seconds} duration={duration} hasSamples={Boolean(request.data?.players?.length)} loading={request.loading}
+              abilities={request.loading ? null : request.data?.abilities} />
           </aside>
         )}
         <AskPanel open={showAsk} economy={economy} close={closeAsk} work={questions} field={askField} onTyping={setTyping}

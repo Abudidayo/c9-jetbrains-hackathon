@@ -58,6 +58,8 @@ class Entry:
     supplement: Path | None
     # Whether the games index marks the game as finished. Only finished games can be added.
     finished: bool = True
+    # The game's patch as the games index gives it, such as "11.04". The ability rules are picked by it (D-061).
+    patch: str | None = None
 
 
 @dataclass
@@ -123,6 +125,7 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
         root / info["file"],
         root / info["ability_supplement"] if info["ability_supplement"] else None,
         (row["finished"] or "").lower() == "true",
+        (row.get("patch") or "").strip() or None,
     )
 
 

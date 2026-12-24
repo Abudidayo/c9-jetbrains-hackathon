@@ -35,6 +35,63 @@
         "title": "Ability",
         "type": "object"
       },
+      "AbilityStates": {
+        "description": "Each player's ability state over the round, worked out from the records and the rules file (D-061).",
+        "properties": {
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/ChargeTimer"
+            },
+            "title": "Charges",
+            "type": "array"
+          },
+          "fuel": {
+            "items": {
+              "$ref": "#/components/schemas/FuelTimer"
+            },
+            "title": "Fuel",
+            "type": "array"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "patch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The game index doesn't give the game's patch.",
+            "title": "Patch"
+          },
+          "rules_cover": {
+            "default": "",
+            "description": "The patches the rules file covers, as `10.00 to 13.05`.",
+            "title": "Rules Cover",
+            "type": "string"
+          },
+          "ultimates": {
+            "items": {
+              "$ref": "#/components/schemas/UltimateTimer"
+            },
+            "title": "Ultimates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "missing"
+        ],
+        "title": "AbilityStates",
+        "type": "object"
+      },
       "AbilityUse": {
         "description": "One cast. The position is where the player stood when casting, never where the ability landed.\n\n`seconds_after_buy_phase` is `seconds` less the time the buy phase ended (the barriers dropped), the in-game timer.\nA negative number is a cast during the buy phase.",
         "properties": {
@@ -199,6 +256,33 @@
           "missing"
         ],
         "title": "AbilityUse",
+        "type": "object"
+      },
+      "ActiveUse": {
+        "description": "A use that is still out, such as a smoke, until the rule's duration runs out. Estimated.",
+        "properties": {
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "estimated": {
+            "const": true,
+            "default": true,
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "used_at": {
+            "format": "date-time",
+            "title": "Used At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "used_at",
+          "ends_at"
+        ],
+        "title": "ActiveUse",
         "type": "object"
       },
       "AgentGames": {
@@ -749,6 +833,231 @@
           "missing"
         ],
         "title": "Cast",
+        "type": "object"
+      },
+      "ChargeSpan": {
+        "description": "How an ability with charges stands from `from_at` until the timer's next span. Only `charges` is recorded.",
+        "properties": {
+          "back_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Not on a timer: nothing is coming back, or it comes back from kills.",
+            "title": "Back At"
+          },
+          "charges": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The records don't say how many charges the player had.",
+            "title": "Charges"
+          },
+          "due": {
+            "default": 0,
+            "title": "Due",
+            "type": "integer"
+          },
+          "estimated": {
+            "const": true,
+            "default": true,
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "from_at": {
+            "format": "date-time",
+            "title": "From At",
+            "type": "string"
+          },
+          "kills_needed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Not coming back from kills, or the kills since aren't known.",
+            "title": "Kills Needed"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "status": {
+            "description": "Idle: no used charge is still to come back. Recharging: one is coming back. Due: the rule says one is back by now, but the records don't show it yet. Unknown: see `unknown_reason`.",
+            "enum": [
+              "idle",
+              "recharging",
+              "due",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unknown_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The state is worked out.",
+            "title": "Unknown Reason"
+          },
+          "used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No charge is coming back, so there is no use or recorded return to count from.",
+            "title": "Used At"
+          }
+        },
+        "required": [
+          "from_at",
+          "status",
+          "charges",
+          "missing"
+        ],
+        "title": "ChargeSpan",
+        "type": "object"
+      },
+      "ChargeTimer": {
+        "description": "When a used charge of one player's ability comes back, by a cooldown or by kills, over the round.",
+        "properties": {
+          "ability_id": {
+            "title": "Ability Id",
+            "type": "string"
+          },
+          "active": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveUse"
+            },
+            "title": "Active",
+            "type": "array"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rules give no duration for a use.",
+            "title": "Duration Seconds"
+          },
+          "kills": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Not recharged by kills, or the kills needed aren't in the rules.",
+            "title": "Kills"
+          },
+          "kind": {
+            "description": "How a used charge comes back on this patch. None: it doesn't. Unknown: the rules have this ability, but no entry for this game's patch.",
+            "enum": [
+              "cooldown",
+              "kills",
+              "none",
+              "unknown"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_charges": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rules don't give the most charges a player can hold.",
+            "title": "Max Charges"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleBasis"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rules file has no entry for this ability on this game's patch."
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Not a cooldown, or the cooldown isn't in the rules.",
+            "title": "Seconds"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/ChargeSpan"
+            },
+            "title": "Spans",
+            "type": "array"
+          }
+        },
+        "required": [
+          "player_id",
+          "ability_id",
+          "kind",
+          "rule",
+          "spans",
+          "missing"
+        ],
+        "title": "ChargeTimer",
         "type": "object"
       },
       "ClaimScope": {
@@ -1586,6 +1895,168 @@
           "Done"
         ],
         "type": "string"
+      },
+      "FuelSpan": {
+        "description": "Fuel left from `from_at` until the timer's next span: at least this much, changing by `per_second` (D-061).",
+        "properties": {
+          "estimated": {
+            "const": true,
+            "default": true,
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "from_at": {
+            "format": "date-time",
+            "title": "From At",
+            "type": "string"
+          },
+          "fuel_at_least": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fuel left can't be worked out from here: see `unknown_reason`.",
+            "title": "Fuel At Least"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "On",
+            "type": "array"
+          },
+          "per_second": {
+            "default": 0,
+            "title": "Per Second",
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "full",
+              "draining",
+              "refilling",
+              "holding",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unknown_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fuel left is worked out.",
+            "title": "Unknown Reason"
+          },
+          "used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nothing has used fuel yet this round.",
+            "title": "Used At"
+          }
+        },
+        "required": [
+          "from_at",
+          "status",
+          "fuel_at_least",
+          "missing"
+        ],
+        "title": "FuelSpan",
+        "type": "object"
+      },
+      "FuelTimer": {
+        "description": "One player's fuel pool over the round. Each ability that draws on it gets the same spans.",
+        "properties": {
+          "ability_id": {
+            "title": "Ability Id",
+            "type": "string"
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rules don't give how much fuel the pool holds.",
+            "title": "Capacity"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "pool": {
+            "description": "Every ability that draws on this fuel.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pool",
+            "type": "array"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleBasis"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rules file has no entry for this ability on this game's patch."
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/FuelSpan"
+            },
+            "title": "Spans",
+            "type": "array"
+          }
+        },
+        "required": [
+          "player_id",
+          "ability_id",
+          "pool",
+          "capacity",
+          "rule",
+          "spans",
+          "missing"
+        ],
+        "title": "FuelTimer",
+        "type": "object"
       },
       "Game": {
         "properties": {
@@ -3879,7 +4350,7 @@
                 "type": "null"
               }
             ],
-            "description": "No ready ultimate with a recorded point total was seen at barrier drop in this game.",
+            "description": "No ready ultimate with a recorded point total was seen at barrier drop in this game, and the rules file doesn't give the points this ultimate needs on this game's patch.",
             "title": "Ultimate Points Needed"
           },
           "ultimate_ready": {
@@ -4673,6 +5144,51 @@
           "missing"
         ],
         "title": "RoundTick",
+        "type": "object"
+      },
+      "RuleBasis": {
+        "description": "The rule an estimate was worked out from: the game's patch and the rules file's entry for it (D-061).",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "patch": {
+            "title": "Patch",
+            "type": "string"
+          },
+          "rule_from_patch": {
+            "title": "Rule From Patch",
+            "type": "string"
+          },
+          "rule_to_patch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The entry still holds on the newest patch the file covers.",
+            "title": "Rule To Patch"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "patch",
+          "name",
+          "rule_from_patch",
+          "rule_to_patch",
+          "sources"
+        ],
+        "title": "RuleBasis",
         "type": "object"
       },
       "Seconds": {
@@ -5768,6 +6284,9 @@
       },
       "Timeline": {
         "properties": {
+          "abilities": {
+            "$ref": "#/components/schemas/AbilityStates"
+          },
           "alive": {
             "description": "Each change in how many of a team's players were alive, in time order.",
             "items": {
@@ -5850,6 +6369,138 @@
           "star_uses"
         ],
         "title": "Timeline",
+        "type": "object"
+      },
+      "UltimateSpan": {
+        "description": "The ultimate from `from_at` until the timer's next span. Points and ready are recorded.",
+        "properties": {
+          "from_at": {
+            "format": "date-time",
+            "title": "From At",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The records don't give the player's ultimate points.",
+            "title": "Points"
+          },
+          "ready": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The records don't say whether the ultimate is ready.",
+            "title": "Ready"
+          },
+          "time_recorded": {
+            "description": "Whether the feed recorded a readable time for the report this span starts at.",
+            "title": "Time Recorded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "from_at",
+          "time_recorded",
+          "points",
+          "ready",
+          "missing"
+        ],
+        "title": "UltimateSpan",
+        "type": "object"
+      },
+      "UltimateTimer": {
+        "properties": {
+          "ability_id": {
+            "title": "Ability Id",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "points_needed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No ready ultimate with a recorded point total was seen in this game, and the rules file doesn't give the points this ultimate needs on this game's patch.",
+            "title": "Points Needed"
+          },
+          "points_needed_from": {
+            "anyOf": [
+              {
+                "enum": [
+                  "this game",
+                  "rules"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The points the ultimate needs aren't known.",
+            "title": "Points Needed From"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleBasis"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rules file has no entry for this ultimate on this game's patch."
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/UltimateSpan"
+            },
+            "title": "Spans",
+            "type": "array"
+          }
+        },
+        "required": [
+          "player_id",
+          "ability_id",
+          "points_needed",
+          "rule",
+          "spans",
+          "missing"
+        ],
+        "title": "UltimateTimer",
         "type": "object"
       },
       "UnreadableGame": {

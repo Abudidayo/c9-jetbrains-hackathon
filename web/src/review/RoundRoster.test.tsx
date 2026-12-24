@@ -336,3 +336,108 @@ it("shows a living player's health as last reported, unknown health as unknown, 
   // A player whose status is unknown still shows the health last reported.
   expect(health[3]).toHaveTextContent("100 HP");
 });
+
+// Ability timers (D-061), as the service works them out. The rules, patch and times are invented.
+const rule = { patch: "12.00", name: "Invented", rule_from_patch: "12.00", rule_to_patch: null, sources: [], missing: {} };
+const span = { estimated: true as const, due: 0, missing: {} };
+function showTimers(abilities: components["schemas"]["AbilityStates"], seconds: number,
+  counts: Record<string, number | null>, agent = "Jett") {
+  render(<RoundRoster round={round} teams={[team]} colours={new Map([["a", "coach"]])} seconds={seconds} duration={10}
+    frame={{ players: [{ ...lark, agent, abilities: uses(counts) }], spike: { kind: "unknown" }, alive: new Map() }}
+    hasSamples loading={false} abilities={abilities} />);
+  return within(screen.getByRole("list", { name: "Abilities of Lark" })).getAllByRole("listitem");
+}
+const notes = (items: HTMLElement[]) => items.map(item => item.querySelector(".review-ability-note")?.textContent);
+const states = (parts: Partial<components["schemas"]["AbilityStates"]>) =>
+  ({ patch: "12.00", rules_cover: "10.00 to 13.05", charges: [], fuel: [], ultimates: [], missing: {}, ...parts });
+
+it("counts down to a charge coming back, with a ring and the rule it was worked out from", () => {
+  const items = showTimers(states({ charges: [{
+    player_id: "lark", ability_id: "cloudburst", kind: "cooldown", seconds: 40, kills: null, max_charges: 2,
+    duration_seconds: null, rule, active: [], missing: {},
+    spans: [{ ...span, from_at: "2030-01-01T12:00:02Z", status: "recharging", charges: 1, used_at: "2030-01-01T12:00:02Z",
+      back_at: "2030-01-01T12:00:42Z" }],
+  }] }), 5, { cloudburst: 1 });
+  expect(notes(items)[0]).toBe("37s");
+  expect(items[0].querySelector(".review-ability-ring")).not.toBeNull();
+  expect(items[0].title).toBe("Cloudburst, 1 left. About 37s until Cloudburst's 2nd charge comes back. A charge comes "
+    + "back 40s after it was used on patch 12.00. Worked out from when it was used or last came back, at 0:02.");
+  expect(said(items)[0]).toBe(items[0].title);
+});
+
+it("says how many more kills bring an ability back, and draws a full ring once the rule says it is back", () => {
+  const timer = {
+    player_id: "lark", ability_id: "tailwind", kind: "kills" as const, seconds: null, kills: 2, max_charges: 1,
+    duration_seconds: null, rule, active: [], missing: {},
+    spans: [
+      { ...span, from_at: "2030-01-01T12:00:01Z", status: "recharging" as const, charges: 0, used_at: "2030-01-01T12:00:01Z", kills_needed: 1 },
+      { ...span, from_at: "2030-01-01T12:00:06Z", status: "due" as const, charges: 0, due: 1 },
+    ],
+  };
+  let items = showTimers(states({ charges: [timer] }), 3, { tailwind: 0 });
+  expect(notes(items)[2]).toBe("1 more kill");
+  expect(items[2].title).toContain("Tailwind comes back after 1 more kill. It comes back every 2 kills on patch 12.00.");
+  cleanup();
+  items = showTimers(states({ charges: [timer] }), 7, { tailwind: 0 });
+  expect(notes(items)[2]).toBeUndefined();
+  expect(items[2].querySelector(".review-ability-ring circle[data-done]")).toHaveAttribute("stroke-dasharray", "100 100");
+  expect(items[2].title).toContain("Tailwind should be back by now: it comes back every 2 kills on patch 12.00. "
+    + "The records don't show it yet.");
+});
+
+it("shows the least fuel left as a slim bar, and fuel it can't tell as not known", () => {
+  // An invented fuel rule for two of Jett's abilities, as the test's installed game data names only hers.
+  const timer = (ability_id: string) => ({
+    player_id: "lark", ability_id, pool: ["cloudburst", "updraft"], capacity: 100, rule, missing: {},
+    spans: [
+      { ...span, from_at: "2030-01-01T12:00:00Z", status: "full" as const, fuel_at_least: 100, per_second: 0, on: [] },
+      { ...span, from_at: "2030-01-01T12:00:02Z", status: "draining" as const, fuel_at_least: 100, per_second: -10,
+        on: ["cloudburst"], used_at: "2030-01-01T12:00:02Z" },
+      { ...span, from_at: "2030-01-01T12:00:12Z", status: "holding" as const, fuel_at_least: 0, per_second: 0, on: [] },
+    ],
+  });
+  const pool = states({ fuel: [timer("cloudburst"), timer("updraft")] });
+  let items = showTimers(pool, 6, { cloudburst: 0, updraft: 1 });
+  expect(items[0].querySelector(".review-ability-fuel > span")).toHaveStyle({ width: "60%" });
+  expect(items[0].title).toContain("At least about 60% fuel left for Cloudburst. It shares its fuel with Updraft. "
+    + "The records show when it was turned on, at 0:02, not when it was turned off");
+  cleanup();
+  items = showTimers(pool, 13, { cloudburst: 0, updraft: 1 });
+  expect(items[1].querySelector(".review-ability-fuel")).toHaveAttribute("data-unknown", "true");
+  expect(items[1].querySelector(".review-ability-fuel > span")).toBeNull();
+  expect(items[1].title).toContain("Fuel left for Updraft isn't known. If it stayed on, the fuel ran out at 0:12");
+});
+
+it("shows ultimate points of the points the patch needs, ready as recorded, and unknown points as unknown", () => {
+  const ultimate = (points: number | null, ready: boolean | null, needed: number | null,
+    from: "this game" | "rules" | null = needed ? "rules" : null) => states({ ultimates: [{
+    player_id: "lark", ability_id: "blade_storm", points_needed: needed, points_needed_from: from,
+    rule: needed ? rule : null, missing: {},
+    spans: [{ from_at: "2030-01-01T12:00:00Z", time_recorded: true, points, ready, missing: {} }],
+  }] });
+  let items = showTimers(ultimate(5, false, 8), 1, { blade_storm: 0 });
+  expect(notes(items).at(-1)).toBe("5/8");
+  expect(items.at(-1)!.title).toBe("Blade Storm, not ready. Ultimate points: 5, as recorded. "
+    + "It needs 8 points on patch 12.00.");
+  cleanup();
+  items = showTimers(ultimate(7, false, 7, "this game"), 1, { blade_storm: 0 });
+  expect(notes(items).at(-1)).toBe("7/7");
+  expect(items.at(-1)!.title).toContain("It needs 7 points, as it was ready at that many in this game.");
+  cleanup();
+  expect(notes(showTimers(ultimate(8, true, 8), 1, { blade_storm: 1 })).at(-1)).toBe("Ready");
+  cleanup();
+  items = showTimers(ultimate(null, false, null), 1, { blade_storm: 0 });
+  expect(notes(items).at(-1)).toBe("?");
+  expect(items.at(-1)!.title).toBe("Blade Storm, not ready. The records don't give the ultimate points. "
+    + "The points it needs aren't known for this game's patch.");
+  // Never "0" for points that weren't recorded.
+  expect(items.at(-1)).not.toHaveTextContent(/\b0\b/);
+});
+
+it("says when the rules don't know how an ability comes back on the game's patch", () => {
+  const items = showTimers(states({ patch: "9.00", charges: [{
+    player_id: "lark", ability_id: "cloudburst", kind: "unknown", rule: null, spans: [], active: [], missing: {},
+  }] }), 1, { cloudburst: 1 });
+  expect(notes(items)[0]).toBeUndefined();
+  expect(items[0].title).toBe("Cloudburst, 1 left. How Cloudburst comes back isn't known for this game's patch.");
+});

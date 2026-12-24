@@ -33,7 +33,7 @@ Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the se
 |---|---|---|
 | `GET /games` | `GameList` with `games` and `unreadable` | Game cards and index entries that could not be read across both collections |
 | `GET /games/{game_id}` | `GameDetail` with `game` and `rounds` | One game, with rounds ordered by round number |
-| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players`, `events`, `alive` and `star_uses` | One round of that game |
+| `GET /games/{game_id}/rounds/{round_number}` | `Timeline` with `game_id`, `round_number`, `players`, `events`, `alive`, `star_uses` and `abilities` | One round of that game |
 | `GET /games/{game_id}/stats/duels` | `DuelStats` | All opposing roster pairs in one game |
 | `GET /stats/duels?game_id=…&game_id=…` | `DuelStats` | Opposing roster pairs across the selected games |
 | `GET /games/{game_id}/stats/economy` | `Economy` with `game_id`, `counted_over`, `rule` and `buys` | What each team took into each round of that game, and the kind of round |
@@ -103,9 +103,10 @@ per-player buys. A total that was not recorded is `null` with a reason in the en
   Zero armor points means none. Missing armor points mean unknown.
 - Each player also has `ultimate_points` (held at barrier drop) and `ultimate_ready` (the feed's own flag on the
   agent's ultimate). The feed has no field for the points an ultimate needs, so `ultimate_points_needed` is read from
-  the same game: the points the player held whenever their ultimate was ready at barrier drop, on the same agent. It is
-  null with a reason when the ultimate was never ready at barrier drop in the game, when those readings disagree, or
-  when the player held as many points while it was not ready (DECISIONS D-057). Unknown points are null, never 0.
+  the same game: the points the player held whenever their ultimate was ready at barrier drop, on the same agent. When
+  the ultimate was never ready at barrier drop in the game, when those readings disagree, or when the player held as
+  many points while it was not ready, the points come from the ability rules for the game's patch (DECISIONS D-057,
+  D-061). Without a rule either, it is null with a reason. Unknown points are null, never 0.
 
 - `kind` is `pistol`, `full buy`, `half buy` or `eco`, named by one rule (DECISIONS D-032) that `rule` repeats in
   every response: rounds listed in `pistol_rounds` (1 and 13) are pistol rounds. Any other round is a full buy at a
@@ -404,6 +405,35 @@ The round timeline checks the round it returns, and the Heatmap, Utility and Due
 including when counting across games, for an original game as for an added copy. An original game's details and Economy
 still open when its round summaries can be read, as on `main`. After changing the contract, update this document, export
 the schema and regenerate existing web types in the same pull request.
+
+### Ability timers
+
+`abilities` (`AbilityStates`) gives each player's ability state over the round for Replay (D-061). Only this route
+fills it; the counts never read it. The feed gives charges, ultimate points and whether the ultimate is ready, but no
+cooldown, kill count or fuel, so the service works those out from the game's `patch` (the games index's `patch`
+column) and the rules file `service/scouter/ability_rules.json`. `patch` is null when the index doesn't give it, and
+`rules_cover` names the patches the file covers. Every value worked out is marked `estimated`, and each timer's `rule`
+gives the patch, the entry's patch range, its name and its sources. A null is unknown, never 0, with its reason in
+`missing` or `unknown_reason`.
+
+- `charges`: one `ChargeTimer` per player and ability the rules have, by `ability_id` as the feed names it. `kind` is
+  `cooldown`, `kills`, `none` or `unknown` (the rules have the ability, but not on this patch). Each `ChargeSpan`
+  holds from `from_at` until the next one. `charges` is the recorded count. `recharging` gives `used_at`, the use or
+  recorded return it counts from, and `back_at` for a cooldown or `kills_needed`, the player's own kills still
+  needed. A charge comes back one at a time and only up to the most the player held this round. A recorded rise in
+  charges wins and restarts the count. `due` is how many the rule says are back that the records don't show yet.
+  `active` lists uses still out, from the rule's duration. A recorded count above the rule's most, an unknown count,
+  or kills in a round without events, is `unknown`.
+- `fuel`: one `FuelTimer` per ability of a fuel pool, with the same spans for each ability of the `pool`. Fuel is full
+  at the start of the round. The records show when an ability was turned on, never when it was turned off, so each
+  use counts as on until the fuel runs out, and `fuel_at_least` is the least fuel the player can have had at
+  `from_at`, changing by `per_second` until the next span. Turning one on shows the fuel was at least the rule's
+  minimum. With more than one ability of the pool on, the fuel drains at the rules' rate for all of them on, which
+  isn't the sum of their own rates; without that rate the fuel is `unknown` from then on. Fuel comes back
+  (`refilling`) only when the rules give both its rate and its delay; otherwise the span is `holding`.
+- `ultimates`: one `UltimateTimer` per player whose ultimate the records show. Each span gives the recorded `points`
+  and `ready`. `points_needed` is read as the Economy route reads it: from this game (`points_needed_from` is
+  `this game`), else from the rules for the patch (`rules`), else null.
 
 ## Duels
 

@@ -1029,6 +1029,14 @@ DEFENSE_USES = {
 }
 
 
+# Abilities turned on again later in the round, after their first use (ability, moment name, offset). They use no
+# charge. Viper's Poison Cloud goes back on for the retake, so Replay's fuel estimate has a second use to show.
+REACTIVATIONS = {"Viper": (("poison-cloud", "retake", 1),)}
+# Abilities whose charge comes back a while after it was used, in seconds, as on the rules file's patch for this match
+# (`scouter/ability_rules.json`). The feed records each charge coming back, so Replay can show the record catching up.
+COOLDOWNS = {"dark-cover": 40}
+
+
 def unit(origin: Point, toward: Point) -> dict | None:
     length = distance(origin, toward)
     if length < 1:
@@ -1046,26 +1054,67 @@ def use_abilities(feed, rng, plan, players, tracks, posts, settled, moments, hit
             base = when[name]
             if base is None:
                 continue
-            uses.append((base + offset, player, ability))
+            uses.append((base + offset, player, ability, False))
+        for ability, name, offset in REACTIVATIONS.get(player.agent, ()) if not attacking else ():
+            if when[name] is not None:
+                uses.append((when[name] + offset, player, ability, True))
         ult = player.ult
         if player.ult_points >= ult.most and rng.random() < 0.7:
             base = (retake or contact) if not attacking else (planted_at or contact)
-            uses.append((base + 1.5, player, ult.id))
-    for moment, player, ability in sorted(uses, key=lambda use: (use[0], use[1].id)):
+            uses.append((base + 1.5, player, ult.id, False))
+    game_ref = {"type": "game", "id": GAME_ID}
+    first_used: set[tuple[str, str]] = set()
+    # Charges coming back, as (moment, player id, ability). The next round starts with the charges the player would
+    # have had without them, so the rest of the invented match, from its buys on, stays as it was before.
+    returns: list[tuple[float, str, str]] = []
+    came_back: dict[tuple[str, str], int] = {}
+
+    def come_back(until: float) -> None:
+        while returns and min(returns)[0] < until:
+            back = min(returns)
+            returns.remove(back)
+            moment, player_id, ability = back
+            player = players[player_id]
+            if moment >= end or not tracks[player_id].alive(moment):
+                continue
+            player.charges[ability] += 1
+            came_back[player_id, ability] = came_back.get((player_id, ability), 0) + 1
+            feed.add(
+                moment,
+                2,
+                "game-updated-players",
+                game_ref,
+                {"type": "players", "id": "abilities"},
+                seriesStateDelta=changes([(player, {"abilities": [{"id": ability, "charges": 1}]})]),
+            )
+
+    for moment, player, ability, again in sorted(uses, key=lambda use: (use[0], use[1].id, use[3])):
         track = tracks[player.id]
         if not (drop - 5 < moment < end) or not track.alive(moment):
             continue
+        come_back(moment)
         spec = next(spec for spec in player.abilities if spec.id == ability)
+        ult_points = {}
         if spec.slot == "X":
             if player.ult_points < spec.most:
                 continue
             player.ult_points = 0
             left = 0
+            ult_points = {"ultimatePoints": 0}
+        elif again:
+            if (player.id, ability) not in first_used:
+                continue  # Nothing to turn on again.
+            left = player.charges.get(ability, 0)
         else:
             if player.charges.get(ability, 0) < 1:
                 continue
             player.charges[ability] -= 1
             left = player.charges[ability]
+            if ability in COOLDOWNS:
+                # One charge comes back at a time, counted from when the one before it came back.
+                waiting = [back for back, pid, name in returns if (pid, name) == (player.id, ability)]
+                returns.append((max([moment, *waiting]) + COOLDOWNS[ability], player.id, ability))
+        first_used.add((player.id, ability))
         place = track.at(moment)
         if player.team == plan.attack:
             aim_at = NODES[hit]
@@ -1080,7 +1129,7 @@ def use_abilities(feed, rng, plan, players, tracks, posts, settled, moments, hit
             {"type": "ability", "id": ability, "state": {"charges": left}},
             # The caster's own report places them where they used it, as Replay shows every report at its moment.
             seriesState=changes(
-                [(player, {"position": position(place), "abilities": [{"id": ability, "charges": left}]})]
+                [(player, {"position": position(place), "abilities": [{"id": ability, "charges": left}]} | ult_points)]
             ),
         )
         sample = {"position": {"x": float(place[0]), "y": float(place[1])}}
@@ -1089,6 +1138,9 @@ def use_abilities(feed, rng, plan, players, tracks, posts, settled, moments, hit
         feed.casts.append(
             {"game_id": GAME_ID, "grid_event_id": event_id, "in_grid": True, "quality": "ok", "interpolated": sample}
         )
+    come_back(end)
+    for (player_id, ability), count in came_back.items():
+        players[player_id].charges[ability] -= count
 
 
 # --- The match ---------------------------------------------------------------------------------------------------
@@ -1231,6 +1283,8 @@ def main() -> None:
             "session_valid": "true",
             "finished": "true",
             "map": "Ascent",
+            # An invented patch inside the ability rules file's range, so Replay's ability timers have rules to use.
+            "patch": "13.04",
             "started_at": iso(0),
             "team1_id": team1,
             "team1_name": name1,

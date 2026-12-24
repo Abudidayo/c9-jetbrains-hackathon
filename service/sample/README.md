@@ -31,6 +31,13 @@ lines were checked to stay on the floor of the public minimap picture. Round res
 follow the plan and rules in the script. `tests/test_full_match.py` checks that the committed files are what the script
 writes, and what each tab counts from them.
 
+The index gives the match an invented patch, 13.04, so Replay's ability timers have rules to work from
+(`scouter/ability_rules.json`, D-061). For the same reason the feed records each player's ultimate points in its full
+reports and when an ultimate is used, Omen's Dark Cover charge coming back 40 seconds after each use while the player is
+alive, and Viper's Poison Cloud turned on again for the retake. These are invented like the rest. A charge coming back
+changes only the round it is in: the next round starts with the charges the player would have had without it, so the
+buys and everything after them stay as they were. The practice drill's index gives it the invented patch 12.00.
+
 The feed is about 1 MB, so it has its own entry in the size rule of `scripts/check_no_restricted_data.py`. Fields the
 format leaves optional are left out where a real recording would not have them. For example, a use aimed at the spot
 where the player stands has no direction, and the service says so.

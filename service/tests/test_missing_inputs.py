@@ -300,14 +300,48 @@ def alive_over_time(timeline: dict, times: list[str]) -> dict:
     return timeline | {"alive": known}
 
 
+def ability_spans(timeline: dict) -> list[dict]:
+    abilities = timeline.get("abilities") or {}
+    return [span for kind in ABILITY_KINDS for timer in abilities.get(kind) or [] for span in timer.get("spans") or []]
+
+
+ABILITY_KINDS = ("charges", "fuel", "ultimates")
+
+
+def abilities_over_time(timeline: dict, times: list[str]) -> dict:
+    """A round's ability timers with each timer's spans as the span in effect at every moment either answer has.
+
+    A span starts only when what is known changes, so one fewer report can merge two spans without changing what was
+    known at any moment (scouter/ability_timers.py). Before a timer's first span nothing is known of it: unknown."""
+    abilities = dict(timeline["abilities"])
+    for kind in ABILITY_KINDS:
+        timers = []
+        for timer in abilities.get(kind) or []:
+            spans = sorted(timer.get("spans") or [], key=lambda span: span["from_at"])
+            known = {}
+            for moment in times:
+                seen = [span for span in spans if span["from_at"] <= moment]
+                known[moment] = {k: v for k, v in seen[-1].items() if k not in {"from_at", "missing"}} if seen else None
+            timers.append(timer | {"spans": known})
+        abilities[kind] = timers
+    return timeline | {"abilities": abilities}
+
+
 def comparable(before, after):
     if isinstance(before, dict) and isinstance(after, dict) and "round_number" in before and "players" in before:
         samples = (before.get("players") or []) + (after.get("players") or [])
         counts = (before.get("alive") or []) + (after.get("alive") or [])
-        times = sorted({sample["at"] for sample in samples} | {count["at"] for count in counts})
+        spans = ability_spans(before) + ability_spans(after)
+        times = sorted(
+            {sample["at"] for sample in samples}
+            | {count["at"] for count in counts}
+            | {span["from_at"] for span in spans}
+        )
         before, after = state_over_time(before, times), state_over_time(after, times)
         if "alive" in before:
             before, after = alive_over_time(before, times), alive_over_time(after, times)
+        if "abilities" in before and "abilities" in after:
+            before, after = abilities_over_time(before, times), abilities_over_time(after, times)
     return before, after
 
 
@@ -449,6 +483,7 @@ NOT_INPUT_FIELDS = {
     "weapon": "a key of the replay's own player state",
     "team_id": "a key of the replay's own player state",
     "health": "a key of the replay's own player state",
+    "ultimate_points": "a key of the replay's own player state",
     "bomb": "searched for in an event type",
     "-!": "marks an undo in an event type",
     "/": "searched for in a game ID",
