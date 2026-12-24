@@ -210,6 +210,8 @@ class _Question:
     def __init__(self, asked: Asked, runner: ToolRunner, teams: dict[str, str | None]):
         self.runner = runner
         self.asked_rounds = AskedRounds.of(asked.question, teams, runner.coach_team_id)
+        their_names = [name for team_id, name in teams.items() if name and team_id != runner.coach_team_id]
+        self.about_getting_past = asks_to_get_past(asked.question, their_names)
         # The count the question names, and whether the model may still be asked about rows of another kind.
         self.asked_count = asked_count(asked.question)
         self.may_doubt = True
@@ -626,7 +628,7 @@ class _Question:
         return answer.model_copy(update={"title": card.title(team)})
 
     def show(self, result: ToolResult) -> str:
-        if isinstance(result, AgentAbilities) and asks_to_get_past(self.context["question"]):
+        if isinstance(result, AgentAbilities) and self.about_getting_past:
             # The model takes its options from the top of this list.
             in_order = sorted(result.agents, key=lambda kit: site_opening_rank(kit.agent))
             result = result.model_copy(update={"agents": in_order})

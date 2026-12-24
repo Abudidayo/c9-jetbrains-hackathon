@@ -131,6 +131,7 @@ def test_a_question_not_about_the_open_round_keeps_their_defense_first(question)
     [
         ("How do we get onto the site?", ["Fade", "Raze", "Breach"]),
         ("How do we hold this?", ["Cypher", "Fade", "Viper"]),
+        ("What do we do when Sentinels attack this?", ["Cypher", "Fade", "Viper"]),
     ],
 )
 def test_agents_who_open_a_site_come_first_for_getting_onto_it(question, first):

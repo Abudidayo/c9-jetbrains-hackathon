@@ -32,6 +32,9 @@ __pycache__/
 .coverage
 htmlcov/
 
+# What `time_little_homie.py --extra` printed
+/service/little-homie-*.txt
+
 # --- Node ---
 node_modules/
 dist/

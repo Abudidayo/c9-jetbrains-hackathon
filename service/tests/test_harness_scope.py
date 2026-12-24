@@ -200,18 +200,31 @@ def test_words_that_point_at_the_open_round(question, about_it):
     "question, past",
     [
         ("How do we get onto B against their setup?", True),
-        ("Sentinels hold B like this. How do we get onto the site?", True),
+        ("Sentinels hold B like this, how do we get onto the site?", True),
+        ("How do we break their B hold?", True),
+        ("How do we get onto B when Juno holds it?", True),
+        ("If they stack B, what's the best way into A?", True),
+        ("What should we use before going into B?", True),
         ("Best way past A Main for us here?", True),
         ("Give me some options to take A.", True),
-        ("How do we break their A hold? They stack it.", False),
+        # Holding a place, or what they do.
         ("How do we hold B?", False),
         ("How do we stop them getting onto B?", False),
+        ("How do we stop Juno getting through mid?", False),
+        ("What do we do when they attack B?", False),
+        ("How do we deal with their attack on B?", False),
+        ("How do we survive a B rush?", False),
+        ("What do we do against a fast A hit?", False),
+        ("Sentinels attack B like this, what should we do?", False),
+        ("How do Sentinels attack B?", False),
+        ("How do we watch flank while we take B?", False),
+        ("How do we take B back?", False),
         ("B retake options from here?", False),
         ("What do they do on eco rounds?", False),
     ],
 )
-def test_questions_about_getting_past_a_place(question, past):
-    assert asks_to_get_past(question) is past
+def test_questions_about_us_getting_past_a_place(question, past):
+    assert asks_to_get_past(question, ["Sentinels"]) is past
 
 
 @pytest.mark.parametrize(

@@ -688,9 +688,11 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   team on defense, on attack and both) and adds the buy levels and the won or lost rounds the question names. With
   highlighted places, it also counts what the other team does in the first two and looks up what our agents' abilities
   can do, for the options (added 2026-12-21 with the real model, D-058). The model takes its options from the top of
-  that list. So for a question about getting onto, into or past a place, Duelists and Initiators come first, then
+  that list. So for a question about us getting onto, into or past a place, Duelists and Initiators come first, then
   Controllers, then Sentinels, by Riot's own role for each agent (added 2026-12-24, Jessica: Cypher's Trapwire was
-  offered as a way onto a site). These steps don't use up the model's 12 calls, but the 60 seconds cover them.
+  offered as a way onto a site). Plain code knows such a question by its common wordings. Any other, such as "What do we
+  do when they attack B?", keeps the order of the game's records. These steps don't use up the model's 12 calls, but the
+  60 seconds cover them.
 - **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
   left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text.
 - **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no

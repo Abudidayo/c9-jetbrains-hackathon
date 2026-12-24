@@ -1,7 +1,7 @@
 """Which rounds a question asks about, and whether a count is about them."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Self
 
@@ -164,20 +164,45 @@ def may_need_options(question: str, *, about_us: bool) -> bool:
     return (about_us or bool(ASKS_HOW.search(question))) and not ASKS_WHAT_HAPPENED.search(question)
 
 
-# "How do we get onto B?", "our options to take A", "the best way past A Main".
-GETS_PAST = re.compile(
-    r"\b(?:onto|into|past|through|tak(?:e|ing)|hit(?:ting)?|enter\w*|break\w*|crack\w*|clear\w*|open(?:ing)?|"
-    r"attack\w*|execut\w*)\b",
+# Read from left to right by `asks_to_get_past`. Us: "we", or a word that asks for advice. Them: "they", and words that
+# lead to what they do, such as "a B rush", holding a place or "when" ("How do we stop Juno getting through mid?", "What
+# do we do when they hit B?"), but not our own doing ("when taking B"). Then the words for getting onto, into or past a
+# place.
+_WHO_GOES_IN = re.compile(
+    r"\b(?:"
+    r"(?P<us>we|us|our|i|me|my|you|how|what|which|where|any|best|ways?|options?|ideas?)|"
+    r"(?P<them>they|them|"
+    r"(?:their|against|vs|versus)\s+(?:\S+\s+){0,2}?(?:attack|hit|push|rush|exec\w*|take|entry|options?|ways?)|"
+    r"(?:an?|the|this|that)\s+(?:(?!to\b)\S+\s+){0,2}?(?:attack|hit|push|rush|exec\w*)|"
+    r"hold(?:ing)?|held|defend(?:ing)?|defen[cs]e|stop(?:ping)?(?!\s+\w+ing\b)|keep(?:ing)?|prevent\w*|retak\w*|back|"
+    r"delay\w*|slow\w*|stall\w*|punish\w*|trap\w*|catch\w*|lock\w*|deal\w*|handl\w*|answer\w*|counter\w*|"
+    r"respond\w*|react\w*|hard(?:er)?|"
+    r"(?:about|when|whenever|while|if|once|after|before|until|as)(?!\s+\w+ing\b))|"
+    r"(?P<going_in>onto|into|past|through|get(?:ting)?\s+(?:in|inside|on|to|up|by|around|(?:\w+\s+)?control)|"
+    r"(?:go|walk|split)(?:t?ing)?\s+(?:in|up|[bc]|(?-i:A))|"
+    r"tak(?:e|ing)(?!\s+(?:\w+\s+){0,3}?(?:fights?|duels?|long|back))|attack(?:ing)?|hit(?:ting)?|push(?:ing)?|"
+    r"rush(?:ing)?|exec|execut(?:e|ing)|enter(?:ing)?|entry|break(?:ing)?|crack(?:ing)?|clear(?:ing)?|"
+    r"open(?:ing)?(?!\s+(?:kill|duel|pick|fight|round)))"
+    r")\b",
     re.IGNORECASE,
 )
-# "How do we stop them getting onto B?" is about holding it.
-HOLDS = re.compile(r"\b(?:stop\w*|hold\w*|held|defend\w*|defen[cs]e|keep|prevent\w*|retak\w*)\b", re.IGNORECASE)
+# "How do we watch flank while we take B?" is about watching a place.
+_FLANK = re.compile(r"\bflank", re.IGNORECASE)
 
 
-def asks_to_get_past(question: str) -> bool:
-    """Whether a sentence of the question is about getting onto, into or past a place. This only decides which abilities
-    are named first."""
-    return any(GETS_PAST.search(part) and not HOLDS.search(part) for part in re.split(r"[.;?!]", question))
+def asks_to_get_past(question: str, their_names: Iterable[str] = ()) -> bool:
+    """Whether the question is about us getting onto, into or past a place, by common wordings: in one of its sentences
+    the last one named before a word for going in is us. This only decides which abilities are named first."""
+    for name in their_names:
+        question = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "they", question, flags=re.IGNORECASE)
+    for sentence in re.split(r"[.;?!]", question):
+        ours = False
+        for word in _WHO_GOES_IN.finditer("" if _FLANK.search(sentence) else sentence):
+            if word["going_in"] is None:
+                ours = word["us"] is not None
+            elif ours:
+                return True
+    return False
 
 
 def asks_about_the_open_round(question: str) -> bool:

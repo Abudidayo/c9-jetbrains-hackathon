@@ -6,9 +6,14 @@ import os
 import platform
 import subprocess
 import sys
+import traceback
 from collections import Counter
+from collections.abc import Callable
+from contextlib import redirect_stdout
+from datetime import datetime
 from pathlib import Path
 from statistics import median
+from textwrap import shorten
 from time import monotonic
 
 from pydantic import TypeAdapter
@@ -24,6 +29,7 @@ from scouter.harness.source import CatalogGameSource
 from scouter.store import SnapshotView
 
 HERE = Path(__file__).parent
+SAVED = HERE  # Where `--extra` keeps a copy of what it prints.
 GAME = "showmatch.1.ascent"
 COACH = "blue"
 
@@ -32,40 +38,59 @@ def load_questions(name: str = "questions.json") -> list[dict]:
     return json.loads((HERE / "sample" / name).read_text(encoding="utf-8"))
 
 
+def sample_question(case: dict) -> Asked:
+    return Asked(question=case["question"], highlighted=case["highlighted"], view=case.get("view"))
+
+
 def ask_sample(case: dict, model: Model, source: CatalogGameSource) -> Answer:
-    asked = Asked(question=case["question"], highlighted=case["highlighted"], view=case.get("view"))
-    return answer_question(asked, model, source, GAME, COACH)
+    return answer_question(sample_question(case), model, source, GAME, COACH)
 
 
-class RecordedModel:
+class PrintedModel:
+    """Prints each step as it comes: what the model was sent back, thought, wrote and called. A run that stops keeps
+    them, and a poor answer can be explained without another run."""
+
     def __init__(self, model: Model):
         self.model = model
         self.replies = 0
-        # What the model thought and called, in order.
-        self.steps: list[str] = []
+        self.seen = 0
 
     def reply(self, messages, tools, *, seconds):
-        reply = self.model.reply(messages, tools, seconds=seconds)
+        for message in messages[self.seen :]:
+            if message["role"] == "tool":
+                print(f"  Result {shorten(message['content'], 600, placeholder=' ...')}")
+        self.seen = len(messages)
+        try:
+            reply = self.model.reply(messages, tools, seconds=seconds)
+        except Exception as error:
+            print(f"  No reply: {type(error).__name__}")
+            raise
         self.replies += 1
-        if reply.reasoning:
-            self.steps.append(f"Thought {' '.join(reply.reasoning.split())[:300]}")
-        self.steps += [f"Tool {call.name} {call.arguments}" for call in reply.calls]
+        for name, text in (("Thought", reply.reasoning), ("Wrote", reply.text)):
+            if text:
+                print(f"  {name} {' '.join(text.split())}")
+        for call in reply.calls:
+            print(f"  Tool {call.name} {call.arguments}")
+        if not reply.calls:
+            print("  No tool call")
         return reply
 
 
-def print_answer(answer: Answer, recorded: RecordedModel, elapsed: float) -> list[str]:
-    """All a coach sees of the answer, and the calls the model made for it. Returns its facts."""
-    print(f"  {elapsed:.2f} s, {recorded.replies} model replies, status {answer.status}")
-    for step in recorded.steps:
-        print(f"  {step}")
+def ask(asked: Asked, model: Model, source: CatalogGameSource, game_id: str, team_id: str) -> tuple[float, Answer]:
+    """Ask one question, and print each step and all a coach sees of the answer."""
+    view = asked.view.model_dump(mode="json", exclude={"region", "drawings"}) if asked.view else None
+    print(f"  Asked {asked.question}")
+    print(f"  Seen {json.dumps(view)}, highlighted {asked.highlighted}, look {asked.look}")
+    printed = PrintedModel(model)
+    before = monotonic()
+    answer = answer_question(asked, printed, source, game_id, team_id)
+    elapsed = monotonic() - before
+    print(f"  {elapsed:.2f} s, {printed.replies} model replies, status {answer.status}")
     if answer.title:
         print(f"  Title {answer.title}")
-    if answer.looked_at:
-        games = [
-            f"{item.game.game_id}{' (weaker)' if item.weaker else ''} {item.round_count} rounds"
-            for item in answer.looked_at
-        ]
-        print(f"  Looked at {', '.join(games)}")
+    for item in answer.looked_at:
+        rounds = item.problem or "could not be read" if item.round_count is None else f"{item.round_count} rounds"
+        print(f"  Looked at {item.game.game_id}{' (weaker)' if item.weaker else ''}, {rounds}")
     if answer.message:
         print(f"  Message {answer.message}{f' Not recorded: {answer.item}.' if answer.item else ''}")
     for claim in answer.claims:
@@ -82,16 +107,12 @@ def print_answer(answer: Answer, recorded: RecordedModel, elapsed: float) -> lis
         print(f"  Not looked at: {left.text}")
     if answer.ask_instead:
         print(f"  Ask instead: {answer.ask_instead}")
-    return [claim.text for claim in answer.claims]
+    return elapsed, answer
 
 
 def time_question(case: dict, model: Model, source: CatalogGameSource) -> tuple[float, bool]:
-    print(f"\n{case['id']}", flush=True)
-    recorded = RecordedModel(model)
-    before = monotonic()
-    answer = ask_sample(case, recorded, source)
-    elapsed = monotonic() - before
-    facts = print_answer(answer, recorded, elapsed)
+    elapsed, answer = ask(sample_question(case), model, source, GAME, COACH)
+    facts = [claim.text for claim in answer.claims]
     expected = case["expected_answer"]
     matched = answer.status == expected["status"] and set(expected["facts"]).issubset(facts)
     print(f"  Matches expected answer: {'yes' if matched else 'no'}")
@@ -101,55 +122,60 @@ def time_question(case: dict, model: Model, source: CatalogGameSource) -> tuple[
     return elapsed, matched
 
 
-def ask_extra(case: dict, model: QuestionModel) -> tuple[float, str]:
-    """Ask one extra question and print its answer. One that fails says so, and the next one is still asked."""
+def ask_extra(case: dict, model: Model) -> tuple[float, str]:
     from extra_games import game
 
+    print(f"  Game {case['game']}")
     source, game_id, team_id = game(case["game"])
-    recorded = RecordedModel(model)
+    if "asked" in case:
+        elapsed, answer = ask(Asked.model_validate(case["asked"]), model, source, game_id, team_id)
+        return elapsed, answer.status
+    print(f"  Note on {json.dumps(case['note'])}")
+    view = TypeAdapter(SnapshotView).validate_python(case["note"])
+    printed = PrintedModel(model)
     before = monotonic()
-    try:
-        # Each question holds the model on its own, so a server that stopped starts again for the next one.
-        with model.in_use():
-            before = monotonic()
-            if "note" in case:
-                print(f"  Note on {json.dumps(case['note'])}")
-                view = TypeAdapter(SnapshotView).validate_python(case["note"])
-                note = write_note(view, recorded, source, game_id, team_id)
-                elapsed = monotonic() - before
-                print(f"  {elapsed:.2f} s, {recorded.replies} model replies")
-                print("\n".join(f"  {step}" for step in [*recorded.steps, f"Written {note.model_dump_json()}"]))
-                return elapsed, "note" if note.text else "no note"
-            asked = Asked.model_validate(case["asked"])
-            view = asked.view.model_dump(mode="json", exclude={"region", "drawings"}) if asked.view else None
-            print(f"  Asked {asked.question}")
-            print(f"  Seen {json.dumps(view)}, highlighted {asked.highlighted}, look {asked.look}")
-            answer = answer_question(asked, recorded, source, game_id, team_id)
-            elapsed = monotonic() - before
-            print_answer(answer, recorded, elapsed)
-            return elapsed, answer.status
-    except Exception as error:
-        print("\n".join(f"  {step}" for step in [*recorded.steps, f"Failed: {type(error).__name__}: {error}"]))
-        return monotonic() - before, "no model" if isinstance(error, ModelUnavailable) else "failed"
+    note = write_note(view, printed, source, game_id, team_id)
+    elapsed = monotonic() - before
+    print(f"  {elapsed:.2f} s, {printed.replies} model replies")
+    print(f"  Written {note.model_dump_json()}")
+    return elapsed, "note" if note.text else "no note"
 
 
-def ask_extras(cases: list[dict], model: QuestionModel):
-    results = []
+def ask_each[T](
+    cases: list[dict], model: QuestionModel, ask_one: Callable[[dict], tuple[float, T]]
+) -> list[tuple[float, T] | None]:
+    """Ask every question. One that fails says why and gives None, and the next one is still asked, unless the model
+    has failed three times in a row."""
+    runs, gone = [], 0
     for number, case in enumerate(cases, 1):
-        print(f"\n[{number}/{len(cases)}] {case['id']} ({case['game']})")
-        results.append(ask_extra(case, model))
-        if len(results) >= 3 and all(status == "no model" for _, status in results[-3:]):
-            print("\nStopped: the model failed three times in a row.")
-            break
-    times, counts = [elapsed for elapsed, _ in results], Counter(status for _, status in results)
-    print(f"\nExtra: {', '.join(f'{count} {status}' for status, count in counts.most_common())}.")
-    print(f"Median {median(times):.2f} s, longest {max(times):.2f} s.")
+        print(f"\n[{number}/{len(cases)}] {case['id']}")
+        try:
+            # Each question holds the model on its own, so a server that stopped starts again for the next one.
+            with model.in_use():
+                runs.append(ask_one(case))
+            gone = 0
+        except Exception as error:
+            print("  Failed")
+            traceback.print_exc(file=sys.stdout)
+            runs.append(None)
+            gone = gone + 1 if isinstance(error, ModelUnavailable) else 0
+            if gone == 3:
+                print("\nStopped: the model failed three times in a row.")
+                break
+    return runs
+
+
+def times(runs: list) -> str:
+    seconds = [run[0] for run in runs if run]
+    return f"Median {median(seconds):.2f} s, longest {max(seconds):.2f} s." if seconds else "None was answered."
 
 
 def describe_machine(settings: LocalModelSettings):
     chip = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
     memory = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True)) / 1024**3
     print(f"Invented sample only. {chip}, {memory:g} GB memory, macOS {platform.mac_ver()[0]}")
+    code = subprocess.run(["git", "-C", str(HERE), "log", "-1", "--format=%h of %cs"], capture_output=True, text=True)
+    print(f"Code {code.stdout.strip() or 'unknown'}")
     try:
         version = subprocess.run([*settings.command, "--version"], capture_output=True, text=True, timeout=30)
         print(f"llama-server {version.stdout.strip() or version.stderr.strip()}")
@@ -159,21 +185,7 @@ def describe_machine(settings: LocalModelSettings):
         print(f"Model {settings.model_file.name}, {settings.model_file.stat().st_size:,} bytes", flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--all", action="store_true", help="Also run every invented question once.")
-    parser.add_argument("--extra", action="store_true", help="After those, ask 219 more on the local model only.")
-    parser.add_argument("--openai", metavar="MODEL", help="Use this OpenAI model instead, with OPENAI_API_KEY.")
-    args = parser.parse_args()
-    if args.extra and args.openai:
-        parser.error("--extra is for the local model only")
-    # Each answer is printed as it comes, so a run that stops halfway keeps the ones before.
-    sys.stdout.reconfigure(line_buffering=True)
-    if args.extra:
-        # The invented games of the extra questions are built by the tests. The Mac stays awake until this ends.
-        sys.path.insert(0, str(HERE / "tests"))
-        if platform.system() == "Darwin":
-            subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+def run(args: argparse.Namespace):
     questions = load_questions()
     example = next(case for case in questions if case["id"] == "example-1")
     source = CatalogGameSource(sample_catalog())
@@ -186,25 +198,65 @@ def main():
         before = monotonic()
         with model.in_use():
             startup = monotonic() - before
-            print(f"Model started in {startup:.2f} s", flush=True)
+            print(f"Model started in {startup:.2f} s\n\nexample-1")
             first, first_matched = time_question(example, model, source)
+            print("\nexample-1")
             second, second_matched = time_question(example, model, source)
-            runs = [time_question(case, model, source) for case in questions] if args.all or args.extra else []
         matches = " and ".join("yes" if matched else "no" for matched in (first_matched, second_matched))
         print(f"\nExample 1: first {first:.2f} s, second {second:.2f} s, matches expected: {matches}.")
-        print(f"Startup {startup:.2f} s.")
-        if runs:
-            times = [elapsed for elapsed, _ in runs]
-            matched = sum(match for _, match in runs)
-            print(f"{matched}/{len(runs)} matched. Median {median(times):.2f} s, longest {max(times):.2f} s.")
+        if args.all or args.extra:
+            runs = ask_each(questions, model, lambda case: time_question(case, model, source))
+            print(f"\n{sum(run[1] for run in runs if run)}/{len(questions)} matched. {times(runs)}")
         if args.extra:
-            ask_extras(load_questions("extra_questions.json"), model)
+            runs = ask_each(load_questions("extra_questions.json"), model, lambda case: ask_extra(case, model))
+            counts = Counter(run[1] if run else "failed" for run in runs)
+            print(f"\nExtra: {', '.join(f'{count} {status}' for status, count in counts.most_common())}. {times(runs)}")
     except ModelUnavailable as error:
         # With the server's own last lines, which help whoever sets it up.
         sys.exit("\n".join([str(error), *getattr(error, "__notes__", [])]))
     finally:
         if isinstance(model, LocalModel):
             model.stop()
+
+
+class Both:
+    """Prints to the terminal and to a file."""
+
+    def __init__(self, *files):
+        self.files = files
+
+    def write(self, text: str):
+        for file in self.files:
+            file.write(text)
+
+    def flush(self):
+        for file in self.files:
+            file.flush()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--all", action="store_true", help="Also run every invented question once.")
+    parser.add_argument("--extra", action="store_true", help="After those, ask 219 more on the local model only.")
+    parser.add_argument("--openai", metavar="MODEL", help="Use this OpenAI model instead, with OPENAI_API_KEY.")
+    args = parser.parse_args()
+    if args.extra and args.openai:
+        parser.error("--extra is for the local model only")
+    # Each answer is printed as it comes, so a run that stops halfway keeps the ones before.
+    sys.stdout.reconfigure(line_buffering=True)
+    if not args.extra:
+        return run(args)
+    # The invented games of the extra questions are built by the tests. The Mac stays awake until this ends.
+    sys.path.insert(0, str(HERE / "tests"))
+    if platform.system() == "Darwin":
+        subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+    # Longer than many terminals keep, so it goes to a file as well.
+    saved = SAVED / f"little-homie-{datetime.now():%Y-%m-%d-%H%M%S}.txt"
+    try:
+        with saved.open("w", encoding="utf-8", buffering=1) as file, redirect_stdout(Both(sys.stdout, file)):
+            run(args)
+    finally:
+        print(f"\nAll of this is also in {saved}")
 
 
 if __name__ == "__main__":

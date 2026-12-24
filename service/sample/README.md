@@ -42,6 +42,7 @@ calls it should take, a scripted reply that stands in for the model, and the ans
 all of them on every change. The numbers are counted from the invented match above.
 
 [`extra_questions.json`](extra_questions.json) has 219 more, for a person to read the answers of: nobody has written down
-what they should be. They are in a coach's own words, long and short, and some are asked about other invented games: a
-library of games, and the full match with a few records missing or damaged (`tests/extra_games.py`). All of them were
-written for Team Scouter, without any match data. `time_little_homie.py --extra` asks them.
+what they should be. 201 are questions in a coach's own words, long and short, and 18 are snapshots that little homie
+writes a note on. Some are about other invented games: a library of games, and the full match with a few records missing
+or damaged (`tests/extra_games.py`). All of them were written for Team Scouter, without any match data.
+`time_little_homie.py --extra` asks them.
