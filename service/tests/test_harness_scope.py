@@ -8,6 +8,7 @@ from scouter.harness.runner import ToolRunner
 from scouter.harness.scope import (
     AskedRounds,
     asks_about_the_open_round,
+    asks_to_get_past,
     asks_why_won_or_lost,
     buys_in,
     doer_in,
@@ -193,6 +194,59 @@ def test_who_won_the_rounds_in_a_question(question, winner):
 )
 def test_words_that_point_at_the_open_round(question, about_it):
     assert asks_about_the_open_round(question) is about_it
+
+
+@pytest.mark.parametrize(
+    "question, past",
+    [
+        ("How do we get onto B against their setup?", True),
+        ("Sentinels hold B like this, how do we get onto the site?", True),
+        ("How do we break their B hold?", True),
+        ("How do we get onto B when Juno holds it?", True),
+        ("If they stack B, what's the best way into A?", True),
+        ("What should we use before going into B?", True),
+        ("Best way past A Main for us here?", True),
+        ("Give me some options to take A.", True),
+        ("What can we do to get past their Cypher trips?", True),
+        ("How do we avoid their trips and get onto B?", True),
+        ("Which of our agents can help us get into B?", True),
+        ("How do we stop dying when we go into B?", True),
+        ("Walk me through getting onto B.", True),
+        ("How do we get past them on defense?", True),
+        ("They hold B like this on defense, how do we get onto the site?", True),
+        # Holding a place, or what they do.
+        ("How do we hold B?", False),
+        ("How do we stop them getting onto B?", False),
+        ("How do we stop Juno getting through mid?", False),
+        ("What do we do when they attack B?", False),
+        ("How do we deal with their attack on B?", False),
+        ("How do we survive a B rush?", False),
+        ("What do we do against a fast A hit?", False),
+        ("Sentinels attack B like this, what should we do?", False),
+        ("How do Sentinels attack B?", False),
+        ("How do we watch flank while we take B?", False),
+        ("How do we take B back?", False),
+        ("B retake options from here?", False),
+        ("What do they do on eco rounds?", False),
+        ("How do we beat Jett pushing into B Main?", False),
+        ("What can we do against Juno getting onto B?", False),
+        ("How does their Raze get onto site?", False),
+        ("How do the enemy get into B site?", False),
+        ("How do we shut down their fast hits onto B?", False),
+        ("How do we block the way into B?", False),
+        ("How can we cover both ways into B?", False),
+        ("Where should our Cypher put trips to cover the way into B?", False),
+        ("They break our tripwire and come straight through Hookah. How should we respond?", False),
+        ("What do we do once we get onto B?", False),
+        ("How do we take map control early on defense?", False),
+        # Not a place.
+        ("How do we get through the pistol round?", False),
+        ("How do we break their economy?", False),
+        ("How do we take better fights?", False),
+    ],
+)
+def test_questions_about_us_getting_past_a_place(question, past):
+    assert asks_to_get_past(question, ["Sentinels"]) is past
 
 
 @pytest.mark.parametrize(

@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field
 
+from ..abilities import site_opening_rank
 from ..agents import NAMES_BY_KEY, agent_name, name_key
 from ..models import Observation
 from ..places import MapPlace, places_for_map
@@ -25,6 +26,7 @@ from .model import Model, ModelReply, ModelTimeout
 from .other_agents import ONE_OTHER, OtherAgents, find_other_agents
 from .prompt import Asked, first_messages
 from .reach import HABIT, Look, Reach, other_games, read_reach
+from .reference import AgentAbilities
 from .results import (
     CountResult,
     CountRow,
@@ -40,6 +42,7 @@ from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, 
 from .scope import (
     AskedRounds,
     asks_about_the_open_round,
+    asks_to_get_past,
     asks_why_won_or_lost,
     buy_filter,
     buys_in,
@@ -207,6 +210,8 @@ class _Question:
     def __init__(self, asked: Asked, runner: ToolRunner, teams: dict[str, str | None]):
         self.runner = runner
         self.asked_rounds = AskedRounds.of(asked.question, teams, runner.coach_team_id)
+        their_names = [name for team_id, name in teams.items() if name and team_id != runner.coach_team_id]
+        self.about_getting_past = asks_to_get_past(asked.question, their_names)
         # The count the question names, and whether the model may still be asked about rows of another kind.
         self.asked_count = asked_count(asked.question)
         self.may_doubt = True
@@ -623,6 +628,10 @@ class _Question:
         return answer.model_copy(update={"title": card.title(team)})
 
     def show(self, result: ToolResult) -> str:
+        if isinstance(result, AgentAbilities) and self.about_getting_past:
+            # The model takes its options from the top of this list.
+            in_order = sorted(result.agents, key=lambda kit: site_opening_rank(kit.agent))
+            result = result.model_copy(update={"agents": in_order})
         return table(result, self.runner.results, **self.context)
 
     def spread(self, item: CitedClaim) -> list[CitedClaim]:
@@ -875,6 +884,8 @@ def answer_question(
                         if verdict.passed:
                             return question.answered(verdict)
                         if drafts == MAX_DRAFTS:
+                            # The model isn't asked again. This is for whoever reads its steps.
+                            messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
                             return question.finish(ran_out=not runner.remaining_calls)
                     else:
                         if call.name == "find_rounds":

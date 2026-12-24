@@ -47,3 +47,9 @@ where the player stands has no direction, and the service says so.
 [`questions.json`](questions.json) has invented questions a coach could ask about the full match. Each one has the tool
 calls it should take, a scripted reply that stands in for the model, and the answer the coach should get. The tests run
 all of them on every change. The numbers are counted from the invented match above.
+
+[`extra_questions.json`](extra_questions.json) has 219 more, for a person to read the answers of: nobody has written down
+what they should be. 201 are questions in a coach's own words, long and short, and 18 are snapshots that little homie
+writes a note on. Some are about other invented games: a library of games, and the full match with a few records missing
+or damaged (`tests/extra_games.py`). All of them were written for Team Scouter, without any match data.
+`time_little_homie.py --extra` asks them.

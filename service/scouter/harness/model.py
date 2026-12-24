@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import monotonic
 from typing import Protocol, Self
 
@@ -21,6 +21,8 @@ class ModelReply:
     # The model's own thinking. It goes back to the model with its calls, or it starts each step from nothing. The
     # coach never sees it.
     reasoning: str | None = None
+    # What the server sent when it can't be read, for whoever runs the model. The coach never sees it.
+    problem: str | None = field(default=None, compare=False)
 
 
 class Model(Protocol):
