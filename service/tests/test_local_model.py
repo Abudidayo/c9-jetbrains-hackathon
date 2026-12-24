@@ -278,8 +278,10 @@ def test_a_finished_guard_is_collected_only_after_its_group_is_stopped(fake, mon
         deadline = monotonic() + 3
         while os.waitid(os.P_PID, guard.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None and monotonic() < deadline:
             sleep(0.02)
-        with pytest.raises(ModelUnavailable):
+        model.settings.log_file.write_text("Pretend last words.")
+        with pytest.raises(ModelUnavailable) as error:
             model.reply([], [], seconds=1)
+        assert error.value.__notes__ == ["Pretend last words."]
         # The reply stopped the server left behind, and only then collected the guard.
         assert waiting == [True]
         assert guard.returncode is not None

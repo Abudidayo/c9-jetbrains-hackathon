@@ -221,7 +221,9 @@ def asks_to_get_past(question: str, their_names: Iterable[str] = ()) -> bool:
     for name in their_names:
         question = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "they", question, flags=re.IGNORECASE)
     for sentence in re.split(r"[.;?!]", question):
-        if _FLANK.search(sentence) or "defender" in sides_in(sentence):
+        # "On defense" is their side in "How do we get past them on defense?".
+        we_defend = "defender" in sides_in(sentence) and not THEY.search(sentence)
+        if we_defend or _FLANK.search(sentence):
             continue
         we_go = None
         for word in _WHO_GOES_IN.finditer(sentence):

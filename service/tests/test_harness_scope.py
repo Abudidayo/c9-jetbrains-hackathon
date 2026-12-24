@@ -212,6 +212,8 @@ def test_words_that_point_at_the_open_round(question, about_it):
         ("Which of our agents can help us get into B?", True),
         ("How do we stop dying when we go into B?", True),
         ("Walk me through getting onto B.", True),
+        ("How do we get past them on defense?", True),
+        ("They hold B like this on defense, how do we get onto the site?", True),
         # Holding a place, or what they do.
         ("How do we hold B?", False),
         ("How do we stop them getting onto B?", False),

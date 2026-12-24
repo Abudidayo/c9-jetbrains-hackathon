@@ -240,8 +240,9 @@ class LocalModel:
         if key:
             tail = tail.replace(key, "[hidden]")
         error = ModelUnavailable(message)
-        # The server's own last lines are for the service's log, not for the coach.
-        if lines := "\n".join(tail.strip().splitlines()[-5:]):
+        # The server's own last lines are for the service's log, not for the coach. A crash can end in a long list of
+        # where it was.
+        if lines := "\n".join(tail.strip().splitlines()[-40:]):
             error.add_note(lines)
         return error
 
@@ -254,10 +255,12 @@ class LocalModel:
             raise ModelTimeout()
         try:
             guard, port, key = self._guard, self._port, self._key
-            if guard is None or not _running(guard):
-                if guard is not None:
-                    self._stop()
+            if guard is None:
                 raise ModelUnavailable(_MODEL_STOPPED)
+            if not _running(guard):
+                error = self._with_last_lines(_MODEL_STOPPED, key)
+                self._stop()
+                raise error
         finally:
             self._lock.release()
         if (remaining := deadline - monotonic()) <= 0:

@@ -693,8 +693,9 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   offered as a way onto a site). Plain code reads who is going in from common wordings: us in "How do we get onto B when
   they hold it?", them in "How do we beat Jett pushing into B?". Every other question keeps the order of the game's
   records, and so do about one in four ways of asking how to get in that the word lists miss. Now and then a question
-  about holding a place gets the new order too. Only the order of our own abilities depends on it, never a fact or which
-  options are allowed. These steps don't use up the model's 12 calls, but the 60 seconds cover them.
+  about holding a place gets the new order too, and so do most that only mention our own attack, such as "What do they do
+  when we attack B?". Only the order of our own abilities depends on it, never a fact or which options are allowed. These
+  steps don't use up the model's 12 calls, but the 60 seconds cover them.
 - **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
   left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text.
 - **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
