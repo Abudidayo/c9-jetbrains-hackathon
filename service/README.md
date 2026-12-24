@@ -86,7 +86,15 @@ From the repository root, time it on the invented sample with:
 ```sh
 uv run --locked --directory service python time_little_homie.py
 uv run --locked --directory service python time_little_homie.py --all
+uv run --locked --directory service python time_little_homie.py --extra
 ```
+
+The first asks one question twice, `--all` also asks the 24 invented questions with a known answer, and `--extra` asks
+those, 201 more questions and 18 snapshots to write a note on. Everything they ask about is invented. `--extra` should
+take about 25 minutes on a 36 GB Mac. It prints each step as it comes and saves the same text in
+`service/little-homie-<date and time>.txt`, so a run that is stopped halfway keeps what it had. A question that fails
+says why and the next one is asked, unless the model has failed three times in a row. The last lines count the ones that
+failed or weren't asked.
 
 ## Little homie on the hosted site
 

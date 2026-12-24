@@ -238,9 +238,12 @@ def test_timing_script_uses_the_chosen_openai_model_and_not_the_local_one(openai
         ),
     )
     monkeypatch.setattr(sys, "argv", ["time_little_homie.py", "--openai", "invented-model"])
-    openai.replies = [refused(401)]
+    openai.replies = [response(REASONING, function("map_areas", {})), refused(401), refused(401)]
     with pytest.raises(SystemExit) as stopped:
         time_little_homie.main()
-    assert "OpenAI invented-model, reasoning low" in capsys.readouterr().out
-    assert NOT_SET_UP in str(stopped.value)
+    printed = capsys.readouterr().out
+    assert "OpenAI invented-model, reasoning low" in printed and "Tool map_areas {}" in printed
+    assert "encrypted_content" not in printed
+    assert "Example 1: first failed, second failed" in printed and NOT_SET_UP in printed
+    assert stopped.value.code == 1
     assert openai.requests[0]["body"]["model"] == "invented-model"
