@@ -135,11 +135,13 @@ class LocalModel:
             pass
         guard.wait()
 
-    def _stop_if_current(self, guard: subprocess.Popen):
-        """Stop a server that failed during a reply, so the next question starts a new one at once."""
+    def _failed(self, guard: subprocess.Popen, key: str | None) -> ModelUnavailable:
+        """Stop a server that failed during a reply, so the next question starts a new one at once, and say so."""
+        error = self._with_last_lines(_MODEL_STOPPED, key)  # Before the next start empties the log.
         with self._lock:
             if self._guard is guard:
                 self._stop()
+        return error
 
     def _start(self):
         settings = self.settings
@@ -224,8 +226,10 @@ class LocalModel:
 
     def _check_starting(self):
         assert self._guard is not None
-        if _running(self._guard):
-            return
+        if not _running(self._guard):
+            raise self._with_last_lines("Little homie's model stopped while starting.", self._key)
+
+    def _with_last_lines(self, message: str, key: str | None) -> ModelUnavailable:
         tail = ""
         try:
             with self.settings.log_file.open("rb") as log:
@@ -233,13 +237,13 @@ class LocalModel:
                 tail = log.read().decode(errors="replace")
         except OSError:
             pass
-        if self._key:
-            tail = tail.replace(self._key, "[hidden]")
-        error = ModelUnavailable("Little homie's model stopped while starting.")
+        if key:
+            tail = tail.replace(key, "[hidden]")
+        error = ModelUnavailable(message)
         # The server's own last lines are for the service's log, not for the coach.
         if lines := "\n".join(tail.strip().splitlines()[-5:]):
             error.add_note(lines)
-        raise error
+        return error
 
     def reply(self, messages: list[dict], tools: list[dict], *, seconds: float) -> ModelReply:
         if seconds <= 0:
@@ -279,20 +283,17 @@ class LocalModel:
             )
             with connection.getresponse() as response:
                 status = response.status
-                payload = response.read() if status in (200, 400) else b""
+                payload = response.read()
         except TimeoutError:
             if not _running(guard):
-                self._stop_if_current(guard)
-                raise ModelUnavailable(_MODEL_STOPPED) from None
+                raise self._failed(guard, key) from None
             raise ModelTimeout() from None
         except OSError, http.client.RemoteDisconnected:
-            self._stop_if_current(guard)
-            raise ModelUnavailable(_MODEL_STOPPED) from None
-        except http.client.HTTPException:
+            raise self._failed(guard, key) from None
+        except http.client.HTTPException as error:
             if not _running(guard):
-                self._stop_if_current(guard)
-                raise ModelUnavailable(_MODEL_STOPPED) from None
-            return ModelReply(None, [])
+                raise self._failed(guard, key) from None
+            return ModelReply(None, [], problem=type(error).__name__)
         finally:
             connection.close()
 
@@ -304,7 +305,7 @@ class LocalModel:
                 return _parse_reply(json.loads(payload))
         except ValueError, TypeError, KeyError, IndexError, AttributeError:
             pass
-        return ModelReply(None, [])
+        return ModelReply(None, [], problem=f"HTTP {status}, {payload[:1000].decode(errors='replace')}")
 
 
 def _running(guard: subprocess.Popen) -> bool:

@@ -9,7 +9,7 @@ import sys
 import traceback
 from collections import Counter
 from collections.abc import Callable
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, suppress
 from datetime import datetime
 from pathlib import Path
 from statistics import median
@@ -21,7 +21,7 @@ from pydantic import TypeAdapter
 from scouter.catalog import sample_catalog
 from scouter.harness.answer import Answer, answer_question
 from scouter.harness.local_model import LocalModel, LocalModelSettings
-from scouter.harness.model import Model, ModelUnavailable, QuestionModel
+from scouter.harness.model import Model, ModelReply, ModelUnavailable, QuestionModel
 from scouter.harness.note import write_note
 from scouter.harness.openai_model import OpenAIModel
 from scouter.harness.prompt import Asked
@@ -53,20 +53,38 @@ class PrintedModel:
     def __init__(self, model: Model):
         self.model = model
         self.replies = 0
+        self.unreadable = 0
+        self.messages: list[dict] = []
         self.seen = 0
 
-    def reply(self, messages, tools, *, seconds):
-        for message in messages[self.seen :]:
+    def print_results(self):
+        for message in self.messages[self.seen :]:
             if message["role"] == "tool":
                 print(f"  Result {shorten(message['content'], 600, placeholder=' ...')}")
-        self.seen = len(messages)
+        self.seen = len(self.messages)
+
+    def check(self):
+        """A question without one reply that can be read has failed, whatever the app then shows the coach."""
+        if self.unreadable and not self.replies:
+            raise RuntimeError("None of the model's replies could be read.")
+
+    def reply(self, messages, tools, *, seconds):
+        self.messages = messages
+        self.print_results()
         try:
             reply = self.model.reply(messages, tools, seconds=seconds)
         except Exception as error:
             print(f"  No reply: {type(error).__name__}")
             raise
+        if reply == ModelReply(None, []):
+            # The server's error or an empty message. The app asks again.
+            self.unreadable += 1
+            print(f"  Unreadable reply: {' '.join((reply.problem or 'nothing in it').split())}")
+            return reply
         self.replies += 1
-        for name, text in (("Thought", reply.reasoning), ("Wrote", reply.text)):
+        # OpenAI's reasoning is encrypted.
+        thought = None if isinstance(self.model, OpenAIModel) else reply.reasoning
+        for name, text in (("Thought", thought), ("Wrote", reply.text)):
             if text:
                 print(f"  {name} {' '.join(text.split())}")
         for call in reply.calls:
@@ -85,6 +103,7 @@ def ask(asked: Asked, model: Model, source: CatalogGameSource, game_id: str, tea
     before = monotonic()
     answer = answer_question(asked, printed, source, game_id, team_id)
     elapsed = monotonic() - before
+    printed.print_results()  # Why the last draft was turned down.
     print(f"  {elapsed:.2f} s, {printed.replies} model replies, status {answer.status}")
     if answer.title:
         print(f"  Title {answer.title}")
@@ -107,6 +126,7 @@ def ask(asked: Asked, model: Model, source: CatalogGameSource, game_id: str, tea
         print(f"  Not looked at: {left.text}")
     if answer.ask_instead:
         print(f"  Ask instead: {answer.ask_instead}")
+    printed.check()
     return elapsed, answer
 
 
@@ -138,6 +158,7 @@ def ask_extra(case: dict, model: Model) -> tuple[float, str]:
     elapsed = monotonic() - before
     print(f"  {elapsed:.2f} s, {printed.replies} model replies")
     print(f"  Written {note.model_dump_json()}")
+    printed.check()
     return elapsed, "note" if note.text else "no note"
 
 
@@ -165,9 +186,13 @@ def ask_each[T](
     return runs
 
 
-def times(runs: list) -> str:
+def summary(counts: list[str], runs: list, cases: list[dict]) -> str:
+    """Such as "15/24 matched, 1 failed, 3 not asked. Median 3.45 s, longest 13.06 s."."""
+    missed = {"failed": runs.count(None), "not asked": len(cases) - len(runs)}
+    counts = [*counts, *(f"{count} {what}" for what, count in missed.items() if count)]
     seconds = [run[0] for run in runs if run]
-    return f"Median {median(seconds):.2f} s, longest {max(seconds):.2f} s." if seconds else "None was answered."
+    times = f"Median {median(seconds):.2f} s, longest {max(seconds):.2f} s." if seconds else "None was answered."
+    return f"{', '.join(counts)}. {times}"
 
 
 def describe_machine(settings: LocalModelSettings):
@@ -197,41 +222,46 @@ def run(args: argparse.Namespace):
             describe_machine(model.settings)
         before = monotonic()
         with model.in_use():
-            startup = monotonic() - before
-            print(f"Model started in {startup:.2f} s\n\nexample-1")
-            first, first_matched = time_question(example, model, source)
-            print("\nexample-1")
-            second, second_matched = time_question(example, model, source)
-        matches = " and ".join("yes" if matched else "no" for matched in (first_matched, second_matched))
-        print(f"\nExample 1: first {first:.2f} s, second {second:.2f} s, matches expected: {matches}.")
+            print(f"Model started in {monotonic() - before:.2f} s")
+            twice = ask_each([example, example], model, lambda case: time_question(case, model, source))
+        first, second = (f"{run[0]:.2f} s" if run else "failed" for run in twice)
+        matches = " and ".join("yes" if run and run[1] else "no" for run in twice)
+        print(f"\nExample 1: first {first}, second {second}, matches expected: {matches}.")
         if args.all or args.extra:
             runs = ask_each(questions, model, lambda case: time_question(case, model, source))
-            print(f"\n{sum(run[1] for run in runs if run)}/{len(questions)} matched. {times(runs)}")
+            matched = f"{sum(run[1] for run in runs if run)}/{len(questions)} matched"
+            print(f"\n{summary([matched], runs, questions)}")
         if args.extra:
-            runs = ask_each(load_questions("extra_questions.json"), model, lambda case: ask_extra(case, model))
-            counts = Counter(run[1] if run else "failed" for run in runs)
-            print(f"\nExtra: {', '.join(f'{count} {status}' for status, count in counts.most_common())}. {times(runs)}")
+            extra = load_questions("extra_questions.json")
+            runs = ask_each(extra, model, lambda case: ask_extra(case, model))
+            counts = [f"{count} {status}" for status, count in Counter(run[1] for run in runs if run).most_common()]
+            print(f"\nExtra: {summary(counts, runs, extra)}")
+        if not any(twice):
+            sys.exit(1)
     except ModelUnavailable as error:
         # With the server's own last lines, which help whoever sets it up.
-        sys.exit("\n".join([str(error), *getattr(error, "__notes__", [])]))
+        print("\n".join(["", str(error), *getattr(error, "__notes__", [])]))
+        sys.exit(1)
     finally:
         if isinstance(model, LocalModel):
             model.stop()
 
 
 class Both:
-    """Prints to the terminal and to a file."""
+    """Prints to a file and to the terminal. The file goes on when the terminal stops reading, as with `| head`."""
 
-    def __init__(self, *files):
-        self.files = files
+    def __init__(self, file, terminal):
+        self.file, self.terminal = file, terminal
 
     def write(self, text: str):
-        for file in self.files:
-            file.write(text)
+        self.file.write(text)
+        with suppress(OSError):
+            self.terminal.write(text)
 
     def flush(self):
-        for file in self.files:
-            file.flush()
+        self.file.flush()
+        with suppress(OSError):
+            self.terminal.flush()
 
 
 def main():
@@ -252,11 +282,14 @@ def main():
         subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
     # Longer than many terminals keep, so it goes to a file as well.
     saved = SAVED / f"little-homie-{datetime.now():%Y-%m-%d-%H%M%S}.txt"
-    try:
-        with saved.open("w", encoding="utf-8", buffering=1) as file, redirect_stdout(Both(sys.stdout, file)):
+    with saved.open("w", encoding="utf-8", buffering=1) as file, redirect_stdout(Both(file, sys.stdout)):
+        try:
             run(args)
-    finally:
-        print(f"\nAll of this is also in {saved}")
+        except Exception:
+            traceback.print_exc(file=sys.stdout)
+            sys.exit(1)
+        finally:
+            print(f"\nAll of this is also in {saved}")
 
 
 if __name__ == "__main__":

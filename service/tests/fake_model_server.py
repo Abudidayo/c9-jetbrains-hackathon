@@ -60,6 +60,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         reply = next(replies, {})
         if reply.get("drop"):
+            print("Lost the pretend reply.", flush=True)
             return  # The connection closes without an answer, as when the server fails mid-reply.
         sleep(reply.get("delay", 0))
         self.send_json(reply.get("status", 200), reply.get("body", {}))

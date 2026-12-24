@@ -207,6 +207,11 @@ def test_words_that_point_at_the_open_round(question, about_it):
         ("What should we use before going into B?", True),
         ("Best way past A Main for us here?", True),
         ("Give me some options to take A.", True),
+        ("What can we do to get past their Cypher trips?", True),
+        ("How do we avoid their trips and get onto B?", True),
+        ("Which of our agents can help us get into B?", True),
+        ("How do we stop dying when we go into B?", True),
+        ("Walk me through getting onto B.", True),
         # Holding a place, or what they do.
         ("How do we hold B?", False),
         ("How do we stop them getting onto B?", False),
@@ -221,6 +226,21 @@ def test_words_that_point_at_the_open_round(question, about_it):
         ("How do we take B back?", False),
         ("B retake options from here?", False),
         ("What do they do on eco rounds?", False),
+        ("How do we beat Jett pushing into B Main?", False),
+        ("What can we do against Juno getting onto B?", False),
+        ("How does their Raze get onto site?", False),
+        ("How do the enemy get into B site?", False),
+        ("How do we shut down their fast hits onto B?", False),
+        ("How do we block the way into B?", False),
+        ("How can we cover both ways into B?", False),
+        ("Where should our Cypher put trips to cover the way into B?", False),
+        ("They break our tripwire and come straight through Hookah. How should we respond?", False),
+        ("What do we do once we get onto B?", False),
+        ("How do we take map control early on defense?", False),
+        # Not a place.
+        ("How do we get through the pistol round?", False),
+        ("How do we break their economy?", False),
+        ("How do we take better fights?", False),
     ],
 )
 def test_questions_about_us_getting_past_a_place(question, past):

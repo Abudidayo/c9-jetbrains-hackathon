@@ -884,6 +884,8 @@ def answer_question(
                         if verdict.passed:
                             return question.answered(verdict)
                         if drafts == MAX_DRAFTS:
+                            # The model isn't asked again. This is for whoever reads its steps.
+                            messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
                             return question.finish(ran_out=not runner.remaining_calls)
                     else:
                         if call.name == "find_rounds":

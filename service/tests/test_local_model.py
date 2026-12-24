@@ -177,8 +177,10 @@ def test_reply_errors(fake):
     with pytest.raises(ModelUnavailable):
         model.reply([], [], seconds=1)
     with model.in_use():
-        for _ in range(3):
-            assert model.reply([], [], seconds=1) == ModelReply(None, [])
+        unreadable = [model.reply([], [], seconds=1) for _ in range(3)]
+        assert unreadable == [ModelReply(None, [])] * 3
+        # What the server sent, for whoever runs the model. The third was sound but empty.
+        assert [reply.problem for reply in unreadable] == ["HTTP 500, {}", 'HTTP 200, {"choices": []}', None]
         with pytest.raises(ModelOutOfRoom):
             model.reply([], [], seconds=1)
         with pytest.raises(ModelTimeout):
@@ -289,8 +291,10 @@ def test_a_finished_guard_is_collected_only_after_its_group_is_stopped(fake, mon
 def test_a_reply_that_loses_its_server_starts_a_new_one_for_the_next_question(fake):
     # Without this, a question asked again at once got the same error until the guard noticed.
     model, server = fake({"replies": [{"drop": True}]})
-    with model.in_use(), pytest.raises(ModelUnavailable):
+    with model.in_use(), pytest.raises(ModelUnavailable) as error:
         model.reply([], [], seconds=1)
+    # Its last words are kept, since the next start empties the server's log.
+    assert "Lost the pretend reply." in "\n".join(error.value.__notes__) and "Lost" not in str(error.value)
     with model.in_use():
         assert len(server.starts()) == 2
 

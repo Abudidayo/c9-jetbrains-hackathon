@@ -164,26 +164,50 @@ def may_need_options(question: str, *, about_us: bool) -> bool:
     return (about_us or bool(ASKS_HOW.search(question))) and not ASKS_WHAT_HAPPENED.search(question)
 
 
-# Read from left to right by `asks_to_get_past`. Us: "we", or a word that asks for advice. Them: "they", and words that
-# lead to what they do, such as "a B rush", holding a place or "when" ("How do we stop Juno getting through mid?", "What
-# do we do when they hit B?"), but not our own doing ("when taking B"). Then the words for getting onto, into or past a
-# place.
+# Read from left to right by `asks_to_get_past`. "Us" is whoever plans to go in: "we", or a word that asks for a plan,
+# such as "how". "Them" is the other team, or something else we do about a place, such as holding it. "Our" and "their"
+# only count before either: in "They break our smoke and push into B", ours is what they break. Then come the words for
+# getting onto, into or past a place, and last a doer only the sentence tells, such as Jett in "Jett pushing into B".
+_INTO = r"(?:onto|into|past|through)"
+_WAYS = r"(?:ways?|options?|ideas?|plans?|paths?|routes?)"
 _WHO_GOES_IN = re.compile(
-    r"\b(?:"
-    r"(?P<us>we|us|our|i|me|my|you|how|what|which|where|any|best|ways?|options?|ideas?)|"
-    r"(?P<them>they|them|"
-    r"(?:their|against|vs|versus)\s+(?:\S+\s+){0,2}?(?:attack|hit|push|rush|exec\w*|take|entry|options?|ways?)|"
-    r"(?:an?|the|this|that)\s+(?:(?!to\b)\S+\s+){0,2}?(?:attack|hit|push|rush|exec\w*)|"
-    r"hold(?:ing)?|held|defend(?:ing)?|defen[cs]e|stop(?:ping)?(?!\s+\w+ing\b)|keep(?:ing)?|prevent\w*|retak\w*|back|"
-    r"delay\w*|slow\w*|stall\w*|punish\w*|trap\w*|catch\w*|lock\w*|deal\w*|handl\w*|answer\w*|counter\w*|"
-    r"respond\w*|react\w*|hard(?:er)?|"
-    r"(?:about|when|whenever|while|if|once|after|before|until|as)(?!\s+\w+ing\b))|"
-    r"(?P<going_in>onto|into|past|through|get(?:ting)?\s+(?:in|inside|on|to|up|by|around|(?:\w+\s+)?control)|"
-    r"(?:go|walk|split)(?:t?ing)?\s+(?:in|up|[bc]|(?-i:A))|"
-    r"tak(?:e|ing)(?!\s+(?:\w+\s+){0,3}?(?:fights?|duels?|long|back))|attack(?:ing)?|hit(?:ting)?|push(?:ing)?|"
-    r"rush(?:ing)?|exec|execut(?:e|ing)|enter(?:ing)?|entry|break(?:ing)?|crack(?:ing)?|clear(?:ing)?|"
-    r"open(?:ing)?(?!\s+(?:kill|duel|pick|fight|round)))"
-    r")\b",
+    r"\b(?:(?P<us>"
+    r"(?:walk|talk|take|run|guide)\s+(?:me|us)\s+through|(?:can|could|should|would|will|do|does)\s+(?:our|my)|"
+    rf"we|i|how(?!\s+their\b)|whats?|which|best|(?<!['\u2019]s\s){_WAYS}"
+    r")|(?P<them>"
+    r"they|them|enem(?:y|ies)|opponents?|other\s+(?:team|side)|(?:a|any)\s+team|how\s+their|"
+    # "Their way into B", "against the entry", "a B rush", "the way into B".
+    rf"(?:their|against|vs|versus)\s+(?:\S+\s+){{0,3}}?(?:attack|hit|push|rush|exec\w*|take|entry|{_WAYS})|"
+    r"(?:(?-i:an?)|the|this|that)\s+(?:(?!to\b)\S+\s+){0,2}?(?:attack|hit|push|rush|exec\w*)|"
+    rf"the\s+(?:{_WAYS}|entry|entrances?)\s+(?:in|{_INTO})|"
+    # "Does Juno get onto B", "so Juno can't get in", "let Juno get past", "Raze gets onto B".
+    r"(?:does|did|so(?:\s+that)?|let(?:ting)?)\s+(?!(?:we|us|our|i|me|my|you)\b)\w+|"
+    r"(?<!\bour\s)(?:gets|goes|runs|walks|comes|pushes|rushes|breaks|sneaks|dashes|hits|executes|entries)"
+    rf"(?=\s+(?:{_INTO}|in|up)\b)|"
+    # What else we do about a place, or do once or while we take it.
+    r"(?:after|once|while)\s+(?:we|i|you|\w+ing)|"
+    r"(?:about|when|whenever|if|before|until|as|after|once|while)(?!\s+\w+ing\b)|"
+    r"hold(?:ing)?|held|defend(?:ing)?|defen[cs]e|stop(?:ping)?(?!\s+(?:us|\w+ing)\b)|keep(?:ing)?|back|hard(?:er)?|"
+    r"dangerous|clos(?:e|ing)|"
+    r"(?:block|cut|cover|guard|watch|protect|deny|prevent|retak|rotat|delay|slow|stall|punish|trap|catch|lock|shut|"
+    r"contain|disrupt|spot|hear|deal|handl|answer|counter|respond|react)\w*"
+    # "Cover both ways into B".
+    rf"(?:\s+(?:\S+\s+){{0,4}}?{_WAYS}(?=\s+{_INTO}\b))?|"
+    rf"(?:see|look|shoot|throw)\w*\s+(?:(?!to\b)\S+\s+){{0,3}}?{_INTO}"
+    r")|(?P<ours>our|us|my|me)|(?P<theirs>their)|(?P<going_in>"
+    rf"(?:{_INTO}|get(?:ting)?\s+(?:in|inside|on|to(?=\s+(?:the\s+|a\s+|[abc]\s+)?site)|up|by|around|across|"
+    r"(?:\w+\s+)?control)|(?:go|walk|split)(?:t?ing)?\s+(?:in|inside|up|[bc]|(?-i:A))|"
+    r"tak(?:e|ing)(?!\s*$|\s+(?:in|(?:\w+\s+){0,3}?(?:long|back))\b)|(?<!on\s)attack(?:ing)?|"
+    r"(?<!get\s)(?:hit(?:ting)?|push(?:ing)?)(?!\s+(?:them|him|her|back)\b)|rush(?:ing)?|exec|execut(?:e|ing)|"
+    r"enter(?:ing)?|entry|break(?:ing)?|crack(?:ing)?|clear(?:ing)?|open(?:ing)?)"
+    # Not "through the pistol round", "take better fights" or "break their push".
+    r"(?!\s+(?:(?!(?:on|in|with|at|for|and|to)\b)\S+\s+){0,2}?"
+    r"(?:rounds?|half|econ\w*|kills?|picks?|duels?|fights?|push|rush|attack)\b)"
+    # "Jett pushing into B", but not "before pushing" or "of taking".
+    r")|(?P<doer>(?!(?:for|by|before|when|while|of|on|about|with|without|from|to|in|at|than|and|or|then|up|off|re|keep|"
+    r"start|stop|avoid|try|consider|worth|are|is|be|not|just|even|always|team|you|tips?)\b)\w[\w'\u2019-]*\s+"
+    rf"(?=(?:\w+ing\s+(?:{_INTO}|in|up|by|around)|taking|attacking|hitting|pushing|rushing|executing|entering|breaking)"
+    r"\b)))\b",
     re.IGNORECASE,
 )
 # "How do we watch flank while we take B?" is about watching a place.
@@ -191,17 +215,21 @@ _FLANK = re.compile(r"\bflank", re.IGNORECASE)
 
 
 def asks_to_get_past(question: str, their_names: Iterable[str] = ()) -> bool:
-    """Whether the question is about us getting onto, into or past a place, by common wordings: in one of its sentences
-    the last one named before a word for going in is us. This only decides which abilities are named first."""
+    """Whether the question is about us getting onto, into or past a place, by common wordings: in one of its sentences,
+    the one named last before a word for going in is us. A sentence about our defense never is. This only decides which
+    abilities are named first."""
     for name in their_names:
         question = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "they", question, flags=re.IGNORECASE)
     for sentence in re.split(r"[.;?!]", question):
-        ours = False
-        for word in _WHO_GOES_IN.finditer("" if _FLANK.search(sentence) else sentence):
-            if word["going_in"] is None:
-                ours = word["us"] is not None
-            elif ours:
-                return True
+        if _FLANK.search(sentence) or "defender" in sides_in(sentence):
+            continue
+        we_go = None
+        for word in _WHO_GOES_IN.finditer(sentence):
+            if word["going_in"]:
+                if we_go:
+                    return True
+            elif we_go is None or not (word["ours"] or word["theirs"]):
+                we_go = bool(word["us"] or word["ours"])
     return False
 
 
