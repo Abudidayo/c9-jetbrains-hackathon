@@ -67,6 +67,7 @@ def _players(
     round_number: int,
     team_id: str,
     needed: dict[tuple[str, str | None], int | None],
+    patch: str | None,
 ) -> list[PlayerLoadout] | None:
     """Each player's loadout in a round. Without the round records it is unknown (None), never an empty list."""
     if rounds is None:
@@ -74,7 +75,7 @@ def _players(
     players = rounds[round_number].economy.get(team_id, {}).get("players")
     if players is None:
         return None
-    return [player.with_ultimate_requirement(needed) for player in players]
+    return [player.with_ultimate_requirement(needed, patch) for player in players]
 
 
 def economy(
@@ -85,8 +86,10 @@ def economy(
     rounds: dict[int, RoundData] | None = None,
     round_numbers: Set[int] | None = None,
     check_time: Callable[[], None] | None = None,
+    patch: str | None = None,
 ) -> Economy:
-    """Each team's buy, optionally limited by round number, buy kind or team."""
+    """Each team's buy, optionally limited by round number, buy kind or team. `patch`, the game's patch, gives the
+    points an ultimate needs from the rules file when the game never shows them (D-061)."""
     buys = None
     needed = ultimate_points_needed(rounds) if rounds is not None else {}
     if detail.rounds is not None:
@@ -103,7 +106,7 @@ def economy(
                     side=team.side,
                     credits=team.credits,
                     loadout_value=team.loadout_value,
-                    players=_players(rounds, round_.number, team.team_id, needed),
+                    players=_players(rounds, round_.number, team.team_id, needed, patch),
                     kind=buy_kind(round_.number, team.loadout_value),
                 )
                 for team in round_.teams

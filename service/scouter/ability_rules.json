@@ -1,0 +1,4059 @@
+{
+  "version": 1,
+  "covers": {
+    "from_patch": "10.00",
+    "to_patch": "13.11"
+  },
+  "agents": {
+    "Astra": {
+      "stars": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Stars",
+          "slot": "signature",
+          "max_charges": 5,
+          "free_charges": 1,
+          "cost": 150,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 25
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Astral Form star resource. Placing a star uses a charge; a charge only returns by recalling a star with Dissipate, then 25s after the recall. Charges cannot recharge otherwise. Wiki lists 5 max charges (since 9.05).",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Stars?oldid=102512",
+            "https://valorant.fandom.com/wiki/Stars"
+          ]
+        }
+      ],
+      "gravity-well": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Gravity Well",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 45
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Free to cast but needs a placed star (Stars) to cast from.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Gravity_Well?oldid=101191"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": null,
+          "name": "Gravity Well",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 60
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Free to cast but needs a placed star (Stars) to cast from.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/",
+            "https://valorant.fandom.com/wiki/Gravity_Well"
+          ]
+        }
+      ],
+      "nova-pulse": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Nova Pulse",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 45
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Free to cast but needs a placed star (Stars) to cast from.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Nova_Pulse?oldid=101192"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": null,
+          "name": "Nova Pulse",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 60
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Free to cast but needs a placed star (Stars) to cast from.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/",
+            "https://valorant.fandom.com/wiki/Nova_Pulse"
+          ]
+        }
+      ],
+      "nebula-dissipate": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Nebula / Dissipate",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 25
+          },
+          "fuel": null,
+          "duration_seconds": 14.25,
+          "ult_points": null,
+          "notes": "Free to cast but needs a placed star (Stars). Wiki lists 2 charges; 14.25s is the Nebula duration (current wiki value).",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Nebula_/_Dissipate?oldid=105006"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": null,
+          "name": "Nebula / Dissipate",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 35
+          },
+          "fuel": null,
+          "duration_seconds": 14.25,
+          "ult_points": null,
+          "notes": "Free to cast but needs a placed star (Stars). Wiki lists 2 charges; 14.25s is the Nebula duration (current wiki value).",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/",
+            "https://valorant.fandom.com/wiki/Nebula_/_Dissipate"
+          ]
+        }
+      ],
+      "cosmic-divide": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Cosmic Divide",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 7,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Cosmic_Divide?oldid=103430",
+            "https://valorant.fandom.com/wiki/Cosmic_Divide"
+          ]
+        }
+      ]
+    },
+    "Breach": {
+      "aftershock": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Aftershock",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Aftershock?oldid=101196",
+            "https://valorant.fandom.com/wiki/Aftershock"
+          ]
+        }
+      ],
+      "flashpoint": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Flashpoint",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Flashpoint?oldid=102431",
+            "https://valorant.fandom.com/wiki/Flashpoint"
+          ]
+        }
+      ],
+      "fault-line": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Fault Line",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Fault_Line?oldid=101198"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "12.11",
+          "name": "Fault Line",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 60
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/"
+          ]
+        },
+        {
+          "from_patch": "13.00",
+          "to_patch": null,
+          "name": "Fault Line",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 50
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-00/"
+          ]
+        }
+      ],
+      "rolling-thunder": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Rolling Thunder",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 9,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Rolling_Thunder?oldid=101199"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": null,
+          "name": "Rolling Thunder",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/",
+            "https://valorant.fandom.com/wiki/Rolling_Thunder"
+          ]
+        }
+      ]
+    },
+    "Brimstone": {
+      "stim-beacon": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Stim Beacon",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 12,
+          "ult_points": null,
+          "notes": "Duration is the beacon's lifetime (buff lasts 4s).",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Stim_Beacon?oldid=105739",
+            "https://valorant.fandom.com/wiki/Stim_Beacon"
+          ]
+        }
+      ],
+      "incendiary": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Incendiary",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 8,
+          "ult_points": null,
+          "notes": "Duration is the total burn time (7s at full size).",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Incendiary?oldid=101205",
+            "https://valorant.fandom.com/wiki/Incendiary"
+          ]
+        }
+      ],
+      "sky-smoke": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Sky Smoke",
+          "slot": "signature",
+          "max_charges": 3,
+          "free_charges": 1,
+          "cost": 100,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 19.25,
+          "ult_points": null,
+          "notes": "Extra charges cost 100 each; no recharge during the round.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Sky_Smoke?oldid=105753",
+            "https://valorant.fandom.com/wiki/Sky_Smoke"
+          ]
+        }
+      ],
+      "orbital-strike": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Orbital Strike",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Orbital_Strike?oldid=103193",
+            "https://valorant.fandom.com/wiki/Orbital_Strike"
+          ]
+        }
+      ]
+    },
+    "Chamber": {
+      "trademark": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Trademark",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 30
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "The 30s cooldown starts only when Trademark is recalled; a trap that is destroyed or triggered is not restocked by the cooldown (wiki: '30 seconds (Recalled)').",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Trademark?oldid=101208",
+            "https://valorant.fandom.com/wiki/Trademark"
+          ]
+        }
+      ],
+      "headhunter": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Headhunter",
+          "slot": "basic",
+          "max_charges": 8,
+          "free_charges": null,
+          "cost": 100,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Wiki lists 8 uses, which is the 8 rounds of the Headhunter pistol bought for 100.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Headhunter?oldid=103956",
+            "https://valorant.fandom.com/wiki/Headhunter"
+          ]
+        }
+      ],
+      "rendezvous": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Rendezvous",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 30
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "30s after an anchor is used or recalled; 3s if used during the buy phase.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Rendezvous?oldid=102655",
+            "https://valorant.fandom.com/wiki/Rendezvous"
+          ]
+        }
+      ],
+      "tour-de-force": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Tour De Force",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Tour_De_Force?oldid=101211",
+            "https://valorant.fandom.com/wiki/Tour_De_Force"
+          ]
+        }
+      ]
+    },
+    "Clove": {
+      "pick-me-up": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Pick-me-up",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Pick-me-up?oldid=101212",
+            "https://valorant.fandom.com/wiki/Pick-me-up"
+          ]
+        }
+      ],
+      "meddle": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Meddle",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Meddle?oldid=104861",
+            "https://valorant.fandom.com/wiki/Meddle"
+          ]
+        }
+      ],
+      "ruse": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "10.03",
+          "name": "Ruse",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 150,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 30
+          },
+          "fuel": null,
+          "duration_seconds": 14,
+          "ult_points": null,
+          "notes": "Duration is the smoke lifetime while Clove is alive.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Ruse?oldid=105349"
+          ]
+        },
+        {
+          "from_patch": "10.04",
+          "to_patch": "11.09",
+          "name": "Ruse",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 150,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": 14,
+          "ult_points": null,
+          "notes": "Duration is the smoke lifetime while Clove is alive.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-04/"
+          ]
+        },
+        {
+          "from_patch": "11.10",
+          "to_patch": "12.04",
+          "name": "Ruse",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 150,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": 14,
+          "ult_points": null,
+          "notes": "Charges are restricted to 1 maximum while Clove is dead. Duration is the smoke lifetime while alive (12.05: smoke cast while dead lasts 6s).",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-10/"
+          ]
+        },
+        {
+          "from_patch": "12.05",
+          "to_patch": null,
+          "name": "Ruse",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 150,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": 14,
+          "ult_points": null,
+          "notes": "Charges are restricted to 1 maximum while Clove is dead (11.10). Smoke cast while alive lasts 14s; cast while dead it lasts 6s (12.05).",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-05/",
+            "https://valorant.fandom.com/wiki/Ruse"
+          ]
+        }
+      ],
+      "not-dead-yet": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Not Dead Yet",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "Since 13.09, killing Clove after Not Dead Yet grants the killer an ultimate point and a signature refresh point.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Not_Dead_Yet?oldid=105742",
+            "https://valorant.fandom.com/wiki/Not_Dead_Yet"
+          ]
+        }
+      ]
+    },
+    "Cypher": {
+      "trapwire": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Trapwire",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Trapwire?oldid=104809",
+            "https://valorant.fandom.com/wiki/Trapwire"
+          ]
+        }
+      ],
+      "cyber-cage": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Cyber Cage",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 100,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 7.25,
+          "ult_points": null,
+          "notes": "Duration is the total cage time (6s at full size).",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Cyber_Cage?oldid=105746",
+            "https://valorant.fandom.com/wiki/Cyber_Cage"
+          ]
+        }
+      ],
+      "spycam": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Spycam",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 45
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "45s cooldown after the camera is destroyed; 15s after it is recalled.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Spycam?oldid=102528"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "13.09",
+          "name": "Spycam",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 60
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "60s cooldown after the camera is destroyed; 15s after it is recalled.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/"
+          ]
+        },
+        {
+          "from_patch": "13.10",
+          "to_patch": null,
+          "name": "Spycam",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 45
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "45s cooldown after the camera is destroyed; 20s after it is recalled (13.10: recall 15s to 20s).",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-10/"
+          ]
+        }
+      ],
+      "neural-theft": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Neural Theft",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 7,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Neural_Theft?oldid=104810",
+            "https://valorant.fandom.com/wiki/Neural_Theft"
+          ]
+        }
+      ]
+    },
+    "Deadlock": {
+      "barrier-mesh": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "10.03",
+          "name": "Barrier Mesh",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 30,
+          "ult_points": null,
+          "notes": "Free signature with no recharge until 10.04. Duration is the total mesh time (decay starts at 25s).",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Barrier_Mesh?oldid=104816"
+          ]
+        },
+        {
+          "from_patch": "10.04",
+          "to_patch": "11.07",
+          "name": "Barrier Mesh",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 400,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 30,
+          "ult_points": null,
+          "notes": "Changed to a basic ability. Duration is the total mesh time (decay starts at 25s).",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-04/"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": null,
+          "name": "Barrier Mesh",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 30,
+          "ult_points": null,
+          "notes": "Changed to a basic ability. Duration is the total mesh time (decay starts at 25s).",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/",
+            "https://valorant.fandom.com/wiki/Barrier_Mesh"
+          ]
+        }
+      ],
+      "gravnet": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "10.03",
+          "name": "GravNet",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/GravNet?oldid=101220"
+          ]
+        },
+        {
+          "from_patch": "10.04",
+          "to_patch": "11.07",
+          "name": "GravNet",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Changed to a signature ability with a 40s cooldown.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-04/"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "12.11",
+          "name": "GravNet",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 60
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/"
+          ]
+        },
+        {
+          "from_patch": "13.00",
+          "to_patch": null,
+          "name": "GravNet",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 50
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-00/"
+          ]
+        }
+      ],
+      "sonic-sensor": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Sonic Sensor",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Sonic_Sensor?oldid=103176",
+            "https://valorant.fandom.com/wiki/Sonic_Sensor"
+          ]
+        }
+      ],
+      "annihilation": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Annihilation",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 7,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Annihilation?oldid=104910",
+            "https://valorant.fandom.com/wiki/Annihilation"
+          ]
+        }
+      ]
+    },
+    "Fade": {
+      "prowler": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Prowler",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Prowler?oldid=104359",
+            "https://valorant.fandom.com/wiki/Prowler"
+          ]
+        }
+      ],
+      "seize": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Seize",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Seize?oldid=101225",
+            "https://valorant.fandom.com/wiki/Seize"
+          ]
+        }
+      ],
+      "haunt": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Haunt",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Haunt?oldid=102645"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "12.11",
+          "name": "Haunt",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 60
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/"
+          ]
+        },
+        {
+          "from_patch": "13.00",
+          "to_patch": null,
+          "name": "Haunt",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 50
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-00/"
+          ]
+        }
+      ],
+      "nightfall": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Nightfall",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Nightfall?oldid=102653",
+            "https://valorant.fandom.com/wiki/Nightfall"
+          ]
+        }
+      ]
+    },
+    "Gekko": {
+      "dizzy": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Dizzy",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 10
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Reclaim cooldown: after Gekko reclaims the globule the ability returns after this delay.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Dizzy?oldid=103898"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "12.11",
+          "name": "Dizzy",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 20
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Reclaim cooldown: after Gekko reclaims the globule the ability returns after this delay.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/"
+          ]
+        },
+        {
+          "from_patch": "13.00",
+          "to_patch": null,
+          "name": "Dizzy",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 15
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Reclaim cooldown: after Gekko reclaims the globule the ability returns after this delay.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-00/"
+          ]
+        }
+      ],
+      "wingman": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Wingman",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 10
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Reclaim cooldown: after Gekko reclaims the globule the ability returns after this delay.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Wingman?oldid=103705"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "12.11",
+          "name": "Wingman",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 20
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Reclaim cooldown: after Gekko reclaims the globule the ability returns after this delay.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/"
+          ]
+        },
+        {
+          "from_patch": "13.00",
+          "to_patch": null,
+          "name": "Wingman",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 15
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Reclaim cooldown: after Gekko reclaims the globule the ability returns after this delay.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-00/"
+          ]
+        }
+      ],
+      "mosh-pit": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "12.02",
+          "name": "Mosh Pit",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Not reclaimable before 12.03, so no recharge.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Mosh_Pit?oldid=103572"
+          ]
+        },
+        {
+          "from_patch": "12.03",
+          "to_patch": "12.11",
+          "name": "Mosh Pit",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 20
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Reclaimable from 12.03. Reclaim cooldown: after Gekko reclaims the globule the ability returns after this delay.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-03/"
+          ]
+        },
+        {
+          "from_patch": "13.00",
+          "to_patch": null,
+          "name": "Mosh Pit",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 15
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Reclaimable from 12.03. Reclaim cooldown: after Gekko reclaims the globule the ability returns after this delay.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-00/"
+          ]
+        }
+      ],
+      "thrash": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Thrash",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 10
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "Reclaim cooldown: after Gekko reclaims the globule the ability returns after this delay. Ultimate points are spent on first cast; a reclaimed Thrash returns after the cooldown.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Thrash?oldid=104361"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "12.11",
+          "name": "Thrash",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 20
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "Reclaim cooldown: after Gekko reclaims the globule the ability returns after this delay. Ultimate points are spent on first cast; a reclaimed Thrash returns after the cooldown.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/"
+          ]
+        },
+        {
+          "from_patch": "13.00",
+          "to_patch": null,
+          "name": "Thrash",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 15
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "Reclaim cooldown: after Gekko reclaims the globule the ability returns after this delay. Ultimate points are spent on first cast; a reclaimed Thrash returns after the cooldown.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-00/"
+          ]
+        }
+      ]
+    },
+    "Harbor": {
+      "cascade": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.09",
+          "name": "Cascade",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 150,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Cascade?oldid=106170",
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-10/"
+          ]
+        }
+      ],
+      "storm-surge": [
+        {
+          "from_patch": "11.10",
+          "to_patch": null,
+          "name": "Storm Surge",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "New ability in the 11.10 Harbor rework; cost is from the wiki, the patch notes give no price.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-10/",
+            "https://valorant.fandom.com/wiki/Storm_Surge"
+          ]
+        }
+      ],
+      "high-tide": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.09",
+          "name": "High Tide",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": 15,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/High_Tide?oldid=105251"
+          ]
+        },
+        {
+          "from_patch": "11.10",
+          "to_patch": null,
+          "name": "High Tide",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 15,
+          "ult_points": null,
+          "notes": "Moved from the signature slot to a basic ability for 300 credits in the 11.10 rework.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-10/",
+            "https://valorant.fandom.com/wiki/High_Tide"
+          ]
+        }
+      ],
+      "cove": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.09",
+          "name": "Cove",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 350,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 15,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Cove?oldid=102656"
+          ]
+        },
+        {
+          "from_patch": "11.10",
+          "to_patch": "12.01",
+          "name": "Cove",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": 15,
+          "ult_points": null,
+          "notes": "Moved to the signature slot with 1 free charge on a 40s cooldown in the 11.10 rework.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-10/"
+          ]
+        },
+        {
+          "from_patch": "12.02",
+          "to_patch": null,
+          "name": "Cove",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 30
+          },
+          "fuel": null,
+          "duration_seconds": 19.25,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-02/",
+            "https://valorant.fandom.com/wiki/Cove"
+          ]
+        }
+      ],
+      "reckoning": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Reckoning",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 7,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Reckoning?oldid=101272",
+            "https://valorant.fandom.com/wiki/Reckoning"
+          ]
+        }
+      ]
+    },
+    "Hush": {
+      "flow": [
+        {
+          "from_patch": "13.09",
+          "to_patch": null,
+          "name": "Flow",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Release values come from the wiki's Hush page (a stub); the 13.09 patch notes give no numbers.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-1309/",
+            "https://valorant.fandom.com/wiki/Flow"
+          ]
+        }
+      ],
+      "flashbulb": [
+        {
+          "from_patch": "13.09",
+          "to_patch": null,
+          "name": "Flashbulb",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Release values come from the wiki's Hush page (a stub); the 13.09 patch notes give no numbers.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-1309/",
+            "https://valorant.fandom.com/wiki/Flashbulb"
+          ]
+        }
+      ],
+      "displacement": [
+        {
+          "from_patch": "13.09",
+          "to_patch": null,
+          "name": "Displacement",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "kills",
+            "kills": 2
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Resets every two kills (13.09 patch notes). Cost and charge counts come from the wiki's Hush page (a stub). Counts kills; whether assists count was not verified in the sources.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-1309/",
+            "https://valorant.fandom.com/wiki/Displacement"
+          ]
+        }
+      ],
+      "suspension": [
+        {
+          "from_patch": "13.09",
+          "to_patch": null,
+          "name": "Suspension",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "Ultimate points come from the wiki's Hush page (a stub).",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-1309/",
+            "https://valorant.fandom.com/wiki/Suspension"
+          ]
+        }
+      ]
+    },
+    "Iso": {
+      "contingency": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Contingency",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 5.4,
+          "ult_points": null,
+          "notes": "Duration is the total wall time.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Contingency?oldid=101236",
+            "https://valorant.fandom.com/wiki/Contingency"
+          ]
+        }
+      ],
+      "undercut": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "10.03",
+          "name": "Undercut",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Undercut?oldid=101237"
+          ]
+        },
+        {
+          "from_patch": "10.04",
+          "to_patch": null,
+          "name": "Undercut",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-04/",
+            "https://valorant.fandom.com/wiki/Undercut"
+          ]
+        }
+      ],
+      "double-tap": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Double Tap",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "No recharge; the buff lasts as long as he keeps killing (energy orbs refresh it).",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Double_Tap?oldid=102672",
+            "https://valorant.fandom.com/wiki/Double_Tap"
+          ]
+        }
+      ],
+      "kill-contract": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Kill Contract",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 7,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Kill_Contract?oldid=105657",
+            "https://valorant.fandom.com/wiki/Kill_Contract"
+          ]
+        }
+      ]
+    },
+    "Jett": {
+      "cloudburst": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Cloudburst",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Cloudburst?oldid=101240",
+            "https://valorant.fandom.com/wiki/Cloudburst"
+          ]
+        }
+      ],
+      "updraft": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Updraft",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 150,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Updraft?oldid=101241",
+            "https://valorant.fandom.com/wiki/Updraft"
+          ]
+        }
+      ],
+      "tailwind": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Tailwind",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "kills",
+            "kills": 2
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Counts kills; whether assists count was not verified in the sources.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Tailwind?oldid=105011",
+            "https://valorant.fandom.com/wiki/Tailwind"
+          ]
+        }
+      ],
+      "blade-storm": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Blade Storm",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Blade_Storm?oldid=104868",
+            "https://valorant.fandom.com/wiki/Blade_Storm"
+          ]
+        }
+      ]
+    },
+    "KAY/O": {
+      "frag-ment": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "FRAG/ment",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/FRAG-ment?oldid=101244",
+            "https://valorant.fandom.com/wiki/FRAG-ment"
+          ]
+        }
+      ],
+      "flash-drive": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "FLASH/drive",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/FLASH-drive?oldid=102432",
+            "https://valorant.fandom.com/wiki/FLASH-drive"
+          ]
+        }
+      ],
+      "zero-point": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "ZERO/point",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/ZERO-point?oldid=102211"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "12.11",
+          "name": "ZERO/point",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 60
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/"
+          ]
+        },
+        {
+          "from_patch": "13.00",
+          "to_patch": null,
+          "name": "ZERO/point",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 50
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-00/"
+          ]
+        }
+      ],
+      "null-cmd": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "NULL/cmd",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/NULL-cmd?oldid=102514",
+            "https://valorant.fandom.com/wiki/NULL-cmd"
+          ]
+        }
+      ]
+    },
+    "Killjoy": {
+      "nanoswarm": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "12.11",
+          "name": "Nanoswarm",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 4,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Nanoswarm?oldid=101248"
+          ]
+        },
+        {
+          "from_patch": "13.00",
+          "to_patch": null,
+          "name": "Nanoswarm",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 5,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-00/"
+          ]
+        }
+      ],
+      "alarmbot": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Alarmbot",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 20
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "20s cooldown after the Alarmbot is recalled.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Alarmbot?oldid=104859",
+            "https://valorant.fandom.com/wiki/Alarmbot"
+          ]
+        }
+      ],
+      "turret": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Turret",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 45
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "45s cooldown after the Turret is destroyed; 20s after it is recalled.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Turret?oldid=104363"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "13.09",
+          "name": "Turret",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 60
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "60s cooldown after the Turret is destroyed; 20s after it is recalled.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/"
+          ]
+        },
+        {
+          "from_patch": "13.10",
+          "to_patch": null,
+          "name": "Turret",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 45
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "45s cooldown after the Turret is destroyed; 20s after it is recalled.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-10/"
+          ]
+        }
+      ],
+      "lockdown": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Lockdown",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 9,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Lockdown?oldid=105500",
+            "https://valorant.fandom.com/wiki/Lockdown"
+          ]
+        }
+      ]
+    },
+    "Miks": {
+      "m-pulse": [
+        {
+          "from_patch": "12.05",
+          "to_patch": null,
+          "name": "M-pulse",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-05/",
+            "https://valorant.fandom.com/wiki/M-pulse"
+          ]
+        }
+      ],
+      "harmonize": [
+        {
+          "from_patch": "12.05",
+          "to_patch": null,
+          "name": "Harmonize",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "The Combat Stim refreshes with each kill.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-05/",
+            "https://valorant.fandom.com/wiki/Harmonize"
+          ]
+        }
+      ],
+      "waveform": [
+        {
+          "from_patch": "12.05",
+          "to_patch": null,
+          "name": "Waveform",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 100,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": 16.75,
+          "ult_points": null,
+          "notes": "Extra charge costs 100. Duration is the smoke lifetime.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-05/",
+            "https://valorant.fandom.com/wiki/Waveform"
+          ]
+        }
+      ],
+      "bassquake": [
+        {
+          "from_patch": "12.05",
+          "to_patch": null,
+          "name": "Bassquake",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-05/",
+            "https://valorant.fandom.com/wiki/Bassquake"
+          ]
+        }
+      ]
+    },
+    "Neon": {
+      "fast-lane": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Fast Lane",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 4,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Fast_Lane?oldid=101252",
+            "https://valorant.fandom.com/wiki/Fast_Lane"
+          ]
+        }
+      ],
+      "relay-bolt": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Relay Bolt",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Relay_Bolt?oldid=101253",
+            "https://valorant.fandom.com/wiki/Relay_Bolt"
+          ]
+        }
+      ],
+      "high-gear": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "High Gear",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "kills",
+            "kills": 2
+          },
+          "fuel": {
+            "capacity": 100,
+            "drain_per_second": null,
+            "regen_per_second": 5.0,
+            "regen_delay_seconds": null,
+            "min_to_activate": 2,
+            "drain_all_on_per_second": null,
+            "shared_with": [
+              "overdrive"
+            ]
+          },
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Sprint energy: 100, regenerates 100 in 20s before 11.08 (5/s). Drain before 11.08 is not stated consistently (11.08 notes say 12s of sprint from full, the 10.04 console note and the wiki imply 10s), so drain is null. A kill refills the whole energy bar before 12.09. Counts kills; whether assists count was not verified in the sources.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/High_Gear?oldid=105270",
+            "https://valorant.fandom.com/wiki/Passive_Effects"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "12.08",
+          "name": "High Gear",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "kills",
+            "kills": 2
+          },
+          "fuel": {
+            "capacity": 100,
+            "drain_per_second": 6.25,
+            "regen_per_second": 1.67,
+            "regen_delay_seconds": null,
+            "min_to_activate": 2,
+            "drain_all_on_per_second": null,
+            "shared_with": [
+              "overdrive"
+            ]
+          },
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Sprint energy: 100, drains 6.25/s (16s of sprint from full), regenerates 100 in 60s (about 1.67/s). A kill refills the whole energy bar until 12.09. Counts kills; whether assists count was not verified in the sources.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/",
+            "https://valorant.fandom.com/wiki/Passive_Effects"
+          ]
+        },
+        {
+          "from_patch": "12.09",
+          "to_patch": null,
+          "name": "High Gear",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "kills",
+            "kills": 2
+          },
+          "fuel": {
+            "capacity": 100,
+            "drain_per_second": 6.25,
+            "regen_per_second": 1.67,
+            "regen_delay_seconds": null,
+            "min_to_activate": 2,
+            "drain_all_on_per_second": null,
+            "shared_with": [
+              "overdrive"
+            ]
+          },
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Sprint energy: 100, drains 6.25/s, regenerates 100 in 60s (about 1.67/s). Kills only refill energy while Overdrive is active (12.09). Counts kills; whether assists count was not verified in the sources.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-09/",
+            "https://valorant.fandom.com/wiki/Passive_Effects"
+          ]
+        }
+      ],
+      "overdrive": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Overdrive",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": {
+            "capacity": 100,
+            "drain_per_second": null,
+            "regen_per_second": 5.0,
+            "regen_delay_seconds": null,
+            "min_to_activate": 2,
+            "drain_all_on_per_second": null,
+            "shared_with": [
+              "high-gear"
+            ]
+          },
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "Shares the Energy bar with High Gear (see its entry); drain before 11.08 not stated consistently.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Overdrive?oldid=105273",
+            "https://valorant.fandom.com/wiki/Passive_Effects"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "12.08",
+          "name": "Overdrive",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": {
+            "capacity": 100,
+            "drain_per_second": 6.25,
+            "regen_per_second": 1.67,
+            "regen_delay_seconds": null,
+            "min_to_activate": 2,
+            "drain_all_on_per_second": null,
+            "shared_with": [
+              "high-gear"
+            ]
+          },
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "Shares the Energy bar with High Gear; drain 6.25/s, regen 100 in 60s.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/",
+            "https://valorant.fandom.com/wiki/Passive_Effects"
+          ]
+        },
+        {
+          "from_patch": "12.09",
+          "to_patch": null,
+          "name": "Overdrive",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": {
+            "capacity": 100,
+            "drain_per_second": 6.25,
+            "regen_per_second": 1.67,
+            "regen_delay_seconds": null,
+            "min_to_activate": 2,
+            "drain_all_on_per_second": null,
+            "shared_with": [
+              "high-gear"
+            ]
+          },
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "Shares the Energy bar with High Gear. Kills refill energy only while Overdrive is active (12.09).",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-09/",
+            "https://valorant.fandom.com/wiki/Passive_Effects"
+          ]
+        }
+      ]
+    },
+    "Omen": {
+      "shrouded-step": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Shrouded Step",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 100,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Shrouded_Step?oldid=101256",
+            "https://valorant.fandom.com/wiki/Shrouded_Step"
+          ]
+        }
+      ],
+      "paranoia": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Paranoia",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Paranoia?oldid=101257",
+            "https://valorant.fandom.com/wiki/Paranoia"
+          ]
+        }
+      ],
+      "dark-cover": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Dark Cover",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 150,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 30
+          },
+          "fuel": null,
+          "duration_seconds": 15,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Dark_Cover?oldid=105008"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": null,
+          "name": "Dark Cover",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 150,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": 15,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/",
+            "https://valorant.fandom.com/wiki/Dark_Cover"
+          ]
+        }
+      ],
+      "from-the-shadows": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "From the Shadows",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 7,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/From_the_Shadows?oldid=103198",
+            "https://valorant.fandom.com/wiki/From_the_Shadows"
+          ]
+        }
+      ]
+    },
+    "Phoenix": {
+      "blaze": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Blaze",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 150,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 8,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Blaze?oldid=105751",
+            "https://valorant.fandom.com/wiki/Blaze"
+          ]
+        }
+      ],
+      "hot-hands": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Hot Hands",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 4,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Hot_Hands?oldid=104840",
+            "https://valorant.fandom.com/wiki/Hot_Hands"
+          ]
+        }
+      ],
+      "curveball": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Curveball",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 250,
+          "recharge": {
+            "kind": "kills",
+            "kills": 2
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Counts kills; whether assists count was not verified in the sources.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Curveball?oldid=104844",
+            "https://valorant.fandom.com/wiki/Curveball"
+          ]
+        }
+      ],
+      "run-it-back": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "13.01",
+          "name": "Run it Back",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 6,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Run_it_Back?oldid=104842"
+          ]
+        },
+        {
+          "from_patch": "13.02",
+          "to_patch": null,
+          "name": "Run it Back",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 7,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-02/",
+            "https://valorant.fandom.com/wiki/Run_it_Back"
+          ]
+        }
+      ]
+    },
+    "Raze": {
+      "boom-bot": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Boom Bot",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Boom_Bot?oldid=101264",
+            "https://valorant.fandom.com/wiki/Boom_Bot"
+          ]
+        }
+      ],
+      "blast-pack": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Blast Pack",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Blast_Pack?oldid=102641",
+            "https://valorant.fandom.com/wiki/Blast_Pack"
+          ]
+        }
+      ],
+      "paint-shells": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Paint Shells",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "kills",
+            "kills": 2
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Counts kills; whether assists count was not verified in the sources.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Paint_Shells?oldid=101266",
+            "https://valorant.fandom.com/wiki/Paint_Shells"
+          ]
+        }
+      ],
+      "showstopper": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Showstopper",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Showstopper?oldid=104869",
+            "https://valorant.fandom.com/wiki/Showstopper"
+          ]
+        }
+      ]
+    },
+    "Reyna": {
+      "leer": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Leer",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Leer?oldid=101268",
+            "https://valorant.fandom.com/wiki/Leer"
+          ]
+        }
+      ],
+      "devour": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Devour",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Devour and Dismiss share the same charges. Charges come from the free round-start charge or purchase; no recharge.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Devour?oldid=101309",
+            "https://valorant.fandom.com/wiki/Devour"
+          ]
+        }
+      ],
+      "dismiss": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Dismiss",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Devour and Dismiss share the same charges. Charges come from the free round-start charge or purchase; no recharge.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Dismiss?oldid=101310",
+            "https://valorant.fandom.com/wiki/Dismiss"
+          ]
+        }
+      ],
+      "empress": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "12.01",
+          "name": "Empress",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 6,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Empress?oldid=103368"
+          ]
+        },
+        {
+          "from_patch": "12.02",
+          "to_patch": null,
+          "name": "Empress",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 7,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-02/",
+            "https://valorant.fandom.com/wiki/Empress"
+          ]
+        }
+      ]
+    },
+    "Sage": {
+      "barrier-orb": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Barrier Orb",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 400,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 40,
+          "ult_points": null,
+          "notes": "Duration is the total wall time (decay starts at 35s).",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Barrier_Orb?oldid=103432"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": null,
+          "name": "Barrier Orb",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 40,
+          "ult_points": null,
+          "notes": "Duration is the total wall time (decay starts at 35s).",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/",
+            "https://valorant.fandom.com/wiki/Barrier_Orb"
+          ]
+        }
+      ],
+      "slow-orb": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Slow Orb",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 7,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Slow_Orb?oldid=104814",
+            "https://valorant.fandom.com/wiki/Slow_Orb"
+          ]
+        }
+      ],
+      "healing-orb": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Healing Orb",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 45
+          },
+          "fuel": null,
+          "duration_seconds": 5,
+          "ult_points": null,
+          "notes": "Duration is the heal-over-time length.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Healing_Orb?oldid=104813",
+            "https://valorant.fandom.com/wiki/Healing_Orb"
+          ]
+        }
+      ],
+      "resurrection": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Resurrection",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 7,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Resurrection?oldid=104815",
+            "https://valorant.fandom.com/wiki/Resurrection"
+          ]
+        }
+      ]
+    },
+    "Skye": {
+      "regrowth": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Regrowth",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 150,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Reusable until the healing pool is depleted.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Regrowth?oldid=101277",
+            "https://valorant.fandom.com/wiki/Regrowth"
+          ]
+        }
+      ],
+      "trailblazer": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Trailblazer",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Trailblazer?oldid=101278",
+            "https://valorant.fandom.com/wiki/Trailblazer"
+          ]
+        }
+      ],
+      "guiding-light": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "12.04",
+          "name": "Guiding Light",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "No recharge before 12.05.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Guiding_Light?oldid=105744"
+          ]
+        },
+        {
+          "from_patch": "12.05",
+          "to_patch": "12.11",
+          "name": "Guiding Light",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 250,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 60
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "60s cooldown added in 12.05.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-05/"
+          ]
+        },
+        {
+          "from_patch": "13.00",
+          "to_patch": null,
+          "name": "Guiding Light",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 250,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 50
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-00/"
+          ]
+        }
+      ],
+      "seekers": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Seekers",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Seekers?oldid=101401",
+            "https://valorant.fandom.com/wiki/Seekers"
+          ]
+        }
+      ]
+    },
+    "Sova": {
+      "owl-drone": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Owl Drone",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 400,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Owl_Drone?oldid=101281",
+            "https://valorant.fandom.com/wiki/Owl_Drone"
+          ]
+        }
+      ],
+      "shock-bolt": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Shock Bolt",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 150,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Shock_Bolt?oldid=101282",
+            "https://valorant.fandom.com/wiki/Shock_Bolt"
+          ]
+        }
+      ],
+      "recon-bolt": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Recon Bolt",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Recon_Bolt?oldid=102642"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "12.11",
+          "name": "Recon Bolt",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 60
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/"
+          ]
+        },
+        {
+          "from_patch": "13.00",
+          "to_patch": null,
+          "name": "Recon Bolt",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 50
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-00/"
+          ]
+        }
+      ],
+      "hunter's-fury": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Hunter's Fury",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Hunter's_Fury?oldid=102625",
+            "https://valorant.fandom.com/wiki/Hunter's_Fury"
+          ]
+        }
+      ]
+    },
+    "Tejo": {
+      "stealth-drone": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "10.08",
+          "name": "Stealth Drone",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Stealth_Drone?oldid=106148"
+          ]
+        },
+        {
+          "from_patch": "10.09",
+          "to_patch": null,
+          "name": "Stealth Drone",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 400,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-09/",
+            "https://valorant.fandom.com/wiki/Stealth_Drone"
+          ]
+        }
+      ],
+      "special-delivery": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "10.08",
+          "name": "Special Delivery",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Special_Delivery?oldid=106147"
+          ]
+        },
+        {
+          "from_patch": "10.09",
+          "to_patch": null,
+          "name": "Special Delivery",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-09/",
+            "https://valorant.fandom.com/wiki/Special_Delivery"
+          ]
+        }
+      ],
+      "guided-salvo": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "10.08",
+          "name": "Guided Salvo",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 40
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Before 10.09: 1 charge that fires 2 rockets, 40s cooldown. The 10.00 notes and the wiki give no numbers; these come from press coverage of the 10.09 change (see sources), so treat as secondary. Price of extra charges not stated (null).",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Guided_Salvo?oldid=106183",
+            "https://www.gfinityesports.com/article/tejo-rockets-will-be-nerfed-in-patch-10-09-according-to-leaks",
+            "https://www.thespike.gg/valorant/news/riot-shares-planned-patch-10-09-tejo-nerfs-removes-recharge-on-rockets/6128"
+          ]
+        },
+        {
+          "from_patch": "10.09",
+          "to_patch": null,
+          "name": "Guided Salvo",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 150,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "From 10.09: 2 charges, 1 free at round start, 150 for the second, no cooldown; each rocket uses 1 charge.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-09/",
+            "https://valorant.fandom.com/wiki/Guided_Salvo"
+          ]
+        }
+      ],
+      "armageddon": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "10.08",
+          "name": "Armageddon",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Armageddon?oldid=106150"
+          ]
+        },
+        {
+          "from_patch": "10.09",
+          "to_patch": null,
+          "name": "Armageddon",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 9,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-09/",
+            "https://valorant.fandom.com/wiki/Armageddon"
+          ]
+        }
+      ]
+    },
+    "Veto": {
+      "crosscut": [
+        {
+          "from_patch": "11.07",
+          "to_patch": null,
+          "name": "Crosscut",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Veto",
+            "https://valorant.fandom.com/wiki/Crosscut"
+          ]
+        }
+      ],
+      "chokehold": [
+        {
+          "from_patch": "11.07",
+          "to_patch": null,
+          "name": "Chokehold",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Veto",
+            "https://valorant.fandom.com/wiki/Chokehold"
+          ]
+        }
+      ],
+      "interceptor": [
+        {
+          "from_patch": "11.07",
+          "to_patch": "12.11",
+          "name": "Interceptor",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 45
+          },
+          "fuel": null,
+          "duration_seconds": 9,
+          "ult_points": null,
+          "notes": "Wiki: 45s restock; reclaim time 30s until 13.00 (then 20s).",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Veto",
+            "https://valorant.fandom.com/wiki/Interceptor"
+          ]
+        },
+        {
+          "from_patch": "13.00",
+          "to_patch": null,
+          "name": "Interceptor",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 45
+          },
+          "fuel": null,
+          "duration_seconds": 9,
+          "ult_points": null,
+          "notes": "Wiki: 45s restock; reclaim time cut from 30s to 20s in 13.00.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-00/",
+            "https://valorant.fandom.com/wiki/Interceptor"
+          ]
+        }
+      ],
+      "evolution": [
+        {
+          "from_patch": "11.07",
+          "to_patch": null,
+          "name": "Evolution",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 7,
+          "notes": "Added in the 11.07b hotfix. 11.08 (undocumented) reduced the Evolution stim buffs.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Veto",
+            "https://valorant.fandom.com/wiki/Evolution"
+          ]
+        }
+      ]
+    },
+    "Viper": {
+      "snake-bite": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Snake Bite",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Snake_Bite?oldid=101285",
+            "https://valorant.fandom.com/wiki/Snake_Bite"
+          ]
+        }
+      ],
+      "poison-cloud": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Poison Cloud",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": {
+            "capacity": 100,
+            "drain_per_second": 8.33,
+            "regen_per_second": 3.33,
+            "regen_delay_seconds": null,
+            "min_to_activate": 30,
+            "drain_all_on_per_second": 12.5,
+            "shared_with": [
+              "toxic-screen"
+            ]
+          },
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Fuel drains 8.33/s with one smoke active and 12.5/s with both active; the smoke can be re-activated 5s after deactivation.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Poison_Cloud?oldid=105749",
+            "https://valorant.fandom.com/wiki/Poison_Cloud",
+            "https://valorant.fandom.com/wiki/Passive_Effects"
+          ]
+        }
+      ],
+      "toxic-screen": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Toxic Screen",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": {
+            "capacity": 100,
+            "drain_per_second": 8.33,
+            "regen_per_second": 3.33,
+            "regen_delay_seconds": null,
+            "min_to_activate": 30,
+            "drain_all_on_per_second": 12.5,
+            "shared_with": [
+              "poison-cloud"
+            ]
+          },
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Emitters stay for the round; use is limited by fuel. Fuel drains 8.33/s with one smoke active and 12.5/s with both active.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Toxic_Screen?oldid=102659",
+            "https://valorant.fandom.com/wiki/Toxic_Screen",
+            "https://valorant.fandom.com/wiki/Passive_Effects"
+          ]
+        }
+      ],
+      "viper's-pit": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Viper's Pit",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 9,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Viper's_Pit?oldid=102660",
+            "https://valorant.fandom.com/wiki/Viper's_Pit"
+          ]
+        }
+      ]
+    },
+    "Vyse": {
+      "razorvine": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "10.05",
+          "name": "Razorvine",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 150,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 10,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Razorvine?oldid=105288"
+          ]
+        },
+        {
+          "from_patch": "10.06",
+          "to_patch": null,
+          "name": "Razorvine",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 150,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 6,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-06/",
+            "https://valorant.fandom.com/wiki/Razorvine"
+          ]
+        }
+      ],
+      "shear": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "10.05",
+          "name": "Shear",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 8,
+          "ult_points": null,
+          "notes": "Duration is the triggered wall time.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Shear?oldid=103196"
+          ]
+        },
+        {
+          "from_patch": "10.06",
+          "to_patch": null,
+          "name": "Shear",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 6,
+          "ult_points": null,
+          "notes": "Duration is the triggered wall time.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-06/",
+            "https://valorant.fandom.com/wiki/Shear"
+          ]
+        }
+      ],
+      "arc-rose": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "11.07",
+          "name": "Arc Rose",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 20
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "20s per use or recall; 45s if destroyed.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Arc_Rose?oldid=105276"
+          ]
+        },
+        {
+          "from_patch": "11.08",
+          "to_patch": "13.09",
+          "name": "Arc Rose",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 20
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "20s per use or recall (recall always 20s from 11.08); 60s if destroyed.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-11-08/"
+          ]
+        },
+        {
+          "from_patch": "13.10",
+          "to_patch": null,
+          "name": "Arc Rose",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "cooldown",
+            "seconds": 20
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "20s per use or recall; 45s if destroyed (13.10).",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-10/"
+          ]
+        }
+      ],
+      "steel-garden": [
+        {
+          "from_patch": "10.00",
+          "to_patch": null,
+          "name": "Steel Garden",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Steel_Garden?oldid=103164",
+            "https://valorant.fandom.com/wiki/Steel_Garden"
+          ]
+        }
+      ]
+    },
+    "Waylay": {
+      "saturate": [
+        {
+          "from_patch": "10.04",
+          "to_patch": null,
+          "name": "Saturate",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-04/",
+            "https://valorant.fandom.com/wiki/Saturate"
+          ]
+        }
+      ],
+      "light-speed": [
+        {
+          "from_patch": "10.04",
+          "to_patch": null,
+          "name": "Lightspeed",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 300,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-04/",
+            "https://valorant.fandom.com/wiki/Lightspeed"
+          ]
+        }
+      ],
+      "refract": [
+        {
+          "from_patch": "10.04",
+          "to_patch": null,
+          "name": "Refract",
+          "slot": "signature",
+          "max_charges": 1,
+          "free_charges": 1,
+          "cost": null,
+          "recharge": {
+            "kind": "kills",
+            "kills": 2
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "Counts kills; whether assists count was not verified in the sources.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-04/",
+            "https://valorant.fandom.com/wiki/Refract"
+          ]
+        }
+      ],
+      "convergent-paths": [
+        {
+          "from_patch": "10.04",
+          "to_patch": null,
+          "name": "Convergent Paths",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-04/",
+            "https://valorant.fandom.com/wiki/Convergent_Paths"
+          ]
+        }
+      ]
+    },
+    "Yoru": {
+      "fakeout": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "10.05",
+          "name": "Fakeout",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 100,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Fakeout?oldid=103711"
+          ]
+        },
+        {
+          "from_patch": "10.06",
+          "to_patch": null,
+          "name": "Fakeout",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 200,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-06/",
+            "https://valorant.fandom.com/wiki/Fakeout"
+          ]
+        }
+      ],
+      "blindside": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "12.04",
+          "name": "Blindside",
+          "slot": "basic",
+          "max_charges": 2,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Blindside?oldid=102430"
+          ]
+        },
+        {
+          "from_patch": "12.05",
+          "to_patch": null,
+          "name": "Blindside",
+          "slot": "basic",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": 250,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": null,
+          "ult_points": null,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-05/",
+            "https://valorant.fandom.com/wiki/Blindside"
+          ]
+        }
+      ],
+      "gatecrash": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "12.04",
+          "name": "Gatecrash",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 150,
+          "recharge": {
+            "kind": "kills",
+            "kills": 2
+          },
+          "fuel": null,
+          "duration_seconds": 30,
+          "ult_points": null,
+          "notes": "Duration is how long the beacon stays active. Counts kills; whether assists count was not verified in the sources.",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Gatecrash?oldid=101295"
+          ]
+        },
+        {
+          "from_patch": "12.05",
+          "to_patch": "13.00",
+          "name": "Gatecrash",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 150,
+          "recharge": {
+            "kind": "kills",
+            "kills": 2
+          },
+          "fuel": null,
+          "duration_seconds": 15,
+          "ult_points": null,
+          "notes": "Duration is how long the beacon stays active. Counts kills; whether assists count was not verified in the sources.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-05/"
+          ]
+        },
+        {
+          "from_patch": "13.01",
+          "to_patch": null,
+          "name": "Gatecrash",
+          "slot": "signature",
+          "max_charges": 2,
+          "free_charges": 1,
+          "cost": 150,
+          "recharge": {
+            "kind": "kills",
+            "kills": 2
+          },
+          "fuel": null,
+          "duration_seconds": 20,
+          "ult_points": null,
+          "notes": "Duration is how long the beacon stays active. Counts kills; whether assists count was not verified in the sources.",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-13-01/",
+            "https://valorant.fandom.com/wiki/Gatecrash"
+          ]
+        }
+      ],
+      "dimensional-drift": [
+        {
+          "from_patch": "10.00",
+          "to_patch": "10.07",
+          "name": "Dimensional Drift",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 12,
+          "ult_points": 7,
+          "notes": "",
+          "sources": [
+            "https://valorant.fandom.com/wiki/Dimensional_Drift?oldid=104365"
+          ]
+        },
+        {
+          "from_patch": "10.08",
+          "to_patch": null,
+          "name": "Dimensional Drift",
+          "slot": "ultimate",
+          "max_charges": 1,
+          "free_charges": null,
+          "cost": null,
+          "recharge": {
+            "kind": "none"
+          },
+          "fuel": null,
+          "duration_seconds": 10,
+          "ult_points": 8,
+          "notes": "",
+          "sources": [
+            "https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-10-08/",
+            "https://valorant.fandom.com/wiki/Dimensional_Drift"
+          ]
+        }
+      ]
+    }
+  }
+}

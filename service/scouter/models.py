@@ -145,15 +145,23 @@ class PlayerLoadout(Observation):
     # The feed has no field for the points an ultimate needs. They are the points the player held whenever the feed
     # said the ultimate was ready, at barrier drop in the same game (D-057), so `economy` fills them in for the game.
     ultimate_points_needed: int | None = Field(
-        description="No ready ultimate with a recorded point total was seen at barrier drop in this game.",
+        description="No ready ultimate with a recorded point total was seen at barrier drop in this game, and the "
+        "rules file doesn't give the points this ultimate needs on this game's patch.",
     )
     _guns_unknown: str | None = PrivateAttr(default=None)
     _ultimate_conflict: bool = PrivateAttr(default=False)
 
-    def with_ultimate_requirement(self, needed: dict[tuple[str, str | None], int | None]):
+    def with_ultimate_requirement(self, needed: dict[tuple[str, str | None], int | None], patch: str | None = None):
+        """The points the ultimate needs: as seen in this game (D-057), else from the rules for the game's patch
+        (D-061), else unknown."""
+        from .ability_rules import ultimate_points_needed as rule_points  # The rules file imports the agent names.
+
         key = (self.player_id, self.agent)
-        loadout = self.model_copy(update={"ultimate_points_needed": needed.get(key)})
-        loadout._ultimate_conflict = key in needed and needed[key] is None
+        points = needed.get(key)
+        if points is None:
+            points = rule_points(self.agent, patch)
+        loadout = self.model_copy(update={"ultimate_points_needed": points})
+        loadout._ultimate_conflict = points is None and key in needed
         return loadout
 
     @computed_field
@@ -273,6 +281,10 @@ class PlayerSample(Observation):
         default=None,
         description="The player's health was not recorded. Between two reports it stays at the last reported value.",
     )
+    # The player's ultimate points as the feed recorded them, for the ability timers only (`scouter.ability_timers`).
+    _ultimate_points: int | None = PrivateAttr(None)
+    # Whether the feed recorded a readable time for the event behind this sample, for the ability timers only.
+    _time_recorded: bool = PrivateAttr(True)
 
 
 class Cast(Observation):
@@ -368,12 +380,133 @@ class StarUses(Observation):
     )
 
 
+class RuleBasis(BaseModel):
+    """The rule an estimate was worked out from: the game's patch and the rules file's entry for it (D-061)."""
+
+    patch: str
+    name: str
+    rule_from_patch: str
+    rule_to_patch: str | None = Field(description="The entry still holds on the newest patch the file covers.")
+    sources: list[str]
+
+
+class ChargeSpan(Observation):
+    """How an ability with charges stands from `from_at` until the timer's next span. Only `charges` is recorded."""
+
+    from_at: datetime
+    status: Literal["idle", "recharging", "due", "unknown"] = Field(
+        description="Idle: no used charge is still to come back. Recharging: one is coming back. Due: the rule says "
+        "one is back by now, but the records don't show it yet. Unknown: see `unknown_reason`."
+    )
+    charges: int | None = Field(description="The records don't say how many charges the player had.")
+    # Charges the rule says are back by now that the records don't show yet. Recorded charges always win.
+    due: int = 0  # zero-ok: until the rule says a charge is back, none is due
+    used_at: datetime | None = Field(
+        None, description="No charge is coming back, so there is no use or recorded return to count from."
+    )
+    back_at: datetime | None = Field(
+        None, description="Not on a timer: nothing is coming back, or it comes back from kills."
+    )
+    kills_needed: int | None = Field(None, description="Not coming back from kills, or the kills since aren't known.")
+    unknown_reason: str | None = Field(None, description="The state is worked out.")
+    estimated: Literal[True] = True
+
+
+class ActiveUse(BaseModel):
+    """A use that is still out, such as a smoke, until the rule's duration runs out. Estimated."""
+
+    used_at: datetime
+    ends_at: datetime
+    estimated: Literal[True] = True
+
+
+class ChargeTimer(Observation):
+    """When a used charge of one player's ability comes back, by a cooldown or by kills, over the round."""
+
+    player_id: str
+    ability_id: str
+    kind: Literal["cooldown", "kills", "none", "unknown"] = Field(
+        description="How a used charge comes back on this patch. None: it doesn't. Unknown: the rules have this "
+        "ability, but no entry for this game's patch."
+    )
+    seconds: float | None = Field(None, description="Not a cooldown, or the cooldown isn't in the rules.")
+    kills: int | None = Field(None, description="Not recharged by kills, or the kills needed aren't in the rules.")
+    max_charges: int | None = Field(None, description="The rules don't give the most charges a player can hold.")
+    duration_seconds: float | None = Field(None, description="The rules give no duration for a use.")
+    rule: RuleBasis | None = Field(description="The rules file has no entry for this ability on this game's patch.")
+    spans: list[ChargeSpan]
+    active: list[ActiveUse] = Field(default_factory=list)
+
+
+class FuelSpan(Observation):
+    """Fuel left from `from_at` until the timer's next span: at least this much, changing by `per_second` (D-061)."""
+
+    from_at: datetime
+    status: Literal["full", "draining", "refilling", "holding", "unknown"]
+    fuel_at_least: float | None = Field(description="Fuel left can't be worked out from here: see `unknown_reason`.")
+    per_second: float = 0  # zero-ok: fuel that is full, held or unknown doesn't change over the span
+    # Abilities counted as on, as if each stayed on from its last use until the fuel ran out.
+    on: list[str] = Field(default_factory=list)
+    used_at: datetime | None = Field(None, description="Nothing has used fuel yet this round.")
+    unknown_reason: str | None = Field(None, description="The fuel left is worked out.")
+    estimated: Literal[True] = True
+
+
+class FuelTimer(Observation):
+    """One player's fuel pool over the round. Each ability that draws on it gets the same spans."""
+
+    player_id: str
+    ability_id: str
+    pool: list[str] = Field(description="Every ability that draws on this fuel.")
+    capacity: float | None = Field(description="The rules don't give how much fuel the pool holds.")
+    rule: RuleBasis | None = Field(description="The rules file has no entry for this ability on this game's patch.")
+    spans: list[FuelSpan]
+
+
+class UltimateSpan(Observation):
+    """The ultimate from `from_at` until the timer's next span. Points and ready are recorded."""
+
+    from_at: datetime
+    time_recorded: bool = Field(
+        description="Whether the feed recorded a readable time for the report this span starts at."
+    )
+    points: int | None = Field(description="The records don't give the player's ultimate points.")
+    ready: bool | None = Field(description="The records don't say whether the ultimate is ready.")
+
+
+class UltimateTimer(Observation):
+    player_id: str
+    ability_id: str
+    points_needed: int | None = Field(
+        description="No ready ultimate with a recorded point total was seen in this game, and the rules file doesn't "
+        "give the points this ultimate needs on this game's patch."
+    )
+    points_needed_from: Literal["this game", "rules"] | None = Field(
+        None,
+        description="The points the ultimate needs aren't known.",
+    )
+    rule: RuleBasis | None = Field(description="The rules file has no entry for this ultimate on this game's patch.")
+    spans: list[UltimateSpan]
+
+
+class AbilityStates(Observation):
+    """Each player's ability state over the round, worked out from the records and the rules file (D-061)."""
+
+    patch: str | None = Field(None, description="The game index doesn't give the game's patch.")
+    rules_cover: str = Field("", description="The patches the rules file covers, as `10.00 to 13.05`.")
+    charges: list[ChargeTimer] = Field(default_factory=list)
+    fuel: list[FuelTimer] = Field(default_factory=list)
+    ultimates: list[UltimateTimer] = Field(default_factory=list)
+
+
 class Timeline(Observation):
     roster: list[ReplayPlayer] = Field(default_factory=list)
     game_id: str
     round_number: int
     players: list[PlayerSample] | None = Field(description="No timed player observations were recorded for this round.")
     events: list[RoundEvent] | None = Field(description="The round event stream was unavailable.")
+    # Filled in for the Replay only (`scouter.ability_timers`). The counts don't read it.
+    abilities: AbilityStates = Field(default_factory=AbilityStates)
 
     @computed_field(description="Each change in how many of a team's players were alive, in time order.")
     @property

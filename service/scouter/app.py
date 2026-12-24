@@ -10,12 +10,13 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import AfterValidator, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .ability_timers import ability_states
 from .ask_turns import STILL_BUSY, AskTurns, JudgeTurns
 from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, Entry, sample_catalog
 from .duels import collect_duel_evidence, count_duels, names_a_player
-from .economy import economy
+from .economy import economy, ultimate_points_needed
 from .feed import read_game
 from .harness.answer import Answer, answer_question
 from .harness.local_model import LocalModel
@@ -284,12 +285,16 @@ def create_app(
     heat_evidence = cache_evidence(collect_heat_evidence)
     utility_evidence = cache_evidence(collect_utility_evidence)
 
-    def load(game_id: str):
+    def load_entry(game_id: str):
+        """The game's catalog entry, with its detail and rounds."""
         with read_lock:
             entry = get_catalog(refresh=True).entries.get(game_id)
             if entry is None:
                 raise HTTPException(404, "Game not found.")
-            return read_entry(entry)
+            return entry, read_entry(entry)
+
+    def load(game_id: str):
+        return load_entry(game_id)[1]
 
     @app.get("/games", operation_id="listGames")
     def list_games() -> GameList:
@@ -310,11 +315,14 @@ def create_app(
         responses={404: {"model": ErrorResponse}},
     )
     def round_over_time(game_id: str, round_number: int) -> Timeline:
-        _, rounds = load(game_id)
+        entry, (_, rounds) = load_entry(game_id)
         if round_number not in rounds:
             raise HTTPException(404, "Round not found.")
         with match_feed_errors():
-            return rounds[round_number].timeline(game_id, every_player=True)
+            timeline = rounds[round_number].timeline(game_id, every_player=True)
+            # Replay alone shows each ability's state, so the counts never work it out.
+            timeline.abilities = ability_states(timeline, entry.patch, seen_needed=ultimate_points_needed(rounds))
+            return timeline
 
     def duels_for_games(game_ids: list[str], player_ids: list[str] | None = None) -> DuelStats:
         with read_lock:
@@ -420,10 +428,10 @@ def create_app(
         kind: Annotated[list[BuyKind] | None, Query(description="Only these kinds of round.")] = None,
         team_id: Annotated[str | None, Query(description="Only this team.")] = None,
     ) -> Economy:
-        detail, rounds = load(game_id)
+        entry, (detail, rounds) = load_entry(game_id)
         if team_id is not None and team_id not in {team.id for team in detail.game.teams}:
             raise HTTPException(404, "Team not found.")
-        return economy(detail, set(kind or ()), team_id, rounds=rounds)
+        return economy(detail, set(kind or ()), team_id, rounds=rounds, patch=entry.patch)
 
     def read_team_game(entry: Entry):
         # My team reads players and K/D from the match feed alone, so a missing or unreadable ability file

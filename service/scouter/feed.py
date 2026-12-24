@@ -466,6 +466,9 @@ def player_state(old, post, delta, full, feed_state, undone, reading):
         previous_health = feed_state.get("health")
         change = charge_change(delta["currentHealth"])
         state["health"] = charge_count(charge_after(previous_health, change))
+    if "ultimatePoints" in patch:
+        # Recorded points only. The points an ultimate needs are read in `ability_timers.ultimate_timer`.
+        state["ultimate_points"] = charge_count(patch["ultimatePoints"])
 
     increments = {}
     if "abilities" in patch and not patch["abilities"]:
@@ -621,6 +624,8 @@ class ReplayFrame:
     # What this action itself did to each player's charges, by ability. None is an amount the feed doesn't give.
     own_changes: dict[str, dict[str, int | None]]
     measured_cost: bool
+    # Whether the feed recorded a readable time for the event, as on its action.
+    time_recorded: bool = True
     reversed_action: bool = False
 
     def undone(self, player_id) -> dict[str, int | None] | None:
@@ -957,7 +962,9 @@ class RoundData:
             action.site, action.site_status = plant_site(places_for_map(self.map_name), action.actor_position)
         frame = None
         if players or action:
-            frame = ReplayFrame(moment, self.previous_event_at, players, action, own_changes, measured)
+            frame = ReplayFrame(
+                moment, self.previous_event_at, players, action, own_changes, measured, recorded_at is not None
+            )
             self.frames.append(frame)
             for update in players:
                 self.history.setdefault(update.player_id, []).append((frame, update))
@@ -1024,6 +1031,7 @@ class RoundData:
                     state = state | {"team_id": teams[change.player_id]}
                 if state is not None and "team_id" in state:
                     sample = change.sample(frame.at, frame.previous_event_at, state)
+                    sample._time_recorded = frame.time_recorded
                     if sample.alive is not None:
                         alive[sample.player_id] = sample.alive
                     known = guns.get(sample.player_id)

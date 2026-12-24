@@ -576,6 +576,33 @@ export interface components {
             };
         };
         /**
+         * AbilityStates
+         * @description Each player's ability state over the round, worked out from the records and the rules file (D-061).
+         */
+        AbilityStates: {
+            /** Charges */
+            charges?: components["schemas"]["ChargeTimer"][];
+            /** Fuel */
+            fuel?: components["schemas"]["FuelTimer"][];
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Patch
+             * @description The game index doesn't give the game's patch.
+             */
+            patch?: string | null;
+            /**
+             * Rules Cover
+             * @description The patches the rules file covers, as `10.00 to 13.05`.
+             * @default
+             */
+            rules_cover: string;
+            /** Ultimates */
+            ultimates?: components["schemas"]["UltimateTimer"][];
+        };
+        /**
          * AbilityUse
          * @description One cast. The position is where the player stood when casting, never where the ability landed.
          *
@@ -646,6 +673,28 @@ export interface components {
             side: components["schemas"]["Side"] | null;
             /** Team Id */
             team_id: string;
+        };
+        /**
+         * ActiveUse
+         * @description A use that is still out, such as a smoke, until the rule's duration runs out. Estimated.
+         */
+        ActiveUse: {
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Estimated
+             * @default true
+             * @constant
+             */
+            estimated: true;
+            /**
+             * Used At
+             * Format: date-time
+             */
+            used_at: string;
         };
         /** AgentGames */
         AgentGames: {
@@ -856,6 +905,109 @@ export interface components {
              * @description Whether the feed recorded a readable time for this event.
              */
             time_recorded: boolean;
+        };
+        /**
+         * ChargeSpan
+         * @description How an ability with charges stands from `from_at` until the timer's next span. Only `charges` is recorded.
+         */
+        ChargeSpan: {
+            /**
+             * Back At
+             * @description Not on a timer: nothing is coming back, or it comes back from kills.
+             */
+            back_at?: string | null;
+            /**
+             * Charges
+             * @description The records don't say how many charges the player had.
+             */
+            charges: number | null;
+            /**
+             * Due
+             * @default 0
+             */
+            due: number;
+            /**
+             * Estimated
+             * @default true
+             * @constant
+             */
+            estimated: true;
+            /**
+             * From At
+             * Format: date-time
+             */
+            from_at: string;
+            /**
+             * Kills Needed
+             * @description Not coming back from kills, or the kills since aren't known.
+             */
+            kills_needed?: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Status
+             * @description Idle: no used charge is still to come back. Recharging: one is coming back. Due: the rule says one is back by now, but the records don't show it yet. Unknown: see `unknown_reason`.
+             * @enum {string}
+             */
+            status: "idle" | "recharging" | "due" | "unknown";
+            /**
+             * Unknown Reason
+             * @description The state is worked out.
+             */
+            unknown_reason?: string | null;
+            /**
+             * Used At
+             * @description No charge is coming back, so there is no use or recorded return to count from.
+             */
+            used_at?: string | null;
+        };
+        /**
+         * ChargeTimer
+         * @description When a used charge of one player's ability comes back, by a cooldown or by kills, over the round.
+         */
+        ChargeTimer: {
+            /** Ability Id */
+            ability_id: string;
+            /** Active */
+            active?: components["schemas"]["ActiveUse"][];
+            /**
+             * Duration Seconds
+             * @description The rules give no duration for a use.
+             */
+            duration_seconds?: number | null;
+            /**
+             * Kills
+             * @description Not recharged by kills, or the kills needed aren't in the rules.
+             */
+            kills?: number | null;
+            /**
+             * Kind
+             * @description How a used charge comes back on this patch. None: it doesn't. Unknown: the rules have this ability, but no entry for this game's patch.
+             * @enum {string}
+             */
+            kind: "cooldown" | "kills" | "none" | "unknown";
+            /**
+             * Max Charges
+             * @description The rules don't give the most charges a player can hold.
+             */
+            max_charges?: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Player Id */
+            player_id: string;
+            /** @description The rules file has no entry for this ability on this game's patch. */
+            rule: components["schemas"]["RuleBasis"] | null;
+            /**
+             * Seconds
+             * @description Not a cooldown, or the cooldown isn't in the rules.
+             */
+            seconds?: number | null;
+            /** Spans */
+            spans: components["schemas"]["ChargeSpan"][];
         };
         /**
          * ClaimScope
@@ -1181,6 +1333,82 @@ export interface components {
         };
         /** @enum {string} */
         EvaluationStatus: "Not started" | "In progress" | "Done";
+        /**
+         * FuelSpan
+         * @description Fuel left from `from_at` until the timer's next span: at least this much, changing by `per_second` (D-061).
+         */
+        FuelSpan: {
+            /**
+             * Estimated
+             * @default true
+             * @constant
+             */
+            estimated: true;
+            /**
+             * From At
+             * Format: date-time
+             */
+            from_at: string;
+            /**
+             * Fuel At Least
+             * @description Fuel left can't be worked out from here: see `unknown_reason`.
+             */
+            fuel_at_least: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** On */
+            on?: string[];
+            /**
+             * Per Second
+             * @default 0
+             */
+            per_second: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "full" | "draining" | "refilling" | "holding" | "unknown";
+            /**
+             * Unknown Reason
+             * @description The fuel left is worked out.
+             */
+            unknown_reason?: string | null;
+            /**
+             * Used At
+             * @description Nothing has used fuel yet this round.
+             */
+            used_at?: string | null;
+        };
+        /**
+         * FuelTimer
+         * @description One player's fuel pool over the round. Each ability that draws on it gets the same spans.
+         */
+        FuelTimer: {
+            /** Ability Id */
+            ability_id: string;
+            /**
+             * Capacity
+             * @description The rules don't give how much fuel the pool holds.
+             */
+            capacity: number | null;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Player Id */
+            player_id: string;
+            /**
+             * Pool
+             * @description Every ability that draws on this fuel.
+             */
+            pool: string[];
+            /** @description The rules file has no entry for this ability on this game's patch. */
+            rule: components["schemas"]["RuleBasis"] | null;
+            /** Spans */
+            spans: components["schemas"]["FuelSpan"][];
+        };
         /** Game */
         Game: {
             /**
@@ -1983,7 +2211,7 @@ export interface components {
             ultimate_points: number | null;
             /**
              * Ultimate Points Needed
-             * @description No ready ultimate with a recorded point total was seen at barrier drop in this game.
+             * @description No ready ultimate with a recorded point total was seen at barrier drop in this game, and the rules file doesn't give the points this ultimate needs on this game's patch.
              */
             ultimate_points_needed: number | null;
             /**
@@ -2264,6 +2492,25 @@ export interface components {
              * @description No time within the round is needed or recorded.
              */
             seconds?: number | null;
+        };
+        /**
+         * RuleBasis
+         * @description The rule an estimate was worked out from: the game's patch and the rules file's entry for it (D-061).
+         */
+        RuleBasis: {
+            /** Name */
+            name: string;
+            /** Patch */
+            patch: string;
+            /** Rule From Patch */
+            rule_from_patch: string;
+            /**
+             * Rule To Patch
+             * @description The entry still holds on the newest patch the file covers.
+             */
+            rule_to_patch: string | null;
+            /** Sources */
+            sources: string[];
         };
         Seconds: number;
         /** @enum {string} */
@@ -2685,6 +2932,7 @@ export interface components {
         };
         /** Timeline */
         Timeline: {
+            abilities?: components["schemas"]["AbilityStates"];
             /**
              * Alive
              * @description Each change in how many of a team's players were alive, in time order.
@@ -2715,6 +2963,61 @@ export interface components {
              * @description Each change in what a player did with Astra's stars this round, in time order.
              */
             readonly star_uses: components["schemas"]["StarUses"][];
+        };
+        /**
+         * UltimateSpan
+         * @description The ultimate from `from_at` until the timer's next span. Points and ready are recorded.
+         */
+        UltimateSpan: {
+            /**
+             * From At
+             * Format: date-time
+             */
+            from_at: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /**
+             * Points
+             * @description The records don't give the player's ultimate points.
+             */
+            points: number | null;
+            /**
+             * Ready
+             * @description The records don't say whether the ultimate is ready.
+             */
+            ready: boolean | null;
+            /**
+             * Time Recorded
+             * @description Whether the feed recorded a readable time for the report this span starts at.
+             */
+            time_recorded: boolean;
+        };
+        /** UltimateTimer */
+        UltimateTimer: {
+            /** Ability Id */
+            ability_id: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Player Id */
+            player_id: string;
+            /**
+             * Points Needed
+             * @description No ready ultimate with a recorded point total was seen in this game, and the rules file doesn't give the points this ultimate needs on this game's patch.
+             */
+            points_needed: number | null;
+            /**
+             * Points Needed From
+             * @description The points the ultimate needs aren't known.
+             */
+            points_needed_from?: ("this game" | "rules") | null;
+            /** @description The rules file has no entry for this ultimate on this game's patch. */
+            rule: components["schemas"]["RuleBasis"] | null;
+            /** Spans */
+            spans: components["schemas"]["UltimateSpan"][];
         };
         /** UnreadableGame */
         UnreadableGame: {

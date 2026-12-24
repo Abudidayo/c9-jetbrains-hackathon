@@ -5,6 +5,7 @@ from compression import zstd
 import pytest
 from auth_helpers import signed_in_client
 
+from scouter.ability_rules import ultimate_points_needed as rule_points
 from scouter.catalog import SAMPLE
 from scouter.economy import buy_kind, economy, ultimate_points_needed
 from scouter.feed import GUNS_UNLISTED, NOTHING_LISTED, RoundData, player_loadouts
@@ -72,16 +73,11 @@ def test_pistol_round_is_named_by_its_number(client):
     player = first.pop("players")[0]
     assert (player["name"], player["agent"], player["guns"]) == ("Kite", "Jett", ["Classic"])
     assert player["abilities"] == [{"id": "cloudburst", "charges": 2, "missing": {}}]
-    # The drill records no ultimate points, so they are unknown, never 0.
-    assert set(player["missing"]) == {
-        "armor",
-        "loadout_value",
-        "credits",
-        "ultimate_points",
-        "ultimate_ready",
-        "ultimate_points_needed",
-    }
-    assert player["ultimate_points"] is player["ultimate_ready"] is player["ultimate_points_needed"] is None
+    # The drill records no ultimate points, so they are unknown, never 0. The points the ultimate needs come from the
+    # rules for the drill's invented patch, as the drill never shows a ready ultimate (D-061).
+    assert set(player["missing"]) == {"armor", "loadout_value", "credits", "ultimate_points", "ultimate_ready"}
+    assert player["ultimate_points"] is player["ultimate_ready"] is None
+    assert player["ultimate_points_needed"] == 8
     assert first == {
         "round_number": 1,
         "team_id": "blue",
@@ -367,6 +363,25 @@ def test_the_points_an_ultimate_needs_are_read_from_the_same_game_and_never_gues
     assert "disagree" in wren.missing["ultimate_points_needed"]
 
 
+def test_the_rules_for_the_patch_give_the_points_only_when_the_game_does_not():
+    # Invented readings at barrier drop. The rules file is public game knowledge (D-061).
+    rounds = _rounds_with(("kite", "Jett", 5, True), ("bang", "Omen", 4, False), ("wren", "Sage", 7, True))
+    rounds[4] = _rounds_with(("wren", "Sage", 8, True))[1]
+    needed = ultimate_points_needed(rounds)
+    kite, bang, wren = (rounds[n].economy["blue"]["players"][0] for n in (1, 2, 3))
+    # What the game shows wins over the rules, even where they differ.
+    assert kite.with_ultimate_requirement(needed, "13.04").ultimate_points_needed == 5
+    # Never seen ready, or seen at points that disagree: the rules for the patch fill it in.
+    assert bang.with_ultimate_requirement(needed, "13.04").ultimate_points_needed == rule_points("Omen", "13.04") == 7
+    filled = wren.with_ultimate_requirement(needed, "13.04")
+    assert filled.ultimate_points_needed == rule_points("Sage", "13.04") is not None
+    assert "ultimate_points_needed" not in filled.missing
+    # Without a patch the rules can't say, so it stays unknown with the reason, never 0.
+    unknown = bang.with_ultimate_requirement(needed, None)
+    assert unknown.ultimate_points_needed is None
+    assert unknown.missing["ultimate_points_needed"].startswith("No ready ultimate with a recorded point total")
+
+
 def test_a_ready_reading_alone_is_enough_without_an_earlier_building_round():
     rounds = _rounds_with(("kite", "Jett", 8, True), ("wren", "Sage", 7, True))
     assert ultimate_points_needed(rounds) == {("kite", "Jett"): 8, ("wren", "Sage"): 7}
@@ -379,7 +394,10 @@ def test_the_economy_gives_each_player_the_points_their_ultimate_needs(tmp_path)
     ready = [player for player in players if player["ultimate_ready"]]
     # The invented full match has ultimates that were ready at barrier drop, each with as many points as it needs.
     assert ready and all(player["ultimate_points"] == player["ultimate_points_needed"] for player in ready)
-    unseen = [player for player in players if player["ultimate_points_needed"] is None]
-    # An ultimate never ready at barrier drop in the game keeps its points needed unknown, with the reason.
-    assert unseen and all(player["ultimate_ready"] is False for player in unseen)
-    assert unseen[0]["missing"]["ultimate_points_needed"].startswith("No ready ultimate with a recorded point total")
+    seen = {(player["player_id"], player["agent"]) for player in ready}
+    unseen = [player for player in players if (player["player_id"], player["agent"]) not in seen]
+    # An ultimate never ready at barrier drop in the game takes the points from the rules for the match's invented
+    # patch (D-061).
+    assert unseen and all(
+        player["ultimate_points_needed"] == rule_points(player["agent"], "13.04") is not None for player in unseen
+    )

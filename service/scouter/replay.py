@@ -131,7 +131,7 @@ class PlayerUpdate:
 
     def sample(self, at, previous_event_at, state):
         abilities = state.get("abilities")
-        return PlayerSample(
+        sample = PlayerSample(
             at=at,
             previous_event_at=previous_event_at,
             player_id=self.player_id,
@@ -144,3 +144,5 @@ class PlayerUpdate:
             abilities=[Ability(id=k, charges=v) for k, v in abilities.items()] if abilities is not None else None,
             health=state.get("health"),
         )
+        sample._ultimate_points = state.get("ultimate_points")
+        return sample

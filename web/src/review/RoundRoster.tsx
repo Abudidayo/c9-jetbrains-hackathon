@@ -1,12 +1,14 @@
 import { memo, useMemo, useState } from "react";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { components } from "../api/schema";
+import { timestampMicros } from "../api/timestamps";
 import { abilityInfo, agentAbilities, isStars, type AbilityInfo } from "../map/abilities";
 import { agentDisplayName } from "../map/catalog";
 import type { RoundFrame, StarUses, TeamAlive } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
 import { playerName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
+import { abilityKey, abilityTimerView, indexAbilityStates, type AbilityNow, type AbilityTimerView } from "./abilityTimers";
 import { clockLabel } from "./roundClock";
 import { PartCamera } from "./snapshot/PartCamera";
 import { snapshotPart } from "./snapshot/snapshotParts";
@@ -19,6 +21,9 @@ import { AbilityIcon } from "./utility/AbilityIcon";
 type Round = components["schemas"]["Round"];
 type Team = components["schemas"]["Team"];
 type Player = components["schemas"]["PlayerSample"];
+type AbilityStates = components["schemas"]["AbilityStates"];
+// Each ability's timer at the moment shown, by `abilityKey`, and the round's start in microseconds for its clock times.
+type PlayerTimers = { abilities: ReadonlyMap<string, AbilityNow>; time: number; start: number };
 // `left` is how many uses are left, or null when the match data doesn't say.
 type RosterAbility = { id: string; info: AbilityInfo; left: number | null };
 
@@ -87,10 +92,30 @@ function Health({ health, alive, missing }: { health: Player["health"]; alive: P
   </span></>;
 }
 
+/** A ring that fills as a used charge comes back, and a slim bar of fuel left, around and under the icon. */
+function TimerMarks({ view }: { view: AbilityTimerView }) {
+  return (
+    <>
+      {view.ring !== undefined && (
+        <svg className="review-ability-ring" viewBox="0 0 34 34" aria-hidden="true">
+          <circle cx="17" cy="17" r="15.5" pathLength="100" />
+          <circle cx="17" cy="17" r="15.5" pathLength="100" data-done strokeDasharray={`${view.ring * 100} 100`} />
+        </svg>
+      )}
+      {view.fuel !== undefined && (
+        <span className="review-ability-fuel" data-unknown={view.fuel === null || undefined} aria-hidden="true">
+          {view.fuel !== null && <span style={{ width: `${Math.round(view.fuel * 100)}%` }} />}
+        </span>
+      )}
+      {view.note && <small className="review-ability-note" aria-hidden="true">{view.note}</small>}
+    </>
+  );
+}
+
 // As on the prototype, the row names the agent only; the weapon is not shown.
-const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, abilities, missing, carrier, stars }: {
+const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, abilities, missing, carrier, stars, timers }: {
   name: Player["name"]; agent: Player["agent"]; alive: Player["alive"]; health: Player["health"];
-  abilities: Player["abilities"]; missing: Player["missing"]; carrier: boolean; stars?: StarUses;
+  abilities: Player["abilities"]; missing: Player["missing"]; carrier: boolean; stars?: StarUses; timers?: PlayerTimers;
 }) {
   const displayAgent = agentDisplayName(agent);
   const portrait = agentPortraitUrl(agent);
@@ -125,13 +150,18 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, ab
             // Astra's stars show every count left, and beside them how many she placed this round.
             const starItem = isStars(id);
             const badge = left === null ? "?" : starItem || left > 1 ? left : undefined;
-            const text = starItem ? starsText(left, stars) : `${info.name}, ${leftText(ability)}`;
+            const timer = !starItem && timers ? abilityTimerView(info.name, timers.abilities.get(abilityKey(id)),
+              timers.time, timers.start, other => recordedAbility(agent, other).name) : null;
+            const base = starItem ? starsText(left, stars) : `${info.name}, ${leftText(ability)}`;
+            const text = timer ? `${base}. ${timer.text}` : base;
             return (
               <li key={id} title={text} data-left={left === null ? "unknown" : left > 0}
-                data-ultimate={info.slot === "Ultimate" || undefined} data-stars={starItem || undefined}>
+                data-ultimate={info.slot === "Ultimate" || undefined} data-stars={starItem || undefined}
+                data-timer={timer ? "" : undefined}>
                 <AbilityIcon info={info} letters />
                 {badge !== undefined && <b aria-hidden="true">{badge}</b>}
                 {starItem && <small aria-hidden="true">{placedNote(stars)}</small>}
+                {timer && <TimerMarks view={timer} />}
                 <span className="sr-only">{text}</span>
               </li>
             );
@@ -179,15 +209,16 @@ function rosterByTeam(players: Player[]) {
  * drawn by the same code. `carrier` is the player who has the spike, if any, and `alive` the service's count of who is
  * alive at this moment.
  */
-export function RosterTeam({ team, round, roster, colours, carrier, alive, loading, stars }: {
+export function RosterTeam({ team, round, roster, colours, carrier, alive, loading, stars, timers }: {
   team: Team; round: Round; roster: Player[]; colours: TeamColours; carrier: string | null; alive?: TeamAlive;
-  loading: boolean; stars?: RoundFrame["stars"];
+  loading: boolean; stars?: RoundFrame["stars"]; timers?: ((playerId: string) => PlayerTimers | undefined) | null;
 }) {
   const info = round.teams.find(item => item.team_id === team.id);
   const name = teamName(team);
   const part = { part: "round_team", teamId: team.id, name } as const;
   return (
-    <section className="review-roster-team" data-team={colours.get(team.id)}
+    // With timers, every row keeps room for the notes under the icons, so rows don't jump as notes come and go.
+    <section className="review-roster-team" data-team={colours.get(team.id)} data-timers={timers ? "" : undefined}
       {...snapshotPart(part, `Replay: ${name} players`)}>
       <div className="review-roster-team-head">
         <h3><TeamName team={team} colours={colours} />{" "}<small title={info?.missing.side}>{sideName(info?.side)}</small></h3>
@@ -199,17 +230,35 @@ export function RosterTeam({ team, round, roster, colours, carrier, alive, loadi
       <ul aria-label={`${name} players`}>
         {roster.map(({ player_id, name, agent, alive, health, abilities, missing }) => (
           <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} health={health} abilities={abilities}
-            missing={missing} carrier={carrier === player_id && alive !== false} stars={stars?.get(player_id)} />
+            missing={missing} carrier={carrier === player_id && alive !== false} stars={stars?.get(player_id)}
+            timers={timers?.(player_id)} />
         ))}
       </ul>
     </section>
   );
 }
 
-export function RoundRoster({ round, frame, teams, colours, seconds, duration, hasSamples, loading }: {
+/**
+ * Each player's ability timers at the moment shown: when a used charge comes back, fuel left and ultimate points, as the
+ * service worked them out (D-061). Without the round's start there is no moment to show them at.
+ */
+function useAbilityTimers(states: AbilityStates | null | undefined, round: Round | undefined, seconds: number) {
+  const timersAt = useMemo(() => indexAbilityStates(states), [states]);
+  const start = round?.started_at ? timestampMicros(round.started_at) : NaN;
+  const time = start + Math.round(seconds * 1_000_000);
+  const byPlayer = useMemo(() => Number.isFinite(time) ? timersAt(time) : null, [timersAt, time]);
+  if (!byPlayer?.size) return null;
+  return (playerId: string): PlayerTimers | undefined => {
+    const abilities = byPlayer.get(playerId);
+    return abilities && { abilities, time, start };
+  };
+}
+
+export function RoundRoster({ round, frame, teams, colours, seconds, duration, hasSamples, loading, abilities }: {
   round?: Round; frame: RoundFrame; teams: Team[]; colours: TeamColours;
-  seconds: number; duration: number | null; hasSamples: boolean; loading: boolean;
+  seconds: number; duration: number | null; hasSamples: boolean; loading: boolean; abilities?: AbilityStates | null;
 }) {
+  const timers = useAbilityTimers(abilities, round, seconds);
   const orderedTeams = useMemo(() => {
     const coach = teams.find(team => colours.get(team.id) === "coach");
     return coach ? [coach, ...teams.filter(team => team !== coach)] : teams;
@@ -229,7 +278,7 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
       </div>
       {round && orderedTeams.map(team => (
         <RosterTeam key={team.id} team={team} round={round} roster={byTeam.get(team.id) ?? []} colours={colours}
-          carrier={carrier} alive={alive.get(team.id)} loading={loading} stars={stars} />
+          carrier={carrier} alive={alive.get(team.id)} loading={loading} stars={stars} timers={timers} />
       ))}
       {round && !loading && !players.length && <p className="review-roster-empty">
         {hasSamples && round.started_at ? "No player details yet." : "Player details unavailable."}

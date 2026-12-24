@@ -897,3 +897,36 @@ version adds their own API key (`research/assistant-harness.md`, section 9).
   then signs in again. As the daily count can start again too, the firm limit on cost is a monthly spend limit on the
   OpenAI project with **Enforce a hard limit** turned on. Without that it only sends alerts
   ([OpenAI's spend limits](https://developers.openai.com/api/docs/guides/spend-limits)).
+
+## D-061 Ability timers on Replay are worked out from a per-patch rules file - Proposed
+
+C9-94. Replay shows each player's ability state over the round, not only their charges. Jessica owns Replay (C9-57) and
+should agree before code builds on it.
+
+- **What the feed gives:** each ability's charges and whether it is ready, and each player's ultimate points. No
+  cooldown, no kills towards a charge and no fuel. A look at real records on 2026-12-18 showed a charge coming back
+  mostly in the full reports, such as at a plant or the round's end, and no record of a Viper smoke being turned off.
+  An undo takes a use back as if it never happened; it never means "turned off".
+- **The rules file:** `service/scouter/ability_rules.json`, public game knowledge from patch notes and the wiki, each
+  entry with its sources. Values change between patches, so each ability has entries for patch ranges, picked by the
+  game's `patch` in the games index. A patch outside the file, or in a gap between two entries, has no rule. A value
+  that wasn't verified is null, which means unknown. The file covers every patch the VALORANT games in the starter
+  data come from (checked on 2026-12-24, counts only).
+- **Recorded wins:** charges, ultimate points and ready are shown as recorded. A worked-out value is marked as an
+  estimate and says the patch, the rule and the use it counts from. A recorded rise in charges ends the count. A count
+  the records say is higher than the rule allows makes the rule not fit, so the state is unknown.
+- **Cooldowns and kills:** a used charge comes back one at a time, counted from when it was used or the last one came
+  back, and only up to the most the player held that round, as a charge never bought isn't known to come back. Kills
+  are the player's own kills of an opponent since then. When the rule says a charge is back but the records don't show
+  it yet, Replay draws a full ring and says so.
+- **Fuel:** full at the start of the round. With no record of turning a smoke off, each use counts as on until the
+  fuel runs out, so Replay shows the least fuel left ("at least about 40%"). Turning one on shows at least the fuel it
+  needs. With both of Viper's smokes on, the fuel drains at the rate the rules give for both, not the sum of the two.
+  Fuel coming back is counted only when the rules give its delay, which they don't for Viper yet, so after the fuel
+  could have run out it shows as not known.
+- **The points an ultimate needs:** read as D-057 reads them, from the points held whenever it was ready at barrier
+  drop in the same game, as that is recorded. When the game never shows them, or its readings disagree, the rules for
+  the game's patch give them. This fills in the round bar's card and the Economy view too, so they show "Ult 5/7" where
+  they showed "Ult 5", and Replay agrees with them.
+- **Where it shows:** under each ability icon in the Replay roster: a ring and seconds left, "1 more kill", a slim
+  fuel bar, and "5/7" or "Ready" under the ultimate, with the full words on hover. No new panel.
