@@ -3920,12 +3920,16 @@ def _numbers(text: str) -> list[str]:
 
 
 # Who an ability reaches, as Riot's texts say it: "flashing all players looking at it", "damage to every enemy inside".
-# That counts no rounds, but "all defenders hold B" does. So it must come right after what the ability does to them.
+# That counts no rounds, but what those players do does: "all defenders hold B", "after the flash every enemy peeks",
+# "they pull all players off A". So it must come right after what the ability does to them.
 REACHED = _whole(
-    r"(?:to|on|up|of|for|from|(?:flash|blind|nearsight|reveal|detect|mark|tag|snapshot|concuss|stun|daz|deafen|slow|hinder|"
-    r"detain|tether|suppress|pull|knock|lift|levitat|forc|damag|burn|decay|heal|hit|block|chas|catch|mak|leav|giv|grant)"
-    r"(?:e?s?|\w?ing))\s+(?:all|every|each)\s+(?:of\s+)?"
-    r"(?:(?:the|their|your|our|nearby|visible|living|enemy|opposing)\s+){0,2}"
+    r"(?<!\bthe\s)(?<!\bfirst\s)(?<!\bthey\s)"
+    r"(to|on|of|(?:flash|blind|nearsight|concuss|stun|daz|deafen|slow|hinder|delay|detain|hold|trap|tether|suppress|disabl|"
+    r"pull|push|drag|flush|knock|launch|lift|levitat|forc|damag|burn|hurt|weaken|punish|decay|hit|catch|block|reveal|scan|"
+    r"locat|detect|mark|tag|snapshot|chas|heal|boost|buff|protect|speed|mak|leav|giv|grant)"
+    r"(?:e?s?|\w?ing)(?:\s+(?:up|down|back|out|off|away))?)"
+    r"\s+(?:all|every|each)\s+(?:of\s+)?"
+    r"(?:(?:the|their|your|our|nearby|visible|living|hidden|affected|remaining|enemy|opposing)\s+){0,2}"
     r"(?:players?|agents?|targets?|enemy|enemies|opponents?|defenders?|attackers?|teammates?|ally|allies)"
 )
 
@@ -3947,7 +3951,9 @@ def _check_option(
     coach_team_id: str,
     report: Report,
 ):
-    if amounts := [*_numbers(_blank(REACHED, text)), *(match[0] for match in VAGUE_AMOUNTS.finditer(text))]:
+    # Only the players go: "double flash" is a play, and "double" alone would be a number.
+    without = REACHED.sub(r"\1", text)
+    if amounts := [*_numbers(without), *(match[0] for match in VAGUE_AMOUNTS.finditer(text))]:
         report(5, f"Remove the numbers and count words found here ({', '.join(dict.fromkeys(amounts))}).")
     if causes := _cause_words(text):
         report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")

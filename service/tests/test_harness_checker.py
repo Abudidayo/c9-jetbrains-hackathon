@@ -368,13 +368,18 @@ def test_options_reject_promises_and_numbers(runner, text):
     ("text", "found"),
     [
         ("Flash all players looking at it through the wall.", None),
-        ("It slows every enemy in the smoke.", None),
+        ("It slows down every enemy in the smoke.", None),
         ("Reveal the location of all the nearby enemies.", None),
         ("Deal damage to each of the defenders holding B Site.", None),
+        ("Double flash all defenders near the box.", None),
         # What they do and how often is for a count to say.
         ("All defenders hold B Site, so flash it.", "All"),
         ("Flash the box all defenders on B Site play behind.", "all"),
         ("Flash the wall with every defender on B Site close to it.", "every"),
+        ("After the flash all defenders on B Site fall back.", "all"),
+        ("After the first flash every defender turns away.", "every"),
+        ("They pull all players off A Site, so flash it.", "all"),
+        ("It is common for every enemy to hide on B Site.", "every"),
         ("Flash nearly all defenders on B Site.", "nearly all"),
         ("Given all defenders on B Site play close, flash the wall.", "all"),
         ("Flash all players looking at it every round.", "every"),
@@ -391,7 +396,7 @@ def test_an_option_may_say_who_an_ability_reaches(runner, text, found):
 def test_riots_words_for_who_an_ability_reaches_are_no_count(runner):
     kits = next(result for result in runner.results if isinstance(result, AgentAbilities)).agents
     texts = [ability.description or "" for kit in kits for ability in kit.abilities]
-    reached = {phrase for text in texts for phrase in re.findall(r"\w+ all players[^.]*\.", text)}
+    reached = {phrase for text in texts for phrase in re.findall(r"(?:\w+ )?\w+ all players[^.]*\.", text)}
     assert "flashing all players looking at it." in reached
     assert [phrase for phrase in sorted(reached) if not check_option(phrase, runner.results).passed] == []
 
