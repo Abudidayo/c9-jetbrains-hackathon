@@ -3923,7 +3923,7 @@ def _numbers(text: str) -> list[str]:
 # That counts no rounds, but what those players do does: "all defenders hold B", "after the flash every enemy peeks",
 # "they pull all players off A". So it must come right after what the ability does to them.
 REACHED = _whole(
-    r"(?<!\bthe\s)(?<!\bfirst\s)(?<!\bthey\s)"
+    r"(?<!\bthe\s)(?<!\bthe\sfirst\s)(?<!\bthey\s)"
     r"(to|on|of|(?:flash|blind|nearsight|concuss|stun|daz|deafen|slow|hinder|delay|detain|hold|trap|tether|suppress|disabl|"
     r"pull|push|drag|flush|knock|launch|lift|levitat|forc|damag|burn|hurt|weaken|punish|decay|hit|catch|block|reveal|scan|"
     r"locat|detect|mark|tag|snapshot|chas|heal|boost|buff|protect|speed|mak|leav|giv|grant)"

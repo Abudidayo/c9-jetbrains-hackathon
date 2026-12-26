@@ -372,6 +372,7 @@ def test_options_reject_promises_and_numbers(runner, text):
         ("Reveal the location of all the nearby enemies.", None),
         ("Deal damage to each of the defenders holding B Site.", None),
         ("Double flash all defenders near the box.", None),
+        ("First flash all players looking at B Main, then walk in.", None),
         # What they do and how often is for a count to say.
         ("All defenders hold B Site, so flash it.", "All"),
         ("Flash the box all defenders on B Site play behind.", "all"),
