@@ -569,7 +569,9 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
   is an ultimate or a passive, and the text. One call can ask for a whole team, as a question has 12 calls in all.
 - **What the checker holds an option to:** its ability is one of its agent's, and `agent_abilities` was run for that
   agent in the same question, so the line is written with the text at hand and not from memory. A number in an
-  ability's name, such as ZERO/point or Double Tap, is not a count.
+  ability's name, such as ZERO/point or Double Tap, is not a count. Nor is "all players looking at it", which is how
+  Riot's texts say who an ability reaches (added 2026-12-26: on Abdullah's Mac the check kept turning down Breach's
+  Flashpoint). What "all defenders" do still needs a count.
 - **What it doesn't check:** that the option's line agrees with Riot's text. Code can't judge that. Nor whose ability
   another one named in the line is, as "blocks the Turret's view" can be about the opponent's.
 - **Today's text:** a game update can change what an ability does. The text is from the date in the file, also when the

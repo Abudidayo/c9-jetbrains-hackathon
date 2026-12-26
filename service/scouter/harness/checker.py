@@ -3911,12 +3911,23 @@ def _ability_names() -> re.Pattern[str]:
     return _names_pattern(names | {name.capitalize() for name in names}, case=True)
 
 
-def _has_numbers(text: str) -> bool:
-    """Whether text that may hold no number has a number or a count word. "ZERO/point" and "Double tap" are names."""
+def _numbers(text: str) -> list[str]:
+    """The numbers and count words in text that may hold none. "ZERO/point" and "Double tap" are names."""
     text = _blank(_ability_names(), text)
     # "\u00bd" and "\u2461" are numbers that the patterns, which read digits, don't see.
-    symbols = any(char.isnumeric() and not char.isdecimal() for char in text)
-    return symbols or next(_tokenize(text), None) is not None or bool(_count_words(text))
+    symbols = [char for char in text if char.isnumeric() and not char.isdecimal()]
+    return [*(match[0] for _, match in _tokenize(text)), *(word[0] for word in _count_words(text)), *symbols]
+
+
+# Who an ability reaches, as Riot's texts say it: "flash all players looking at it", "slow each enemy in the zone". That
+# counts no rounds. "All defenders hold B" says what they do, which only a count can say, so no verb may follow.
+REACHED = _whole(
+    r"(?:all|every|each)\s+(?:of\s+)?(?:(?:the|their|your|our|nearby|visible|living|enemy|opposing)\s+){0,2}"
+    r"(?:players?|enemy|enemies|opponents?|defenders?|attackers?|teammates?|ally|allies)"
+    r"(?=\s*(?:[.,;:!?)]|$)|\s+(?:(?!(?:swing|bring)(?!\w))[\w'-]+ing|hit|caught|nearby|there|in|inside|within|on|at|near|"
+    r"around|behind|under|across|through|along|from|by|with|to|into|towards?|who|that|it|you|and|or|as|when|while|"
+    r"before|after|for)(?!\w))"
+)
 
 
 # An option with an agent the team didn't play in this game is one more option, never the better pick.
@@ -3936,8 +3947,8 @@ def _check_option(
     coach_team_id: str,
     report: Report,
 ):
-    if _has_numbers(text) or VAGUE_AMOUNTS.search(text):
-        report(5, "Remove numbers and count words from the option.")
+    if amounts := [*_numbers(_blank(REACHED, text)), *(match[0] for match in VAGUE_AMOUNTS.finditer(text))]:
+        report(5, f"Remove the numbers and count words found here ({', '.join(dict.fromkeys(amounts))}).")
     if causes := _cause_words(text):
         report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
     if option.game_id is not None and (rank := RANKS.search(text)):
@@ -4501,7 +4512,7 @@ def check_draft(
         instead = _blank(name_pattern, reply.instead.translate(QUOTES))
         if not reply.instead.rstrip().endswith("?"):
             add("draft", 4, "End the question the data can answer with a question mark.")
-        if _has_numbers(instead):
+        if _numbers(instead):
             add("draft", 4, "Remove numbers and count words from the question the data can answer.")
         if gap := next(iter(_gaps(reply.instead, map_names, gap_names)), None):
             add("draft", 4, f"Ask a different question. The data doesn't have '{gap}'.")
