@@ -3919,14 +3919,14 @@ def _numbers(text: str) -> list[str]:
     return [*(match[0] for _, match in _tokenize(text)), *(word[0] for word in _count_words(text)), *symbols]
 
 
-# Who an ability reaches, as Riot's texts say it: "flash all players looking at it", "slow each enemy in the zone". That
-# counts no rounds. "All defenders hold B" says what they do, which only a count can say, so no verb may follow.
+# Who an ability reaches, as Riot's texts say it: "flashing all players looking at it", "damage to every enemy inside".
+# That counts no rounds, but "all defenders hold B" does. So it must come right after what the ability does to them.
 REACHED = _whole(
-    r"(?:all|every|each)\s+(?:of\s+)?(?:(?:the|their|your|our|nearby|visible|living|enemy|opposing)\s+){0,2}"
-    r"(?:players?|enemy|enemies|opponents?|defenders?|attackers?|teammates?|ally|allies)"
-    r"(?=\s*(?:[.,;:!?)]|$)|\s+(?:(?!(?:swing|bring)(?!\w))[\w'-]+ing|hit|caught|nearby|there|in|inside|within|on|at|near|"
-    r"around|behind|under|across|through|along|from|by|with|to|into|towards?|who|that|it|you|and|or|as|when|while|"
-    r"before|after|for)(?!\w))"
+    r"(?:to|on|up|of|for|from|(?:flash|blind|nearsight|reveal|detect|mark|tag|snapshot|concuss|stun|daz|deafen|slow|hinder|"
+    r"detain|tether|suppress|pull|knock|lift|levitat|forc|damag|burn|decay|heal|hit|block|chas|catch|mak|leav|giv|grant)"
+    r"(?:e?s?|\w?ing))\s+(?:all|every|each)\s+(?:of\s+)?"
+    r"(?:(?:the|their|your|our|nearby|visible|living|enemy|opposing)\s+){0,2}"
+    r"(?:players?|agents?|targets?|enemy|enemies|opponents?|defenders?|attackers?|teammates?|ally|allies)"
 )
 
 
