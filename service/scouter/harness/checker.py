@@ -3911,12 +3911,27 @@ def _ability_names() -> re.Pattern[str]:
     return _names_pattern(names | {name.capitalize() for name in names}, case=True)
 
 
-def _has_numbers(text: str) -> bool:
-    """Whether text that may hold no number has a number or a count word. "ZERO/point" and "Double tap" are names."""
+def _numbers(text: str) -> list[str]:
+    """The numbers and count words in text that may hold none. "ZERO/point" and "Double tap" are names."""
     text = _blank(_ability_names(), text)
     # "\u00bd" and "\u2461" are numbers that the patterns, which read digits, don't see.
-    symbols = any(char.isnumeric() and not char.isdecimal() for char in text)
-    return symbols or next(_tokenize(text), None) is not None or bool(_count_words(text))
+    symbols = [char for char in text if char.isnumeric() and not char.isdecimal()]
+    return [*(match[0] for _, match in _tokenize(text)), *(word[0] for word in _count_words(text)), *symbols]
+
+
+# Who an ability reaches, as Riot's texts say it: "flashing all players looking at it", "damage to every enemy inside".
+# That counts no rounds, but what those players do does: "all defenders hold B", "after the flash every enemy peeks",
+# "they pull all players off A". So it must come right after what the ability does to them.
+REACHED = _whole(
+    r"(?<!\bthe\s)(?<!\bthe\sfirst\s)(?<!\bthey\s)"
+    r"(to|on|of|(?:flash|blind|nearsight|concuss|stun|daz|deafen|slow|hinder|delay|detain|hold|trap|tether|suppress|disabl|"
+    r"pull|push|drag|flush|knock|launch|lift|levitat|forc|damag|burn|hurt|weaken|punish|decay|hit|catch|block|reveal|scan|"
+    r"locat|detect|mark|tag|snapshot|chas|heal|boost|buff|protect|speed|mak|leav|giv|grant)"
+    r"(?:e?s?|\w?ing)(?:\s+(?:up|down|back|out|off|away))?)"
+    r"\s+(?:all|every|each)\s+(?:of\s+)?"
+    r"(?:(?:the|their|your|our|nearby|visible|living|hidden|affected|remaining|enemy|opposing)\s+){0,2}"
+    r"(?:players?|agents?|targets?|enemy|enemies|opponents?|defenders?|attackers?|teammates?|ally|allies)"
+)
 
 
 # An option with an agent the team didn't play in this game is one more option, never the better pick.
@@ -3936,8 +3951,10 @@ def _check_option(
     coach_team_id: str,
     report: Report,
 ):
-    if _has_numbers(text) or VAGUE_AMOUNTS.search(text):
-        report(5, "Remove numbers and count words from the option.")
+    # Only the players go: "double flash" is a play, and "double" alone would be a number.
+    without = REACHED.sub(r"\1", text)
+    if amounts := [*_numbers(without), *(match[0] for match in VAGUE_AMOUNTS.finditer(text))]:
+        report(5, f"Remove the numbers and count words found here ({', '.join(dict.fromkeys(amounts))}).")
     if causes := _cause_words(text):
         report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
     if option.game_id is not None and (rank := RANKS.search(text)):
@@ -4501,7 +4518,7 @@ def check_draft(
         instead = _blank(name_pattern, reply.instead.translate(QUOTES))
         if not reply.instead.rstrip().endswith("?"):
             add("draft", 4, "End the question the data can answer with a question mark.")
-        if _has_numbers(instead):
+        if _numbers(instead):
             add("draft", 4, "Remove numbers and count words from the question the data can answer.")
         if gap := next(iter(_gaps(reply.instead, map_names, gap_names)), None):
             add("draft", 4, f"Ask a different question. The data doesn't have '{gap}'.")
