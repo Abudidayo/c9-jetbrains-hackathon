@@ -799,6 +799,9 @@ options, notes or a question to ask instead. A `ran_out` answer can still carry 
 time or steps ran out, and its `message` says it ran out. `left_out` is true when parts of the last draft failed the
 checks and only the parts that passed are shown.
 
+A question only about first kills or opening duels gets `no_answer` with "I don't count first kills or opening duels."
+Beside another question, that sentence is one of the `notes`.
+
 A `no_answer` can have `notes` too. When a count the model ran had no round to count, a note says what was counted, over
 which rounds, and why they were left out, such as "Plants at B Site - Cloud9 on attack: no round could be counted. Left
 out round 1: the player who planted was at a similar distance from more than one site." Counts with the same reason

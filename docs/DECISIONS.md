@@ -756,6 +756,12 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   beside a remark on a loss ("How do they hold B? I don't see why we keep losing it.") go on to the model, since counts
   can answer them. A why that is asked itself gets no answer even beside a second question ("Why did we lose? Was it our
   economy?"). In doubt, code turns the question away, and the coach gets a question that can be answered.
+- **First kills and opening duels are said to be not counted** (added 2026-12-27, asked for by Jessica: on the hosted
+  site the model answered "Who wins their opening duels?" with whole-game fights, or with nothing). They are out of the
+  product, though the data has kills, so the reply is "I don't count first kills or opening duels." and not that it
+  isn't in the data. Code gives it before the model is asked, with a question it can answer instead. It does so too when
+  first kills pick the rounds or the moment ("After they get the first kill, where do they go?"). When another part of
+  the question can be answered, the model answers that and the sentence is a note. Common wordings only.
 - **A suggested question is tried first.** The app runs its count on the open game and suggests it only if that finds
   something. With nothing to suggest, or no time left to look, it suggests nothing.
 - **Not offered to the model:** choosing rounds by plant site, as no record names the site and the result was always

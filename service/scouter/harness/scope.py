@@ -174,6 +174,52 @@ def asks_why_won_or_lost(question: str) -> bool:
     return asked or (remarked and not asks_more)
 
 
+_FIRST_KILL = (
+    r"\b(?:(?:first|1st|opening)[\s-]*(?:kills?|bloods?|frags?|deaths?|duels?|(?:gun\s?)?fights?|engagements?)|"
+    r"opening\s+picks?|entry\s+(?:kills?|frags?|duels?)|f[bk]s?|"
+    # Not "their first pick", which is a map or an agent.
+    r"(?:get|gets|getting|got)\s+(?:(?:the|a|our|their)\s+)?first\s+picks?"
+    r"(?!\s+(?:of|in|on)\s+(?:the\s+)?(?:maps?|veto))|"
+    # Not "where did they die first half?".
+    r"(?:die|dies|died|dying|killed)\s+first(?!\s+(?:half|rounds?|pistols?|time))|"
+    r"first\s+(?:\w+\s+)?(?:to\s+(?:die|fall|get\s+(?:a\s+|the\s+)?kill(?:ed)?)|killed))\b"
+)
+_FIRST_KILLS = re.compile(_FIRST_KILL, re.IGNORECASE)
+# Something else to count in the same list, as in "kills and first kills" or "first bloods, plants and saves".
+_COUNTED = r"\b(?:kills?|deaths?|trades?|plants?|defuses?|saves?|buys?|guns?|weapons?|abilities|utility)"
+_THEN = r"(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)(?:(?:get|gets|got|their|our|the)\s+)?"
+_LISTED = re.compile(
+    rf"(?<!first )(?<!opening ){_COUNTED}{_THEN}{_FIRST_KILL}|{_FIRST_KILL}{_THEN}{_COUNTED}\b", re.IGNORECASE
+)
+# Where a sentence starts asking something, with at least two more words: "and where?" goes with what is before it.
+_ASKS = re.compile(
+    r"(?:^|[,:]\s*|\s(?:and|or|but|then|plus)\s+)(?=(?:(?:in|on|at|from|to|with|by|so|also|ok|then|and)\s+)*"
+    r"(?:who|whos|what|whats|which|where|how|why|when(?=\s+(?:do|does|did|is|are|was|were))|do|does|did|is|are|was|"
+    r"were|has|have|can|could|should|show|tell|give|list|walk|compare)\b(?:['\u2019]\w+)?(?:\s+[^\s,]+){2})",
+    re.IGNORECASE,
+)
+
+
+def asks_about_first_kills(question: str) -> bool:
+    """Whether the question mentions first kills or opening duels, which are out of the product."""
+    return bool(_FIRST_KILLS.search(question))
+
+
+def asks_only_about_first_kills(question: str) -> bool:
+    """Whether nothing in the question can be answered without first kills. "After the first kill, where do they go?"
+    can't, but part of "What did we buy, and who got the first kill?" or "How many kills and first kills?" can."""
+    if not asks_about_first_kills(question) or _LISTED.search(question):
+        return False
+    for sentence in re.split(r"(?<=[.?!;])\s+", question.strip()):
+        starts = [match.end() for match in _ASKS.finditer(sentence)]
+        # What comes before the first part belongs to it, as in "when we got first blood, how often did we win?".
+        ends = [*starts[1:], len(sentence)]
+        parts = [sentence[start:end] for start, end in zip([0, *starts[1:]], ends, strict=True)] if starts else []
+        if not all(map(asks_about_first_kills, parts)):
+            return False
+    return True
+
+
 def _why_at(words: list[str]) -> int | None:
     """Where one sentence's words start asking why something was won or lost: "why", "how come", "what made" or
     "reason", with a win or loss up to nine words after it."""
