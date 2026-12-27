@@ -169,6 +169,24 @@ def test_why_a_round_was_won_or_lost_gets_no_answer_before_the_model():
     assert answer.ask_instead == "In which rounds were Sentinels recorded in B Site before the plant?"
 
 
+def test_first_kills_are_said_to_be_not_counted_before_the_model():
+    # The model counted whole-game fights instead, which read as opening duels.
+    model = ScriptedModel()
+    answer = ask(model, question="Who wins their opening duels?")
+    assert (answer.status, answer.message, answer.claims) == ("no_answer", flow.NO_FIRST_KILLS, [])
+    assert model.turns == [] and answer.notes == []
+    assert answer.ask_instead == "Where did Sentinels get their kills?"
+
+
+def test_first_kills_beside_another_question_are_a_note():
+    asked = KILLS["question"].rstrip("?") + ", and who got the first kill?"
+    answer = ask(ScriptedModel([*COUNT_CALLS, call("write_answer", rows=[GOOD])]), question=asked)
+    assert (answer.status, [claim.text for claim in answer.claims]) == ("answered", [GOOD_TEXT])
+    assert answer.notes.count(flow.NO_FIRST_KILLS) == 1
+    gave_up = ask(ScriptedModel([GIVE_UP] * 3), question=asked)
+    assert (gave_up.message, gave_up.notes) == (flow.NO_ANSWER, [flow.NO_FIRST_KILLS])
+
+
 def test_our_agents_abilities_are_ready_for_a_highlighted_place():
     # Example 1's options come from these, without the model looking them up.
     answer, model = scripted(CASES["example-1"])

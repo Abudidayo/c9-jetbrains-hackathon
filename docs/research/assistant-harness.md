@@ -194,7 +194,10 @@ A tool does not stay out just because the map cannot show its answer: that answe
 | `highlight` | Merged into `open_view`, which opens a panel with the item already picked. |
 | `find_lineups`, `suggest_lineup` | They need a lineup library: the data has no landing spots, only where a player stood and aimed. The library went with the Lineups tab (D-023), so whether it comes back is in section 12. The research on lineup sites is in this file's git history. |
 
-First kills are out of the product, so `count_kills` does not split by first kill.
+First kills are out of the product, so `count_kills` does not split by first kill. Code answers a question that needs
+them with "I don't count first kills or opening duels.", before the model is asked, and a question it can answer
+instead. When part of the question can be answered without them, the model answers it and the answer has that sentence
+as a note (D-054).
 
 ## 6. Rules
 

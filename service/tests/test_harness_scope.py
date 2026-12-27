@@ -7,8 +7,10 @@ from scouter.harness.results import RoundSet
 from scouter.harness.runner import ToolRunner
 from scouter.harness.scope import (
     AskedRounds,
+    asks_about_first_kills,
     asks_about_the_open_round,
     asks_after_plant,
+    asks_only_about_first_kills,
     asks_to_get_past,
     asks_why_won_or_lost,
     buys_in,
@@ -399,6 +401,40 @@ def test_questions_about_us_getting_past_a_place(question, past):
 )
 def test_questions_that_ask_why_a_round_was_won_or_lost(question, asks_why):
     assert asks_why_won_or_lost(question) is asks_why
+
+
+@pytest.mark.parametrize(
+    "question, mentioned, only",
+    [
+        ("Who wins their opening duels?", True, True),
+        ("Opening duels, who wins them?", True, True),
+        ("Do we win or lose the first duel?", True, True),
+        ("Who's getting first blood?", True, True),
+        ("Which of their players dies first most often?", True, True),
+        ("Who was the first to die on B?", True, True),
+        ("How many entry frags did Kite get?", True, True),
+        ("How many opening picks did we get?", True, True),
+        ("Who gets the first pick here most?", True, True),
+        ("Who gets their first kills, and where?", True, True),
+        # The rounds or the moment can't be picked without first kills either.
+        ("After they get the first kill, where do they go?", True, True),
+        ("When we got first blood, how often did we lose someone back?", True, True),
+        ("On defense we keep losing this spot. Who's getting the first kill?", True, True),
+        # The rest of these can be answered.
+        ("What did we buy, where did we go and who got the first kill?", True, False),
+        ("Who got the first kill? How do they hold B?", True, False),
+        ("We lose the first kill a lot. How do they hold B?", True, False),
+        ("How do they hold B?", False, False),
+        ("Where did they die first half?", False, False),
+        ("Where were they killed first round?", False, False),
+        ("Haven was their first pick?", False, False),
+        ("Which utility do they throw first?", False, False),
+        ("Why did we lose the first half?", False, False),
+        ("Where does Jett entry?", False, False),
+    ],
+)
+def test_questions_about_first_kills(question, mentioned, only):
+    assert (asks_about_first_kills(question), asks_only_about_first_kills(question)) == (mentioned, only)
 
 
 @pytest.mark.parametrize(

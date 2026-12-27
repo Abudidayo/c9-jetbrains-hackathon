@@ -42,8 +42,10 @@ from .results import (
 from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
 from .scope import (
     AskedRounds,
+    asks_about_first_kills,
     asks_about_the_open_round,
     asks_after_plant,
+    asks_only_about_first_kills,
     asks_to_get_past,
     asks_why_won_or_lost,
     buy_filter,
@@ -75,6 +77,7 @@ MAX_DRAFTS = 3
 MAX_HIGHLIGHTS = 2
 MAX_TURNS = MAX_TOOL_CALLS + MAX_DRAFTS
 NO_ANSWER = "I couldn't find an answer in this game."
+NO_FIRST_KILLS = "I don't count first kills or opening duels."
 RAN_OUT = "I ran out of time or steps before I could finish the answer."
 UNNAMED_PLAYER = "a player the records don't name"
 ONE_GAME = "This is one game only, so it can't say what a team usually does."
@@ -93,6 +96,7 @@ SUGGESTIONS = {
     "Where did {they} get their kills?": ("count_kills", {"kind": "kills"}),
 }
 GAP_QUESTIONS = dict(zip(DOES_NOT_HAVE, SUGGESTIONS, strict=True))
+ABOUT_KILLS = "Where did {they} get their kills?"
 IN_A_PLACE = "In which rounds were {they} recorded in {place} before the plant?"
 # Not "after round 3", "except round 3" or "from round 3 onwards", which ask about the other rounds.
 NAMED_ROUNDS = re.compile(
@@ -869,6 +873,21 @@ def answer_question(
     clock: Callable[[], float] = monotonic,
     seconds: float = QUESTION_SECONDS,
 ) -> Answer:
+    answer = _answer(asked, model, source, open_game_id, coach_team_id, clock, seconds)
+    if asks_about_first_kills(asked.question) and answer.message != NO_FIRST_KILLS:
+        answer = answer.model_copy(update={"notes": [*answer.notes, NO_FIRST_KILLS]})
+    return answer
+
+
+def _answer(
+    asked: Asked,
+    model: Model,
+    source: GameSource,
+    open_game_id: str,
+    coach_team_id: str,
+    clock: Callable[[], float],
+    seconds: float,
+) -> Answer:
     runner = ToolRunner(source, open_game_id, coach_team_id, clock=clock, seconds=seconds)
     entry = source.entries.get(open_game_id)
     teams = {team.id: nonblank_text(team.name) for team in entry.game.teams} if entry else {}
@@ -899,6 +918,9 @@ def answer_question(
             )
     if asks_why_won_or_lost(asked.question):
         return question.no_answer()
+    if asks_only_about_first_kills(asked.question):
+        instead = question.suggestion(ABOUT_KILLS)
+        return question.no_answer().model_copy(update={"message": NO_FIRST_KILLS, "ask_instead": instead})
     # A coach who asks to look at other games wants more than a card on this one.
     if asked.look in (None, "this_game") and (
         card := briefing_card(asked.question, teams, coach_team_id, highlighted, question.map_places, game.label.map)
