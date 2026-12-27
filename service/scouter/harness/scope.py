@@ -115,11 +115,11 @@ _LEADS = rf"{_WHICH}(?:retakes?|post[- ]?plants?|clutch(?:es)?|lead|in\s+a\s+row
 # More ways to say the same, and the plain words each is read as.
 _READ_AS = (
     (rf"(?:drop(?:p\w+)?|thr[eo]w\w*)(?=\s+(?:{_ROUNDS}|{_LEADS}))", "lose"),
-    # Not "how did they win mid?" or "how did we lose Kite?", which the counts can answer.
+    # Not "how did they win mid?" or "how did we lose Kite?", which the counts can answer, nor "beat us to B".
     (
         r"how(?:['\u2019]?d|\s+(?:did|are|were|do(?=\s+\S+\s+keep\b)))\s+(?=(?:the\s+)?(?:\S+\s+){1,2}?"
-        rf"(?:los(?:e|ing)\s+{_LEADS}|(?:los(?:e|ing)|win(?:ning)?|beat(?:ing)?\s+(?:us|them)|fail(?:ing)?(?!\s+to\b))"
-        rf"(?:(?:\s+(?:it|this|that)(?:\s+one)?)?{_NO_OBJECT}|\s+{_ROUNDS})))",
+        rf"(?:los(?:e|ing)\s+{_LEADS}|(?:los(?:e|ing)|win(?:ning)?|(?:beat(?:ing)?\s+(?:us|them)|fail(?:ing)?)"
+        rf"(?!\s+to\b))(?:(?:\s+(?:it|this|that)(?:\s+one)?)?{_NO_OBJECT}|\s+{_ROUNDS})))",
         "why ",
     ),
     (
@@ -142,10 +142,10 @@ _WHEN = frozenset("after when whenever before if once until while time".split())
 # A when clause set off by commas, as in "why, if we got more kills, did we lose?", is left out.
 _ASIDE = re.compile(rf",\s*(?:{'|'.join(sorted(_WHEN))})\b[^,.?!;]*,", re.IGNORECASE)
 _FIGHTS = re.compile(r"(?:gun|fire)?fights?|duels?|trades?|1v1s?|engagements?")
-# What can come between a win or loss and the fights it is of: "won so many fights", "lose most of our duels".
+# What can come between a win or loss and the fights it is of: "won so many fights", "beat us in most of our duels".
 _BEFORE_FIGHTS = frozenset(
-    "so many much most more of our their his her the that this those these a an all every few half some first "
-    "opening".split()
+    "us them in so many much most more of our their his her the that this those these a an all every few half some "
+    "first opening".split()
 )
 # Before "why", these make the sentence a remark rather than a question: "I don't see why we keep losing it".
 _REMARKS = frozenset("see understand get know sure idea".split())
@@ -204,7 +204,7 @@ def _names_rounds(between: list[str]) -> bool:
 def _about_fights(after: list[str]) -> bool:
     """Whether the win or loss is of fights: a fight word follows it, with only words like "so many" or "most of our"
     between, as in "won so many fights" but not "lose despite winning more fights"."""
-    for word in after[:4]:
+    for word in after[:6]:
         if _FIGHTS.fullmatch(word):
             return True
         if word not in _BEFORE_FIGHTS:

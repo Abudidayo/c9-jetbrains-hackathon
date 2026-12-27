@@ -558,7 +558,8 @@ class _Question:
             return f"{counts} round {number}. It {'happened' if happened else "didn't happen"} in round {number}."
         total = sum(happened for _, happened in found)
         which = {0: "None of them", len(found): "All of them"}.get(total, f"{total} of the {len(found)}")
-        fights = [fight_in(row, number) for row, happened in found if happened and isinstance(row, DuelRow)]
+        # Two facts can be about the same two players.
+        fights = dict.fromkeys(fight_in(row, number) for row, yes in found if yes and isinstance(row, DuelRow))
         return " ".join([f"{counts} round {number}. {which} happened in round {number}.", *fights])
 
     def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:

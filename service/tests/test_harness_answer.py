@@ -658,6 +658,14 @@ def test_a_round_note_says_who_won_a_fight_beside_another_fact(number, note):
     assert answer.status == "answered" and note in answer.notes
 
 
+def test_a_fight_two_facts_count_is_said_once():
+    counts = [call("duels", round_set=rounds, player="Kite", against="Baxley") for rounds in ("R6", "R4")]
+    model = ScriptedModel([*counts, call("write_answer", rows=["C1.1", "C2.1"])])
+    answer = ask(model, question="How did Kite do against Baxley in round 15?")
+    note = "All of them happened in round 15. Baxley won the fight against Kite in round 15."
+    assert f"These facts count more than round 15. {note}" in answer.notes
+
+
 def test_two_fights_in_one_round_are_both_counted():
     runner = ToolRunner(CatalogGameSource(sample_catalog()), GAME, "blue")
     games = runner.run("find_games", game_id=GAME)
