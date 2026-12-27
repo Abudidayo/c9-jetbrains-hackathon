@@ -124,17 +124,23 @@ EFFECTS = (
     ),
     Effect.of("teleport|travel|return", r"\bteleport(?:s|ing)?\b"),
     Effect.of(r"\w*resurrect|re-stabilized|full health", r"\b(?:reviv|resurrect)(?:e|es|s|ing)?\b"),
-    Effect.of("dead ally", r"\b(?:reviv|resurrect)(?:e|es|s|ing)?\s+(?:\w+\s+){1,3}?(?:teammates?|ally|allies)\b"),
+    # Not "resurrect yourself near your teammates".
+    Effect.of(
+        "dead ally",
+        r"\b(?:reviv|resurrect)(?:e|es|s|ing)?\s+(?:(?:a|an|the|your|our|any|one|of|dead|fallen|downed)\s+){0,4}"
+        r"(?:teammates?|ally|allies)\b",
+    ),
     Effect.of("haste|combat stim", r"\bhaste\b", r"\bspeed\s+boost\b"),
     Effect.of("invisib|stealth", r"\binvisib\w+"),
     Effect.of("intangible|immun", r"\bintangib\w+", r"\bimmun\w+"),
 )
 # "EQUIP", "HOLD FIRE" and the like are the keys to press.
 KEYS = re.compile(r"\b[A-Z]{2,}\b")
-# "After Breach flashes the choke", "while they are concussed", "so your team can push them out": what else happens.
+# "After Breach flashes the choke", "while they are concussed", "so your team can push them out", "so we don't get
+# flashed": what else happens.
 WHEN = re.compile(
     r"\b(?:after|before|once|while|when(?:ever)?|if|until|without|avoid(?:s|ing)?|"
-    r"so\s+(?:that\s+)?(?:you|we|your|our|the\s+team|teammates?)(?=[^,.;:!?]*\bpush))\b[^,.;:!?]*",
+    r"so\s+(?:that\s+)?(?:you|we|your|our|the\s+team|teammates?)(?=[^,.;:!?]*(?:\bpush|\bnot\b|n't\b)))\b[^,.;:!?]*",
     re.IGNORECASE,
 )
 

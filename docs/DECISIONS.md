@@ -579,13 +579,14 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
   one of them, Riot's text has to have words for it. A line that says too much goes back to the model with those words
   and Riot's text, and is left out after the last draft. The text can also be that of another ability the line names, or
   any ability of another agent it names. For Phoenix's Blaze and Hot Hands it includes his passive, as his own fire
-  heals him. What comes after "while", "after" or "before" is left alone, as that is what else happens, and so is a push
-  of our own, as in "so we can push them out".
-- **What it doesn't check:** the rest of the line. That is whom the ability reaches, how long or how far, what breaks
-  it, whether it makes sense in that place, and a plan, such as "slow their push" with a smoke or "force them into B"
-  with a wall. Common wordings only: a new way to say an effect gets through. Nor whose ability another one named in the
-  line is, as "blocks the Turret's view" can be about the opponent's, nor whether it had a charge left in that round.
-  What is true in the game but not in Riot's text is turned down too, such as a Paranoia sent through a wall.
+  heals him. What comes after "while", "after" or "before" is left alone, as that is what else happens. So is a push of
+  our own, as in "so we can push them out", and what we avoid, as in "so we don't get flashed".
+- **What it doesn't check:** the rest of the line. That is whom the ability reaches (except that reviving a teammate
+  needs a "dead ally" in Riot's text), how long or how far, what breaks it, whether it makes sense in that place, and a
+  plan, such as "slow their push" with a smoke or "force them into B" with a wall. Common wordings only: a new way to
+  say an effect gets through. Nor whose ability another one named in the line is, as "blocks the Turret's view" can be
+  about the opponent's, nor whether it had a charge left in that round. What is true in the game but not in Riot's text
+  is turned down too, such as a Paranoia sent through a wall.
 - **Today's text:** a game update can change what an ability does. The text is from the date in the file, also when the
   game on screen is older, as an option is for the next game. Run the script again after such an update: the data
   service takes its ability names from these files too, and the app from the art it installs. `npm run fetch:assets`
@@ -828,17 +829,20 @@ runs on his Mac laptop (spec section 9).
   memory while it does.
 - **Time,** invented sample only (`service/time_little_homie.py`). Abdullah's Mac is the target.
 
-  | | Abdullah's 36 GB Mac (M5 Max), 23 Dec | Jessica's 24 GB MacBook Pro (M5 Pro), 21 Dec, two runs |
-  |---|---|---|
-  | Example 1, answered and checked | 7.0 s | 7.0 s and 8.3 s |
-  | Example 1, asked again | 3.8 s | 3.5 s and 4.2 s |
-  | Loading the model before the first question | 2.5 s | 4.1 s and 11.2 s |
-  | Every question: median, longest | 24 questions: 3.5 s, 13.1 s | 21 questions: 4.7 s, 13.4 s and 4.4 s, 14.4 s |
-  | Matched the expected answer | 15 of 24 (13 of the same 21) | 16 of 21, both times |
+  | | Abdullah's 36 GB Mac (M5 Max), 25 Dec | The same Mac, 23 Dec | Jessica's 24 GB MacBook Pro (M5 Pro), 21 Dec, two runs |
+  |---|---|---|---|
+  | Example 1, answered and checked | 8.7 s | 7.0 s | 7.0 s and 8.3 s |
+  | Example 1, asked again | 6.6 s | 3.8 s | 3.5 s and 4.2 s |
+  | Loading the model before the first question | 3.1 s | 2.5 s | 4.1 s and 11.2 s |
+  | Every question: median, longest | 24 questions: 2.8 s, 6.6 s | 24 questions: 3.5 s, 13.1 s | 21 questions: 4.7 s, 13.4 s and 4.4 s, 14.4 s |
+  | Matched the expected answer | 18 of 24 (16 of the same 21) | 15 of 24 (13 of the same 21) | 16 of 21, both times |
 
-  On the same 21 questions, the median on Abdullah's Mac was 3.9 seconds.
-- **What didn't match.** On Jessica's Mac, the 5 others were true, checked answers built from other rows. On Abdullah's,
-  6 of the 9 others were too: the same 5, and one new question. The other 3 were poor answers:
+  On the same 21 questions, the median on Abdullah's Mac was 3.9 seconds on 23 December and 2.9 on 25 December. On 25
+  December Example 1 took three drafts both times, as the check turned down "all players" in an option. It no longer
+  does (D-049). 201 more questions and 18 snapshot notes took 4.2 seconds at the median and 26.7 at most that day. Of
+  all 245 answers, 10 took more than 10 seconds.
+- **What didn't match.** On Jessica's Mac, the 5 others were true, checked answers built from other rows. On Abdullah's
+  on 23 December, 6 of the 9 others were too: the same 5, and one new question. The other 3 were poor answers:
   - "Which Cloud9 players got kills with the Vandal?" was answered with who had one.
   - "Were they recorded in B Site before the plant on defense ecos?" was answered with their kills there, in 1 of 2
     rounds. They were recorded there in 2 of 2.
@@ -848,8 +852,39 @@ runs on his Mac laptop (spec section 9).
   settings as it did then, so our changes didn't cause them. The two Macs have different chips and llama.cpp versions
   (builds 10964 and 12977), and which of the two matters wasn't tested. For the second, the app now says "eco rounds"
   where it said "buy level eco", so the cause is unknown.
-  Since then plain code asks the model again in all three cases, and names the count that fits (D-054). How the real
-  model takes that is still to be seen on Abdullah's Mac.
+  Since then plain code asks the model again in all three cases, and names the count that fits (D-054). On 25 December
+  all 3 matched on the first draft, so the model wasn't asked. The other 6 were the same as on 23 December: true facts
+  from other rows, though in one of them two options sent an ability through walls that it can't go through.
+- **The long run of 25 December** used the code of the day before, on invented games only. Claude read all 245 answers
+  against those games. For the 201 extra questions four agents did, and four others checked each problem they found. No
+  coach has judged them. No untrue count was found, though not every one was counted again. Of the 201, 73 got a good
+  answer and 80 a true one of little help, or none. 36 answers could mislead and 12 were wrong.
+  - **The wrong ones** were wrong in an option, never in a fact. In 11 the ability does something it can't, which is now
+    held to Riot's own text (D-049). One offered an ability with no charges left.
+  - **Those that could mislead** answered another question than the one asked, such as with only our own team for "How
+    do teams get onto B?", or with kills with a gun for who had one. The checks added since catch 23 of the 36 (D-054).
+    They were written from this run, and only a pretend model has run with them, so how the real one takes them isn't
+    known yet.
+  - **Sent back, the model does what the reason says when the reason names the count or the rounds:** 5 of 7 such
+    questions were then answered. Asked only whether there is a count that fits, it gave up again on 21 of 26, and was
+    right to on 8.
+- **What is left from that run.** 13 of the answers that could mislead aren't caught yet:
+  - A bare "B" is answered for B Main or B Lobby, without B Site.
+  - Part of the question is dropped without a word: "after they lose the pistol", the second pistol round, or a map
+    other than the open game's. Or the count covers both sides of the game when the question was about one.
+  - "Retake" in a question on how teams play against a setup isn't read as the defenders' play.
+  - Once each: a player missing from a list, only the order that never happened, and "our attack rounds" read as theirs.
+
+  And these give a true answer that helps little:
+  - A question about one round, or the round on screen, gets counts over the whole half.
+  - No count says how many rounds a team won, or lists which players got the kills in an area.
+  - Kills with a gun are counted in rounds, not kills (D-051), and the answer doesn't say so when the coach asked for
+    kills.
+  - Asked about other games, the model falls back on buy levels when it finds no better count.
+  - It sometimes gives up with good rows in hand, adds a place nobody asked for, or leaves out half of a two-part
+    question.
+  - Asked for options with another agent, it can offer the agents we already play, or give up.
+  - A setup question with "ppl", "anyone" or "attackers" isn't read as about every team.
 - **What the real model needed:** with a highlighted place, the app looks up what our agents' abilities can do before
   the model starts, and plain code turns away a question that asks why a round or the game was won or lost (both in
   D-054).

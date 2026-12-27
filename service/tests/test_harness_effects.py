@@ -55,6 +55,8 @@ def test_riots_own_text_is_always_backed(text):
         # Those two bring back only themselves.
         ("Use it to revive a fallen teammate.", "Phoenix / Run it Back", "Sage / Resurrection"),
         ("Resurrect an ally on site.", "Clove / Not Dead Yet", "Sage / Resurrection"),
+        ("Revive teammates on site.", "Phoenix / Run it Back", "Sage / Resurrection"),
+        ("Revive one of your fallen teammates.", "Clove / Not Dead Yet", "Sage / Resurrection"),
         ("It gives a speed boost.", "Skye / Regrowth", "Brimstone / Stim Beacon"),
         ("Turn invisible.", "Jett / Tailwind", "Reyna / Dismiss"),
         ("Be immune on the way in.", "Jett / Tailwind", "Yoru / Dimensional Drift"),
@@ -93,6 +95,10 @@ def test_each_effect_needs_riots_words_for_it(line, without, with_it):
         ("Jett / Tailwind", "Dash in while they are concussed, then take the corner."),
         ("Jett / Tailwind", "Dash out before they can heal."),
         ("Omen / Dark Cover", "Smoke Heaven so your team can push them out of the site."),
+        ("Veto / Interceptor", "Destroy their utility so we don't get flashed on the way in."),
+        ("Omen / Dark Cover", "Smoke Heaven so your team is not revealed."),
+        # It brings back only its own agent, near the others.
+        ("Clove / Not Dead Yet", "Resurrect yourself near your teammates."),
     ],
 )
 def test_words_that_claim_no_effect_of_the_ability_are_left_alone(ability, line):
