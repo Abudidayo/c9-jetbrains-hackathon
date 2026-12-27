@@ -6,6 +6,7 @@ players. The near-matches are copies of that invented round with one thing chang
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
+from types import SimpleNamespace
 
 import pytest
 from invented_library import OPEN, write_library
@@ -18,7 +19,7 @@ from scouter.harness.draft import Claim, Draft
 from scouter.harness.prompt import Asked
 from scouter.harness.reach import MAX_OTHER_GAMES
 from scouter.harness.runner import ToolRunner
-from scouter.harness.setup_answer import read_setup
+from scouter.harness.setup_answer import read_setup, with_every_team
 from scouter.harness.source import CatalogGameSource, read_entry
 from scouter.models import Cast, Spike
 from scouter.places import places_for_map
@@ -185,6 +186,78 @@ def test_each_teams_way_onto_b_is_counted_on_its_own(library):
     # The model picks rows. It has no tool to pick the rounds or count with.
     assert {tool["function"]["name"] for tool in model.turns[0].tools} == {"agent_abilities", "write_answer"}
     assert "C1.1 100 Thieves used Breach's Fault Line" in model.turns[0].messages[0]["content"]
+
+
+def test_a_draft_with_one_teams_rows_gets_the_other_teams_too(library):
+    answer, model = ask(library, rows=[f"C1.{i}" for i in range(1, 6)])
+    assert len(model.turns) == 1 and answer.status == "answered"
+    said = {
+        team: {claim.text.split(" in ")[0].removeprefix(team) for claim in answer.claims if claim.text.startswith(team)}
+        for team in ("100 Thieves", "Paper Rex")
+    }
+    assert len(said["100 Thieves"]) == len(said["Paper Rex"]) == 3
+    assert " used Breach's Fault Line from B Main, facing B Site, before the plant" in set.intersection(*said.values())
+
+
+SPLIT, ALL_IN = "had 2 players recorded in B Site", "had 5 players recorded in B Site"
+NOBODY, SMOKE, WALL = "had no player recorded in B Site", "used Omen's Dark Cover", "used Sage's Barrier Orb"
+WON, ELIMINATED, DEFUSED = "won the round", "lost the round by elimination", "lost the round with a defuse"
+FOUR, ALL_FOUR = {SMOKE: 5, WALL: 4, WON: 3, DEFUSED: 2}, ["C1.1", "C1.2", "C1.3", "C1.4"]
+
+
+@pytest.mark.parametrize(
+    "teams, sent, shown",
+    [
+        # The same row, or else the most common of the same kind.
+        ([{SMOKE: 5}, {WALL: 6, SMOKE: 4}], ["C1.1"], ["C1.1", "C2.2"]),
+        ([{SPLIT: 5}, {WALL: 9, ALL_IN: 2, NOBODY: 7, WON: 8}], ["C1.1"], ["C1.1", "C2.3"]),
+        ([{WALL: 5}, {NOBODY: 9, SMOKE: 4, WON: 8}], ["C1.1"], ["C1.1", "C2.2"]),
+        ([{DEFUSED: 5}, {WALL: 9, WON: 8, "planted the spike": 7, ELIMINATED: 1}], ["C1.1"], ["C1.1", "C2.4"]),
+        ([{"planted the spike": 5}, {WALL: 9, WON: 8, ELIMINATED: 7}], ["C1.1"], ["C1.1"]),
+        ([{WALL: 5, SMOKE: 4}, {SMOKE: 6}], ["C1.1", "C1.2"], ["C1.1", "C1.2", "C2.1"]),
+        # A team the model did pick keeps its own rows, and a row nobody has goes back to the model.
+        ([{SMOKE: 5}, {SMOKE: 6, WALL: 4}], ["C1.1", "C2.2"], ["C1.1", "C2.2"]),
+        ([{SMOKE: 5}, {SMOKE: 6}], ["C1.1", "C1.9", "C3.1"], ["C1.1", "C1.9", "C3.1", "C2.1"]),
+        ([{SMOKE: 5}, {SMOKE: 6}], ["C1.9"], ["C1.9"]),
+        # A row sent twice counts once.
+        ([{SMOKE: 5, WALL: 4, WON: 3}, {WON: 1}], ["C1.1", "C1.1", "C1.2", "C1.3"], ["C1.1", "C1.2", "C1.3", "C2.1"]),
+        # Three rows each for two teams and two each for more, but never without the most common number of players.
+        (
+            [FOUR, FOUR],
+            ALL_FOUR,
+            ["C1.1", "C1.2", "C1.3", "C2.1", "C2.2", "C2.3"],
+        ),
+        (
+            [{SMOKE: 5, WALL: 4, WON: 3}, {SMOKE: 5, WALL: 4, WON: 3}, {WON: 3}],
+            ["C1.1", "C1.2", "C1.3"],
+            ["C1.1", "C1.2", "C2.1", "C2.2", "C3.1"],
+        ),
+        ([{SPLIT: 2, ALL_IN: 1, NOBODY: 9}, {WON: 1}, {WON: 1}], ["C1.1", "C1.2", "C1.3"], ["C1.1", "C1.3"]),
+        # One team alone, and a team with no name or nothing the records can tell.
+        ([FOUR], ALL_FOUR, ALL_FOUR),
+        ([FOUR, {None: 6}], ALL_FOUR, ALL_FOUR),
+        ([{SMOKE: 5}, {SMOKE: None, WALL: 6}], ["C1.1"], ["C1.1", "C2.2"]),
+    ],
+)
+def test_every_counted_team_gets_rows_about_what_the_model_picked(teams, sent, shown):
+    counts = [
+        SimpleNamespace(
+            name=f"C{n}",
+            rows=[SimpleNamespace(names=["Team", said] if said else [], count=found) for said, found in team.items()],
+        )
+        for n, team in enumerate(teams, 1)
+    ]
+    assert with_every_team(sent, counts) == shown
+
+
+def test_unknown_rows_still_go_back_and_giving_up_explains_the_counts(library):
+    bad = call("write_answer", rows=["C1.1", "C9.1"])
+    gave_up = call("write_answer", cannot_answer=True)
+    good = call("write_answer", rows=["C1.1"])
+    answer, model = ask(library, replies=[bad, gave_up, good])
+    assert "C9.1: Unknown row" in model.turns[1].messages[-1]["content"]
+    assert "The rows of C1 (100 Thieves) and C2 (Paper Rex)" in model.turns[2].messages[-1]["content"]
+    assert answer.status == "answered"
 
 
 def test_each_part_of_a_row_adds_up_to_the_whole(library):

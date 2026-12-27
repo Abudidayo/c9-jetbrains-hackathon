@@ -699,18 +699,35 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   about holding a place gets the new order too, and so do most that only mention our own attack, such as "What do they do
   when we attack B?". Only the order of our own abilities depends on it, never a fact or which options are allowed. These
   steps don't use up the model's 12 calls, but the 60 seconds cover them.
+- **A highlighted place is counted for the side the question is about** (added 2026-12-27: on Abdullah's Mac, questions
+  about holding or retaking a place showed how the other team defends it). Plain code reads that side from common
+  wordings: their attack for "How do we hold B?", their defense for "How do we get onto B?". Then only that side is
+  counted, and when nothing was used from the place, also what was used facing it. A question about after the plant has
+  that part of the round counted first. The team that planted is then the one that holds, so "How do we hold B after we
+  plant?" is about their defense. When the words name no side or both, their defense is counted, and their attack where
+  that finds nothing, as before. The question's words only decide what the model is shown at the start. It can still
+  run any other count.
 - **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
-  left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text.
+  left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text. Two notes
+  under the answer say more (added 2026-12-27). For what happened at a site after the plant, or a defuse there, one says
+  in how many of the counted rounds the spike was planted at that site. When the question names one round and a fact
+  counts more, the other says whether it happened in that round.
 - **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
   chosen row fits all of them at once, the draft goes back. A question about what one team did, such as "where did they
   plant", takes rows about that team only. This reads common wordings only, as the checker does.
-- **The model is asked once about two mix-ups** (added 2026-12-23, after the run on Abdullah's Mac in D-058): who had a
-  gun, for a question that seems to be about kills with it, and kills or deaths, for one that seems to be about where
+- **The model is asked once about a mix-up** (added 2026-12-23, after the run on Abdullah's Mac in D-058): who had a
+  gun, or kills with any gun, for a question that seems to be about kills with one gun; kills with a gun, for one that
+  seems to be about who had it (these two added 2026-12-27); and kills or deaths, for one that seems to be about where
   players stood or were recorded. When every chosen row is of that kind, the draft goes back once. The model hears what
   its rows count, and which count to run if the question asks for that. If it sends the same rows again, they stay: a
   word list can't be sure what a question means, so it never costs the coach an answer. It isn't asked on its last draft
   or with no calls left, when it couldn't count again. This holds for answers from other games too, but not for how
   teams play against a setup.
+- **How teams play against a setup shows every team that was counted** (added 2026-12-27: the model often sent one
+  team's rows only, which then read as what teams do). For a team without a row, plain code adds the rows that say the
+  same as the ones the model picked, or else the most common of the same kind, such as another ability. Each team gets
+  at most 3 rows when two teams were counted, and 2 when there are more. A model that gives up hears which rows say what
+  each team did.
 - **Three drafts at most.** After that, or when time or calls run out, the parts that passed are checked again together
   and shown. When time or calls ran out, the answer says so. If there is no usable draft by then, it shows up to three
   checked facts that fit the question's rounds. "I can't answer" goes back once, as the model sometimes gave up with a
@@ -718,9 +735,10 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   which count that is, and is asked a second time if it still hasn't run any count.
 - **What the data lacks is answered by code,** before the model is asked. So is a question that asks why a round or the
   game was won or lost, such as "why did we lose?": no count can say why, so it gets no answer and a question it can
-  answer instead (added 2026-12-21: the real model sometimes answered it with counts, which reads as the cause). This
-  reads common wordings only, as the checker does. Fights and duels won or lost ("how come Kite won so many
-  fights?"), a win or loss right after a when word, which only says which rounds ("why do they save after they lose
+  answer instead (added 2026-12-21: the real model sometimes answered it with counts, which reads as the cause). The
+  same goes for "How did we lose the second half?", "What went wrong on B?" and "Why did our B hits fail?" (added
+  2026-12-27). This reads common wordings only, as the checker does. Fights and duels won or lost ("how come Kite won so
+  many fights?"), a win or loss right after a when word, which only says which rounds ("why do they save after they lose
   the pistol?"), and a question beside a remark on a loss ("How do they hold B? I don't see why we keep losing it.")
   go on to the model, since counts can answer them. A why that is asked itself gets no answer even beside a second
   question ("Why did we lose? Was it our economy?"). In doubt, code turns the question away, and the coach gets a

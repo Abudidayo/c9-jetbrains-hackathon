@@ -7,9 +7,10 @@ from functools import wraps
 from pathlib import Path
 
 import pytest
+from extra_games import damaged
 from scripted_model import ScriptedModel, call
 from test_harness_abilities import _edit
-from test_harness_find import GAME_ID
+from test_harness_find import GAME_ID, EditedRound
 from test_harness_runner import Clock
 from test_harness_spike import drill, edit, site, spike
 
@@ -22,6 +23,7 @@ from scouter.harness.prompt import Asked
 from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, ToolRunner
 from scouter.harness.source import CatalogGameSource, read_entry, sample_source
 from scouter.harness.tool_list import ToolList
+from scouter.models import Spike
 from scouter.weapons import GUNS_BY_KEY
 
 GAME = "showmatch.1.ascent"
@@ -399,6 +401,186 @@ def test_highlighted_places_are_counted_before_the_model_starts():
     start = model.turns[0].messages[0]["content"]
     for fact in CASES["example-1"]["expected_answer"]["facts"]:
         assert fact in start
+
+
+def test_getting_onto_b_counts_only_defense_even_when_nothing_was_used_from_there():
+    model = ScriptedModel([GIVE_UP] * 2)
+    answer = ask(model, question="How do we get onto B against their setup?", highlighted=["B Main"])
+    counts = [entry.arguments for entry in answer.calls[len(READY) :] if entry.tool != "agent_abilities"]
+    assert [args["round_set"] for args in counts] == ["R1", "R1", "R1"]
+    assert counts[-1] == dict(round_set="R1", facing="B Main", part="before_plant", split_by="area")
+    start = model.turns[0].messages[0]["content"]
+    assert "recorded in B Main before the plant in 0 of 12 defense rounds" in start
+    for ability, origin, count in [
+        ("ZERO/point", "B Boat House", 12),
+        ("Turret", "B Site", 12),
+        ("FRAG/ment", "B Boat House", 9),
+        ("Nanoswarm", "B Site", 8),
+        ("Alarmbot", "B Site", 4),
+    ]:
+        assert f"{ability} from {origin}, facing B Main, before the plant in {count} of 12" in start
+
+
+@pytest.mark.parametrize("retake", [True, False])
+def test_holding_counts_attack_and_only_a_retake_adds_counts_after_the_plant(retake):
+    question = "Give me two options to retake B." if retake else "What do we do when they attack B?"
+    model = ScriptedModel([GIVE_UP] * 2)
+    answer = ask(model, question=question, highlighted=["B Site"])
+    counts = [entry.arguments for entry in answer.calls[len(READY) :] if entry.tool != "agent_abilities"]
+    assert {args["round_set"] for args in counts} == {"R2"}
+    assert {args["part"] for args in counts} == ({"before_plant", "after_plant"} if retake else {"before_plant"})
+    assert counts[0]["part"] == ("after_plant" if retake else "before_plant")
+    start = model.turns[0].messages[0]["content"]
+    assert "Already counted: what they do when they attack" in start
+    assert "recorded in B Site before the plant in 5 of 10 attack rounds" in start
+    if retake:
+        assert "recorded in B Site after the plant in 3 of 4 attack rounds" in start
+        assert "Nanoswarm from B Site after the plant in 2 of 4 attack rounds" in start
+
+
+@pytest.mark.parametrize("question", ["How do we hold B after we plant?", "After plant here how do teams retake B?"])
+def test_our_post_plant_and_an_unspecified_retake_both_start_on_r1_after_the_plant(question):
+    model = ScriptedModel([GIVE_UP] * 2)
+    answer = ask(model, question=question, highlighted=["B Site"])
+    counts = [entry.arguments for entry in answer.calls[len(READY) :] if entry.tool != "agent_abilities"]
+    assert (counts[0]["round_set"], counts[0]["part"]) == ("R1", "after_plant")
+    parts = [args["part"] for args in counts]
+    assert parts == sorted(parts) and parts[-1] == "before_plant"
+
+
+@pytest.mark.parametrize(
+    "question, first, tried",
+    [
+        # Nobody named a side: their defense, and their attack where that finds nothing.
+        ("What do they do here?", "R1", {"R1", "R2"}),
+        # A player stands for the team.
+        ("Where does Juno anchor from?", "R1", {"R1"}),
+        ("Where can Kite hold from?", "R2", {"R2"}),
+        # For a question about the round on screen, that round decides which side comes first. They defend in round 5.
+        ("What are they holding here in this round?", "R1", {"R1", "R2"}),
+    ],
+)
+def test_whose_side_a_highlighted_place_is_counted_for(question, first, tried):
+    model = ScriptedModel([GIVE_UP] * 2)
+    view = {"kind": "replay_map", "round_number": 5, "seconds": 40, "region": None, "drawings": []}
+    answer = ask(model, question=question, highlighted=["B Main"], view=view)
+    counts = [entry for entry in answer.calls[len(READY) :] if entry.tool != "agent_abilities"]
+    assert (counts[0].arguments["round_set"], {entry.arguments["round_set"] for entry in counts}) == (first, tried)
+    start = model.turns[0].messages[0]["content"]
+    if len(tried) == 2:
+        assert [entry.arguments["round_set"] for entry in counts] == ["R1", "R2"] * 2
+        assert "Already counted in the highlighted places: R1 is their defense and R2 is their attack." in start
+
+
+AT_B_AFTER, AT_B_BEFORE = ({"area": "B Site", "part": part} for part in ("after_plant", "before_plant"))
+PLANTED_AT_A = {"plant_site": "A Site"}
+
+
+@pytest.mark.parametrize(
+    "rounds, tool, count, note",
+    [
+        ("R5", "position_heat", AT_B_AFTER, "3 of those 6 rounds"),
+        ("R1", "spike", {"area": "B Site", "action": "defuse"}, "3 of those 6 rounds"),
+        (PLANTED_AT_A, "position_heat", AT_B_AFTER, "0 of those 3 rounds"),
+        ({**PLANTED_AT_A, "side": "defense"}, "position_heat", AT_B_AFTER, "0 of the 1 round counted"),
+        ({"plant_site": "B Site"}, "position_heat", AT_B_AFTER, None),
+        # Not for before the plant or for a place that is no site.
+        (PLANTED_AT_A, "position_heat", AT_B_BEFORE, None),
+        (PLANTED_AT_A, "position_heat", {**AT_B_AFTER, "area": "B Main"}, None),
+    ],
+)
+def test_a_fact_about_a_site_after_the_plant_says_how_often_the_spike_was_there(rounds, tool, count, note):
+    ready = isinstance(rounds, str)
+    find = [] if ready else [call("find_rounds", team="Cloud9", **{"side": "attack", **rounds})]
+    count = call(tool, round_set=rounds if ready else "R7", **count)
+    answer = ask(ScriptedModel([*find, count, call("write_answer", rows=["C1.1"])]), question="Compare the sites.")
+    assert answer.status == "answered"
+    notes = [text for text in answer.notes if "spike was planted" in text]
+    assert notes == ([f"The spike was planted at B Site in {note}."] if note else [])
+
+
+def test_a_count_of_plants_already_says_where_the_spike_was():
+    def plant_in_the_pistol(detail, rounds):
+        rounds[1] = edit(rounds[1], spike(rounds[1], position="A Site"))
+        return detail, rounds
+
+    find = call("find_rounds", team="Cloud9", side="attack", pistol=True)
+    count = call("spike", round_set="R7", area="B Site", action="plant")
+    model = ScriptedModel([find, count, call("write_answer", rows=["C1.1"])])
+    answer = ask(model, question="Compare the sites.", source=damaged(plant_in_the_pistol))
+    assert (answer.claims[0].count, answer.claims[0].out_of) == (0, 1)
+    assert not any("spike was planted" in note for note in answer.notes)
+
+
+def test_nothing_is_said_about_the_site_when_the_records_miss_one_of_the_plants():
+    def lose_a_plant(detail, rounds):
+        def edit(timeline):
+            events = [
+                event.model_copy(update={"actor_position": None}) if isinstance(event, Spike) else event
+                for event in timeline.events
+            ]
+            return timeline.model_copy(update={"events": events})
+
+        rounds[3] = EditedRound(rounds[3], edit)
+        return detail, rounds
+
+    count = call("position_heat", round_set="R5", **AT_B_AFTER)
+    model = ScriptedModel([count, call("write_answer", rows=["C1.1"])])
+    answer = ask(model, question="Compare the sites.", source=damaged(lose_a_plant))
+    assert (answer.status, answer.claims[0].out_of) == ("answered", 6)
+    assert not any("spike was planted" in note for note in answer.notes)
+
+
+def test_no_time_left_to_say_where_the_spike_was():
+    clock = Clock()
+
+    class LateModel(ScriptedModel):
+        def reply(self, messages, tools, *, seconds):
+            reply = super().reply(messages, tools, seconds=seconds)
+            clock.now += QUESTION_SECONDS if len(self.turns) == 2 else 0
+            return reply
+
+    count = call("position_heat", round_set="R5", **AT_B_AFTER)
+    answer = ask(LateModel([count, call("write_answer", rows=["C1.1"])]), question="Compare the sites.", clock=clock)
+    assert (answer.status, len(answer.claims)) == ("ran_out", 1)
+    assert not any("spike was planted" in note for note in answer.notes)
+
+
+@pytest.mark.parametrize(
+    "rounds, sites, note",
+    [
+        ("round 3", "B", "This fact counts more than round 3. It didn't happen in round 3."),
+        ("round 4", "B", "This fact counts more than round 4. It happened in round 4."),
+        ("round 2", "B", "Round 2 is not one of the rounds counted."),
+        ("round 3", "AB", "These facts count more than round 3. 1 of the 2 happened in round 3."),
+        ("round 3", "BB", "These facts count more than round 3. None of them happened in round 3."),
+        ("round 4", "BB", "These facts count more than round 4. All of them happened in round 4."),
+        ("rounds 3 and 4", "B", None),
+        ("rounds 3-4", "B", None),
+        ("the last 3 rounds", "B", None),
+    ],
+)
+def test_a_single_named_round_is_compared_with_the_rounds_the_facts_count(rounds, sites, note):
+    counts = [
+        call("position_heat", round_set="R5", area=f"{site} Site", part="after_plant") for site in dict.fromkeys(sites)
+    ]
+    if sites == "BB":
+        counts.append(call("spike", round_set="R5", area="B Site", action="plant"))
+    rows = [f"C{i}.1" for i in range(1, len(counts) + 1)]
+    model = ScriptedModel([*counts, call("write_answer", rows=rows)])
+    answer = ask(model, question=f"Where were we in {rounds}?")
+    assert (answer.status, len(answer.claims)) == ("answered", len(sites))
+    notes = [text for text in answer.notes if "more than round" in text or "not one of the rounds" in text]
+    assert notes == ([note] if note else [])
+
+
+def test_no_round_note_when_the_fact_counts_only_that_round():
+    rounds = call("find_rounds", team="Cloud9", side="attack", pistol=True)
+    count = call("position_heat", round_set="R7", area="B Site", part="before_plant")
+    model = ScriptedModel([rounds, count, call("write_answer", rows=["C1.1"])])
+    answer = ask(model, question="Where were we in round 1?")
+    assert answer.status == "answered" and answer.claims[0].out_of == 1
+    assert not any("round 1" in note.lower() for note in answer.notes)
 
 
 def test_teams_go_to_the_tools_by_id_as_another_game_can_hold_a_team_with_the_same_name():

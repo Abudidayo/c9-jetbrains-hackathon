@@ -293,7 +293,7 @@ The question also sets whose games it reads:
 - Another team ("How would Sentinels play defense on this part of the map?"): that team's games, even when it is not
   in the open game.
 - How teams play against a setup ("How do teams get onto B against this?"): every team's rounds that look like this
-  one (`find_similar_rounds`, then `responses_to`), split per team.
+  one (`find_similar_rounds`, then `responses_to`), split per team. The answer shows every team that was counted (D-054).
 
 A wider look climbs one step at a time and stops as soon as there is enough to say something:
 

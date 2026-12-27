@@ -4,7 +4,7 @@ import pytest
 from scripted_model import ScriptedModel, call
 from test_harness_answer import CASES, GIVE_UP, ask
 
-from scouter.harness.asked_count import KILLS_WITH_A_GUN, WHERE_THEY_WERE, asked_count
+from scouter.harness.asked_count import HAD_A_GUN, KILLS_WITH_A_GUN, WHERE_THEY_WERE, asked_count
 from scouter.harness.runner import MAX_TOOL_CALLS
 from scouter.weapons import GUNS_BY_KEY
 
@@ -40,7 +40,9 @@ def said(model, turn):
         ("Did they stand in B Site before the plant?", WHERE_THEY_WERE),
         # Both, either, or neither.
         ("How many Vandal kills did we have on defense?", None),
-        ("Who had the Operator on attack?", None),
+        ("Who had the Operator on attack?", HAD_A_GUN),
+        ("Which guns do they usually have on ecos?", HAD_A_GUN),
+        ("Who carries the Operator and how many kills do they get?", None),
         ("Which guns did they use on ecos?", None),
         ("What do they do on eco rounds?", None),
         ("Where do they get their kills?", None),
@@ -94,6 +96,25 @@ def test_rows_the_model_sends_again_stay(case, wrong, right):
     model = ScriptedModel([wrong, *[write("C1.1")] * 2])
     answer = ask(model, question=case["question"])
     assert (answer.status, len(answer.claims), answer.left_out) == ("answered", 1, False)
+
+
+@pytest.mark.parametrize(
+    "question, counts, correction",
+    [
+        ("Vandal kills?", [call("count_kills", kind="kills", round_set="R6")], "count kills with any gun"),
+        ("Who had a Vandal?", [KILLS], "weapon_use with action had"),
+        ("Rifle kills?", [call("count_kills", kind="deaths", round_set="R6")], None),
+        ("Vandal kills?", [call("count_kills", kind="kills", round_set="R6"), HAD], None),
+        ("Who had a Vandal?", [KILLS, HAD], None),
+    ],
+)
+def test_gun_counts_are_only_queried_once_when_every_row_makes_the_same_mistake(question, counts, correction):
+    rows = [f"C{i}.1" for i in range(1, len(counts) + 1)]
+    model = ScriptedModel([*counts, *[write(*rows)] * (2 if correction else 1)])
+    answer = ask(model, question=question)
+    assert (answer.status, len(answer.claims)) == ("answered", len(rows))
+    if correction:
+        assert correction in said(model, len(counts) + 1)
 
 
 @pytest.mark.parametrize("after", [[GIVE_UP] * 2, [KILLS, *[GIVE_UP] * 2]], ids=["gives up", "counts and gives up"])
