@@ -176,6 +176,7 @@ def test_first_kills_are_said_to_be_not_counted_before_the_model():
     assert (answer.status, answer.message, answer.claims) == ("no_answer", flow.NO_FIRST_KILLS, [])
     assert model.turns == [] and answer.notes == []
     assert answer.ask_instead == "Where did Sentinels get their kills?"
+    assert ask(ScriptedModel(), question="Why do they always win first blood?").message == flow.NO_FIRST_KILLS
 
 
 def test_first_kills_beside_another_question_are_a_note():

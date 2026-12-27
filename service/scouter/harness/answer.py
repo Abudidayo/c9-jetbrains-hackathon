@@ -916,11 +916,11 @@ def _answer(
                 ask_instead=question.suggestion(instead),
                 calls=question.calls,
             )
-    if asks_why_won_or_lost(asked.question):
-        return question.no_answer()
     if asks_only_about_first_kills(asked.question):
         instead = question.suggestion(ABOUT_KILLS)
         return question.no_answer().model_copy(update={"message": NO_FIRST_KILLS, "ask_instead": instead})
+    if asks_why_won_or_lost(asked.question):
+        return question.no_answer()
     # A coach who asks to look at other games wants more than a card on this one.
     if asked.look in (None, "this_game") and (
         card := briefing_card(asked.question, teams, coach_team_id, highlighted, question.map_places, game.label.map)

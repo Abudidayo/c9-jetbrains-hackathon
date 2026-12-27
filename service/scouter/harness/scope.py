@@ -174,15 +174,22 @@ def asks_why_won_or_lost(question: str) -> bool:
     return asked or (remarked and not asks_more)
 
 
-_FIRST_KILLS = re.compile(
-    r"\b(?:(?:first|opening)[\s-]*(?:kills?|bloods?|frags?|deaths?|duels?|(?:gun\s?)?fights?|engagements?)|"
-    r"opening\s+picks?|entry\s+(?:kills?|frags?|duels?)|fbs?|"
+_FIRST_KILL = (
+    r"\b(?:(?:first|1st|opening)[\s-]*(?:kills?|bloods?|frags?|deaths?|duels?|(?:gun\s?)?fights?|engagements?)|"
+    r"opening\s+picks?|entry\s+(?:kills?|frags?|duels?)|f[bk]s?|"
     # Not "their first pick", which is a map or an agent.
-    r"(?:get|gets|getting|got)\s+(?:(?:the|a|our|their)\s+)?first\s+picks?|"
+    r"(?:get|gets|getting|got)\s+(?:(?:the|a|our|their)\s+)?first\s+picks?"
+    r"(?!\s+(?:of|in|on)\s+(?:the\s+)?(?:maps?|veto))|"
     # Not "where did they die first half?".
     r"(?:die|dies|died|dying|killed)\s+first(?!\s+(?:half|rounds?|pistols?|time))|"
-    r"first\s+(?:\w+\s+)?(?:to\s+(?:die|fall|get\s+(?:a\s+|the\s+)?kill(?:ed)?)|killed))\b",
-    re.IGNORECASE,
+    r"first\s+(?:\w+\s+)?(?:to\s+(?:die|fall|get\s+(?:a\s+|the\s+)?kill(?:ed)?)|killed))\b"
+)
+_FIRST_KILLS = re.compile(_FIRST_KILL, re.IGNORECASE)
+# Something else to count in the same list, as in "kills and first kills" or "first bloods, plants and saves".
+_COUNTED = r"\b(?:kills?|deaths?|trades?|plants?|defuses?|saves?|buys?|guns?|weapons?|abilities|utility)"
+_THEN = r"(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)(?:(?:get|gets|got|their|our|the)\s+)?"
+_LISTED = re.compile(
+    rf"(?<!first )(?<!opening ){_COUNTED}{_THEN}{_FIRST_KILL}|{_FIRST_KILL}{_THEN}{_COUNTED}\b", re.IGNORECASE
 )
 # Where a sentence starts asking something, with at least two more words: "and where?" goes with what is before it.
 _ASKS = re.compile(
@@ -200,8 +207,8 @@ def asks_about_first_kills(question: str) -> bool:
 
 def asks_only_about_first_kills(question: str) -> bool:
     """Whether nothing in the question can be answered without first kills. "After the first kill, where do they go?"
-    can't, but the first half of "What did we buy, and who got the first kill?" can."""
-    if not asks_about_first_kills(question):
+    can't, but part of "What did we buy, and who got the first kill?" or "How many kills and first kills?" can."""
+    if not asks_about_first_kills(question) or _LISTED.search(question):
         return False
     for sentence in re.split(r"(?<=[.?!;])\s+", question.strip()):
         starts = [match.end() for match in _ASKS.finditer(sentence)]
