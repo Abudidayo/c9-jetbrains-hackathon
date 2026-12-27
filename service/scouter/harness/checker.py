@@ -3942,12 +3942,6 @@ RANKS = _whole(
 )
 
 
-def _amounts(text: str) -> list[str]:
-    """The numbers and count words an option can't have."""
-    # Only the players go: "double flash" is a play, and "double" alone would be a number.
-    return [*_numbers(REACHED.sub(r"\1", text)), *(match[0] for match in VAGUE_AMOUNTS.finditer(text))]
-
-
 def _check_effects(
     option: Option,
     original: str,
@@ -3962,18 +3956,17 @@ def _check_effects(
     if (ability := abilities.get(name_key(own), {}).get(name_key(option.ability))) is None:
         return
     named = [match[0] for match in _ability_names().finditer(original)]
+    if own == "Phoenix":
+        named.append("Inner Fire")  # Riot says in his passive that his own fire heals him.
     others = {agent_name(match[0]) for match in agent_names.finditer(original)} - {own}
     line = _blank(_areas_pattern(_place_names()), original)
     for who in people:
         line = who.sub("them", line)
     if claims := unbacked(line, [ability.description, *riots_texts(named, others)]):
-        # Not the sentences an option can't repeat, such as "Resets every two kills."
-        sentences = re.split(r"(?<=[.!?])\s+", ability.description)
-        says = " ".join(part for part in sentences if not _amounts(part) and not _cause_words(part))
         report(
             5,
             f"agent_abilities doesn't say {', '.join(f"'{claim}'" for claim in claims)} for {ability.name}. "
-            f"Say only what it says: {says or ability.description}",
+            f"Say only what it says, without its numbers: {ability.description}",
         )
 
 
@@ -3987,7 +3980,9 @@ def _check_option(
     coach_team_id: str,
     report: Report,
 ):
-    if amounts := _amounts(text):
+    # Only the players go: "double flash" is a play, and "double" alone would be a number.
+    without = REACHED.sub(r"\1", text)
+    if amounts := [*_numbers(without), *(match[0] for match in VAGUE_AMOUNTS.finditer(text))]:
         report(5, f"Remove the numbers and count words found here ({', '.join(dict.fromkeys(amounts))}).")
     if causes := _cause_words(text):
         report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")

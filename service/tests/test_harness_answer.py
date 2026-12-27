@@ -324,7 +324,10 @@ def test_an_option_that_says_more_than_the_ability_does_is_put_right_or_left_out
     first, second = (call("write_answer", rows=[GOOD], options=[option]) for option in (wrong, right))
     model = ScriptedModel([*COUNT_CALLS, kit, first, second])
     answer = ask(model, question=question)
-    assert "agent_abilities doesn't say 'through walls' for Prowler. Say only what it says:" in last_reply(model)
+    assert (
+        "agent_abilities doesn't say 'through walls' for Prowler. Say only what it says, without its numbers:"
+        in last_reply(model)
+    )
     assert ([option.text for option in answer.options], answer.left_out) == ([right["text"]], False)
     answer = ask(ScriptedModel([*COUNT_CALLS, kit, *[first] * MAX_DRAFTS]), question=question)
     assert ([claim.text for claim in answer.claims], answer.options, answer.left_out) == ([GOOD_TEXT], [], True)

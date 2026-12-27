@@ -2480,6 +2480,8 @@ def test_options_say_nothing_about_what_happened(runner, text, passes):
         ("Breach", "Flashpoint", "Flash all players looking at it through the wall."),
         # Another ability of the agent, or one of another agent, is named with what it does.
         ("Breach", "Fault Line", "Fault Line concusses them, then Flashpoint can blind them."),
+        # Riot says this in his passive.
+        ("Phoenix", "Hot Hands", "Throw Hot Hands at your feet to heal."),
         ("Jett", "Cloudburst", "Cloudburst the entrance after a Recon Bolt reveals them."),
         # What else happens is not what this ability does.
         ("Jett", "Cloudburst", "Cloudburst the entrance before they flash us."),
@@ -2525,32 +2527,13 @@ def test_a_place_called_a_wall_is_no_wall(runner):
     assert not check_option("Throw a Cloudburst through the wall.", runner.results).passed
 
 
-@pytest.mark.parametrize(
-    ("agent", "ability", "says"),
-    [
-        # Not the sentence an option can't repeat for its number, or for a word of promise.
-        (
-            "Jett",
-            "Tailwind",
-            "INSTANTLY prepare a dash. REACTIVATE to dash forward or in your movement direction.",
-        ),
-        (
-            "Raze",
-            "Blast Pack",
-            "INSTANTLY throw a destructible Blast Pack that sticks to surfaces and fully arms after a delay.",
-        ),
-        # All of it when nothing else is left.
-        ("Neon", "Relay Bolt", "INSTANTLY throw a bolt that bounces once."),
-    ],
-)
-def test_a_refused_effect_comes_with_what_the_option_can_say(runner, agent, ability, says):
-    verdict = check_option(f"{ability} heals them.", with_agent(runner, agent), agent, ability, "other")
-    assert len(verdict.problems) == 1
-    assert (
-        f"agent_abilities doesn't say 'heals' for {ability}. Say only what it says: {says}"
-        in verdict.problems[0].reason
-    )
-    assert "every two kills" not in verdict.problems[0].reason and " will " not in verdict.problems[0].reason
+def test_a_refused_effect_comes_with_riots_whole_text(runner):
+    verdict = check_option("Seekers heal them.", with_agent(runner, "Skye"), "Skye", "Seekers", "other")
+    assert [problem.reason for problem in verdict.problems] == [
+        "agent_abilities doesn't say 'heal' for Seekers. Say only what it says, without its numbers: EQUIP "
+        "destructible Seekers. FIRE to send out up to three Seekers. Chases the three closest enemies, nearsighting "
+        "and slowing on impact."
+    ]
 
 
 def test_options_check_every_agent_the_text_names(runner):
