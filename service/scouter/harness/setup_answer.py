@@ -14,7 +14,6 @@ from ..places import known_maps, places_for_map
 from ..round_parts import RoundPart
 from ..teams import map_key, nonblank_text
 from .answer import Answer, CitedClaim, LookedAt, NotLookedAt, _Question
-from .asked_count import AskedCount
 from .checker import HEAT_PARTS, Verdict, _areas_pattern
 from .find import TEAM_NOT_IN_GAME, side_label
 from .game_state import ReviewContext, open_round
@@ -260,6 +259,7 @@ class SetupQuestion(WideQuestion):
         self.counted_team: str | None = None
         self.message: str | None = None
         self.side_note: str | None = None
+        self.rows_say = ""
 
     def start(self, highlighted: list[str], review: ReviewContext | None) -> tuple[ToolList, list[dict]] | None:
         """Find each team's rounds and count them. None, with `message` set, when there is nothing to compare."""
@@ -285,6 +285,7 @@ class SetupQuestion(WideQuestion):
             self.asked_rounds,
             **dict(sides=[responders], buys=[], team_ids=set(), team_names=[], winner=None, doer=None),
         )
+        self.asked_count = None  # `responses_to` counts what each team did, whatever the question calls it.
         # The setup is read from the open game, so that is the game whose records are checked.
         coverage = self.prepare("check_coverage", {"team": self.runner.coach_team_id, "game_id": self.open_id})
         games = self.prepare("find_games", {"map": self.map})
@@ -308,7 +309,7 @@ class SetupQuestion(WideQuestion):
             return None
         named = [f"{count.name} ({count.team_names[0]})" for count in counts]
         groups = " and ".join(filter(None, (", ".join(named[:-1]), named[-1])))
-        self.asked_count = AskedCount(f"The rows of {groups} say what each team did against this setup.")
+        self.rows_say = f"The rows of {groups} say what each team did against this setup."
         tools = ToolList(self.game, self.runner.coach_team_id, self.teams)
         tools.models = {name: tools.models[name] for name in ("agent_abilities", "write_answer")}
         facts = [
@@ -323,6 +324,10 @@ class SetupQuestion(WideQuestion):
             {"role": "system", "content": "\n\n".join(facts)},
             {"role": "user", "content": self.asked.for_the_model()},
         ]
+
+    def ask_again(self, times: int) -> str | None:
+        """The model can't count here, so it is asked once, about the rows it has."""
+        return None if times else f"{self.rows_say} If any fit, send them. If not, send cannot_answer again."
 
     def draft(self, args: dict) -> tuple[Verdict, str]:
         counts = [result for result in self.runner.results if isinstance(result, ResponseCount)]

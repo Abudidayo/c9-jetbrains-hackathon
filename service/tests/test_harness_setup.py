@@ -258,6 +258,9 @@ def test_unknown_rows_still_go_back_and_giving_up_explains_the_counts(library):
     assert "C9.1: Unknown row" in model.turns[1].messages[-1]["content"]
     assert "The rows of C1 (100 Thieves) and C2 (Paper Rex)" in model.turns[2].messages[-1]["content"]
     assert answer.status == "answered"
+    # It can't count here, so it is asked only once.
+    answer, model = ask(library, replies=[gave_up, gave_up, good])
+    assert (answer.status, len(model.turns)) == ("no_answer", 2)
 
 
 def test_each_part_of_a_row_adds_up_to_the_whole(library):

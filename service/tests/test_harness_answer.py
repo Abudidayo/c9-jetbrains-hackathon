@@ -558,6 +558,11 @@ def test_no_time_left_to_say_where_the_spike_was():
         ("rounds 3 and 4", "B", None),
         ("rounds 3-4", "B", None),
         ("the last 3 rounds", "B", None),
+        # These ask about the other rounds.
+        ("our attack after round 3", "B", None),
+        ("every round except round 3", "B", None),
+        ("every round except for round 3", "B", None),
+        ("round 4, not like before round 3", "B", "This fact counts more than round 4. It happened in round 4."),
     ],
 )
 def test_a_single_named_round_is_compared_with_the_rounds_the_facts_count(rounds, sites, note):
@@ -581,6 +586,39 @@ def test_no_round_note_when_the_fact_counts_only_that_round():
     answer = ask(model, question="Where were we in round 1?")
     assert answer.status == "answered" and answer.claims[0].out_of == 1
     assert not any("round 1" in note.lower() for note in answer.notes)
+
+
+@pytest.mark.parametrize("number, happened", [(8, "It happened"), (15, "It didn't happen")])
+def test_a_round_note_on_a_fight_goes_by_who_won_it(number, happened):
+    # Kite and Baxley fought in rounds 8, 15 and 22, and Baxley won the one in round 15.
+    count = call("duels", round_set="R6", player="Kite", against="Baxley")
+    model = ScriptedModel([count, call("write_answer", rows=["C1.1"])])
+    answer = ask(model, question=f"Did Kite win the fight against Baxley in round {number}?")
+    assert answer.claims[0].text == "Kite won 2 of 3 fights against Baxley over 22 rounds."
+    assert answer.notes == [f"This fact counts more than round {number}. {happened} in round {number}."]
+
+
+@pytest.mark.parametrize(
+    "rows, note",
+    [
+        (["C1.1", "C2.1"], "Only 1 of the 2 facts counts round 3. It didn't happen in round 3."),
+        (["C1.1", "C2.1", "C2.4"], "Only 2 of the 3 facts count round 3. 1 of the 2 happened in round 3."),
+        (["C1.1"], "Round 3 is not one of the rounds counted."),
+    ],
+)
+def test_a_fact_that_had_to_leave_the_named_round_out_is_not_said_to_have_missed_it(rows, note):
+    def lose_the_times(detail, rounds):
+        rounds[3] = replace(rounds[3], times_unusable=True)
+        return detail, rounds
+
+    counts = [
+        call("position_heat", round_set="R1", area="B Site", part="before_plant"),
+        call("economy", round_set="R1"),
+    ]
+    model = ScriptedModel([*counts, call("write_answer", rows=rows)])
+    answer = ask(model, question="What did they do in round 3?", source=damaged(lose_the_times))
+    assert answer.claims[0].not_counted == ["Left out round 3: round times could not be used."]
+    assert note in answer.notes
 
 
 def test_teams_go_to_the_tools_by_id_as_another_game_can_hold_a_team_with_the_same_name():

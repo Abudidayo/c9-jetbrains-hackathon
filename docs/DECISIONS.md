@@ -704,14 +704,15 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   wordings: their attack for "How do we hold B?", their defense for "How do we get onto B?". Then only that side is
   counted, and when nothing was used from the place, also what was used facing it. A question about after the plant has
   that part of the round counted first. The team that planted is then the one that holds, so "How do we hold B after we
-  plant?" is about their defense. When the words name no side or both, their defense is counted, and their attack where
-  that finds nothing, as before. The question's words only decide what the model is shown at the start. It can still
-  run any other count.
+  plant?" is about their defense. When the words name no side or both, or could be about either, as in "How do we hold B
+  after we take it?" and "Do they push out here?", their defense is counted, and their attack where that finds nothing,
+  as before. The question's words only decide what the model is shown at the start. It can still run any other count.
 - **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
   left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text. Two notes
   under the answer say more (added 2026-12-27). For what happened at a site after the plant, or a defuse there, one says
   in how many of the counted rounds the spike was planted at that site. When the question names one round and a fact
-  counts more, the other says whether it happened in that round.
+  counts more, the other says whether it happened in that round, or that the fact doesn't count that round. For a fight
+  it goes by who won it.
 - **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
   chosen row fits all of them at once, the draft goes back. A question about what one team did, such as "where did they
   plant", takes rows about that team only. This reads common wordings only, as the checker does.
@@ -727,7 +728,7 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   team's rows only, which then read as what teams do). For a team without a row, plain code adds the rows that say the
   same as the ones the model picked, or else the most common of the same kind, such as another ability. Each team gets
   at most 3 rows when two teams were counted, and 2 when there are more. A model that gives up hears which rows say what
-  each team did.
+  each team did, once.
 - **Three drafts at most.** After that, or when time or calls run out, the parts that passed are checked again together
   and shown. When time or calls ran out, the answer says so. If there is no usable draft by then, it shows up to three
   checked facts that fit the question's rounds. "I can't answer" goes back once, as the model sometimes gave up with a
@@ -738,11 +739,11 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   answer instead (added 2026-12-21: the real model sometimes answered it with counts, which reads as the cause). The
   same goes for "How did we lose the second half?", "What went wrong on B?" and "Why did our B hits fail?" (added
   2026-12-27). This reads common wordings only, as the checker does. Fights and duels won or lost ("how come Kite won so
-  many fights?"), a win or loss right after a when word, which only says which rounds ("why do they save after they lose
-  the pistol?"), and a question beside a remark on a loss ("How do they hold B? I don't see why we keep losing it.")
-  go on to the model, since counts can answer them. A why that is asked itself gets no answer even beside a second
-  question ("Why did we lose? Was it our economy?"). In doubt, code turns the question away, and the coach gets a
-  question that can be answered.
+  many fights?"), how a place or a player was won or lost ("How did they win mid?"), a win or loss right after a when
+  word, which only says which rounds ("why do they save after they lose the pistol?"), and a question beside a remark on
+  a loss ("How do they hold B? I don't see why we keep losing it.") go on to the model, since counts can answer them. A
+  why that is asked itself gets no answer even beside a second question ("Why did we lose? Was it our economy?"). In
+  doubt, code turns the question away, and the coach gets a question that can be answered.
 - **A suggested question is tried first.** The app runs its count on the open game and suggests it only if that finds
   something. With nothing to suggest, or no time left to look, it suggests nothing.
 - **Not offered to the model:** choosing rounds by plant site, as no record names the site and the result was always

@@ -93,7 +93,12 @@ SUGGESTIONS = {
 }
 GAP_QUESTIONS = dict(zip(DOES_NOT_HAVE, SUGGESTIONS, strict=True))
 IN_A_PLACE = "In which rounds were {they} recorded in {place} before the plant?"
-NAMED_ROUNDS = re.compile(r"\brounds?\s*#?\s*(\d+(?:(?:\s*(?:,|/|[-–])\s*|\s+(?:and|or|to|through)\s+)#?\d+)*)\b", re.I)
+# Not "after round 3" or "except round 3", which ask about the other rounds.
+NAMED_ROUNDS = re.compile(
+    r"(\b(?:after|before|since|from|until|till|to|than|unlike|without|except(?:\s+for)?)\s+)?"
+    r"\brounds?\s*#?\s*(\d+(?:(?:\s*(?:,|/|[-–])\s*|\s+(?:and|or|to|through)\s+)#?\d+)*)\b",
+    re.IGNORECASE,
+)
 
 
 class ClaimScope(BaseModel):
@@ -511,21 +516,29 @@ class _Question:
         """No count is over one round alone, so say whether the facts happened in the one round the question names."""
         named = {
             int(number)
-            for match in NAMED_ROUNDS.findall(self.context["question"])
-            for number in re.findall(r"\d+", match)
+            for beside, numbers in NAMED_ROUNDS.findall(self.context["question"])
+            for number in re.findall(r"\d+", numbers)
+            if not beside
         }
-        counted = {ref.round_number for item in claims for ref in item.row.sample.rounds}
-        if len(named) != 1 or counted <= named:
+        # The rounds each fact marks: for a fight, the ones the player it names won.
+        facts = [{tick.round_number: tick.found for tick in jump_to_round(item.row)} for item in claims]
+        if len(named) != 1 or not set().union(*facts) - named:
             return None
         (number,) = named
-        if number not in counted:
+        # A fact can have left out a round that another one counts.
+        found = [fact[number] for fact in facts if number in fact]
+        if not found:
             return f"Round {number} is not one of the rounds counted."
-        found = sum(any(ref.round_number == number for ref in item.row.rounds) for item in claims)
-        if len(claims) == 1:
-            happened = "It happened" if found else "It didn't happen"
-            return f"This fact counts more than round {number}. {happened} in round {number}."
-        which = {0: "None of them", len(claims): "All of them"}.get(found, f"{found} of the {len(claims)}")
-        return f"These facts count more than round {number}. {which} happened in round {number}."
+        if len(found) < len(facts):
+            counts = f"Only {len(found)} of the {len(facts)} facts {'count' if len(found) > 1 else 'counts'}"
+        else:
+            counts = "These facts count more than" if len(facts) > 1 else "This fact counts more than"
+        if len(found) == 1:
+            which = "It happened" if found[0] else "It didn't happen"
+        else:
+            which = {0: "None of them", len(found): "All of them"}.get(sum(found), f"{sum(found)} of the {len(found)}")
+            which += " happened"
+        return f"{counts} round {number}. {which} in round {number}."
 
     def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
         notes = list(verdict.notes)
@@ -730,6 +743,14 @@ class _Question:
         if self.may_doubt and self.runner.remaining_calls and self.asked_count:
             return self.asked_count.doubt([item.result for item in claims])
         return None
+
+    def ask_again(self, times: int) -> str | None:
+        """What a model that gives up is told, or None once it may. It is asked once, or twice before any count when the
+        question names one."""
+        hint = self.asked_count.hint if self.asked_count else None
+        if times >= (2 if hint and not self.model_counts else 1):
+            return None
+        return f"{SENT_BACK} {hint}" if hint else SENT_BACK
 
     def draft(self, args: dict) -> tuple[Verdict, str]:
         counts = {result.name: result for result in self.runner.results if isinstance(result, CountResult)}
@@ -941,12 +962,10 @@ def answer_question(
                     args = tools.parse(call.name, call.arguments)
                     if call.name == "write_answer":
                         if args.get("cannot_answer") and not args.get("rows"):
-                            # Giving up goes back once, or twice before any count when the question names one.
-                            hint = question.asked_count.hint if question.asked_count else None
-                            if sent_back >= (2 if hint and not question.model_counts else 1):
+                            if (ask := question.ask_again(sent_back)) is None:
                                 return question.finish(ran_out=not runner.remaining_calls)
                             sent_back += 1
-                            raise ValueError(f"{SENT_BACK} {hint}" if hint else SENT_BACK)
+                            raise ValueError(ask)
                         drafts += 1
                         question.may_doubt &= drafts < MAX_DRAFTS
                         verdict, content = question.draft(args)
