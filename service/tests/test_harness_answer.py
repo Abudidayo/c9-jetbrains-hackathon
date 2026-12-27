@@ -325,7 +325,7 @@ def test_an_option_that_says_more_than_the_ability_does_is_put_right_or_left_out
     model = ScriptedModel([*COUNT_CALLS, kit, first, second])
     answer = ask(model, question=question)
     assert (
-        "agent_abilities doesn't say 'through walls' for Prowler. Say only what it says, without its numbers:"
+        "agent_abilities doesn't say 'through walls' for Prowler. Say only what it says, without its numbers or 'will':"
         in last_reply(model)
     )
     assert ([option.text for option in answer.options], answer.left_out) == ([right["text"]], False)

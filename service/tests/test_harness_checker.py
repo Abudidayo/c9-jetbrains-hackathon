@@ -2480,8 +2480,9 @@ def test_options_say_nothing_about_what_happened(runner, text, passes):
         ("Breach", "Flashpoint", "Flash all players looking at it through the wall."),
         # Another ability of the agent, or one of another agent, is named with what it does.
         ("Breach", "Fault Line", "Fault Line concusses them, then Flashpoint can blind them."),
-        # Riot says this in his passive.
-        ("Phoenix", "Hot Hands", "Throw Hot Hands at your feet to heal."),
+        # Riot says in his passive that his own fire heals him.
+        ("Phoenix", "Hot Hands", "Throw it at your feet to heal."),
+        ("Phoenix", "Curveball", "Flash with Curveball, then heal in Hot Hands."),
         ("Jett", "Cloudburst", "Cloudburst the entrance after a Recon Bolt reveals them."),
         # What else happens is not what this ability does.
         ("Jett", "Cloudburst", "Cloudburst the entrance before they flash us."),
@@ -2501,6 +2502,8 @@ def test_options_can_say_what_an_ability_does(runner, agent, ability, text):
         ("Jett", "Cloudburst", "Cloudburst slows Kite.", "'slows them'"),
         ("Jett", "Cloudburst", "Cloudburst slows Cloud9.", "'slows them'"),
         ("Sage", "Slow Orb", "Slow Orb the choke, then reveal them.", "'reveal'"),
+        # A flash makes no fire.
+        ("Phoenix", "Curveball", "Curveball can burn anyone holding it.", "'burn anyone'"),
         # Whatever else the agent can do, this option is about this ability.
         ("Breach", "Flashpoint", "Breach can concuss them on site.", "'concuss'"),
     ],
@@ -2530,9 +2533,9 @@ def test_a_place_called_a_wall_is_no_wall(runner):
 def test_a_refused_effect_comes_with_riots_whole_text(runner):
     verdict = check_option("Seekers heal them.", with_agent(runner, "Skye"), "Skye", "Seekers", "other")
     assert [problem.reason for problem in verdict.problems] == [
-        "agent_abilities doesn't say 'heal' for Seekers. Say only what it says, without its numbers: EQUIP "
-        "destructible Seekers. FIRE to send out up to three Seekers. Chases the three closest enemies, nearsighting "
-        "and slowing on impact."
+        "agent_abilities doesn't say 'heal' for Seekers. Say only what it says, without its numbers or 'will': "
+        "EQUIP destructible Seekers. FIRE to send out up to three Seekers. Chases the three closest enemies, "
+        "nearsighting and slowing on impact."
     ]
 
 

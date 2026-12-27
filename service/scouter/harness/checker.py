@@ -3956,8 +3956,8 @@ def _check_effects(
     if (ability := abilities.get(name_key(own), {}).get(name_key(option.ability))) is None:
         return
     named = [match[0] for match in _ability_names().finditer(original)]
-    if own == "Phoenix":
-        named.append("Inner Fire")  # Riot says in his passive that his own fire heals him.
+    if {"blaze", "hothands"} & set(map(name_key, [ability.name, *named])):
+        named.append("Inner Fire")  # Riot says in Phoenix's passive that his own fire heals him.
     others = {agent_name(match[0]) for match in agent_names.finditer(original)} - {own}
     line = _blank(_areas_pattern(_place_names()), original)
     for who in people:
@@ -3966,7 +3966,7 @@ def _check_effects(
         report(
             5,
             f"agent_abilities doesn't say {', '.join(f"'{claim}'" for claim in claims)} for {ability.name}. "
-            f"Say only what it says, without its numbers: {ability.description}",
+            f"Say only what it says, without its numbers or 'will': {ability.description}",
         )
 
 

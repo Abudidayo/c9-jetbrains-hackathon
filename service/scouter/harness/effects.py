@@ -106,6 +106,7 @@ EFFECTS = (
         r"\b(?:deal|do|inflict|take)(?:s|es|ing)?\s+(?:(?!(?:less|no|more|extra)\b)\w+\s+){0,3}?damage\b",
         r"\bdamaging\s+(?:\w+\s+)?(?:zone|area|field|wall|cloud|smoke)\b",
     ),
+    Effect.of("vulnerable|damag|shoot|decay", r"\b(?:deal|do|inflict|tak)(?:s|e|es|ing)?\s+(?:more|extra)\s+damage\b"),
     Effect.of(
         "smoke|cloud|vision",
         rf"{MAKES}(?:smokes?|smokescreen)\b",
@@ -123,6 +124,7 @@ EFFECTS = (
     ),
     Effect.of("teleport|travel|return", r"\bteleport(?:s|ing)?\b"),
     Effect.of(r"\w*resurrect|re-stabilized|full health", r"\b(?:reviv|resurrect)(?:e|es|s|ing)?\b"),
+    Effect.of("dead ally", r"\b(?:reviv|resurrect)(?:e|es|s|ing)?\s+(?:\w+\s+){1,3}?(?:teammates?|ally|allies)\b"),
     Effect.of("haste|combat stim", r"\bhaste\b", r"\bspeed\s+boost\b"),
     Effect.of("invisib|stealth", r"\binvisib\w+"),
     Effect.of("intangible|immun", r"\bintangib\w+", r"\bimmun\w+"),
@@ -132,7 +134,7 @@ KEYS = re.compile(r"\b[A-Z]{2,}\b")
 # "After Breach flashes the choke", "while they are concussed", "so your team can push them out": what else happens.
 WHEN = re.compile(
     r"\b(?:after|before|once|while|when(?:ever)?|if|until|without|avoid(?:s|ing)?|"
-    r"so\s+(?:that\s+)?(?:you|we|your|our|the\s+team|teammates?))\b[^,.;:!?]*",
+    r"so\s+(?:that\s+)?(?:you|we|your|our|the\s+team|teammates?)(?=[^,.;:!?]*\bpush))\b[^,.;:!?]*",
     re.IGNORECASE,
 )
 

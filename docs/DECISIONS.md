@@ -574,12 +574,13 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
   Abdullah's Mac the check kept turning down Breach's Flashpoint). What "all defenders" do themselves still needs a
   count.
 - **The line says no more than Riot's text** (added 2026-12-27). On Abdullah's Mac the real model sent a Prowler
-  "through walls" and had a Fault Line "knock enemies away" (D-058). `effects.py` lists 25 things an ability can do,
+  "through walls" and had a Fault Line "knock enemies away" (D-058). `effects.py` lists 27 things an ability can do,
   such as going through a wall, making one, pushing players out, slowing, flashing or healing them. When the line says
   one of them, Riot's text has to have words for it. A line that says too much goes back to the model with those words
   and Riot's text, and is left out after the last draft. The text can also be that of another ability the line names, or
-  any ability of another agent it names. For Phoenix it includes his passive, as his own fire heals him. What comes
-  after "while", "after", "before" or "so we" is left alone, as that is what else happens.
+  any ability of another agent it names. For Phoenix's Blaze and Hot Hands it includes his passive, as his own fire
+  heals him. What comes after "while", "after" or "before" is left alone, as that is what else happens, and so is a push
+  of our own, as in "so we can push them out".
 - **What it doesn't check:** the rest of the line. That is whom the ability reaches, how long or how far, what breaks
   it, whether it makes sense in that place, and a plan, such as "slow their push" with a smoke or "force them into B"
   with a wall. Common wordings only: a new way to say an effect gets through. Nor whose ability another one named in the

@@ -43,6 +43,8 @@ def test_riots_own_text_is_always_backed(text):
         ("It leaves them vulnerable.", "Fade / Haunt", "Viper / Snake Bite"),
         ("It heals a teammate.", "Sage / Slow Orb", "Skye / Regrowth"),
         ("It burns them.", "Sage / Slow Orb", "Viper / Snake Bite"),
+        ("Use it to deal more damage.", "Brimstone / Stim Beacon", "Viper / Snake Bite"),
+        ("They take more damage after it.", "Breach / Fault Line", "Killjoy / Alarmbot"),
         ("Drop a smoke on the entrance.", "Fade / Haunt", "Jett / Cloudburst"),
         ("It blocks their view.", "Phoenix / Hot Hands", "Jett / Cloudburst"),
         ("It blocks the entrance.", "Fade / Prowler", "Sage / Barrier Orb"),
@@ -50,6 +52,9 @@ def test_riots_own_text_is_always_backed(text):
         ("Teleport behind them.", "Jett / Tailwind", "Omen / Shrouded Step"),
         ("Revive a teammate.", "Sage / Healing Orb", "Sage / Resurrection"),
         ("It revives him at the marker.", "Phoenix / Blaze", "Phoenix / Run it Back"),
+        # Those two bring back only themselves.
+        ("Use it to revive a fallen teammate.", "Phoenix / Run it Back", "Sage / Resurrection"),
+        ("Resurrect an ally on site.", "Clove / Not Dead Yet", "Sage / Resurrection"),
         ("It gives a speed boost.", "Skye / Regrowth", "Brimstone / Stim Beacon"),
         ("Turn invisible.", "Jett / Tailwind", "Reyna / Dismiss"),
         ("Be immune on the way in.", "Jett / Tailwind", "Yoru / Dimensional Drift"),
@@ -92,6 +97,11 @@ def test_each_effect_needs_riots_words_for_it(line, without, with_it):
 )
 def test_words_that_claim_no_effect_of_the_ability_are_left_alone(ability, line):
     assert unbacked(line, [TEXTS[ability]]) == []
+
+
+def test_what_the_ability_is_for_is_no_play_of_the_team():
+    assert unbacked("Send it so you can hit them through walls.", [TEXTS["Fade / Prowler"]]) == ["through walls"]
+    assert unbacked("Use it so we can knock them away.", [TEXTS["Breach / Fault Line"]]) == ["knock"]
 
 
 def test_going_through_a_wall_is_not_making_one():
