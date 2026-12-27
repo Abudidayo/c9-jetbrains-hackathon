@@ -128,8 +128,8 @@ EFFECTS = (
     Effect.of(
         "dead ally",
         r"\b(?:reviv|resurrect)(?:e|es|s|ing)?\s+"
-        r"(?:(?:(?:a|an|the|your|our|any|another|one|two|each|of|dead|fallen|downed|nearby)\s+){1,3}(?:\w+\s+)?)?"
-        r"(?:teammates?|ally|allies)\b",
+        r"(?:(?:(?:a|an|the|your|our|any|another|one|two|both|all|every|each|of|first|last|dead|fallen|downed|nearby)"
+        r"\s+){1,3}(?:\w+\s+)?)?(?:teammates?|ally|allies)\b",
     ),
     Effect.of("haste|combat stim", r"\bhaste\b", r"\bspeed\s+boost\b"),
     Effect.of("invisib|stealth", r"\binvisib\w+"),
@@ -143,7 +143,8 @@ SO_WE = r"so\s+(?:that\s+)?(?:you|we|your|our|the\s+team|teammates?)"
 WHEN = re.compile(
     rf"\b(?:after|before|once|while|when(?:ever)?|if|until|without|avoid(?:s|ing)?|{SO_WE}(?=[^,.;:!?]*\bpush))\b"
     r"[^,.;:!?]*|"
-    rf"\b{SO_WE}\s+(?:[\w'-]+\s+){{0,2}}?(?:(?:can)?not|\w+n't)\b(?:(?!\b(?:and|as|because|but|then)\b)[^,.;:!?])*",
+    rf"\b{SO_WE}\s+(?:[\w'-]+\s+){{0,2}}?(?:(?:can)?not|\w+n't)\b"
+    r"(?:(?!\b(?:and|as|because|since|but|then)\b|\s[-\u2013\u2014]\s)[^,.;:!?])*",
     re.IGNORECASE,
 )
 
