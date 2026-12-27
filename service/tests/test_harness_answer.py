@@ -315,6 +315,21 @@ def test_options_need_a_fact_beside_them():
     assert (answer.status, answer.options) == ("no_answer", [])
 
 
+def test_an_option_that_says_more_than_the_ability_does_is_put_right_or_left_out():
+    # The real model wrote this one (D-058). Riot's text sends a Prowler forward, not through walls.
+    wrong = {"agent": "Fade", "ability": "Prowler", "text": "Prowler can be sent through walls to reach B Site."}
+    right = wrong | {"text": "Prowler can be sent to B Site to nearsight the enemy it sees."}
+    kit = call("agent_abilities", agents=["Fade"])
+    question = "What can our Fade use to reveal enemies here?"
+    first, second = (call("write_answer", rows=[GOOD], options=[option]) for option in (wrong, right))
+    model = ScriptedModel([*COUNT_CALLS, kit, first, second])
+    answer = ask(model, question=question)
+    assert "agent_abilities doesn't say 'through walls' for Prowler. Say only what it says:" in last_reply(model)
+    assert ([option.text for option in answer.options], answer.left_out) == ([right["text"]], False)
+    answer = ask(ScriptedModel([*COUNT_CALLS, kit, *[first] * MAX_DRAFTS]), question=question)
+    assert ([claim.text for claim in answer.claims], answer.options, answer.left_out) == ([GOOD_TEXT], [], True)
+
+
 def test_a_row_about_the_other_team_is_dropped_beside_a_good_one():
     counts = [call("count_kills", round_set=rounds, kind="kills") for rounds in ("R1", "R5")]
     model = ScriptedModel([*counts, *[call("write_answer", rows=["C1.1", "C2.1"])] * MAX_DRAFTS])

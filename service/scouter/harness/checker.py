@@ -116,8 +116,8 @@ nearest its first team. A result with no split, such as one over one game, is re
 after those words played the games of the count they go with. A team's name that is a buy level where it is, as in
 "played an eco", names no team.
 
-An option names one of its agent's abilities, as agent_abilities gave them for this question. The checker doesn't
-compare the option's sentence with what that tool says the ability does.
+An option names one of its agent's abilities, as agent_abilities gave them for this question. What its sentence says the
+ability does is held to what that tool says, for the common effects in effects.py.
 
 Game labels carry game_id, team_one, team_two, map and date. Their team and map names, the player_name and agent
 in player records, and the agent display names are treated as names in prose. A name inside a longer name, such as
@@ -137,12 +137,13 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, computed_field
 
-from ..abilities import ability_names
+from ..abilities import AbilityText, ability_names, riots_texts
 from ..agents import AGENT_NAMES, agent_name, name_key
 from ..places import known_maps, places_for_map
 from ..weapons import MAIN_GUNS, SIDEARMS
 from .compare import Comparison
 from .draft import Claim, Draft, Option
+from .effects import unbacked
 from .find import DOES_NOT_HAVE, TEAM_NOT_IN_GAME
 from .reference import AgentAbilities
 from .results import Coverage, GameSet, PlayerAgent, RoundSet
@@ -3891,11 +3892,11 @@ def _gives_an_order(text: str, match: re.Match[str]) -> bool:
     )
 
 
-def _ability_lists(results: Sequence[BaseModel]) -> dict[str, dict[str, str]]:
+def _ability_lists(results: Sequence[BaseModel]) -> dict[str, dict[str, AbilityText]]:
     """The abilities `agent_abilities` described for each agent in this question. Names are matched by their key."""
     return {
         name_key(kit.agent): {
-            name_key(ability.name): ability.name for ability in kit.abilities if ability.description is not None
+            name_key(ability.name): ability for ability in kit.abilities if ability.description is not None
         }
         for result in results
         if isinstance(result, AgentAbilities)
@@ -3941,19 +3942,52 @@ RANKS = _whole(
 )
 
 
+def _amounts(text: str) -> list[str]:
+    """The numbers and count words an option can't have."""
+    # Only the players go: "double flash" is a play, and "double" alone would be a number.
+    return [*_numbers(REACHED.sub(r"\1", text)), *(match[0] for match in VAGUE_AMOUNTS.finditer(text))]
+
+
+def _check_effects(
+    option: Option,
+    original: str,
+    abilities: dict[str, dict[str, AbilityText]],
+    people: tuple[re.Pattern[str], ...],
+    agent_names: re.Pattern[str],
+    report: Report,
+):
+    """An option's line says only what Riot's text says the ability does, or that of another ability it names, or of any
+    ability of another agent it names. An option without its ability's text is turned down by `_check_option`."""
+    own = agent_name(option.agent)
+    if (ability := abilities.get(name_key(own), {}).get(name_key(option.ability))) is None:
+        return
+    named = [match[0] for match in _ability_names().finditer(original)]
+    others = {agent_name(match[0]) for match in agent_names.finditer(original)} - {own}
+    line = _blank(_areas_pattern(_place_names()), original)
+    for who in people:
+        line = who.sub("them", line)
+    if claims := unbacked(line, [ability.description, *riots_texts(named, others)]):
+        # Not the sentences an option can't repeat, such as "Resets every two kills."
+        sentences = re.split(r"(?<=[.!?])\s+", ability.description)
+        says = " ".join(part for part in sentences if not _amounts(part) and not _cause_words(part))
+        report(
+            5,
+            f"agent_abilities doesn't say {', '.join(f"'{claim}'" for claim in claims)} for {ability.name}. "
+            f"Say only what it says: {says or ability.description}",
+        )
+
+
 def _check_option(
     option: Option,
     text: str,
     mentioned_agents: Iterable[str],
     players: dict[str, list[PlayerAgent]],
-    abilities: dict[str, dict[str, str]],
+    abilities: dict[str, dict[str, AbilityText]],
     open_game_id: str,
     coach_team_id: str,
     report: Report,
 ):
-    # Only the players go: "double flash" is a play, and "double" alone would be a number.
-    without = REACHED.sub(r"\1", text)
-    if amounts := [*_numbers(without), *(match[0] for match in VAGUE_AMOUNTS.finditer(text))]:
+    if amounts := _amounts(text):
         report(5, f"Remove the numbers and count words found here ({', '.join(dict.fromkeys(amounts))}).")
     if causes := _cause_words(text):
         report(5, f"Remove the words of cause or promise found here ({', '.join(causes)}).")
@@ -3994,7 +4028,7 @@ def _check_option(
         elif not described:
             report(5, f"What {agent}'s abilities do isn't known. Use another agent.")
         elif name_key(option.ability) not in described:
-            known = ", ".join(described.values())
+            known = ", ".join(ability.name for ability in described.values())
             report(
                 5, f"'{option.ability}' isn't an ability agent_abilities describes for {agent}. Use one of: {known}."
             )
@@ -4492,6 +4526,7 @@ def check_draft(
         _check_option(
             option, text, mentioned_agents, players, abilities, open_game_id, coach_team_id, partial(add, part)
         )
+        _check_effects(option, original, abilities, people, agent_names, partial(add, part))
         if _reports_an_event(original, people):
             add(part, 5, "Say what the ability can do, not what a team or player did. Only a count can say that.")
 

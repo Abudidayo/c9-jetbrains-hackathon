@@ -1,0 +1,120 @@
+"""An option's line against Riot's own text of its ability. The lines the model wrote are about invented games."""
+
+import pytest
+
+from scouter.abilities import ability_texts
+from scouter.agents import AGENT_NAMES
+from scouter.harness.effects import unbacked
+
+TEXTS = {
+    f"{agent} / {ability.name}": ability.description
+    for agent in AGENT_NAMES.values()
+    for ability in ability_texts(agent)
+    if ability.description
+}
+
+
+@pytest.mark.parametrize("text", TEXTS.values(), ids=TEXTS)
+def test_riots_own_text_is_always_backed(text):
+    assert unbacked(text, [text]) == []
+
+
+# Each effect, with an ability whose text doesn't have it and one whose text does.
+@pytest.mark.parametrize(
+    ("line", "without", "with_it"),
+    [
+        ("Send it through the wall to hit them.", "Fade / Prowler", "Breach / Flashpoint"),
+        ("Raise a tall wall across the choke.", "Raze / Paint Shells", "Sage / Barrier Orb"),
+        ("Stop them from walking in.", "Jett / Cloudburst", "Deadlock / Barrier Mesh"),
+        ("It knocks them up.", "Breach / Fault Line", "Raze / Blast Pack"),
+        ("Force them out of the corner.", "Jett / Cloudburst", "Viper / Snake Bite"),
+        ("It pulls them to the center.", "Astra / Nova Pulse", "Astra / Gravity Well"),
+        ("It slows them in the choke.", "Viper / Poison Cloud", "Sage / Slow Orb"),
+        ("It reveals them on site.", "Fade / Prowler", "Fade / Haunt"),
+        ("Leave them blinded on site.", "Fade / Haunt", "Breach / Flashpoint"),
+        ("They are concussed on site.", "Viper / Snake Bite", "Breach / Fault Line"),
+        ("It dazes them.", "Raze / Paint Shells", "Breach / Fault Line"),
+        ("It holds them in place.", "Sage / Slow Orb", "Killjoy / Lockdown"),
+        ("It silences them.", "Fade / Haunt", "KAY/O / ZERO/point"),
+        ("It deafens them.", "Fade / Haunt", "Fade / Seize"),
+        ("It decays them.", "Fade / Haunt", "Viper / Poison Cloud"),
+        ("It leaves them vulnerable.", "Fade / Haunt", "Viper / Snake Bite"),
+        ("It heals a teammate.", "Sage / Slow Orb", "Skye / Regrowth"),
+        ("It burns them.", "Sage / Slow Orb", "Viper / Snake Bite"),
+        ("Drop a smoke on the entrance.", "Fade / Haunt", "Jett / Cloudburst"),
+        ("It blocks their view.", "Fade / Haunt", "Jett / Cloudburst"),
+        ("It blocks the entrance.", "Fade / Prowler", "Sage / Barrier Orb"),
+        ("Teleport behind them.", "Jett / Tailwind", "Omen / Shrouded Step"),
+        ("Revive a teammate.", "Sage / Healing Orb", "Sage / Resurrection"),
+        ("It gives a speed boost.", "Skye / Regrowth", "Brimstone / Stim Beacon"),
+        ("Turn invisible.", "Jett / Tailwind", "Reyna / Dismiss"),
+        ("Be immune on the way in.", "Jett / Tailwind", "Yoru / Dimensional Drift"),
+    ],
+)
+def test_each_effect_needs_riots_words_for_it(line, without, with_it):
+    assert unbacked(line, [TEXTS[without]]) != []
+    assert unbacked(line, [TEXTS[with_it]]) == []
+
+
+@pytest.mark.parametrize(
+    ("ability", "line"),
+    [
+        # Aftershock goes through a wall, and a Flashpoint too.
+        ("Breach / Aftershock", "Fire it through a wall to hit them behind cover."),
+        ("Breach / Flashpoint", "Send the charge through the wall so it goes off facing them."),
+        # A play, not what the ability does.
+        ("Jett / Cloudburst", "Cover the choke while they push."),
+        ("Jett / Cloudburst", "Use it to slow enemy pushes through the choke."),
+        ("Jett / Cloudburst", "Use it to slow the defenders' retake."),
+        ("Jett / Cloudburst", "Make a wall of smoke across the choke."),
+        ("Jett / Cloudburst", "Throw it over the B Main wall."),
+        ("Jett / Tailwind", "Dash out so they are left vulnerable to a push."),
+        ("Jett / Tailwind", "Dash into cover to take less damage."),
+        ("Jett / Tailwind", "Dash past suppressing fire."),
+        ("Jett / Tailwind", "Dash in, but it can reveal our position."),
+        ("Raze / Paint Shells", "Clear the corner to knock out the player there."),
+        # What else happens, before, after or at the same time.
+        ("Jett / Tailwind", "Dash in after a teammate flashes them."),
+        ("Jett / Tailwind", "Dash in while they are concussed, then take the corner."),
+        ("Jett / Tailwind", "Dash out before they can heal."),
+    ],
+)
+def test_words_that_claim_no_effect_of_the_ability_are_left_alone(ability, line):
+    assert unbacked(line, [TEXTS[ability]]) == []
+
+
+def test_going_through_a_wall_is_not_making_one():
+    assert unbacked("Put up a wall across the choke.", [TEXTS["Breach / Aftershock"]]) == ["Put up a wall"]
+
+
+def test_pushing_a_wall_forward_pushes_nobody_out():
+    assert unbacked("Push them off the site.", [TEXTS["Iso / Contingency"]]) == ["Push them off"]
+
+
+def test_the_keys_to_press_say_no_effect():
+    assert unbacked("It heals them.", ["FIRE to HEAL the target."]) == ["heals"]
+
+
+# What the real model wrote on Abdullah's Mac (D-058) that the ability can't do.
+@pytest.mark.parametrize(
+    ("ability", "line", "claims"),
+    [
+        ("Fade / Prowler", "It can be sent through walls to reach B Site.", ["through walls"]),
+        ("Raze / Boom Bot", "Launch it through a wall into B Site to clear enemies.", ["through a wall"]),
+        ("Jett / Cloudburst", "Throw it to block sight and push enemies out of B.", ["push enemies out"]),
+        ("Breach / Fault Line", "Creates a concussive zone that knocks up all players", ["knocks"]),
+        ("Viper / Snake Bite", "stuns and damages enemies", ["stuns and damages enemies"]),
+        ("Fade / Prowler", "It can sneak through B Main and trigger a trapwire or reveal enemies.", ["reveal"]),
+        ("Raze / Paint Shells", "It can create a wall of fire to block or flush enemies.", ["create a wall"]),
+        ("Fade / Prowler", "It can be thrown to block or push enemies", ["block"]),
+        (
+            "Viper / Poison Cloud",
+            "Launch it to create a toxic zone that slows and damages them",
+            ["slows and damages them"],
+        ),
+        ("Raze / Paint Shells", "Drop it to damage and disorient", ["disorient"]),
+        ("Breach / Fault Line", "Use it to concuss and push enemies from the garden.", ["push enemies from"]),
+    ],
+)
+def test_what_the_real_model_got_wrong_is_found(ability, line, claims):
+    assert unbacked(line, [TEXTS[ability]]) == claims
