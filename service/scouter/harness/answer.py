@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from time import monotonic
@@ -20,6 +20,7 @@ from .asked_count import asked_count
 from .briefing import Briefing, briefing_card
 from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
 from .compare import Comparison
+from .count import DuelRow
 from .draft import Claim, Draft, NotInData, Option
 from .find import DOES_NOT_HAVE, NO_PLANT, OTHER_SITE, side_label
 from .model import Model, ModelReply, ModelTimeout
@@ -93,12 +94,30 @@ SUGGESTIONS = {
 }
 GAP_QUESTIONS = dict(zip(DOES_NOT_HAVE, SUGGESTIONS, strict=True))
 IN_A_PLACE = "In which rounds were {they} recorded in {place} before the plant?"
-# Not "after round 3" or "except round 3", which ask about the other rounds.
+# Not "after round 3", "except round 3" or "from round 3 onwards", which ask about the other rounds.
 NAMED_ROUNDS = re.compile(
-    r"(\b(?:after|before|since|from|until|till|to|than|unlike|without|except(?:\s+for)?)\s+)?"
-    r"\brounds?\s*#?\s*(\d+(?:(?:\s*(?:,|/|[-–])\s*|\s+(?:and|or|to|through)\s+)#?\d+)*)\b",
+    r"(\b(?:after|before|since|until|till|up\s+to|than|unlike|without|except(?:\s+for)?|excluding|ignoring)\s+)?"
+    r"\b(?:rounds?|rds?|r)\s*#?\s*(\d+(?:(?:\s*(?:,|/|[-–])\s*|\s+(?:and|or|to|through)\s+)#?\d+)*)\b"
+    r"(\s+(?:onwards?|(?:on|and\s+after)(?!\s+\w))\b)?",
     re.IGNORECASE,
 )
+
+
+def happened_in(row: CountRow) -> dict[int, bool]:
+    """The rounds a row counts, and whether what it counts happened in each: for a fight, whether the two fought, as its
+    sentence is only about the ones the player it names won."""
+    fought = {fight.round_number for fight in row.fights} if isinstance(row, DuelRow) else set()
+    return {tick.round_number: tick.found or tick.round_number in fought for tick in jump_to_round(row)}
+
+
+def fight_in(row: DuelRow, number: int) -> str:
+    """Who won the fight between a row's two players in one round. They can fight twice when one is revived."""
+    wins = Counter(fight.killer_id for fight in row.fights if fight.round_number == number)
+    if not wins:
+        return f"{' and '.join(row.names)} didn't fight in round {number}."
+    winner = row.player_ids.index(wins.most_common(1)[0][0])
+    fights = "the fight" if wins.total() == 1 else f"{max(wins.values())} of {wins.total()} fights"
+    return f"{row.names[winner]} won {fights} against {row.names[1 - winner]} in round {number}."
 
 
 class ClaimScope(BaseModel):
@@ -516,17 +535,16 @@ class _Question:
         """No count is over one round alone, so say whether the facts happened in the one round the question names."""
         named = {
             int(number)
-            for beside, numbers in NAMED_ROUNDS.findall(self.context["question"])
+            for before, numbers, after in NAMED_ROUNDS.findall(self.context["question"])
             for number in re.findall(r"\d+", numbers)
-            if not beside
+            if not (before or after)
         }
-        # The rounds each fact marks: for a fight, the ones the player it names won.
-        facts = [{tick.round_number: tick.found for tick in jump_to_round(item.row)} for item in claims]
-        if len(named) != 1 or not set().union(*facts) - named:
+        facts = [(item.row, happened_in(item.row)) for item in claims]
+        if len(named) != 1 or not set().union(*(rounds for _, rounds in facts)) - named:
             return None
         (number,) = named
         # A fact can have left out a round that another one counts.
-        found = [fact[number] for fact in facts if number in fact]
+        found = [(row, rounds[number]) for row, rounds in facts if number in rounds]
         if not found:
             return f"Round {number} is not one of the rounds counted."
         if len(found) < len(facts):
@@ -534,11 +552,14 @@ class _Question:
         else:
             counts = "These facts count more than" if len(facts) > 1 else "This fact counts more than"
         if len(found) == 1:
-            which = "It happened" if found[0] else "It didn't happen"
-        else:
-            which = {0: "None of them", len(found): "All of them"}.get(sum(found), f"{sum(found)} of the {len(found)}")
-            which += " happened"
-        return f"{counts} round {number}. {which} in round {number}."
+            ((row, happened),) = found
+            if isinstance(row, DuelRow):
+                return f"{counts} round {number}. {fight_in(row, number)}"
+            return f"{counts} round {number}. It {'happened' if happened else "didn't happen"} in round {number}."
+        total = sum(happened for _, happened in found)
+        which = {0: "None of them", len(found): "All of them"}.get(total, f"{total} of the {len(found)}")
+        fights = [fight_in(row, number) for row, happened in found if happened and isinstance(row, DuelRow)]
+        return " ".join([f"{counts} round {number}. {which} happened in round {number}.", *fights])
 
     def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
         notes = list(verdict.notes)

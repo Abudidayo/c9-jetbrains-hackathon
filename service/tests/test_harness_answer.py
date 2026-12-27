@@ -16,7 +16,7 @@ from test_harness_spike import drill, edit, site, spike
 
 from scouter.catalog import Catalog, sample_catalog
 from scouter.harness import answer as flow
-from scouter.harness.answer import MAX_DRAFTS, MAX_TURNS, answer_question
+from scouter.harness.answer import MAX_DRAFTS, MAX_TURNS, answer_question, fight_in
 from scouter.harness.checker import Problem
 from scouter.harness.model import ModelReply, ModelTimeout, ModelUnavailable, ToolCall
 from scouter.harness.prompt import Asked
@@ -562,7 +562,13 @@ def test_no_time_left_to_say_where_the_spike_was():
         ("our attack after round 3", "B", None),
         ("every round except round 3", "B", None),
         ("every round except for round 3", "B", None),
+        ("our attack up to round 3", "B", None),
+        ("our attack from round 3 onwards", "B", None),
+        ("our attack from round 3 on", "B", None),
         ("round 4, not like before round 3", "B", "This fact counts more than round 4. It happened in round 4."),
+        ("the plant from round 4", "B", "This fact counts more than round 4. It happened in round 4."),
+        ("the plant if we go back to round 4", "B", "This fact counts more than round 4. It happened in round 4."),
+        ("R4 on B", "B", "This fact counts more than round 4. It happened in round 4."),
     ],
 )
 def test_a_single_named_round_is_compared_with_the_rounds_the_facts_count(rounds, sites, note):
@@ -588,14 +594,63 @@ def test_no_round_note_when_the_fact_counts_only_that_round():
     assert not any("round 1" in note.lower() for note in answer.notes)
 
 
-@pytest.mark.parametrize("number, happened", [(8, "It happened"), (15, "It didn't happen")])
-def test_a_round_note_on_a_fight_goes_by_who_won_it(number, happened):
-    # Kite and Baxley fought in rounds 8, 15 and 22, and Baxley won the one in round 15.
-    count = call("duels", round_set="R6", player="Kite", against="Baxley")
+@pytest.mark.parametrize(
+    "against, number, note",
+    [
+        ("Baxley", 8, "Kite won the fight against Baxley in round 8."),
+        # "Kite won 2 of 3 fights" is about the 2 rounds Kite won, but the two did fight in this one.
+        ("Baxley", 15, "Baxley won the fight against Kite in round 15."),
+        ("Baxley", 16, "Baxley and Kite didn't fight in round 16."),
+        # "Juno won 5 of 6 fights against Kite" is about the rounds Juno won.
+        ("Juno", 9, "Kite won the fight against Juno in round 9."),
+    ],
+)
+def test_a_round_note_on_a_fight_says_who_won_it(against, number, note):
+    count = call("duels", round_set="R6", player="Kite", against=against)
     model = ScriptedModel([count, call("write_answer", rows=["C1.1"])])
-    answer = ask(model, question=f"Did Kite win the fight against Baxley in round {number}?")
-    assert answer.claims[0].text == "Kite won 2 of 3 fights against Baxley over 22 rounds."
-    assert answer.notes == [f"This fact counts more than round {number}. {happened} in round {number}."]
+    answer = ask(model, question=f"Did Kite win the fight against {against} in round {number}?")
+    assert answer.status == "answered"
+    assert answer.notes == [f"This fact counts more than round {number}. {note}"]
+
+
+@pytest.mark.parametrize(
+    "number, note",
+    [
+        (4, "These facts count more than round 4. 1 of the 2 happened in round 4."),
+        (
+            7,
+            "These facts count more than round 7. 1 of the 2 happened in round 7. Juno won the fight against Kite in "
+            "round 7.",
+        ),
+        (
+            9,
+            "These facts count more than round 9. All of them happened in round 9. Kite won the fight against Juno in "
+            "round 9.",
+        ),
+        (15, "Only 1 of the 2 facts counts round 15. Juno and Kite didn't fight in round 15."),
+    ],
+)
+def test_a_round_note_says_who_won_a_fight_beside_another_fact(number, note):
+    counts = [
+        call("duels", round_set="R6", player="Kite", against="Juno"),
+        call("spike", round_set="R5", area="B Site", action="plant"),
+    ]
+    model = ScriptedModel([*counts, call("write_answer", rows=["C1.1", "C2.1"])])
+    answer = ask(model, question=f"What did Kite do in round {number}?")
+    assert answer.status == "answered" and note in answer.notes
+
+
+def test_two_fights_in_one_round_are_both_counted():
+    runner = ToolRunner(CatalogGameSource(sample_catalog()), GAME, "blue")
+    games = runner.run("find_games", game_id=GAME)
+    rounds = runner.run("find_rounds", game_set=games.name, team="blue")
+    (row,) = runner.run("duels", round_set=rounds.name, player="Kite", against="Baxley").rows
+    (fight,) = [fight for fight in row.fights if fight.round_number == 8]
+    # Revived, Baxley fights Kite again and wins.
+    again = fight.model_copy(update={"killer_id": fight.victim_id, "victim_id": fight.killer_id})
+    assert fight_in(row.model_copy(update={"fights": [*row.fights, again]}), 8) == (
+        "Kite won 1 of 2 fights against Baxley in round 8."
+    )
 
 
 @pytest.mark.parametrize(

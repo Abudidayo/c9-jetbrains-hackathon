@@ -712,7 +712,7 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   under the answer say more (added 2026-12-27). For what happened at a site after the plant, or a defuse there, one says
   in how many of the counted rounds the spike was planted at that site. When the question names one round and a fact
   counts more, the other says whether it happened in that round, or that the fact doesn't count that round. For a fight
-  it goes by who won it.
+  it says who won it.
 - **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
   chosen row fits all of them at once, the draft goes back. A question about what one team did, such as "where did they
   plant", takes rows about that team only. This reads common wordings only, as the checker does.
@@ -739,11 +739,11 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   answer instead (added 2026-12-21: the real model sometimes answered it with counts, which reads as the cause). The
   same goes for "How did we lose the second half?", "What went wrong on B?" and "Why did our B hits fail?" (added
   2026-12-27). This reads common wordings only, as the checker does. Fights and duels won or lost ("how come Kite won so
-  many fights?"), how a place or a player was won or lost ("How did they win mid?"), a win or loss right after a when
-  word, which only says which rounds ("why do they save after they lose the pistol?"), and a question beside a remark on
-  a loss ("How do they hold B? I don't see why we keep losing it.") go on to the model, since counts can answer them. A
-  why that is asked itself gets no answer even beside a second question ("Why did we lose? Was it our economy?"). In
-  doubt, code turns the question away, and the coach gets a question that can be answered.
+  many fights?"), how a place or a player was won or lost ("How did they win mid?") or a retake was won, a win or loss
+  right after a when word, which only says which rounds ("why do they save after they lose the pistol?"), and a question
+  beside a remark on a loss ("How do they hold B? I don't see why we keep losing it.") go on to the model, since counts
+  can answer them. A why that is asked itself gets no answer even beside a second question ("Why did we lose? Was it our
+  economy?"). In doubt, code turns the question away, and the coach gets a question that can be answered.
 - **A suggested question is tried first.** The app runs its count on the open game and suggests it only if that finds
   something. With nothing to suggest, or no time left to look, it suggests nothing.
 - **Not offered to the model:** choosing rounds by plant site, as no record names the site and the result was always
