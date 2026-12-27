@@ -192,6 +192,12 @@ def test_a_question_about_the_games_someone_won_or_lost_says_all_were_counted(li
     assert ("This counts every game looked at, won or lost." in answer.notes) is said
 
 
+def test_a_round_number_says_nothing_about_other_games(library):
+    answer, _ = ask(library, f"{EXAMPLE_2} Like in round 5?", IN_B_SITE)
+    assert answer.status == "answered" and len(answer.claims) == 4
+    assert not any("round 5" in note for note in answer.notes)
+
+
 def test_a_question_that_only_points_here_names_a_wider_look(library):
     economy = call("economy", round_set="R1")
     answer, _ = ask(library, "How often do Sentinels save on defense?", economy, rows=["C1.2"])

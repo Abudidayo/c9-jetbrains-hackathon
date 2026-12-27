@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Self
 
 from ..models import Side
+from ..places import known_maps
 from ..weapons import SIDEARMS
 from .checker import BUY_LEVEL_WORDS, SIDE_WORDS
 from .count import DuelRow, EconomyRow
@@ -88,14 +89,63 @@ LEADING_NOW = re.compile(r"^\W*now\b", re.IGNORECASE)
 _WORD = re.compile(r"\w+(?:['\u2019]\w+)*")
 # "Why'd" and "what's" read as "why" and "what"; "won't" stays itself.
 _CONTRACTION = re.compile(r"['\u2019](?:d|s|re|ve|ll|m)$")
-_WINS_OR_LOSSES = frozenset("win wins winning won lose loses losing lost loss losses beat beats beaten beating".split())
+_WINS_OR_LOSSES = frozenset(
+    "win wins winning won lose loses losing lost loss losses beat beats beaten beating succeed succeeded success "
+    "successful fail fails failed failing work works worked working collapse collapsed crumble crumbled".split()
+)
+# Nothing named after the verb, as in "how did we lose?" and "why does it work so well?", but not "work mid first".
+_NO_OBJECT = (
+    r"(?=\s*(?:$|[^\w\s])|\s+(?:on|in|at|to|with|without|for|from|against|after|before|when|while|if|and|or|but|up|"
+    r"so(?!\s+many\b)|out|like|again|here|there|every|everytime|anymore|any\s+more|well|better|badly|now|today|because|"
+    r"as|even|despite|once|twice|sometimes|often|properly|longer|enough|until|till|since|all|most|half|more|last|"
+    r"anyway|either|too|yet|the\s+way|(?:this|that)\s+(?:rounds?|half|game|match|map|time|way|well))\b)"
+)
+# "The second half", "so many B rounds" and "13-5", which a team wins or loses as a whole. "The retake" only when lost,
+# as how one was won is what the team did. Not "Kite that round" or "mid in the first half".
+_WHICH = (
+    r"(?:(?:the|that|this|those|these|our|their|an?|both|each|of|other|whole|same|so|many|first|second|third|last|final|"
+    r"next|few|straight|two|three|four|five|\d+(?:st|nd|rd|th)?|[abc]|pistol|bonus|eco|save|buy|full|force|gun|"
+    r"attack(?:ing)?|defen[cs]e|defending)\s+){0,5}"
+)
+_ROUNDS = (
+    rf"{_WHICH}(?:rounds?|half|halves|games?|match|map(?!\s+(?:control|presence))|series|pistols?|(?:anti[- ]?)?ecos?|"
+    r"bonus|overtime|\d+\s?-\s?\d+)\b"
+)
+_LEADS = rf"{_WHICH}(?:retakes?|post[- ]?plants?|clutch(?:es)?|lead|in\s+a\s+row)\b"
+# More ways to say the same, and the plain words each is read as.
+_READ_AS = (
+    (rf"(?:drop(?:p\w+)?|thr[eo]w\w*)(?=\s+(?:{_ROUNDS}|{_LEADS}))", "lose"),
+    # Not "how did they win mid?" or "how did we lose Kite?", which the counts can answer.
+    (
+        r"how(?:['\u2019]?d|\s+(?:did|are|were|do(?=\s+\S+\s+keep\b)))\s+(?=(?:the\s+)?(?:\S+\s+){1,2}?"
+        rf"(?:los(?:e|ing)\s+{_LEADS}|(?:los(?:e|ing)|win(?:ning)?|beat(?:ing)?\s+(?:us|them)|fail(?:ing)?(?!\s+to\b))"
+        rf"(?:(?:\s+(?:it|this|that)(?:\s+one)?)?{_NO_OBJECT}|\s+{_ROUNDS})))",
+        "why ",
+    ),
+    (
+        r"what\s+(?:went\s+(?:so\s+)?wrong|was\s+(?:the|our|their)\s+turning\s+point|"
+        rf"(?:cost|lost|won)\s+(?:us|them)\s+(?:{_ROUNDS}|the\s+site))\b",
+        "why fail",
+    ),
+    (r"(?:f[ae]ll(?:s|ing|en)?\s+apart|br(?:eak|eaks|eaking|oke)\s+down|go(?:es|ing)?\s+(?:so\s+)?wrong)\b", "fail"),
+    # "Why can't we hold B?", "why doesn't their setup hold?". Not "why don't they hold B?", which is their choice.
+    (r"(?:cannot|can\s+not|could\s+not|(?:ca|could)n['\u2019]?t)\s+(?:\S+\s+){0,2}?(?:hold|close)\b", "fail"),
+    (rf"(?:not|never|(?:did|do|does)n['\u2019]?t)\s+(?:\S+\s+){{0,2}}?hold{_NO_OBJECT}", "fail"),
+    (
+        r"(?:(?:did|do|does)n['\u2019]?t\s+(?:we|our\s+\S+)|(?:we|our\s+\S+)\s+(?:not|never|(?:did|do|does)n['\u2019]?t))"
+        r"\s+(?:\S+\s+){0,2}?hold\b",
+        "fail",
+    ),
+    (rf"work(?:s|ed|ing)?\b(?!{_NO_OBJECT})", "play"),
+)
 _WHEN = frozenset("after when whenever before if once until while time".split())
 # A when clause set off by commas, as in "why, if we got more kills, did we lose?", is left out.
 _ASIDE = re.compile(rf",\s*(?:{'|'.join(sorted(_WHEN))})\b[^,.?!;]*,", re.IGNORECASE)
 _FIGHTS = re.compile(r"(?:gun|fire)?fights?|duels?|trades?|1v1s?|engagements?")
 # What can come between a win or loss and the fights it is of: "won so many fights", "lose most of our duels".
 _BEFORE_FIGHTS = frozenset(
-    "so many much most more of our their his her the a an all every those these few half some first opening".split()
+    "so many much most more of our their his her the that this those these a an all every few half some first "
+    "opening".split()
 )
 # Before "why", these make the sentence a remark rather than a question: "I don't see why we keep losing it".
 _REMARKS = frozenset("see understand get know sure idea".split())
@@ -105,9 +155,15 @@ def asks_why_won_or_lost(question: str) -> bool:
     """Whether the question asks why a round or the game was won or lost. A sentence that only remarks on a loss
     beside another question, as in "How do they hold B? I don't see why we keep losing it", leaves the question to
     the model. A why that is asked itself doesn't, as in "Why did we lose? Was it our economy?"."""
+    # "How did we lose Ascent?", but not "Ascent mid".
+    maps = "|".join(map(re.escape, known_maps()))
+    question = re.sub(rf"\b(?:{maps})\b(?!\s+\w)", "map", question, flags=re.IGNORECASE)
     asked = remarked = asks_more = False
     for sentence in re.split(r"(?<=[.?!;])\s+", question.strip()):
-        words = [_CONTRACTION.sub("", word) for word in _WORD.findall(_ASIDE.sub(" ", sentence).casefold())]
+        said = _ASIDE.sub(" ", sentence).casefold()
+        for words, plainly in _READ_AS:
+            said = re.sub(rf"\b{words}", plainly, said)
+        words = [_CONTRACTION.sub("", word) for word in _WORD.findall(said)]
         at = _why_at(words)
         if at is None:
             asks_more |= sentence.endswith("?")
@@ -122,7 +178,11 @@ def _why_at(words: list[str]) -> int | None:
     """Where one sentence's words start asking why something was won or lost: "why", "how come", "what made" or
     "reason", with a win or loss up to nine words after it."""
     starts = [(at, at) for at, word in enumerate(words) if word in ("why", "reason", "reasons")]
-    starts += [(at, at + 1) for at in range(len(words)) if words[at : at + 2] in (["how", "come"], ["what", "made"])]
+    starts += [
+        (at, at + 1)
+        for at in range(len(words))
+        if words[at : at + 2] in (["how", "come"], ["what", "made"], ["what", "caused"], ["the", "cause"])
+    ]
     for first, last in sorted(starts):
         for at in range(last + 1, min(last + 11, len(words))):
             if (
@@ -233,6 +293,157 @@ def asks_to_get_past(question: str, their_names: Iterable[str] = ()) -> bool:
             elif we_go is None or not (word["ours"] or word["theirs"]):
                 we_go = bool(word["us"] or word["ours"])
     return False
+
+
+RETAKES = re.compile(r"\b(?:retak(?:e|es|en|ing)|retook)\b", re.IGNORECASE)
+_THE_SPIKE = r"(?:(?:the|our|their)\s+)?(?:planted\s+)?(?:spike|bomb|plant)"
+_AFTER_PLANT = re.compile(
+    rf"\b(?:retak\w+|retook|defus\w+|post[- ]?plants?|planted|(?:after|once)\s+(?:\S+\s+){{0,3}}?(?:plant\w*|down)|"
+    rf"(?:protect|guard|defend|hold|watch)\w*\s+{_THE_SPIKE}|{_THE_SPIKE}(?:['\u2019]?s|\s+is|\s+goes)?\s+down)\b",
+    re.IGNORECASE,
+)
+_BEFORE_PLANT = re.compile(r"\b(?:before|until)\s+(?:\S+\s+){0,3}?plant\w*", re.IGNORECASE)
+
+
+def asks_after_plant(question: str) -> bool:
+    return bool(_AFTER_PLANT.search(_BEFORE_PLANT.sub(" ", question)))
+
+
+# What a team does on one side, read from left to right by `side_to_count`. A plant turns the jobs round: the team that
+# planted holds the site and the other one takes it back.
+_STOP = r"(?:stop|den(?:y|ie)|delay|prevent|contest|slow|stall)(?:s|p?ed|p?ing|d)?"
+# What we stop when we are the ones going in: "stop them from rotating", "slow their setup". Not what we do it with.
+_THEIR_DEFENSE = (
+    r"(?:(?!with\b|using\b)\S+\s+){0,3}?(?:rotat|flank|hold|defen[cds]|set-?up|stack|anchor|crossfire|trip|turret|smok|"
+    r"util|stall|fall|camp|hid(?:e|ing)|sitting|peek|wall)\w*"
+)
+_PLAYING = r"(?:play|run|set)(?:s|ed|ting|n?ing)?\s+(?:up\s+)?(?:(?:an?|the|his|good|better)\s+)?"
+_PLAYS = re.compile(
+    rf"\b(?:(?P<defends>{_STOP}\s+(?:\S+\s+){{0,3}}?plant(?:s|ed|ing)?)|"
+    rf"(?P<planted>{_STOP}\s+(?:\S+\s+){{0,3}}?(?:retak|defus)\w+|(?:protect|guard|defend|hold|watch)\w*\s+{_THE_SPIKE}|"
+    rf"(?:gets?|got|have|has|puts?)\s+{_THE_SPIKE}\s+down|post[- ]?plants?|plant(?:s|ed|ing)?)|"
+    r"(?P<retakes>retak\w+|retook|defus\w+|(?:get|tak(?:e|ing)|win)\w*\s+(?:\S+\s+){0,2}?back|com(?:e|es|ing)\s+back)|"
+    rf"(?P<attacks>attack(?:s|ed|ing)?|exec(?:ut\w+|s)?|t[- ](?:side|half)|{_PLAYING}offen[cs]e)|"
+    r"(?P<goes_in>push(?:es|ed|ing)?(?!\s+out)|rush(?:es|ed|ing)?|hit(?:s|ting)?|tak(?:e|es|ing)|took|"
+    r"(?:com|go|get|walk|run)\w*\s+(?:in|into|onto|through|mid|(?-i:[ABC])|[bc]))|"
+    r"(?P<holds>hold(?:s|ing)?(?!\s+(?:back|flank))|held|defend(?:s|ed|ing)?|"
+    r"anchor(?:s|ed|ing)?|(?<!too\s)stack(?:s|ed|ing)?|ct[- ](?:side|half)|"
+    rf"{_PLAYING}defen[cs]e|"
+    rf"{_STOP}(?!\s+{_THEIR_DEFENSE})"
+    r"(?=\s+(?:(?:\S+\s+){0,3}?(?:them|him|it|this|that|push\w*|rush\w*|hits?|exec\w*|entry|attack\w*|lurk\w*)|"
+    r"(?:\S+\s+){2,4}?(?:onto|into)))))\b",
+    re.IGNORECASE,
+)
+# "Their defense", "our B offense". Not "how do we beat aggressive defense?", which is theirs.
+_WHOSE_SIDE = re.compile(
+    r"\b(?:(?P<us>(?:our|my|we['\u2019]s)\s+(?:\S+\s+){0,2}?|we\s+)|"
+    r"(?:their|(?:they|enem(?:y|ies)|opponents?|other\s+team)['\u2019]s?)\s+(?:\S+\s+){0,2}?|"
+    r"(?:they|enem(?:y|ies)|opponents?|other\s+team)\s+)(?:(?P<attacks>offen[cs]e)|defen[cs]e)\b",
+    re.IGNORECASE,
+)
+# "The push" and "a quick hit" are no play of the team named before them. Nor is "take a duel" going in.
+_A_NOUN = re.compile(
+    r"\b(?:the|an?)\s+(?:(?!(?:and|or|but|then|to|of|in|on|at|from|with|for|after|when|if|while|we|they|team|enemy|"
+    r"opponents?|players?|guys?|defenders?|attackers?)\b)[\w-]+\s+){0,2}$",
+    re.IGNORECASE,
+)
+_TAKES_A_FIGHT = re.compile(
+    r"\b(?:tak(?:e|es|ing)|took)\s+(?:(?:\w+\s+){0,2}(?:duels?|fights?|damage|time|picks?|shots?|op|operator)|too)\b",
+    re.IGNORECASE,
+)
+_DOES = (
+    r"(?=\s+(?:(?:to|from|for|into)\s+)?(?:hold|defend|anchor|stack|stop|delay|slow|retak|defus|plant|attack|push|rush|"
+    r"hit|exec|tak|com|go|get|walk|run))"
+)
+_DOER = re.compile(
+    rf"\b(?:(?P<us>we|i|our|my|us{_DOES}|should\s+they)|"
+    rf"(?P<them>they(?:re)?|theirs?|them{_DOES}|enem(?:y|ies)|opponents?|other\s+team)|"
+    r"(?:some|any)(?:one|body)|who(?!\s+should)|(?:the|that)\s+(?:guy|player|one))\b",
+    re.IGNORECASE,
+)
+# "How do we beat them on defense?" can mean either team's.
+_THEM_ON = re.compile(r"\bthem\s+(?:on|in|as|playing)\s+(?:the\s+)?\S+$", re.IGNORECASE)
+_DONE_BY = re.compile(r"\s+(?:\S+\s+){0,2}?(?:for|by)\s+(us|them)\b", re.IGNORECASE)
+_ADVICE = re.compile(
+    r"\b(?:how\s+to|wh(?:ere|at)\s+to|best|options?|ideas?|plans?|ways?|tips?|help|give\s+me|should|need|worth|good|"
+    r"advice)\b",
+    re.IGNORECASE,
+)
+# "How do we hold B after we take it?", "once we're in", "after our entry", "we took B, how do we hold it?": we came in
+# on attack. Not "once we have it back" or "when we get pushed".
+_ONCE_TAKEN = re.compile(
+    r"\b(?:(?:after|once|when|if)\s+(?:we|i)(?:['\u2019](?:ve|re))?\s+(?:(?:have|are|finally|already)\s+)?"
+    r"(?:tak(?:e|en)|took|captured?|clear(?:ed)?|secured?|enter(?:ed)?|gain(?:ed)?|br(?:eak|oke)\s+in|"
+    r"(?:push|rush|hit)(?:ed)?(?!\s+(?:out|them|him|back))|(?:g[eo]t|have|win|won|on|in|onto|into)"
+    r"(?=\s*(?:$|[^\w\s])|\s+(?:it|this|that|here|there|in|on|onto|into|inside|control|space|mid|(?:the\s+)?site|[abc])\b))|"
+    r"after\s+(?:taking|capturing|clearing|securing|entering|gaining|getting\s+(?:in|on)(?:to)?|"
+    r"(?:our|an?|the)\s+(?:\S+\s+)?entry|our\s+(?:\S+\s+)?(?:hit|push|rush|execute))|"
+    r"once\s+it['\u2019]?s\s+ours|we(?:['\u2019]ve|\s+have)?\s+(?:took|taken))\b(?!\s+(?:\S+\s+){0,2}?back\b)|"
+    r"\b(?:tak(?:e|ing)|get(?:ting)?)\s+(?:\S+\s+){1,3}?and\s+(?:then\s+)?(?:hold|defend)",
+    re.IGNORECASE,
+)
+# In "My players get stuck in A Main. How can they get through it?", "they" can be either team.
+_OUR_PLAYERS = re.compile(
+    r"^(?:(?!\b(?:they|their|them|enemy|opponents?)\b).)*?\b(?:my|our)\s+(?:players|guys|boys)\b", re.IGNORECASE
+)
+
+
+def _doer(clause: str, play: re.Match[str]) -> str | None:
+    """Us or them: the team named last before the play, or right after it, as in "who anchors A for them?". When no
+    team is named, it is us if the question asks for advice or starts with the play, as in "Holding A with two?"."""
+    if by := _DONE_BY.match(clause, play.end()):
+        return by[1].lower()
+    if _THEM_ON.search(clause[: play.end()]):
+        return None
+    before = [team for team in _DOER.finditer(clause) if team.end() <= play.start()]
+    if before:
+        return before[-1].lastgroup
+    starts = play[0].endswith("ing") and not clause[: play.start()].strip(" ,:")
+    return "us" if starts or _ADVICE.search(clause) else None
+
+
+def side_to_count(question: str, their_names: Iterable[str] = (), our_names: Iterable[str] = ()) -> Side | None:
+    """The other team's side in the rounds a question about a place is about, by common wordings. None when its words
+    don't say, or don't agree. This only decides which rounds are counted before the model starts."""
+    for names, team in ((their_names, "they"), (our_names, "we")):
+        for name in names:
+            question = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", team, question, flags=re.IGNORECASE)
+    if BOTH_SIDES.search(question):
+        return None
+    if _OUR_PLAYERS.search(question):
+        question = re.sub(r"\bthey\b", "people", question, flags=re.IGNORECASE)
+    done: list[tuple[str, str]] = []
+    for clause in re.split(r"[.;?!]", question):
+        for play in _PLAYS.finditer(clause):
+            before = clause[: play.start()]
+            if _A_NOUN.search(before) or (team := _doer(clause, play)) is None:
+                continue
+            # Whether we go in is for `asks_to_get_past` to say.
+            if play["goes_in"] and (team == "us" or _TAKES_A_FIGHT.match(clause, play.start())):
+                continue
+            done.append((play.lastgroup, team))
+        done += [
+            ("attacks" if said["attacks"] else "holds", "us" if said["us"] else "them")
+            for said in _WHOSE_SIDE.finditer(clause)
+        ]
+        for side, words in SIDE_WORDS.items():
+            done += [
+                ("attacks" if side == "attacker" else "holds", team)
+                for said in words.finditer(clause)
+                if (team := _doer(clause, said))
+            ]
+        if asks_to_get_past(_TAKES_A_FIGHT.sub(" ", clause)):
+            done.append(("attacks", "us"))
+    if after := [(play, team) for play, team in done if play in ("planted", "retakes")]:
+        done = after
+    elif asks_after_plant(question):
+        done = [("planted", team) for play, team in done if play == "holds"] or done
+    sides: set[Side] = {
+        "defender" if (play in ("attacks", "goes_in", "planted")) == (team == "us") else "attacker"
+        for play, team in done
+    }
+    side = sides.pop() if len(sides) == 1 else None
+    return None if side == "attacker" and _ONCE_TAKEN.search(_TAKES_A_FIGHT.sub(" ", question)) else side
 
 
 def asks_about_the_open_round(question: str) -> bool:

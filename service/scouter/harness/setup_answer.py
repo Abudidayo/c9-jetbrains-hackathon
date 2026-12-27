@@ -6,7 +6,7 @@ like it and counts what the other side did in them, for each team on its own. Th
 import json
 import re
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 
 from ..models import RoundRef, Side
@@ -21,7 +21,8 @@ from .prompt import Asked
 from .reach import OTHER_MAPS, OtherGames, other_games
 from .results import GameRow, RoundSet
 from .runner import ToolRunner
-from .scope import sides_in
+from .scope import RETAKES, sides_in
+from .similar import ResponseCount, ResponseRow
 from .source import GameSource
 from .tables import FILTERED_OUT, rounds_in
 from .tool_list import ToolList
@@ -92,7 +93,6 @@ DOER_IS = {
     "attacker": re.compile(r"^\W*\w*\s*(?:the\s+)?attackers\b", re.IGNORECASE),
     "defender": re.compile(r"^\W*\w*\s*(?:the\s+)?defenders\b", re.IGNORECASE),
 }
-RETAKES = re.compile(r"\b(?:retak(?:e|es|en|ing)|retook)\b", re.IGNORECASE)
 # What the teams do, next to SIDE_VERBS. These words say a side only here, where the question points at one place.
 ATTACKS = re.compile(
     r"\b(?:(?:get|gets|getting|got)\s+(?:on|onto|in|into|past|through|from)|tak(?:e|es|ing)|took|"
@@ -175,6 +175,47 @@ def read_setup(question: str, highlighted: Sequence[str], places: Sequence[str])
     return SetupAsked(area, setup, part, len(highlighted) > 1)
 
 
+def _kind(row: ResponseRow) -> str:
+    phrase = row.names[1]
+    if phrase.startswith("used "):
+        return "ability"
+    if " recorded in " in phrase:
+        return "players"
+    if phrase in ("planted the spike", "had the spike planted against them"):
+        return "plant"
+    return "win" if phrase == "won the round" else "ending"
+
+
+def with_every_team(sent: Sequence[str], counts: Iterable[ResponseCount]) -> list[str]:
+    """The rows of a draft, with rows added for each counted team that has none: those that say the same as the model's
+    rows about another team, or else the most common of the same kind. No team gets more than a few."""
+    # A team with no name, or a fact the records can't tell, has nothing to show.
+    teams = [
+        {f"{count.name}.{i}": row for i, row in enumerate(count.rows, 1) if row.names and row.count is not None}
+        for count in counts
+    ]
+    teams = [team for team in teams if team]
+    rows = {key: row for team in teams for key, row in team.items()}
+    sent = list(dict.fromkeys(sent))
+    picked = {rows[key].names[1]: _kind(rows[key]) for key in sent if key in rows}
+    if len(teams) == 1:
+        return sent
+    kept = []
+    for team in teams:
+        keys = [key for key in sent if key in team]
+        if not keys:
+            same = {row.names[1]: key for key, row in team.items()}
+            keys = [same[phrase] for phrase in picked if phrase in same]
+            for kind in (kind for phrase, kind in picked.items() if phrase not in same):
+                if rest := [key for key in team if key not in keys and _kind(team[key]) == kind]:
+                    keys.append(max(rest, key=lambda key: team[key].count))
+        # "No player" is often the most common, so it isn't the one to drop.
+        players = iter(sorted((key for key in keys if _kind(team[key]) == "players"), key=lambda key: -team[key].count))
+        keys = [next(players) if _kind(team[key]) == "players" else key for key in keys]
+        kept += keys[: 3 if len(teams) == 2 else 2]
+    return [*(key for key in sent if key in kept or key not in rows), *(key for key in kept if key not in sent)]
+
+
 class SetupQuestion(WideQuestion):
     """The wider look of `wide.py` over every team's games, with one count for each responding team."""
 
@@ -218,6 +259,7 @@ class SetupQuestion(WideQuestion):
         self.counted_team: str | None = None
         self.message: str | None = None
         self.side_note: str | None = None
+        self.rows_say = ""
 
     def start(self, highlighted: list[str], review: ReviewContext | None) -> tuple[ToolList, list[dict]] | None:
         """Find each team's rounds and count them. None, with `message` set, when there is nothing to compare."""
@@ -265,6 +307,9 @@ class SetupQuestion(WideQuestion):
         if not counts:
             self.message = f"I found no other round like round {number} in the games I looked at."
             return None
+        named = [f"{count.name} ({count.team_names[0]})" for count in counts]
+        groups = " and ".join(filter(None, (", ".join(named[:-1]), named[-1])))
+        self.rows_say = f"The rows of {groups} say what each team did against this setup."
         tools = ToolList(self.game, self.runner.coach_team_id, self.teams)
         tools.models = {name: tools.models[name] for name in ("agent_abilities", "write_answer")}
         facts = [
@@ -279,6 +324,14 @@ class SetupQuestion(WideQuestion):
             {"role": "system", "content": "\n\n".join(facts)},
             {"role": "user", "content": self.asked.for_the_model()},
         ]
+
+    def ask_again(self, times: int) -> str | None:
+        """The model can't count here, so it is asked once, about the rows it has."""
+        return None if times else f"{self.rows_say} If any fit, send them. If not, send cannot_answer again."
+
+    def draft(self, args: dict) -> tuple[Verdict, str]:
+        counts = [result for result in self.runner.results if isinstance(result, ResponseCount)]
+        return super().draft({**args, "rows": with_every_team(args.get("rows", []), counts)})
 
     @property
     def like(self) -> str:
