@@ -860,31 +860,34 @@ runs on his Mac laptop (spec section 9).
   coach has judged them. No untrue count was found, though not every one was counted again. Of the 201, 73 got a good
   answer and 80 a true one of little help, or none. 36 answers could mislead and 12 were wrong.
   - **The wrong ones** were wrong in an option, never in a fact. In 11 the ability does something it can't, which is now
-    held to Riot's own text (D-049). One offered an ability with no charges left.
+    held to Riot's own text (D-049). One offered three abilities with no charges left.
   - **Those that could mislead** answered another question than the one asked, such as with only our own team for "How
     do teams get onto B?", or with kills with a gun for who had one. The checks added since catch 23 of the 36 (D-054).
     They were written from this run, and only a pretend model has run with them, so how the real one takes them isn't
     known yet.
   - **Sent back, the model does what the reason says when the reason names the count or the rounds:** 5 of 7 such
-    questions were then answered. Asked only whether there is a count that fits, it gave up again on 21 of 26, and was
-    right to on 8.
+    questions were then answered, 3 of them well. Asked only whether there is a count that fits, it gave up again on 21
+    of 26, and was right to on 8.
 - **What is left from that run.** 13 of the answers that could mislead aren't caught yet:
   - A bare "B" is answered for B Main or B Lobby, without B Site.
   - Part of the question is dropped without a word: "after they lose the pistol", the second pistol round, or a map
     other than the open game's. Or the count covers both sides of the game when the question was about one.
-  - "Retake" in a question on how teams play against a setup isn't read as the defenders' play.
+  - In a question on how teams play against a setup, any "retake" makes it one about the defenders after the plant,
+    also in "where do other teams put their players so retake is hard?".
   - Once each: a player missing from a list, only the order that never happened, and "our attack rounds" read as theirs.
 
   And these give a true answer that helps little:
-  - A question about one round, or the round on screen, gets counts over the whole half.
-  - No count says how many rounds a team won, or lists which players got the kills in an area.
+  - A question about one round, or the round on screen, gets counts over the whole half. When it names the round, a note
+    now says what happened in it (D-054).
+  - Outside questions about a setup, no count says how many rounds a team won. None says which player got the most
+    kills, in the whole game or in an area.
   - Kills with a gun are counted in rounds, not kills (D-051), and the answer doesn't say so when the coach asked for
     kills.
   - Asked about other games, the model falls back on buy levels when it finds no better count.
   - It sometimes gives up with good rows in hand, adds a place nobody asked for, or leaves out half of a two-part
     question.
   - Asked for options with another agent, it can offer the agents we already play, or give up.
-  - A setup question with "ppl", "anyone" or "attackers" isn't read as about every team.
+  - A setup question with "ppl", "anyone", "attackers" or "defenders" isn't read as about every team.
 - **What the real model needed:** with a highlighted place, the app looks up what our agents' abilities can do before
   the model starts, and plain code turns away a question that asks why a round or the game was won or lost (both in
   D-054).

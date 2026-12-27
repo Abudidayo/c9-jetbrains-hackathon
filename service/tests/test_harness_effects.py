@@ -57,6 +57,9 @@ def test_riots_own_text_is_always_backed(text):
         ("Resurrect an ally on site.", "Clove / Not Dead Yet", "Sage / Resurrection"),
         ("Revive teammates on site.", "Phoenix / Run it Back", "Sage / Resurrection"),
         ("Revive one of your fallen teammates.", "Clove / Not Dead Yet", "Sage / Resurrection"),
+        ("Revive another teammate on site.", "Phoenix / Run it Back", "Sage / Resurrection"),
+        ("Revive a nearby teammate.", "KAY/O / NULL/cmd", "Sage / Resurrection"),
+        ("Revive your closest ally.", "Clove / Not Dead Yet", "Sage / Resurrection"),
         ("It gives a speed boost.", "Skye / Regrowth", "Brimstone / Stim Beacon"),
         ("Turn invisible.", "Jett / Tailwind", "Reyna / Dismiss"),
         ("Be immune on the way in.", "Jett / Tailwind", "Yoru / Dimensional Drift"),
@@ -97,6 +100,8 @@ def test_each_effect_needs_riots_words_for_it(line, without, with_it):
         ("Omen / Dark Cover", "Smoke Heaven so your team can push them out of the site."),
         ("Veto / Interceptor", "Destroy their utility so we don't get flashed on the way in."),
         ("Omen / Dark Cover", "Smoke Heaven so your team is not revealed."),
+        ("Omen / Dark Cover", "Smoke Heaven so that your duelist doesn't get flashed."),
+        ("Omen / Dark Cover", "Smoke Heaven so we cannot get flashed."),
         # It brings back only its own agent, near the others.
         ("Clove / Not Dead Yet", "Resurrect yourself near your teammates."),
     ],
@@ -105,9 +110,22 @@ def test_words_that_claim_no_effect_of_the_ability_are_left_alone(ability, line)
     assert unbacked(line, [TEXTS[ability]]) == []
 
 
-def test_what_the_ability_is_for_is_no_play_of_the_team():
-    assert unbacked("Send it so you can hit them through walls.", [TEXTS["Fade / Prowler"]]) == ["through walls"]
-    assert unbacked("Use it so we can knock them away.", [TEXTS["Breach / Fault Line"]]) == ["knock"]
+@pytest.mark.parametrize(
+    ("ability", "line", "claims"),
+    [
+        ("Fade / Prowler", "Send it so you can hit them through walls.", ["through walls"]),
+        ("Breach / Fault Line", "Use it so we can knock them away.", ["knock"]),
+        # A "not" further on, or one that ends at "and": the rest is still what the ability does.
+        ("Fade / Prowler", "Send it so you can hit them through walls and don't get seen.", ["through walls"]),
+        ("Fade / Prowler", "Send it so we don't face-check and it goes through walls.", ["through walls"]),
+        ("Raze / Boom Bot", "Send it so you don't have to peek as it reveals enemies.", ["reveals"]),
+        ("Fade / Prowler", "Send it so we don't have to peek because it reveals enemies.", ["reveals"]),
+        ("Raze / Boom Bot", "Send it so we don't peek but it reveals enemies.", ["reveals"]),
+        ("Breach / Fault Line", "Use it so we don't get rushed then knock them away.", ["knock"]),
+    ],
+)
+def test_what_the_ability_is_for_is_no_play_of_the_team(ability, line, claims):
+    assert unbacked(line, [TEXTS[ability]]) == claims
 
 
 def test_going_through_a_wall_is_not_making_one():
