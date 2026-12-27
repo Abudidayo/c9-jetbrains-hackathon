@@ -90,6 +90,12 @@ def check_option(text, results, agent="Jett", ability="Cloudburst", game_id=None
     return judge(Draft(options=[Option(agent=agent, ability=ability, text=text, game_id=game_id)]), results)
 
 
+def with_agent(runner, agent):
+    """The results plus an invented game, "other", where the coach's own Kite played this agent."""
+    player = PlayerAgent(player_name="Kite", player_id="kite", team_id="blue", agent=agent)
+    return (*runner.results, add_game(runner, "other", players=[player]))
+
+
 def rules(verdict):
     assert verdict.passed == (not verdict.problems)
     assert verdict.model_dump()["passed"] == verdict.passed
@@ -389,9 +395,8 @@ def test_options_reject_promises_and_numbers(runner, text):
     ],
 )
 def test_an_option_may_say_who_an_ability_reaches(runner, text, found):
-    verdict = check_option(text, runner.results)
     reasons = [f"Remove the numbers and count words found here ({found})."] if found else []
-    assert [problem.reason for problem in verdict.problems] == reasons
+    assert count_words_in(text, runner) == reasons
 
 
 def test_riots_words_for_who_an_ability_reaches_are_no_count(runner):
@@ -399,7 +404,13 @@ def test_riots_words_for_who_an_ability_reaches_are_no_count(runner):
     texts = [ability.description or "" for kit in kits for ability in kit.abilities]
     reached = {phrase for text in texts for phrase in re.findall(r"(?:\w+ )?\w+ all players[^.]*\.", text)}
     assert "flashing all players looking at it." in reached
-    assert [phrase for phrase in sorted(reached) if not check_option(phrase, runner.results).passed] == []
+    assert [phrase for phrase in sorted(reached) if count_words_in(phrase, runner)] == []
+
+
+def count_words_in(text, runner):
+    """Only what the check says about numbers: these lines tell of more than a Cloudburst can do."""
+    problems = check_option(text, runner.results).problems
+    return [problem.reason for problem in problems if "count words" in problem.reason]
 
 
 @pytest.mark.parametrize(
@@ -432,10 +443,8 @@ def test_options_need_players_from_find_games(runner):
 
 def test_ability_names_and_agent_spellings_are_recognised(runner):
     kay_o_id = next(agent_id for agent_id, name in AGENT_NAMES.items() if name == "KAY/O")
-    player = PlayerAgent(player_name="Kite", player_id="kite", team_id="blue", agent=kay_o_id)
-    games = add_game(runner, "other", players=[player])
-    results = (*runner.results, games)
-    assert check_option("ZERO/point reveals defenders.", results, "kayo", "ZERO/point", "other").passed
+    results = with_agent(runner, kay_o_id)
+    assert check_option("ZERO/point suppresses defenders.", results, "kayo", "ZERO/point", "other").passed
 
 
 def test_an_option_needs_its_agents_abilities_looked_up(runner):
@@ -2463,9 +2472,71 @@ def test_options_say_nothing_about_what_happened(runner, text, passes):
     assert passes or any("not what a team or player did" in problem.reason for problem in verdict.problems)
 
 
-@pytest.mark.parametrize("phrase", ["blocks vision of B Main", "slows anyone in the area"])
-def test_options_can_say_what_an_ability_does(runner, phrase):
-    assert check_option(f"Cloudburst {phrase}.", runner.results).passed
+@pytest.mark.parametrize(
+    ("agent", "ability", "text"),
+    [
+        ("Jett", "Cloudburst", "Cloudburst blocks vision of B Main."),
+        ("Sage", "Slow Orb", "Slow Orb slows anyone in the area."),
+        ("Breach", "Flashpoint", "Flash all players looking at it through the wall."),
+        # Another ability of the agent, or one of another agent, is named with what it does.
+        ("Breach", "Fault Line", "Fault Line concusses them, then Flashpoint can blind them."),
+        # Riot says in his passive that his own fire heals him.
+        ("Phoenix", "Hot Hands", "Throw it at your feet to heal."),
+        ("Phoenix", "Curveball", "Flash with Curveball, then heal in Hot Hands."),
+        ("Jett", "Cloudburst", "Cloudburst the entrance after a Recon Bolt reveals them."),
+        # What else happens is not what this ability does.
+        ("Jett", "Cloudburst", "Cloudburst the entrance before they flash us."),
+    ],
+)
+def test_options_can_say_what_an_ability_does(runner, agent, ability, text):
+    assert check_option(text, with_agent(runner, agent), agent, ability, "other").passed
+
+
+@pytest.mark.parametrize(
+    ("agent", "ability", "text", "claims"),
+    [
+        ("Jett", "Cloudburst", "Cloudburst slows anyone in the area.", "'slows anyone'"),
+        ("Fade", "Prowler", "Send a Prowler through a wall to nearsight them.", "'through a wall'"),
+        ("Breach", "Fault Line", "Fault Line can knock enemies away and slow them.", "'knock', 'slow them'"),
+        # A player, a team and an agent are people too, and the name of an ability is no word for what it does.
+        ("Jett", "Cloudburst", "Cloudburst slows Kite.", "'slows them'"),
+        ("Jett", "Cloudburst", "Cloudburst slows Cloud9.", "'slows them'"),
+        ("Sage", "Slow Orb", "Slow Orb the choke, then reveal them.", "'reveal'"),
+        # A flash makes no fire.
+        ("Phoenix", "Curveball", "Curveball can burn anyone holding it.", "'burn anyone'"),
+        # Whatever else the agent can do, this option is about this ability.
+        ("Breach", "Flashpoint", "Breach can concuss them on site.", "'concuss'"),
+    ],
+)
+def test_an_option_says_only_what_riots_text_says(runner, agent, ability, text, claims):
+    verdict = check_option(text, with_agent(runner, agent), agent, ability, "other")
+    assert [problem.reason.split(". ")[0] for problem in verdict.problems] == [
+        f"agent_abilities doesn't say {claims} for {ability}"
+    ]
+
+
+def test_a_teammate_in_an_option_is_held_to_the_teammates_own_abilities(runner):
+    results = with_agent(runner, "KAY/O")
+    assert check_option("KAY/O can suppress them, then Cloudburst the entrance.", results, game_id="other").passed
+    verdict = check_option("KAY/O can slow them, then Cloudburst the entrance.", results, game_id="other")
+    assert [problem.reason.split(". ")[0] for problem in verdict.problems] == [
+        "agent_abilities doesn't say 'slow them' for Cloudburst"
+    ]
+
+
+def test_a_place_called_a_wall_is_no_wall(runner):
+    # B Wall is a place on Breeze.
+    assert check_option("Throw a Cloudburst through B Wall.", runner.results).passed
+    assert not check_option("Throw a Cloudburst through the wall.", runner.results).passed
+
+
+def test_a_refused_effect_comes_with_riots_whole_text(runner):
+    verdict = check_option("Seekers heal them.", with_agent(runner, "Skye"), "Skye", "Seekers", "other")
+    assert [problem.reason for problem in verdict.problems] == [
+        "agent_abilities doesn't say 'heal' for Seekers. Say only what it says, without its numbers or 'will': "
+        "EQUIP destructible Seekers. FIRE to send out up to three Seekers. Chases the three closest enemies, "
+        "nearsighting and slowing on impact."
+    ]
 
 
 def test_options_check_every_agent_the_text_names(runner):

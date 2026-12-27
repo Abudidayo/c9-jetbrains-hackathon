@@ -573,8 +573,20 @@ Jessica chose the source on 2026-12-17 (C9-39, part 4). The checks follow from r
   does to them, which is how Riot's texts say who it reaches: "flash all players looking at it" (added 2026-12-26: on
   Abdullah's Mac the check kept turning down Breach's Flashpoint). What "all defenders" do themselves still needs a
   count.
-- **What it doesn't check:** that the option's line agrees with Riot's text. Code can't judge that. Nor whose ability
-  another one named in the line is, as "blocks the Turret's view" can be about the opponent's.
+- **The line says no more than Riot's text** (added 2026-12-27). On Abdullah's Mac the real model sent a Prowler
+  "through walls" and had a Fault Line "knock enemies away" (D-058). `effects.py` lists 27 things an ability can do,
+  such as going through a wall, making one, pushing players out, slowing, flashing or healing them. When the line says
+  one of them, Riot's text has to have words for it. A line that says too much goes back to the model with those words
+  and Riot's text, and is left out after the last draft. The text can also be that of another ability the line names, or
+  any ability of another agent it names. For Phoenix's Blaze and Hot Hands it includes his passive, as his own fire
+  heals him. What comes after "while", "after" or "before" is left alone, as that is what else happens. So is a push of
+  our own, as in "so we can push them out", and what we avoid, as in "so we don't get flashed".
+- **What it doesn't check:** the rest of the line. That is whom the ability reaches (except that reviving a teammate
+  needs a "dead ally" in Riot's text), how long or how far, what breaks it, whether it makes sense in that place, and a
+  plan, such as "slow their push" with a smoke or "force them into B" with a wall. Common wordings only: a new way to
+  say an effect gets through. Nor whose ability another one named in the line is, as "blocks the Turret's view" can be
+  about the opponent's, nor whether it had a charge left in that round. What is true in the game but not in Riot's text
+  is turned down too, such as a Paranoia sent through a wall.
 - **Today's text:** a game update can change what an ability does. The text is from the date in the file, also when the
   game on screen is older, as an option is for the next game. Run the script again after such an update: the data
   service takes its ability names from these files too, and the app from the art it installs. `npm run fetch:assets`
@@ -699,18 +711,36 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   about holding a place gets the new order too, and so do most that only mention our own attack, such as "What do they do
   when we attack B?". Only the order of our own abilities depends on it, never a fact or which options are allowed. These
   steps don't use up the model's 12 calls, but the 60 seconds cover them.
+- **A highlighted place is counted for the side the question is about** (added 2026-12-27: on Abdullah's Mac, questions
+  about holding or retaking a place showed how the other team defends it). Plain code reads that side from common
+  wordings: their attack for "How do we hold B?", their defense for "How do we get onto B?". Then only that side is
+  counted, and when nothing was used from the place, also what was used facing it. A question about after the plant has
+  that part of the round counted first. The team that planted is then the one that holds, so "How do we hold B after we
+  plant?" is about their defense. When the words name no side or both, or could be about either, as in "How do we hold B
+  after we take it?" and "Do they push out here?", their defense is counted, and their attack where that finds nothing,
+  as before. The question's words only decide what the model is shown at the start. It can still run any other count.
 - **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
-  left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text.
+  left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text. Two notes
+  under the answer say more (added 2026-12-27). For what happened at a site after the plant, or a defuse there, one says
+  in how many of the counted rounds the spike was planted at that site. When the question names one round and a fact
+  counts more, the other says whether it happened in that round, or that the fact doesn't count that round. For a fight
+  it says who won it.
 - **Rows have to fit the question's rounds.** The question can name a team, a side, a buy level and who won. When no
   chosen row fits all of them at once, the draft goes back. A question about what one team did, such as "where did they
   plant", takes rows about that team only. This reads common wordings only, as the checker does.
-- **The model is asked once about two mix-ups** (added 2026-12-23, after the run on Abdullah's Mac in D-058): who had a
-  gun, for a question that seems to be about kills with it, and kills or deaths, for one that seems to be about where
+- **The model is asked once about a mix-up** (added 2026-12-23, after the run on Abdullah's Mac in D-058): who had a
+  gun, or kills with any gun, for a question that seems to be about kills with one gun; kills with a gun, for one that
+  seems to be about who had it (these two added 2026-12-27); and kills or deaths, for one that seems to be about where
   players stood or were recorded. When every chosen row is of that kind, the draft goes back once. The model hears what
   its rows count, and which count to run if the question asks for that. If it sends the same rows again, they stay: a
   word list can't be sure what a question means, so it never costs the coach an answer. It isn't asked on its last draft
   or with no calls left, when it couldn't count again. This holds for answers from other games too, but not for how
   teams play against a setup.
+- **How teams play against a setup shows every team that was counted** (added 2026-12-27: the model often sent one
+  team's rows only, which then read as what teams do). For a team without a row, plain code adds the rows that say the
+  same as the ones the model picked, or else the most common of the same kind, such as another ability. Each team gets
+  at most 3 rows when two teams were counted, and 2 when there are more. A model that gives up hears which rows say what
+  each team did, once.
 - **Three drafts at most.** After that, or when time or calls run out, the parts that passed are checked again together
   and shown. When time or calls ran out, the answer says so. If there is no usable draft by then, it shows up to three
   checked facts that fit the question's rounds. "I can't answer" goes back once, as the model sometimes gave up with a
@@ -718,13 +748,14 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   which count that is, and is asked a second time if it still hasn't run any count.
 - **What the data lacks is answered by code,** before the model is asked. So is a question that asks why a round or the
   game was won or lost, such as "why did we lose?": no count can say why, so it gets no answer and a question it can
-  answer instead (added 2026-12-21: the real model sometimes answered it with counts, which reads as the cause). This
-  reads common wordings only, as the checker does. Fights and duels won or lost ("how come Kite won so many
-  fights?"), a win or loss right after a when word, which only says which rounds ("why do they save after they lose
-  the pistol?"), and a question beside a remark on a loss ("How do they hold B? I don't see why we keep losing it.")
-  go on to the model, since counts can answer them. A why that is asked itself gets no answer even beside a second
-  question ("Why did we lose? Was it our economy?"). In doubt, code turns the question away, and the coach gets a
-  question that can be answered.
+  answer instead (added 2026-12-21: the real model sometimes answered it with counts, which reads as the cause). The
+  same goes for "How did we lose the second half?", "What went wrong on B?" and "Why did our B hits fail?" (added
+  2026-12-27). This reads common wordings only, as the checker does. Fights and duels won or lost ("how come Kite won so
+  many fights?"), how a place or a player was won or lost ("How did they win mid?") or a retake was won, a win or loss
+  right after a when word, which only says which rounds ("why do they save after they lose the pistol?"), and a question
+  beside a remark on a loss ("How do they hold B? I don't see why we keep losing it.") go on to the model, since counts
+  can answer them. A why that is asked itself gets no answer even beside a second question ("Why did we lose? Was it our
+  economy?"). In doubt, code turns the question away, and the coach gets a question that can be answered.
 - **A suggested question is tried first.** The app runs its count on the open game and suggests it only if that finds
   something. With nothing to suggest, or no time left to look, it suggests nothing.
 - **Not offered to the model:** choosing rounds by plant site, as no record names the site and the result was always
@@ -817,17 +848,20 @@ runs on his Mac laptop (spec section 9).
   memory while it does.
 - **Time,** invented sample only (`service/time_little_homie.py`). Abdullah's Mac is the target.
 
-  | | Abdullah's 36 GB Mac (M5 Max), 23 Dec | Jessica's 24 GB MacBook Pro (M5 Pro), 21 Dec, two runs |
-  |---|---|---|
-  | Example 1, answered and checked | 7.0 s | 7.0 s and 8.3 s |
-  | Example 1, asked again | 3.8 s | 3.5 s and 4.2 s |
-  | Loading the model before the first question | 2.5 s | 4.1 s and 11.2 s |
-  | Every question: median, longest | 24 questions: 3.5 s, 13.1 s | 21 questions: 4.7 s, 13.4 s and 4.4 s, 14.4 s |
-  | Matched the expected answer | 15 of 24 (13 of the same 21) | 16 of 21, both times |
+  | | Abdullah's 36 GB Mac (M5 Max), 25 Dec | The same Mac, 23 Dec | Jessica's 24 GB MacBook Pro (M5 Pro), 21 Dec, two runs |
+  |---|---|---|---|
+  | Example 1, answered and checked | 8.7 s | 7.0 s | 7.0 s and 8.3 s |
+  | Example 1, asked again | 6.6 s | 3.8 s | 3.5 s and 4.2 s |
+  | Loading the model before the first question | 3.1 s | 2.5 s | 4.1 s and 11.2 s |
+  | Every question: median, longest | 24 questions: 2.8 s, 6.6 s | 24 questions: 3.5 s, 13.1 s | 21 questions: 4.7 s, 13.4 s and 4.4 s, 14.4 s |
+  | Matched the expected answer | 18 of 24 (16 of the same 21) | 15 of 24 (13 of the same 21) | 16 of 21, both times |
 
-  On the same 21 questions, the median on Abdullah's Mac was 3.9 seconds.
-- **What didn't match.** On Jessica's Mac, the 5 others were true, checked answers built from other rows. On Abdullah's,
-  6 of the 9 others were too: the same 5, and one new question. The other 3 were poor answers:
+  On the same 21 questions, the median on Abdullah's Mac was 3.9 seconds on 23 December and 2.9 on 25 December. On 25
+  December Example 1 took three drafts both times, as the check turned down "all players" in an option. It no longer
+  does (D-049). 201 more questions and 18 snapshot notes took 4.2 seconds at the median and 26.7 at most that day. Of
+  all 245 answers, 10 took more than 10 seconds.
+- **What didn't match.** On Jessica's Mac, the 5 others were true, checked answers built from other rows. On Abdullah's
+  on 23 December, 6 of the 9 others were too: the same 5, and one new question. The other 3 were poor answers:
   - "Which Cloud9 players got kills with the Vandal?" was answered with who had one.
   - "Were they recorded in B Site before the plant on defense ecos?" was answered with their kills there, in 1 of 2
     rounds. They were recorded there in 2 of 2.
@@ -837,8 +871,42 @@ runs on his Mac laptop (spec section 9).
   settings as it did then, so our changes didn't cause them. The two Macs have different chips and llama.cpp versions
   (builds 10964 and 12977), and which of the two matters wasn't tested. For the second, the app now says "eco rounds"
   where it said "buy level eco", so the cause is unknown.
-  Since then plain code asks the model again in all three cases, and names the count that fits (D-054). How the real
-  model takes that is still to be seen on Abdullah's Mac.
+  Since then plain code asks the model again in all three cases, and names the count that fits (D-054). On 25 December
+  all 3 matched on the first draft, so the model wasn't asked. The other 6 were the same as on 23 December: true facts
+  from other rows, though in one of them two options sent an ability through walls that it can't go through.
+- **The long run of 25 December** used the code of the day before, on invented games only. Claude read all 245 answers
+  against those games. For the 201 extra questions four agents did, and four others checked each problem they found. No
+  coach has judged them. No untrue count was found, though not every one was counted again. Of the 201, 73 got a good
+  answer and 80 a true one of little help, or none. 36 answers could mislead and 12 were wrong.
+  - **The wrong ones** were wrong in an option, never in a fact. In 11 the ability does something it can't, which is now
+    held to Riot's own text (D-049). One offered three abilities with no charges left.
+  - **Those that could mislead** answered another question than the one asked, such as with only our own team for "How
+    do teams get onto B?", or with kills with a gun for who had one. The checks added since catch 23 of the 36 (D-054).
+    They were written from this run, and only a pretend model has run with them, so how the real one takes them isn't
+    known yet.
+  - **Sent back, the model does what the reason says when the reason names the count or the rounds:** 5 of 7 such
+    questions were then answered, 3 of them well. Asked only whether there is a count that fits, it gave up again on 21
+    of 26, and was right to on 8.
+- **What is left from that run.** 13 of the answers that could mislead aren't caught yet:
+  - A bare "B" is answered for B Main or B Lobby, without B Site.
+  - Part of the question is dropped without a word: "after they lose the pistol", the second pistol round, or a map
+    other than the open game's. Or the count covers both sides of the game when the question was about one.
+  - In a question on how teams play against a setup, any "retake" makes it one about the defenders after the plant,
+    also in "where do other teams put their players so retake is hard?".
+  - Once each: a player missing from a list, only the order that never happened, and "our attack rounds" read as theirs.
+
+  And these give a true answer that helps little:
+  - A question about one round, or the round on screen, gets counts over the whole half. When it names the round, a note
+    now says what happened in it (D-054).
+  - Outside questions about a setup, no count says how many rounds a team won. None says which player got the most
+    kills, in the whole game or in an area.
+  - Kills with a gun are counted in rounds, not kills (D-051), and the answer doesn't say so when the coach asked for
+    kills.
+  - Asked about other games, the model falls back on buy levels when it finds no better count.
+  - It sometimes gives up with good rows in hand, adds a place nobody asked for, or leaves out half of a two-part
+    question.
+  - Asked for options with another agent, it can offer the agents we already play, or give up.
+  - A setup question with "ppl", "anyone", "attackers" or "defenders" isn't read as about every team.
 - **What the real model needed:** with a highlighted place, the app looks up what our agents' abilities can do before
   the model starts, and plain code turns away a question that asks why a round or the game was won or lost (both in
   D-054).

@@ -2,8 +2,8 @@
 
 import json
 import re
-from collections import defaultdict
-from collections.abc import Callable
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from time import monotonic
 from typing import Literal
@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, computed_field
 
 from ..abilities import site_opening_rank
 from ..agents import NAMES_BY_KEY, agent_name, name_key
-from ..models import Observation
+from ..models import Observation, Side
 from ..places import MapPlace, places_for_map
 from ..store import SnapshotView
 from ..teams import nonblank_text, plain_text
@@ -20,6 +20,7 @@ from .asked_count import asked_count
 from .briefing import Briefing, briefing_card
 from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
 from .compare import Comparison
+from .count import DuelRow
 from .draft import Claim, Draft, NotInData, Option
 from .find import DOES_NOT_HAVE, NO_PLANT, OTHER_SITE, side_label
 from .model import Model, ModelReply, ModelTimeout
@@ -42,11 +43,13 @@ from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, 
 from .scope import (
     AskedRounds,
     asks_about_the_open_round,
+    asks_after_plant,
     asks_to_get_past,
     asks_why_won_or_lost,
     buy_filter,
     buys_in,
     may_need_options,
+    side_to_count,
     sides_in,
 )
 from .sentences import claim_rounds, counted_words, sentence
@@ -63,6 +66,7 @@ from .show import (
     plan_marks,
 )
 from .source import GameSource
+from .spike_count import SpikeCount
 from .tables import not_counted, round_ranges, round_set_for, shown_rows, table
 from .tool_list import ToolList
 from .weapon_count import WeaponAction, WeaponCount, WeaponRow
@@ -90,6 +94,30 @@ SUGGESTIONS = {
 }
 GAP_QUESTIONS = dict(zip(DOES_NOT_HAVE, SUGGESTIONS, strict=True))
 IN_A_PLACE = "In which rounds were {they} recorded in {place} before the plant?"
+# Not "after round 3", "except round 3" or "from round 3 onwards", which ask about the other rounds.
+NAMED_ROUNDS = re.compile(
+    r"(\b(?:after|before|since|until|till|up\s+to|than|unlike|without|except(?:\s+for)?|excluding|ignoring)\s+)?"
+    r"\b(?:rounds?|rds?|r)\s*#?\s*(\d+(?:(?:\s*(?:,|/|[-–])\s*|\s+(?:and|or|to|through)\s+)#?\d+)*)\b"
+    r"(\s+(?:onwards?|(?:on|and\s+after)(?!\s+\w))\b)?",
+    re.IGNORECASE,
+)
+
+
+def happened_in(row: CountRow) -> dict[int, bool]:
+    """The rounds a row counts, and whether what it counts happened in each: for a fight, whether the two fought, as its
+    sentence is only about the ones the player it names won."""
+    fought = {fight.round_number for fight in row.fights} if isinstance(row, DuelRow) else set()
+    return {tick.round_number: tick.found or tick.round_number in fought for tick in jump_to_round(row)}
+
+
+def fight_in(row: DuelRow, number: int) -> str:
+    """Who won the fight between a row's two players in one round. They can fight twice when one is revived."""
+    wins = Counter(fight.killer_id for fight in row.fights if fight.round_number == number)
+    if not wins:
+        return f"{' and '.join(row.names)} didn't fight in round {number}."
+    winner = row.player_ids.index(wins.most_common(1)[0][0])
+    fights = "the fight" if wins.total() == 1 else f"{max(wins.values())} of {wins.total()} fights"
+    return f"{row.names[winner]} won {fights} against {row.names[1 - winner]} in round {number}."
 
 
 class ClaimScope(BaseModel):
@@ -484,8 +512,60 @@ class _Question:
     def ranges(self, refs: list[ExcludedRound]) -> str:
         return round_ranges(refs)
 
+    def _plant_notes(self, claims: list[CitedClaim]) -> Iterator[str]:
+        """A fact about a site after the plant, or a defuse there, also counts the rounds with the spike at the other
+        site, so say how many had it at this one."""
+        for result, row in ((item.result, item.row) for item in claims):
+            defuses = isinstance(result, SpikeCount) and result.action == "defuse"
+            if not (area := getattr(row, "area", None)) or not (defuses or result.filters.get("part") == "after_plant"):
+                continue
+            args = {"game_set": self.game_set, "team": self.runner.coach_team_id, "plant_site": area}
+            try:
+                planted = self.runner.prepare("find_rounds", **args)
+            except LimitReached, ValueError:  # No time left, or not a site.
+                continue
+            counted = {ref.round_number for ref in row.sample.rounds}
+            here = counted & {ref.round_number for ref in planted.rounds}
+            elsewhere = counted & {ref.round_number for ref in planted.excluded_rounds if ref.reason == OTHER_SITE}
+            if elsewhere and here | elsewhere == counted:
+                total = f"those {len(counted)} rounds" if len(counted) > 1 else "the 1 round counted"
+                yield f"The spike was planted at {area} in {len(here)} of {total}."
+
+    def _round_note(self, claims: list[CitedClaim]) -> str | None:
+        """No count is over one round alone, so say whether the facts happened in the one round the question names."""
+        named = {
+            int(number)
+            for before, numbers, after in NAMED_ROUNDS.findall(self.context["question"])
+            for number in re.findall(r"\d+", numbers)
+            if not (before or after)
+        }
+        facts = [(item.row, happened_in(item.row)) for item in claims]
+        if len(named) != 1 or not set().union(*(rounds for _, rounds in facts)) - named:
+            return None
+        (number,) = named
+        # A fact can have left out a round that another one counts.
+        found = [(row, rounds[number]) for row, rounds in facts if number in rounds]
+        if not found:
+            return f"Round {number} is not one of the rounds counted."
+        if len(found) < len(facts):
+            counts = f"Only {len(found)} of the {len(facts)} facts {'count' if len(found) > 1 else 'counts'}"
+        else:
+            counts = "These facts count more than" if len(facts) > 1 else "This fact counts more than"
+        if len(found) == 1:
+            ((row, happened),) = found
+            if isinstance(row, DuelRow):
+                return f"{counts} round {number}. {fight_in(row, number)}"
+            return f"{counts} round {number}. It {'happened' if happened else "didn't happen"} in round {number}."
+        total = sum(happened for _, happened in found)
+        which = {0: "None of them", len(found): "All of them"}.get(total, f"{total} of the {len(found)}")
+        # Two facts can be about the same two players.
+        fights = dict.fromkeys(fight_in(row, number) for row, yes in found if yes and isinstance(row, DuelRow))
+        return " ".join([f"{counts} round {number}. {which} happened in round {number}.", *fights])
+
     def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
         notes = list(verdict.notes)
+        if self.game_set:  # Only the open game's own answers have it.
+            notes += [*self._plant_notes(claims), *filter(None, [self._round_note(claims)])]
         if self.one_game_only:
             notes.append(ONE_GAME)
         counts: dict[str, WeaponCount] = {}
@@ -566,27 +646,45 @@ class _Question:
         ]
         return [self.show(coverage), "Round sets ready to use:\n" + "\n".join(lines)]
 
-    def highlights(self, places: list[str], *, attack_first: bool) -> list[str]:
-        """Count what the other team does in the highlighted places, which is what most questions about a place need.
-        Their defense comes first, then their attack for a place they don't defend from. A question about the open
-        round, where they attack, takes their attack first."""
+    def highlights(self, places: list[str], *, attack_first: bool, side: Side | None) -> list[str]:
+        """Count the side named in the question, or try both sides when it is unclear."""
         counts = []
-        priority = ("R2", "R1") if attack_first else ("R1", "R2")
-        for place in places[:MAX_HIGHLIGHTS]:
-            for tool, split in (("position_heat", {}), ("ability_use", {"split_by": "facing"})):
-                for rounds in priority:
-                    try:
-                        args = {"round_set": rounds, "area": place, "part": "before_plant", **split}
-                        result = self.prepare(tool, args)
-                    except ValueError:
-                        continue
-                    counts.append(self.show(result))
-                    if any(row.count for row in result.rows):
-                        break
+        sides = set()
+        first = "R2" if (side == "attacker" or attack_first) else "R1"
+        priority = (first,) if side else (first, "R1" if first == "R2" else "R2")
+        parts = ("after_plant", "before_plant") if asks_after_plant(self.context["question"]) else ("before_plant",)
+        for part in parts:
+            for place in places[:MAX_HIGHLIGHTS]:
+                for tool, split in (("position_heat", {}), ("ability_use", {"split_by": "facing"})):
+                    for rounds in priority:
+                        try:
+                            args = {"round_set": rounds, "area": place, "part": part, **split}
+                            result = self.prepare(tool, args)
+                        except ValueError:
+                            continue
+                        sides.add(rounds)
+                        counts.append(self.show(result))
+                        if any(row.count for row in result.rows):
+                            break
+                        if side and tool == "ability_use":
+                            try:
+                                facing = self.prepare(
+                                    tool, {"round_set": rounds, "facing": place, "part": part, "split_by": "area"}
+                                )
+                            except ValueError:
+                                continue
+                            counts.append(self.show(facing))
         ready = (
             "Already counted: what they do in the highlighted places, which is what waits for us there. Send these "
             "rows rather than counting them again."
         )
+        if sides == {"R2"}:
+            ready = "Already counted: what they do when they attack in the highlighted places. Send these rows."
+        elif sides == {"R1", "R2"}:
+            ready = (
+                "Already counted in the highlighted places: R1 is their defense and R2 is their attack. "
+                "Send these rows."
+            )
         return ["\n".join([ready, *counts])] if counts else []
 
     def our_abilities(self, agents: list[str]) -> list[str]:
@@ -662,14 +760,19 @@ class _Question:
             [(item.row, round_set_for(item.result, self.runner.results)) for item in claims]
         )
 
-    def _doubts(self, claims: list[CitedClaim]) -> bool:
+    def _doubt(self, claims: list[CitedClaim]) -> str | None:
         """Whether to ask the model about these rows: once, and only while it can still count again."""
-        return bool(
-            self.may_doubt
-            and self.runner.remaining_calls
-            and self.asked_count
-            and self.asked_count.mistaken([item.result for item in claims])
-        )
+        if self.may_doubt and self.runner.remaining_calls and self.asked_count:
+            return self.asked_count.doubt([item.result for item in claims])
+        return None
+
+    def ask_again(self, times: int) -> str | None:
+        """What a model that gives up is told, or None once it may. It is asked once, or twice before any count when the
+        question names one."""
+        hint = self.asked_count.hint if self.asked_count else None
+        if times >= (2 if hint and not self.model_counts else 1):
+            return None
+        return f"{SENT_BACK} {hint}" if hint else SENT_BACK
 
     def draft(self, args: dict) -> tuple[Verdict, str]:
         counts = {result.name: result for result in self.runner.results if isinstance(result, CountResult)}
@@ -684,9 +787,10 @@ class _Question:
         if args.get("options") and not args.get("rows"):
             problems.append(Problem(part="options", rule=1, reason=NO_FACT))
         reason = self._rounds_not_covered(claims) if claims else None
-        if doubted := reason is None and self._doubts(claims):
+        doubt = self._doubt(claims) if reason is None else None
+        if doubt:
             self.may_doubt = False
-            reason = self.asked_count.doubt
+            reason = doubt
         if reason:
             problems.append(Problem(part="rows", rule=1, reason=reason))
         others = self.others or OtherAgents()
@@ -702,7 +806,7 @@ class _Question:
             self.good_claims = good
             self.good_options = [option for i, option in enumerate(options, 1) if f"option {i}" not in failed]
             # Nothing of such a draft is left out if it is shown after all.
-            self.only_doubted = doubted and len(problems) + len(verdict.problems) == 1
+            self.only_doubted = bool(doubt) and len(problems) + len(verdict.problems) == 1
         parts = {f"claim {i}": key for i, key in enumerate(keys, 1)}
         problems += [
             problem.model_copy(update={"part": parts.get(problem.part, problem.part)}) for problem in verdict.problems
@@ -834,11 +938,19 @@ def answer_question(
             tools = ToolList(game, coach_team_id, teams)
             opening = question.open(other_id, coach_team_id, games.name)
             # The open round's sides only decide the order for a question about that round, such as "like this".
-            attack_first = (
-                review is not None and review.opponent_side == "attacker" and asks_about_the_open_round(asked.question)
-            )
-            opening.extend(question.highlights(highlighted, attack_first=attack_first))
+            about_open_round = review is not None and asks_about_the_open_round(asked.question)
+            attack_first = about_open_round and review.opponent_side == "attacker"
             if highlighted:
+                names = {team: [name] if name else [] for team, name in teams.items()}
+                for name, team in players.items():
+                    if team in names:
+                        names[team].append(name)
+                side = (
+                    None
+                    if about_open_round
+                    else side_to_count(asked.question, names.get(other_id, ()), names.get(coach_team_id, ()))
+                )
+                opening.extend(question.highlights(highlighted, attack_first=attack_first, side=side))
                 ours = [
                     player.agent for player in game.players or [] if player.team_id == coach_team_id and player.agent
                 ]
@@ -872,12 +984,10 @@ def answer_question(
                     args = tools.parse(call.name, call.arguments)
                     if call.name == "write_answer":
                         if args.get("cannot_answer") and not args.get("rows"):
-                            # Giving up goes back once, or twice before any count when the question names one.
-                            hint = question.asked_count.hint if question.asked_count else None
-                            if sent_back >= (2 if hint and not question.model_counts else 1):
+                            if (ask := question.ask_again(sent_back)) is None:
                                 return question.finish(ran_out=not runner.remaining_calls)
                             sent_back += 1
-                            raise ValueError(f"{SENT_BACK} {hint}" if hint else SENT_BACK)
+                            raise ValueError(ask)
                         drafts += 1
                         question.may_doubt &= drafts < MAX_DRAFTS
                         verdict, content = question.draft(args)

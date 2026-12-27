@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import sys
 from contextlib import nullcontext
 
@@ -151,7 +152,8 @@ def test_a_run_goes_on_after_the_model_stops_and_is_saved(whole_run):
     # The model stops at the first question, and again at the first of the 24. Giving up takes two replies.
     gone = ModelUnavailable("Gone.")
     printed = whole_run(StandIn([gone, GIVE_UP, GIVE_UP, gone]))
-    assert "Example 1: first failed, second 0." in printed and "matches expected: no and no." in printed
+    # Asking again takes under a second here, but not on a busy Mac.
+    assert re.search(r"Example 1: first failed, second \d+\.\d\d s, matches expected: no and no\.", printed)
     assert "0/2 matched, 1 failed. Median" in printed and "Extra: 1 no_answer. Median" in printed
 
 

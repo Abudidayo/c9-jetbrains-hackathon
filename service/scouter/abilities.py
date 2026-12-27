@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Iterable
 from functools import cache
 from typing import Literal
 
@@ -56,6 +57,17 @@ def _ability_texts() -> dict[str, tuple[AbilityText, ...]]:
 def ability_texts(agent: str) -> tuple[AbilityText, ...]:
     """Each ability of an agent and what it does, or none for an agent the list doesn't have."""
     return _ability_texts().get(agent_name(agent), ())
+
+
+def riots_texts(abilities: Iterable[str], agents: Iterable[str]) -> list[str]:
+    """Riot's text of each of these abilities, whichever agent has it, and of every ability of these agents."""
+    keys, named = set(map(name_key, abilities)), set(map(agent_name, agents))
+    return [
+        ability.description
+        for agent, texts in _ability_texts().items()
+        for ability in texts
+        if ability.description and (agent in named or name_key(ability.name) in keys)
+    ]
 
 
 @cache

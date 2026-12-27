@@ -27,6 +27,7 @@ ADVICE = re.compile(
 )
 GUN = re.compile(rf"\b(?:{'|'.join(GUNS_BY_KEY.values())}|gun|weapon|rifle|op|awp)s?\b", NO_CASE)
 KILLS = re.compile(r"\b(?:kill(?:s|ed|ing)?|frag(?:s|ged|ging)?)\b", NO_CASE)
+GUN_ROUNDS = re.compile(r"\b(?:gun|rifle) rounds?\b", NO_CASE)
 HAD = re.compile(
     r"\b(?:ha(?:d|ve|s|ving)|h(?:old|olds|olding|eld)|carr(?:y|ies|ied|ying)|bu(?:y|ys|ying)|bought)\b", NO_CASE
 )
@@ -55,31 +56,58 @@ class AskedCount:
     # What counts it, for a model that gives up.
     hint: str
     # The tool, and its action, whose rows it gets mistaken for, and what to ask the model about them.
-    mistaken_tool: str | None = None
-    mistaken_action: str | None = None
-    doubt: str = ""
+    mistakes: tuple[tuple[str, str | None, str], ...] = ()
 
-    def mistaken(self, results: Sequence[CountResult]) -> bool:
-        """Whether every result is the count this one gets mistaken for."""
-        return bool(results) and all(
-            result.tool == self.mistaken_tool and self.mistaken_action in (None, getattr(result, "action", None))
-            for result in results
-        )
+    def doubt(self, results: Sequence[CountResult]) -> str | None:
+        """Ask again only when every result is the same kind of mistaken count."""
+        for tool, action, words in self.mistakes:
+            if results and all(
+                result.tool == tool and action in (None, getattr(result, "action", result.filters.get("kind")))
+                for result in results
+            ):
+                return words
+        return None
 
 
 KILLS_WITH_A_GUN = AskedCount(
     "weapon_use with action kill counts kills with a gun.",
-    "weapon_use",
-    "had",
-    "These rows count who had the gun. If the question asks about kills with it, run weapon_use with action kill and "
-    "send its rows. If these rows do answer it, send them again.",
+    (
+        (
+            "weapon_use",
+            "had",
+            "These rows count who had the gun. If the question asks about kills with it, run weapon_use with action "
+            "kill and send its rows. If these rows do answer it, send them again.",
+        ),
+        (
+            "count_kills",
+            "kills",
+            "These rows count kills with any gun. If the question asks about kills with a particular gun, run "
+            "weapon_use with action kill and send its rows. If these rows do answer it, send them again.",
+        ),
+    ),
+)
+HAD_A_GUN = AskedCount(
+    "weapon_use with action had counts who had a gun.",
+    (
+        (
+            "weapon_use",
+            "kill",
+            "These rows count kills with the gun. If the question asks who had it, run weapon_use with action had and "
+            "send its rows. If these rows do answer it, send them again.",
+        ),
+    ),
 )
 WHERE_THEY_WERE = AskedCount(
     "position_heat counts where players were.",
-    "count_kills",
-    None,
-    "These rows count kills or deaths. If the question only asks where players were, not where they got kills or died, "
-    "run position_heat for the same rounds and place and send its rows. If these rows do answer it, send them again.",
+    (
+        (
+            "count_kills",
+            None,
+            "These rows count kills or deaths. If the question only asks where players were, not where they got kills "
+            "or died, run position_heat for the same rounds and place and send its rows. If these rows do answer it, "
+            "send them again.",
+        ),
+    ),
 )
 
 
@@ -108,8 +136,11 @@ def asked_count(question: str) -> AskedCount | None:
         )
     if ADVICE.search(asked):
         return None
-    if any(GUN.search(part) and KILLS.search(part) and not HAD.search(part) for part in re.split(r"[.;?!]", asked)):
+    gun_questions = [part for part in re.split(r"[.;?!]", asked) if GUN.search(GUN_ROUNDS.sub(" ", part))]
+    if any(KILLS.search(part) and not HAD.search(part) for part in gun_questions):
         return KILLS_WITH_A_GUN
+    if not KILLS.search(question) and any(map(HAD.search, gun_questions)):
+        return HAD_A_GUN
     if BEING_THERE.search(asked) and not FIGHTS.search(question):
         return WHERE_THEY_WERE
     return None

@@ -214,8 +214,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 4. **Says when it does not have the data.** `check_coverage` runs first. A question about something on the "does not
    have" list (section 8) gets a plain "this isn't in the data" and a question it can answer instead.
 5. **Options, not predictions.** A claim says what happened in the counted rounds. An option says what an ability can
-   do, from `agent_abilities`, and contains no number. Its ability is one of its agent's, looked up for this question
-   (D-049). Neither says something will work, and a round result is never
+   do, from `agent_abilities`, and contains no number. Its ability is one of its agent's, looked up for this question,
+   and its line says no more than Riot's text (D-049). Neither says something will work, and a round result is never
    joined to a habit as its cause: "took the site in 3 of those 4" is a count of its own, never "so they took the
    site". The checker sends back a draft with words of cause or promise, such as because, so they won, led to,
    counters, beats, wins the fight or will work. A question that asks why a round or the game was won or lost gets no
@@ -274,6 +274,8 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
   reaches (D-049).
 - An option whose agent was not looked up with `agent_abilities`, or whose ability is not one of that agent's, is turned
   down (D-049).
+- An option that gives its ability an effect Riot's text doesn't, such as a Prowler sent through a wall, is turned down
+  (D-049).
 - A claim about other games that does not name them, or that mixes sides or buy levels, is turned down.
 - A question about something the data does not have gets "this isn't in the data".
 - `draw_on_map` refuses to draw an ability from the data anywhere but where the player stood.
@@ -293,7 +295,7 @@ The question also sets whose games it reads:
 - Another team ("How would Sentinels play defense on this part of the map?"): that team's games, even when it is not
   in the open game.
 - How teams play against a setup ("How do teams get onto B against this?"): every team's rounds that look like this
-  one (`find_similar_rounds`, then `responses_to`), split per team.
+  one (`find_similar_rounds`, then `responses_to`), split per team. The answer shows every team that was counted (D-054).
 
 A wider look climbs one step at a time and stops as soon as there is enough to say something:
 
@@ -384,11 +386,12 @@ stops. It listens only on 127.0.0.1, works offline and needs a new key at each s
 hosted providers, so the harness code does not change between local and hosted. Setup is in `service/README.md`.
 
 On Abdullah's 36 GB Mac, the target, Example 1 on the invented sample was answered and checked in 7.0 seconds on
-2026-12-23, after 2.5 seconds to load the model, and in 3.8 seconds when asked again. The 24 invented questions took 3.5
-seconds at the median and 13.1 at most. 15 matched their expected answers. Of the other 9, 6 were true answers built
-from other rows and 3 were poor ones, which plain code now asks the model about once more (D-054, D-058). Jessica's 24
-GB MacBook Pro was a little slower: 7 to 8 seconds, and about 4.5 at the median. `service/time_little_homie.py` measures
-it. The model uses about 14 GB of memory while it runs.
+2026-12-23 and 8.7 on 2026-12-25, after about 3 seconds to load the model, and in 3.8 and 6.6 seconds when asked again.
+On 2026-12-25 the 24 invented questions took 2.8 seconds at the median and 6.6 at most, and 18 matched their expected
+answers. The other 6 were true facts from other rows, though one also had two options that its abilities can't do. 219
+more took 4.2 seconds at the median and 26.7 at most. D-058 says how good those answers were, what was changed after
+them and what is left. Jessica's 24 GB MacBook Pro was a little slower: 7 to 8 seconds, and about 4.5 at the median.
+`service/time_little_homie.py` measures it. The model uses about 14 GB of memory while it runs.
 
 **Online version (D-060, 2026-12-21):** the hosted sample site lets judges ask little homie with the team's own OpenAI
 key, behind logins we give them. It replaces the idea of 2026-12-04 that each user adds their own Claude, ChatGPT or
