@@ -718,7 +718,17 @@ C9-53. The steps below come from trying a real model on invented questions, whic
   that part of the round counted first. The team that planted is then the one that holds, so "How do we hold B after we
   plant?" is about their defense. When the words name no side or both, or could be about either, as in "How do we hold B
   after we take it?" and "Do they push out here?", their defense is counted, and their attack where that finds nothing,
-  as before. The question's words only decide what the model is shown at the start. It can still run any other count.
+  as before. The question's words decide what the model is shown at the start. It can still run any other count.
+- **Rows from the other half of the game are asked about once** (added 2026-12-29, after the run of 27 December in
+  D-058: "How do we break their A hold?" was answered with how we hold A). When the question implies a side without
+  naming it, with or without a highlighted place, and no chosen row counts only rounds on that side, the draft goes back
+  once with the round sets to count, at the buy level the question names. "This round" and
+  "like this" mean the open round's side. So do "now", and "here" with no place highlighted, unless the question clearly
+  implies the other one: "How do we break their B hold here?" is about their defense, also when they attack in the open
+  round. "They push" doesn't do so clearly, as defenders push too. The same rows sent again stay, as with the mix-ups
+  below, and when both apply they are asked about together. "Our B hit" is now read as our attack, "break their execute"
+  as theirs, "stop us" as their defense, "for the retake" as going back in, and "holding the Operator" as no side. Only
+  for the open game.
 - **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
   left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text. Two notes
   under the answer say more (added 2026-12-27). For what happened at a site after the plant, or a defuse there, one says
@@ -919,7 +929,8 @@ runs on his Mac laptop (spec section 9).
   - **The side is the main one left** of the 26. At least 6 count the other half of the game than the one asked about,
     or both together. The app holds the rows to a side only when the question says attack or defense. A side that is
     only implied, as in "their A hold", is used just to choose the first counts for a highlighted place, and wordings
-    such as "keeps shutting down our B hit" are missed.
+    such as "keeps shutting down our B hit" are missed. Since 29 December the model is asked once about such rows
+    (D-054), and the "each" in Riot's text passes. No run of the real model has shown yet how it takes that.
   - **Others left:** a buy named without a side is answered for one side without saying that the other was left out (the
     second pistol round), a question on which ability comes first gets only the order that never happened or a limit of
     5 seconds, and a question on one gun gets kills with any gun when the model sends the same rows twice.

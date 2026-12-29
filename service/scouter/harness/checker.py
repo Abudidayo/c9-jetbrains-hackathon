@@ -3935,6 +3935,10 @@ REACHED = _whole(
 )
 
 
+# Riot's text of Paint Shells: "creating sub-munitions, each also dealing damage to all players". It counts no rounds.
+EACH_DEALS_DAMAGE = _whole(r"each(?=\s+(?:also\s+)?deal(?:s|ing)?\s+(?:\w+\s+)?damage\b)")
+
+
 # An option with an agent the team didn't play in this game is one more option, never the better pick.
 RANKS = _whole(
     r"better|best|stronger|strongest|superior|improv(?:e|es|ed|ing|ement)|upgrades?|prefer(?:s|red|able)?|should|"
@@ -3981,7 +3985,7 @@ def _check_option(
     report: Report,
 ):
     # Only the players go: "double flash" is a play, and "double" alone would be a number.
-    without = REACHED.sub(r"\1", text)
+    without = EACH_DEALS_DAMAGE.sub("", REACHED.sub(r"\1", text))
     if amounts := [*_numbers(without), *(match[0] for match in VAGUE_AMOUNTS.finditer(text))]:
         report(5, f"Remove the numbers and count words found here ({', '.join(dict.fromkeys(amounts))}).")
     if causes := _cause_words(text):

@@ -379,6 +379,11 @@ def test_options_reject_promises_and_numbers(runner, text):
         ("Deal damage to each of the defenders holding B Site.", None),
         ("Double flash all defenders near the box.", None),
         ("First flash all players looking at B Main, then walk in.", None),
+        # Riot's text of Paint Shells.
+        ("Explode, creating sub-munitions, each also dealing damage to all players.", None),
+        ("It explodes into shells that each deal damage.", None),
+        ("Each defender holds a corner of B Site.", "Each"),
+        ("Resets every two kills.", "two, every"),
         # What they do and how often is for a count to say.
         ("All defenders hold B Site, so flash it.", "All"),
         ("Flash the box all defenders on B Site play behind.", "all"),

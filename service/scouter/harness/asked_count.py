@@ -14,6 +14,8 @@ from ..weapons import GUNS_BY_KEY
 from .results import CountResult
 
 NO_CASE = re.IGNORECASE
+# A word list can't be sure, so the model's second choice stands.
+IF_THEY_DO = "If these rows do answer it, send them again."
 # Words that only say when, such as "before the plant" and "when Pell has the Operator".
 WHEN = re.compile(
     r"\b(?:before|after)\s+(?:(?:the|a|our|their)\s+)?(?:spike\s+)?plant(?:s|ed|ing)?\b|"
