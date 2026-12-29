@@ -365,17 +365,20 @@ _THEIR_DEFENSE = (
     r"util|stall|fall|camp|hid(?:e|ing)|sitting|peek|wall)\w*"
 )
 # "Where did Kite die holding the Operator?" names no side.
-_A_GUN = rf"(?:(?:an?|the|his|her|their|our)\s+)?(?:{'|'.join(GUNS_BY_KEY.values())}|gun|weapon|rifle|op|awp)s?\b"
+_A_GUN = (
+    rf"(?:(?:an?|the|his|her|their|our)\s+)?(?:{'|'.join(GUNS_BY_KEY.values())}|gun|weapon|rifle|op|awp|ult|util|"
+    r"flashe?|smoke)s?\b"
+)
 _PLAYING = r"(?:play|run|set)(?:s|ed|ting|n?ing)?\s+(?:up\s+)?(?:(?:an?|the|his|good|better)\s+)?"
 _PLAYS = re.compile(
-    rf"\b(?:(?P<defends>{_STOP}\s+(?:\S+\s+){{0,3}}?plant(?:s|ed|ing)?)|"
+    rf"\b(?:(?P<defends>{_STOP}\s+(?:\S+\s+){{0,3}}?(?:plant(?:s|ed|ing)?|(?:get|put)\w*\s+{_THE_SPIKE}\s+down))|"
     rf"(?P<planted>{_STOP}\s+(?:\S+\s+){{0,3}}?(?:retak|defus)\w+|(?:protect|guard|defend|hold|watch)\w*\s+{_THE_SPIKE}|"
     rf"(?:gets?|got|have|has|puts?)\s+{_THE_SPIKE}\s+down|post[- ]?plants?|plant(?:s|ed|ing)?)|"
     r"(?P<retakes>retak\w+|retook|defus\w+|(?:get|tak(?:e|ing)|win)\w*\s+(?:\S+\s+){0,2}?back|com(?:e|es|ing)\s+back)|"
     rf"(?P<attacks>attack(?:s|ed|ing)?|exec(?:ut\w+|s)?|t[- ](?:side|half)|{_PLAYING}offen[cs]e)|"
     r"(?P<goes_in>push(?:es|ed|ing)?(?!\s+out)|rush(?:es|ed|ing)?|hit(?:s|ting)?|tak(?:e|es|ing)|took|"
     r"(?:com|go|get|walk|run)\w*\s+(?:in|into|onto|through|mid|(?-i:[ABC])|[bc]))|"
-    rf"(?P<holds>(?:hold(?:s|ing)?(?!\s+(?:back|flank))|held)(?!\s+{_A_GUN})|"
+    rf"(?P<holds>(?:hold(?:s|ing)?(?!\s+(?:back|flank|on\s?to))|held)(?!\s+{_A_GUN})|"
     r"defend(?:s|ed|ing)?|"
     r"anchor(?:s|ed|ing)?|(?<!too\s)stack(?:s|ed|ing)?|ct[- ](?:side|half)|"
     rf"{_PLAYING}defen[cs]e|"
@@ -398,6 +401,14 @@ _OUR_HIT = re.compile(
     r"(?:(?-i:[ABC])|[bc])(?:[- ]site)?\s+(?:push(?:es)?|rush(?:es)?|splits?|takes?|attacks?|entry))\b",
     re.IGNORECASE,
 )
+# "How do we break their A execute?", "beat their default": they come in, and we aren't the ones who break in.
+_ON_THEIR_HIT = re.compile(
+    r"\b(?:break|beat|stop|counter|punish|shut|handl|deal|read|crack|slow|delay)\w*\s+(?:(?:up|down|with)\s+)?their\s+"
+    r"(?:(?!(?:retake|defen[cs]e|hold)\b)[\w-]+\s+){0,2}?"
+    r"(?:hits?|execut(?:es?|ions?)|execs?|rush(?:es)?|push(?:es)?|splits?|defaults?|attacks?|entry)\b"
+    r"(?!\s+(?:set-?ups?|holds?|positions?|spots?|smokes?|util\w*|defen[cs]e)\b)",
+    re.IGNORECASE,
+)
 # "How do we get to site for the retake?": the way in is back in, so it isn't the attack that `asks_to_get_past` reads.
 # Not "do they do that during our hits, or only for the retake?", where "our" is of something else.
 _FOR_A_RETAKE = re.compile(r"\bfor\s+(?:the|a)\s+(?:(?:[abc]|site)\s+)?retake\b", re.IGNORECASE)
@@ -410,7 +421,7 @@ _A_NOUN = re.compile(
     re.IGNORECASE,
 )
 _TAKES_A_FIGHT = re.compile(
-    r"\b(?:tak(?:e|es|ing)|took)\s+(?:(?:\w+\s+){0,2}(?:duels?|fights?|damage|time|picks?|shots?|op|operator)|too)\b",
+    r"\b(?:tak(?:e|es|ing)|took)\s+(?:(?:\w+\s+){0,3}(?:duels?|fights?|damage|time|picks?|shots?|op|operator)|too)\b",
     re.IGNORECASE,
 )
 _DOES = (
@@ -498,7 +509,9 @@ def side_to_count(question: str, their_names: Iterable[str] = (), our_names: Ite
                 if (team := _doer(clause, said))
             ]
         our_hit = _OUR_HIT.search(clause)
-        if our_hit or asks_to_get_past(_TAKES_A_FIGHT.sub(" ", clause)):
+        if _ON_THEIR_HIT.search(clause):
+            done.append(("attacks", "them"))
+        elif our_hit or asks_to_get_past(_TAKES_A_FIGHT.sub(" ", clause)):
             done.append(("attacks", "us"))
         if not our_hit:
             done += [("retakes", team) for said in _FOR_A_RETAKE.finditer(clause) if (team := _doer(clause, said))]

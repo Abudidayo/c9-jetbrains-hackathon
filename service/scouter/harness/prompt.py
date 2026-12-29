@@ -9,7 +9,6 @@ from ..store import SnapshotView
 from .game_state import ReviewContext
 from .reach import Look
 from .results import GameRow
-from .scope import asks_about_the_open_round
 
 # The ready round sets for the sides played in the open round: theirs, then ours, by the other team's side in it.
 OPEN_ROUND_SETS = {"attacker": ("R2", "R4"), "defender": ("R1", "R5")}
@@ -73,6 +72,8 @@ def first_messages(
     coach_team_id: str,
     opening: list[str],
     review: ReviewContext | None = None,
+    *,
+    about_open_round: bool = False,
 ) -> list[dict]:
     def side(ours: bool) -> dict:
         return {
@@ -95,8 +96,7 @@ def first_messages(
     facts = ["Open game: " + json.dumps(context, ensure_ascii=False)]
     if review is not None:
         rules += "\nUse the game state to choose counts. Only count rows can be answer facts.\n"
-        about_it = asks_about_the_open_round(asked.question, place_shown=bool(asked.highlighted))
-        if review.opponent_side in OPEN_ROUND_SETS and about_it:
+        if review.opponent_side in OPEN_ROUND_SETS and about_open_round:
             theirs, ours = OPEN_ROUND_SETS[review.opponent_side]
             played = "defend" if review.opponent_side == "defender" else "attack"
             rules += f"The question is about the open round, where {they} {played}. "

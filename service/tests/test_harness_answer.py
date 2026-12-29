@@ -523,12 +523,12 @@ IN_ROUND_5 = {"kind": "replay_map", "round_number": 5, "seconds": 40, "region": 
 @pytest.mark.parametrize(
     "question, view, wrong, asked, right",
     [
-        ("How do we break their B hold?", None, "R4", "where Sentinels defend", "R1"),
-        ("How do we break their B hold?", None, "R3", "Count Sentinels on R1, or our team on R5", "R5"),
-        ("How do we stop them getting onto B?", None, "R1", "where Sentinels attack", "R2"),
-        ("How do we stop them getting onto B?", None, "R6", "Count Sentinels on R2, or our team on R4", "R4"),
+        ("How do we break their B hold?", None, "R4", "with Sentinels on defense", "R1"),
+        ("How do we break their B hold?", None, "R3", "Count Sentinels on R1 or our team on R5", "R5"),
+        ("How do we stop them getting onto B?", None, "R1", "with Sentinels on attack", "R2"),
+        ("How do we stop them getting onto B?", None, "R6", "Count Sentinels on R2 or our team on R4", "R4"),
         # They defend in round 5, the round on screen.
-        ("Where were we here?", IN_ROUND_5, "R4", "where Sentinels defend", "R5"),
+        ("Where were we here?", IN_ROUND_5, "R4", "with Sentinels on defense", "R5"),
     ],
 )
 def test_the_model_is_asked_once_about_rows_from_the_other_side(question, view, wrong, asked, right):
@@ -557,6 +557,45 @@ def test_rows_on_the_side_a_question_implies_are_not_asked_about(question, count
     rows = [f"C{number}.1" for number in range(1, len(counts) + 1)]
     answer = ask(ScriptedModel([*counts, send(*rows)]), question=question)
     assert (answer.status, len(answer.claims)) == ("answered", len(rows))
+
+
+IN_ROUND_14 = {**IN_ROUND_5, "round_number": 14}
+
+
+@pytest.mark.parametrize(
+    "question, view, right",
+    [
+        # They attack in round 14 and defend in round 5, but the question is about their other half.
+        ("How do we break their B hold here?", IN_ROUND_14, "R1"),
+        ("How do they hold B right now?", IN_ROUND_14, "R1"),
+        ("How do we hold B here?", IN_ROUND_5, "R2"),
+    ],
+)
+def test_the_side_a_question_implies_goes_before_the_open_rounds(question, view, right):
+    model = ScriptedModel([in_b(right), send("C1.1")])
+    assert ask(model, question=question, view=view).status == "answered"
+    assert "The question is about the open round" not in model.turns[0].messages[0]["content"]
+
+
+def test_the_round_sets_named_fit_the_buy_level_and_the_winner():
+    ecos = call("find_rounds", team="Sentinels", buy_level="eco")
+    model = ScriptedModel([ecos, in_b("R11"), send("C1.1"), in_b("R7"), send("C2.1")])
+    answer = ask(model, question="How do they hold B on ecos?")
+    assert "Count Sentinels on R7 or our team on R10," in model.turns[3].messages[-1]["content"]
+    assert (answer.status, answer.claims[0].counted_over) == ("answered", "Sentinels on defense, eco rounds")
+    # The sets ready for who won hold both sides.
+    model = ScriptedModel([in_b("R7"), *[send("C1.1")] * 2])
+    assert ask(model, question="How did they hold B in the rounds we lost?").status == "answered"
+    assert "Make a round set of only those" in model.turns[2].messages[-1]["content"]
+
+
+def test_the_side_and_the_count_are_asked_about_together():
+    kills = call("count_kills", kind="kills", round_set="R3")
+    model = ScriptedModel([kills, *[send("C1.1")] * 2])
+    ask(model, question="How many Vandal kills do they get when we push B?")
+    said = model.turns[2].messages[-1]["content"]
+    assert "with Sentinels on defense" in said and "count kills with any gun" in said
+    assert said.count("If these rows do answer it, send them again.") == 1
 
 
 def test_rounds_all_on_one_side_count_for_it_though_the_set_names_none():

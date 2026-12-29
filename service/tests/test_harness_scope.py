@@ -592,6 +592,13 @@ def test_questions_about_first_kills(question, mentioned, only):
         ("Do they smoke this on every one of our hits?", "defender"),
         ("Where do they catch our push?", None),
         ("Do they take this on our defense before our B push?", None),
+        # It is them who come in.
+        ("How do we break their A execute?", "attacker"),
+        ("How do we beat their default?", "attacker"),
+        ("How do we break their default setup on B?", "defender"),
+        ("How do we stop them getting the spike down?", "attacker"),
+        ("Do they take a lot of fights mid?", None),
+        ("Do they hold onto their ults?", None),
         # The way in is back in.
         ("How do we get to site for the retake?", "attacker"),
         ("Who do they send in for the retake?", "defender"),

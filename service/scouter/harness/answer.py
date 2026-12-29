@@ -16,7 +16,7 @@ from ..models import Observation, Side
 from ..places import MapPlace, places_for_map
 from ..store import SnapshotView
 from ..teams import nonblank_text, plain_text
-from .asked_count import asked_count
+from .asked_count import IF_THEY_DO, asked_count
 from .briefing import Briefing, briefing_card
 from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
 from .compare import Comparison
@@ -249,7 +249,6 @@ class _Question:
         self.asked_count = asked_count(asked.question)
         self.may_doubt = True
         self.only_doubted = False
-        self.about_open_round = asks_about_the_open_round(asked.question, place_shown=bool(asked.highlighted))
         # The other team's side in the rounds an open game's question is about, when its words only imply one.
         self.their_side: Side | None = None
         self.context = dict(
@@ -313,7 +312,7 @@ class _Question:
     def name_wider_look(self, asked: Asked, source: GameSource, wider: Reach | None):
         """Name the other games a wider look would read, unless the question is about the open game or round."""
         self.one_game_only = HABIT.search(asked.question) is not None
-        if wider is None or wider.problem or asked.look != "this_game" and self.about_open_round:
+        if wider is None or wider.problem or asked.look != "this_game" and asks_about_the_open_round(asked.question):
             return
         open_id = self.runner.open_game_id
         found = other_games(source.entries, open_id, wider.team_id, wider.map, wider.opponent_id, asked.leave_out)
@@ -772,9 +771,10 @@ class _Question:
         """Whether to ask the model about these rows: once, and only while it can still count again."""
         if not self.may_doubt or not self.runner.remaining_calls:
             return None
-        if doubt := self._other_side(claims):
-            return doubt
-        return self.asked_count.doubt([item.result for item in claims]) if self.asked_count else None
+        count = self.asked_count.doubt([item.result for item in claims]) if self.asked_count else None
+        if side := self._other_side(claims):
+            return f"{side} {count or IF_THEY_DO}"
+        return count
 
     def _other_side(self, claims: list[CitedClaim]) -> str | None:
         """What to ask when the question implies a side, as in "their A hold", and no row is only about its rounds."""
@@ -787,12 +787,34 @@ class _Question:
             played = {self.sides.get((other_id, ref.round_number)) for ref in counted.rounds}
             if side_of(other_id, counted) == self.their_side or played <= {self.their_side, None}:
                 return None
-        plays, theirs, ours = ("defend", "R1", "R5") if self.their_side == "defender" else ("attack", "R2", "R4")
-        return (
-            f"The question seems to be about the rounds where {they} {plays}, and no row counts only those. Count "
-            f"{they} on {theirs}, or our team on {ours}, and send those rows. If these rows do answer it, send them "
-            "again."
+        sets = " or ".join(
+            f"{they if team_id == other_id else 'our team'} on {name}" for team_id, name in self._sets_to_count()
         )
+        count = f"Count {sets}" if sets else "Make a round set of only those, count on it"
+        side = side_label(self.their_side)
+        return (
+            f"The question seems to be about rounds with {they} on {side}, and no row counts only those. {count}, and "
+            "send those rows."
+        )
+
+    def _sets_to_count(self) -> list[tuple[str | None, str]]:
+        """Each team and the first round set that holds only the rounds asked for: the side the question implies, and
+        the buy level or winner it names."""
+        other_id, _ = self.other
+        buys, winner = buys_in(self.context["question"], loosely=True), self.asked_rounds.winner
+        sets: dict[str | None, str] = {}
+        for made in self.runner.results:
+            if not isinstance(made, RoundSet) or made.plant_site or made.like:
+                continue
+            buy = made.buy_level or {True: "pistol", False: "non-pistol", None: None}[made.pistol]
+            won_by = None if made.winner is None else (made.winner == "team") == (made.team_id == winner)
+            if (
+                side_of(other_id, made) == self.their_side
+                and (buy in buys if buys else buy is None)
+                and won_by is (True if winner else None)
+            ):
+                sets.setdefault(made.team_id, made.name)
+        return list(sets.items())
 
     def ask_again(self, times: int) -> str | None:
         """What a model that gives up is told, or None once it may. It is asked once, or twice before any count when the
@@ -984,22 +1006,25 @@ def _answer(
             tools = ToolList(game, coach_team_id, teams)
             opening = question.open(other_id, coach_team_id, games.name)
             # The open round's sides only decide the order for a question about that round, such as "like this".
-            about_open_round = review is not None and question.about_open_round
-            attack_first = about_open_round and review.opponent_side == "attacker"
             names = {team: [name] if name else [] for team, name in teams.items()}
             for name, team in players.items():
                 if team in names:
                     names[team].append(name)
-            side = (
-                None
-                if about_open_round
-                else side_to_count(asked.question, names.get(other_id, ()), names.get(coach_team_id, ()))
+            side = side_to_count(asked.question, names.get(other_id, ()), names.get(coach_team_id, ()))
+            # "How do we break their hold here?" is about their defense, also while they attack in the open round.
+            about_open_round = (
+                their_side is not None
+                and side in (None, their_side)
+                and asks_about_the_open_round(asked.question, place_shown=bool(highlighted))
             )
-            # A side the question names is held to by `not_covered`.
-            if not question.asked_rounds.sides:
-                question.their_side = review.opponent_side if about_open_round else side
+            attack_first = about_open_round and their_side == "attacker"
+            # A side the question names is held to by `not_covered`. Without another team there is none to hold to.
+            if not question.asked_rounds.sides and other_id != coach_team_id:
+                question.their_side = their_side if about_open_round else side
             if highlighted:
-                opening.extend(question.highlights(highlighted, attack_first=attack_first, side=side))
+                opening.extend(
+                    question.highlights(highlighted, attack_first=attack_first, side=None if about_open_round else side)
+                )
                 ours = [
                     player.agent for player in game.players or [] if player.team_id == coach_team_id and player.agent
                 ]
@@ -1007,7 +1032,9 @@ def _answer(
                 # Only a question for advice needs an option, and the lookup takes some of its time.
                 if may_need_options(asked.question, about_us=coach_team_id in question.asked_rounds.team_ids):
                     opening.extend(question.other_agents(tools, game, teams))
-            messages = first_messages(asked, game, teams, coach_team_id, opening, review)
+            messages = first_messages(
+                asked, game, teams, coach_team_id, opening, review, about_open_round=about_open_round
+            )
             question.name_wider_look(asked, source, reach_for("same_map"))
         question.sides = runner.open_sides()
         for _ in range(MAX_TURNS):
