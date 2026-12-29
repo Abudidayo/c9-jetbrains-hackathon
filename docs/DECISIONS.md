@@ -894,8 +894,9 @@ runs on his Mac laptop (spec section 9).
     questions were then answered, 3 of them well. Asked only whether there is a count that fits, it gave up again on 21
     of 26, and was right to on 8.
 - **The run of 27 December** asked the same 245 questions with those checks in (#133, #134 and #135). It was judged the
-  same way: five Claude agents read every answer and three others checked each problem. No coach has judged these
-  either. Again no untrue count was found, though not every one was counted again. Of the 201 extra questions:
+  same way: five Claude agents read the answers and three others shared a second look at the problems. No coach has
+  judged these either. Again no untrue count was found, though not every one was counted again. Of the 201 extra
+  questions:
 
   | | 27 Dec | 25 Dec |
   |---|---|---|
@@ -907,18 +908,21 @@ runs on his Mac laptop (spec section 9).
   - **How sure this is:** the agents weren't the same as last time, and whether an answer misleads or only helps little
     is a judgement. Of the same questions, 46 got a better mark than on 25 December and 28 a worse one, so a small
     difference says little. The fall in wrong options is the clearest: 11 answers had an ability do something it can't,
-    and now 1.
+    and now 1. One more, "Prowler can push enemies", was marked wrong at first and then as misleading, since D-049 now
+    lets an ability that chases push players away.
   - **The 2 wrong ones:** a Boom Bot that can "eliminate enemies before they can react", and three abilities with no
     charges left, offered for a retake from the moment on screen.
   - **What the checks cost:** beside a refused option the model sent every good one again, in 34 of 34 drafts. Two
-    questions got no answer because true rows were turned down, once without saying which side was missing. In three
-    answers an older check dropped a true Paint Shells option, because Riot's own text says "each".
+    questions got no answer because true rows were turned down. One of them lost a good answer, as the reason didn't say
+    which side was missing. In three answers a true Paint Shells option was lost: the ability check asks for Riot's own
+    words, and an older check on numbers then turns down the "each" in them.
   - **The side is the main one left** of the 26. At least 6 count the other half of the game than the one asked about,
-    or both together. The app reads the side from the question only to choose its first counts for a highlighted place.
-    It doesn't hold the rows to it, and misses wordings such as "our B hit".
-  - **Others left:** a buy named without a side is answered for one side without saying so (the second pistol round), a
-    question on which ability comes first gets only the order that never happened or a limit of 5 seconds, and a
-    question on one gun gets kills with any gun when the model sends the same rows twice.
+    or both together. The app holds the rows to a side only when the question says attack or defense. A side that is
+    only implied, as in "their A hold", is used just to choose the first counts for a highlighted place, and wordings
+    such as "keeps shutting down our B hit" are missed.
+  - **Others left:** a buy named without a side is answered for one side without saying that the other was left out (the
+    second pistol round), a question on which ability comes first gets only the order that never happened or a limit of
+    5 seconds, and a question on one gun gets kills with any gun when the model sends the same rows twice.
 - **What was left from the run of 25 December.** 13 of the answers that could mislead weren't caught:
   - A bare "B" is answered for B Main or B Lobby, without B Site.
   - Part of the question is dropped without a word: "after they lose the pistol", the second pistol round, or a map
