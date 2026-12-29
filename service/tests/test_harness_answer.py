@@ -600,6 +600,10 @@ def test_the_round_sets_named_fit_the_buy_level_and_the_winner():
     answer = ask(model, question="How do they hold B on ecos?")
     assert "Count Sentinels on R7, and" in model.turns[3].messages[-1]["content"]
     assert (answer.status, answer.claims[0].counted_over) == ("answered", "Sentinels on defense, eco rounds")
+    # The buy is theirs, though "we" comes just before it.
+    model = ScriptedModel([in_b("R8"), *[send("C1.1")] * 2])
+    ask(model, question="How do we break their eco hold on B?")
+    assert "Count Sentinels on R7, and" in model.turns[2].messages[-1]["content"]
     # The sets ready for who won hold both sides.
     model = ScriptedModel([in_b("R7"), *[send("C1.1")] * 2])
     assert ask(model, question="How did they hold B in the rounds we lost?").status == "answered"

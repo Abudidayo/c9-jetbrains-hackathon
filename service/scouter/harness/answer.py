@@ -100,10 +100,13 @@ SUGGESTIONS = {
 GAP_QUESTIONS = dict(zip(DOES_NOT_HAVE, SUGGESTIONS, strict=True))
 ABOUT_KILLS = "Where did {they} get their kills?"
 IN_A_PLACE = "In which rounds were {they} recorded in {place} before the plant?"
-# Not "after round 3", "except round 3" or "from round 3 onwards", which ask about the other rounds.
+# "Our ecos" and "when we save", not "how do we break their eco?".
 OUR_BUY = re.compile(
-    r"\b(?:our|we(?:['\u2019]re|\s+are)?)\s+(?:\S+\s+){0,2}?(?:eco|sav|forc|buy|full|half|bonus)\w*", re.IGNORECASE
+    r"\b(?:our|we(?:['\u2019]re|\s+are)?)\s+(?:(?!(?:their|they|them|the)\b)\S+\s+){0,2}?"
+    r"(?:eco|sav|forc|buy|full|half|bonus)\w*",
+    re.IGNORECASE,
 )
+# Not "after round 3", "except round 3" or "from round 3 onwards", which ask about the other rounds.
 NAMED_ROUNDS = re.compile(
     r"(\b(?:after|before|since|until|till|up\s+to|than|unlike|without|except(?:\s+for)?|excluding|ignoring)\s+)?"
     r"\b(?:rounds?|rds?|r)\s*#?\s*(\d+(?:(?:\s*(?:,|/|[-–])\s*|\s+(?:and|or|to|through)\s+)#?\d+)*)\b"
