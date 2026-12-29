@@ -569,6 +569,7 @@ IN_ROUND_14 = {**IN_ROUND_5, "round_number": 14}
         ("How do we break their B hold here?", IN_ROUND_14, "R1"),
         ("How do they hold B right now?", IN_ROUND_14, "R1"),
         ("How do we hold B here?", IN_ROUND_5, "R2"),
+        ("Where do they wait for us here?", IN_ROUND_14, "R1"),
     ],
 )
 def test_the_side_a_question_implies_goes_before_the_open_rounds(question, view, right):
@@ -577,16 +578,35 @@ def test_the_side_a_question_implies_goes_before_the_open_rounds(question, view,
     assert "The question is about the open round" not in model.turns[0].messages[0]["content"]
 
 
+@pytest.mark.parametrize(
+    "question, view, right",
+    [
+        # Defenders push and take space too.
+        ("Where did they push this round?", IN_ROUND_5, "R1"),
+        ("Do they push like this every round?", IN_ROUND_5, "R1"),
+        ("Where did they push here?", IN_ROUND_5, "R1"),
+        ("Who held B Main for them this round?", IN_ROUND_14, "R2"),
+    ],
+)
+def test_the_open_round_goes_before_what_either_side_does(question, view, right):
+    model = ScriptedModel([in_b(right), send("C1.1")])
+    assert ask(model, question=question, view=view).status == "answered"
+    assert "The question is about the open round" in model.turns[0].messages[0]["content"]
+
+
 def test_the_round_sets_named_fit_the_buy_level_and_the_winner():
     ecos = call("find_rounds", team="Sentinels", buy_level="eco")
     model = ScriptedModel([ecos, in_b("R11"), send("C1.1"), in_b("R7"), send("C2.1")])
     answer = ask(model, question="How do they hold B on ecos?")
-    assert "Count Sentinels on R7 or our team on R10," in model.turns[3].messages[-1]["content"]
+    assert "Count Sentinels on R7, and" in model.turns[3].messages[-1]["content"]
     assert (answer.status, answer.claims[0].counted_over) == ("answered", "Sentinels on defense, eco rounds")
     # The sets ready for who won hold both sides.
     model = ScriptedModel([in_b("R7"), *[send("C1.1")] * 2])
     assert ask(model, question="How did they hold B in the rounds we lost?").status == "answered"
-    assert "Make a round set of only those" in model.turns[2].messages[-1]["content"]
+    assert (
+        "on defense, won by Sentinels, and no row counts only those. Make a round set"
+        in model.turns[2].messages[-1]["content"]
+    )
 
 
 def test_the_side_and_the_count_are_asked_about_together():

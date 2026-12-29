@@ -41,6 +41,7 @@ from .results import (
 )
 from .runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolResult, ToolRunner
 from .scope import (
+    THIS_ROUND,
     AskedRounds,
     asks_about_first_kills,
     asks_about_the_open_round,
@@ -100,6 +101,9 @@ GAP_QUESTIONS = dict(zip(DOES_NOT_HAVE, SUGGESTIONS, strict=True))
 ABOUT_KILLS = "Where did {they} get their kills?"
 IN_A_PLACE = "In which rounds were {they} recorded in {place} before the plant?"
 # Not "after round 3", "except round 3" or "from round 3 onwards", which ask about the other rounds.
+OUR_BUY = re.compile(
+    r"\b(?:our|we(?:['\u2019]re|\s+are)?)\s+(?:\S+\s+){0,2}?(?:eco|sav|forc|buy|full|half|bonus)\w*", re.IGNORECASE
+)
 NAMED_ROUNDS = re.compile(
     r"(\b(?:after|before|since|until|till|up\s+to|than|unlike|without|except(?:\s+for)?|excluding|ignoring)\s+)?"
     r"\b(?:rounds?|rds?|r)\s*#?\s*(\d+(?:(?:\s*(?:,|/|[-–])\s*|\s+(?:and|or|to|through)\s+)#?\d+)*)\b"
@@ -790,21 +794,35 @@ class _Question:
         sets = " or ".join(
             f"{they if team_id == other_id else 'our team'} on {name}" for team_id, name in self._sets_to_count()
         )
+        if not sets and self.runner.remaining_calls < 2:
+            return None
         count = f"Count {sets}" if sets else "Make a round set of only those, count on it"
         side = side_label(self.their_side)
+        won = f", won by {self.asked_rounds.winner_name or 'one team'}" if self.asked_rounds.winner else ""
         return (
-            f"The question seems to be about rounds with {they} on {side}, and no row counts only those. {count}, and "
-            "send those rows."
+            f"The question seems to be about rounds with {they} on {side}{won}, and no row counts only those. {count}, "
+            "and send those rows."
         )
 
     def _sets_to_count(self) -> list[tuple[str | None, str]]:
         """Each team and the first round set that holds only the rounds asked for: the side the question implies, and
-        the buy level or winner it names."""
+        the buy level or winner it names. A buy is one team's: the only one the question names, or ours for "our ecos"
+        and "when we save"."""
         other_id, _ = self.other
-        buys, winner = buys_in(self.context["question"], loosely=True), self.asked_rounds.winner
+        question, teams = self.context["question"], self.asked_rounds.team_ids
+        buys, winner = buys_in(question, loosely=True), self.asked_rounds.winner
+        whose = (
+            next(iter(teams))
+            if len(teams) == 1
+            else self.runner.coach_team_id
+            if OUR_BUY.search(question)
+            else other_id
+        )
         sets: dict[str | None, str] = {}
         for made in self.runner.results:
-            if not isinstance(made, RoundSet) or made.plant_site or made.like:
+            if not isinstance(made, RoundSet) or made.plant_site or made.like or not made.rounds:
+                continue
+            if made.buy_level and made.team_id != whose:
                 continue
             buy = made.buy_level or {True: "pistol", False: "non-pistol", None: None}[made.pistol]
             won_by = None if made.winner is None else (made.winner == "team") == (made.team_id == winner)
@@ -1010,12 +1028,17 @@ def _answer(
             for name, team in players.items():
                 if team in names:
                     names[team].append(name)
-            side = side_to_count(asked.question, names.get(other_id, ()), names.get(coach_team_id, ()))
+            named = names.get(other_id, ()), names.get(coach_team_id, ())
+            side = side_to_count(asked.question, *named)
             # "How do we break their hold here?" is about their defense, also while they attack in the open round.
+            # "Where did they push this round?" is about the open round, whichever side they were on.
             about_open_round = (
                 their_side is not None
-                and side in (None, their_side)
                 and asks_about_the_open_round(asked.question, place_shown=bool(highlighted))
+                and (
+                    THIS_ROUND.search(asked.question) is not None
+                    or side_to_count(asked.question, *named, firmly=True) in (None, their_side)
+                )
             )
             attack_first = about_open_round and their_side == "attacker"
             # A side the question names is held to by `not_covered`. Without another team there is none to hold to.

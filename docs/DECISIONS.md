@@ -722,12 +722,13 @@ C9-53. The steps below come from trying a real model on invented questions, whic
 - **Rows from the other half of the game are asked about once** (added 2026-12-29, after the run of 27 December in
   D-058: "How do we break their A hold?" was answered with how we hold A). When the question implies a side without
   naming it, with or without a highlighted place, and no chosen row counts only rounds on that side, the draft goes back
-  once with the round sets to count, at the buy level the question names. A question that implies no side and points at
-  the open round, with "in this round" or with "here" and no place highlighted, means that round's side. A side it does
-  imply goes first: "How do we break their B hold here?" is about their defense, also when they attack in the open
-  round. The same rows sent again stay, as with the mix-ups below, and when both apply they are asked about together.
-  "Our B hit" is now read as our attack, "break their execute" as theirs, "for the retake" as going back in, and
-  "holding the Operator" as no side. Only for the open game.
+  once with the round sets to count, at the buy level the question names. "This round" and
+  "like this" mean the open round's side. So do "now", and "here" with no place highlighted, unless the question clearly
+  implies the other one: "How do we break their B hold here?" is about their defense, also when they attack in the open
+  round. "They push" doesn't do so clearly, as defenders push too. The same rows sent again stay, as with the mix-ups
+  below, and when both apply they are asked about together. "Our B hit" is now read as our attack, "break their execute"
+  as theirs, "stop us" as their defense, "for the retake" as going back in, and "holding the Operator" as no side. Only
+  for the open game.
 - **A sentence doesn't always say which rounds were counted,** such as only those a team won, or that some had to be
   left out. Each claim therefore carries `counted_over` and `not_counted`, which the app shows with the text. Two notes
   under the answer say more (added 2026-12-27). For what happened at a site after the plant, or a defuse there, one says

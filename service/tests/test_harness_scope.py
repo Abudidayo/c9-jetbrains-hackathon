@@ -599,6 +599,11 @@ def test_questions_about_first_kills(question, mentioned, only):
         ("How do we stop them getting the spike down?", "attacker"),
         ("Do they take a lot of fights mid?", None),
         ("Do they hold onto their ults?", None),
+        ("How do we hold onto B?", "attacker"),
+        ("How do we take B Main without fights?", "defender"),
+        ("Where do they wait for us?", "defender"),
+        ("We die going up here. What's waiting for us?", "defender"),
+        ("How do they stop us here?", "defender"),
         # The way in is back in.
         ("How do we get to site for the retake?", "attacker"),
         ("Who do they send in for the retake?", "defender"),
