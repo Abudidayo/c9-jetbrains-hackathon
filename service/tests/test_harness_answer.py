@@ -509,6 +509,64 @@ def test_whose_side_a_highlighted_place_is_counted_for(question, first, tried):
         assert "Already counted in the highlighted places: R1 is their defense and R2 is their attack." in start
 
 
+def in_b(round_set):
+    return call("position_heat", area="B Site", part="before_plant", round_set=round_set)
+
+
+def send(*rows):
+    return call("write_answer", rows=list(rows))
+
+
+IN_ROUND_5 = {"kind": "replay_map", "round_number": 5, "seconds": 40, "region": None, "drawings": []}
+
+
+@pytest.mark.parametrize(
+    "question, view, wrong, asked, right",
+    [
+        ("How do we break their B hold?", None, "R4", "where Sentinels defend", "R1"),
+        ("How do we break their B hold?", None, "R3", "Count Sentinels on R1, or our team on R5", "R5"),
+        ("How do we stop them getting onto B?", None, "R1", "where Sentinels attack", "R2"),
+        ("How do we stop them getting onto B?", None, "R6", "Count Sentinels on R2, or our team on R4", "R4"),
+        # They defend in round 5, the round on screen.
+        ("Where were we here?", IN_ROUND_5, "R4", "where Sentinels defend", "R5"),
+    ],
+)
+def test_the_model_is_asked_once_about_rows_from_the_other_side(question, view, wrong, asked, right):
+    model = ScriptedModel([in_b(wrong), send("C1.1"), in_b(right), send("C2.1")])
+    answer = ask(model, question=question, view=view)
+    assert asked in model.turns[2].messages[-1]["content"]
+    assert (answer.status, len(answer.claims), answer.left_out) == ("answered", 1, False)
+    # A word list can't be sure what a question means, so the same rows sent again stay.
+    again = ask(ScriptedModel([in_b(wrong), *[send("C1.1")] * 2]), question=question, view=view)
+    assert (again.status, len(again.claims), again.left_out) == ("answered", 1, False)
+
+
+@pytest.mark.parametrize(
+    "question, counts",
+    [
+        ("How do we break their B hold?", [in_b("R1")]),
+        ("How do we break their B hold?", [in_b("R5")]),
+        # One row about the right side is enough.
+        ("How do we break their B hold?", [in_b("R1"), in_b("R2")]),
+        # These name no side.
+        ("Where do they play around B?", [in_b("R2")]),
+        ("Where do they play around B?", [in_b("R3")]),
+    ],
+)
+def test_rows_on_the_side_a_question_implies_are_not_asked_about(question, counts):
+    rows = [f"C{number}.1" for number in range(1, len(counts) + 1)]
+    answer = ask(ScriptedModel([*counts, send(*rows)]), question=question)
+    assert (answer.status, len(answer.claims)) == ("answered", len(rows))
+
+
+def test_rounds_all_on_one_side_count_for_it_though_the_set_names_none():
+    # Every eco of Cloud9's is in the first half, where Sentinels defend.
+    ecos = call("find_rounds", team="Cloud9", buy_level="eco")
+    model = ScriptedModel([ecos, in_b("R7"), send("C1.1")])
+    answer = ask(model, question="How do we break their B hold?")
+    assert (answer.status, answer.claims[0].counted_over) == ("answered", "Cloud9, eco rounds")
+
+
 AT_B_AFTER, AT_B_BEFORE = ({"area": "B Site", "part": part} for part in ("after_plant", "before_plant"))
 PLANTED_AT_A = {"plant_site": "A Site"}
 

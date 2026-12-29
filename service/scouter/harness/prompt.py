@@ -95,7 +95,8 @@ def first_messages(
     facts = ["Open game: " + json.dumps(context, ensure_ascii=False)]
     if review is not None:
         rules += "\nUse the game state to choose counts. Only count rows can be answer facts.\n"
-        if review.opponent_side in OPEN_ROUND_SETS and asks_about_the_open_round(asked.question):
+        about_it = asks_about_the_open_round(asked.question, place_shown=bool(asked.highlighted))
+        if review.opponent_side in OPEN_ROUND_SETS and about_it:
             theirs, ours = OPEN_ROUND_SETS[review.opponent_side]
             played = "defend" if review.opponent_side == "defender" else "attack"
             rules += f"The question is about the open round, where {they} {played}. "

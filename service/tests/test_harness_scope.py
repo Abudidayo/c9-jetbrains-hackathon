@@ -201,6 +201,19 @@ def test_words_that_point_at_the_open_round(question, about_it):
 
 
 @pytest.mark.parametrize(
+    "question, about_it",
+    [
+        ("What did we buy here?", True),
+        ("What did we buy here on attack?", False),
+        ("What did we buy?", False),
+    ],
+)
+def test_here_is_the_open_round_when_no_place_is_highlighted(question, about_it):
+    assert asks_about_the_open_round(question, place_shown=False) is about_it
+    assert not asks_about_the_open_round(question)
+
+
+@pytest.mark.parametrize(
     "question, past",
     [
         ("How do we get onto B against their setup?", True),
@@ -565,6 +578,24 @@ def test_questions_about_first_kills(question, mentioned, only):
         ("Do they push B on their defense?", None),
         ("Where are we weak in our B defense?", "attacker"),
         ("Which way gives us the best chance against this defense?", None),
+        ("Do they use Recon Bolt before the spike is planted?", None),
+        # Where kills are, and not a way in.
+        ("How many kills did they get in gun rounds?", None),
+        ("How many kills do they get in B Main?", None),
+        ("How do they get in B Main?", "attacker"),
+        ("Where did Kite die holding the Operator?", None),
+        ("Where does Kite hold with the Operator?", "attacker"),
+        # Our hit is our attack, whatever they do to it.
+        ("Solace keeps shutting down our B hit. Can we go a different way?", "defender"),
+        ("What do they use against our execute?", "defender"),
+        ("Who stops our A split here?", "defender"),
+        ("Do they smoke this on every one of our hits?", "defender"),
+        ("Where do they catch our push?", None),
+        ("Do they take this on our defense before our B push?", None),
+        # The way in is back in.
+        ("How do we get to site for the retake?", "attacker"),
+        ("Who do they send in for the retake?", "defender"),
+        ("Does Pell come here during our executes, or only for the retake?", "defender"),
     ],
 )
 def test_highlights_use_the_opponents_side_the_question_names(question, side):

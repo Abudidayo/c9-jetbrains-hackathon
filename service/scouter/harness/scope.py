@@ -7,7 +7,7 @@ from typing import Self
 
 from ..models import Side
 from ..places import known_maps
-from ..weapons import SIDEARMS
+from ..weapons import GUNS_BY_KEY, SIDEARMS
 from .checker import BUY_LEVEL_WORDS, SIDE_WORDS
 from .count import DuelRow, EconomyRow
 from .find import side_label
@@ -80,6 +80,7 @@ NOT = re.compile(r"\b(?:not|never)\b|n['\u2019]t\b", re.IGNORECASE)
 OPEN_ROUND = re.compile(
     r"\b(?:right\s+now|now|this\s+round|like\s+this|at\s+this\s+(?:point|moment|time)|currently)\b", re.IGNORECASE
 )
+HERE = re.compile(r"\bhere\b", re.IGNORECASE)
 LEADING_NOW = re.compile(r"^\W*now\b", re.IGNORECASE)
 # "Why did we lose?", "how come they won B?", "what made us lose that round?". The counts say what happened, never why
 # a round or the game was won or lost, so these get no answer before the model is asked. In doubt, a question is turned
@@ -363,6 +364,8 @@ _THEIR_DEFENSE = (
     r"(?:(?!with\b|using\b)\S+\s+){0,3}?(?:rotat|flank|hold|defen[cds]|set-?up|stack|anchor|crossfire|trip|turret|smok|"
     r"util|stall|fall|camp|hid(?:e|ing)|sitting|peek|wall)\w*"
 )
+# "Where did Kite die holding the Operator?" names no side.
+_A_GUN = rf"(?:(?:an?|the|his|her|their|our)\s+)?(?:{'|'.join(GUNS_BY_KEY.values())}|gun|weapon|rifle|op|awp)s?\b"
 _PLAYING = r"(?:play|run|set)(?:s|ed|ting|n?ing)?\s+(?:up\s+)?(?:(?:an?|the|his|good|better)\s+)?"
 _PLAYS = re.compile(
     rf"\b(?:(?P<defends>{_STOP}\s+(?:\S+\s+){{0,3}}?plant(?:s|ed|ing)?)|"
@@ -372,7 +375,8 @@ _PLAYS = re.compile(
     rf"(?P<attacks>attack(?:s|ed|ing)?|exec(?:ut\w+|s)?|t[- ](?:side|half)|{_PLAYING}offen[cs]e)|"
     r"(?P<goes_in>push(?:es|ed|ing)?(?!\s+out)|rush(?:es|ed|ing)?|hit(?:s|ting)?|tak(?:e|es|ing)|took|"
     r"(?:com|go|get|walk|run)\w*\s+(?:in|into|onto|through|mid|(?-i:[ABC])|[bc]))|"
-    r"(?P<holds>hold(?:s|ing)?(?!\s+(?:back|flank))|held|defend(?:s|ed|ing)?|"
+    rf"(?P<holds>(?:hold(?:s|ing)?(?!\s+(?:back|flank))|held)(?!\s+{_A_GUN})|"
+    r"defend(?:s|ed|ing)?|"
     r"anchor(?:s|ed|ing)?|(?<!too\s)stack(?:s|ed|ing)?|ct[- ](?:side|half)|"
     rf"{_PLAYING}defen[cs]e|"
     rf"{_STOP}(?!\s+{_THEIR_DEFENSE})"
@@ -387,6 +391,18 @@ _WHOSE_SIDE = re.compile(
     r"(?:they|enem(?:y|ies)|opponents?|other\s+team)\s+)(?:(?P<attacks>offen[cs]e)|defen[cs]e)\b",
     re.IGNORECASE,
 )
+# "Our B hit", "our split onto A". A push without a site can be one out of a place we hold.
+_OUR_HIT = re.compile(
+    r"\bour\s+(?:(?!(?:retake|defen[cs]e|hold)\b)[\w-]+\s+){0,2}?(?:hits?|execut(?:es?|ions?)|execs?|"
+    r"(?:rush(?:es)?|splits?|tak(?:es?|ing))(?=\s+(?:in|on|to|into|onto|at|of)\b)|"
+    r"(?:(?-i:[ABC])|[bc])(?:[- ]site)?\s+(?:push(?:es)?|rush(?:es)?|splits?|takes?|attacks?|entry))\b",
+    re.IGNORECASE,
+)
+# "How do we get to site for the retake?": the way in is back in, so it isn't the attack that `asks_to_get_past` reads.
+# Not "do they do that during our hits, or only for the retake?", where "our" is of something else.
+_FOR_A_RETAKE = re.compile(r"\bfor\s+(?:the|a)\s+(?:(?:[abc]|site)\s+)?retake\b", re.IGNORECASE)
+# "How many kills do they get in B Main?" is no way in.
+_GETS_KILLS = re.compile(r"\b(?:kills?|frags?|picks?|deaths?)\b", re.IGNORECASE)
 # "The push" and "a quick hit" are no play of the team named before them. Nor is "take a duel" going in.
 _A_NOUN = re.compile(
     r"\b(?:the|an?)\s+(?:(?!(?:and|or|but|then|to|of|in|on|at|from|with|for|after|when|if|while|we|they|team|enemy|"
@@ -450,7 +466,8 @@ def _doer(clause: str, play: re.Match[str]) -> str | None:
 
 def side_to_count(question: str, their_names: Iterable[str] = (), our_names: Iterable[str] = ()) -> Side | None:
     """The other team's side in the rounds a question about a place is about, by common wordings. None when its words
-    don't say, or don't agree. This only decides which rounds are counted before the model starts."""
+    don't say, or don't agree. It decides which rounds are counted before the model starts, and whether the model is
+    asked once about rows from the other side. It never turns an answer down."""
     for names, team in ((their_names, "they"), (our_names, "we")):
         for name in names:
             question = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", team, question, flags=re.IGNORECASE)
@@ -462,6 +479,8 @@ def side_to_count(question: str, their_names: Iterable[str] = (), our_names: Ite
     for clause in re.split(r"[.;?!]", question):
         for play in _PLAYS.finditer(clause):
             before = clause[: play.start()]
+            if play[0].lower().startswith("get") and _GETS_KILLS.search(before):
+                continue
             if _A_NOUN.search(before) or (team := _doer(clause, play)) is None:
                 continue
             # Whether we go in is for `asks_to_get_past` to say.
@@ -478,8 +497,11 @@ def side_to_count(question: str, their_names: Iterable[str] = (), our_names: Ite
                 for said in words.finditer(clause)
                 if (team := _doer(clause, said))
             ]
-        if asks_to_get_past(_TAKES_A_FIGHT.sub(" ", clause)):
+        our_hit = _OUR_HIT.search(clause)
+        if our_hit or asks_to_get_past(_TAKES_A_FIGHT.sub(" ", clause)):
             done.append(("attacks", "us"))
+        if not our_hit:
+            done += [("retakes", team) for said in _FOR_A_RETAKE.finditer(clause) if (team := _doer(clause, said))]
     if after := [(play, team) for play, team in done if play in ("planted", "retakes")]:
         done = after
     elif asks_after_plant(question):
@@ -492,10 +514,14 @@ def side_to_count(question: str, their_names: Iterable[str] = (), our_names: Ite
     return None if side == "attacker" and _ONCE_TAKEN.search(_TAKES_A_FIGHT.sub(" ", question)) else side
 
 
-def asks_about_the_open_round(question: str) -> bool:
+def asks_about_the_open_round(question: str, *, place_shown: bool = True) -> bool:
     """Whether the question points at the round open in the review. A question that names a side asks about that side,
-    as in "Do they hold B like this on defense too?", so it keeps it."""
-    return not sides_in(question) and bool(OPEN_ROUND.search(LEADING_NOW.sub("", question, count=1)))
+    as in "Do they hold B like this on defense too?", so it keeps it. "Here" is the highlighted place, and the open
+    round when no place is highlighted, as in "What did we buy here?"."""
+    if sides_in(question):
+        return False
+    question = LEADING_NOW.sub("", question, count=1)
+    return bool(OPEN_ROUND.search(question) or (not place_shown and HERE.search(question)))
 
 
 def sides_in(question: str) -> list[Side]:
@@ -616,7 +642,7 @@ class AskedRounds:
             # "How do we get past them on defense?" can mean either team's side. Without a team, it's the counted one's.
             teams = {counted, rounds.team_id} if self.team_ids else {counted}
         return any(
-            side in (None, _side(team, rounds)) and (buy is None or buy in _buys(team, row, rounds)) for team in teams
+            side in (None, side_of(team, rounds)) and (buy is None or buy in _buys(team, row, rounds)) for team in teams
         )
 
     def fits(self, row: CountRow, rounds: RoundSet) -> bool:
@@ -642,7 +668,7 @@ class AskedRounds:
         )
 
 
-def _side(team_id: str | None, rounds: RoundSet) -> Side | None:
+def side_of(team_id: str | None, rounds: RoundSet) -> Side | None:
     if rounds.side is None or team_id == rounds.team_id:
         return rounds.side
     return "attacker" if rounds.side == "defender" else "defender"
