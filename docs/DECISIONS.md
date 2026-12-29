@@ -854,18 +854,19 @@ runs on his Mac laptop (spec section 9).
   memory while it does.
 - **Time,** invented sample only (`service/time_little_homie.py`). Abdullah's Mac is the target.
 
-  | | Abdullah's 36 GB Mac (M5 Max), 25 Dec | The same Mac, 23 Dec | Jessica's 24 GB MacBook Pro (M5 Pro), 21 Dec, two runs |
-  |---|---|---|---|
-  | Example 1, answered and checked | 8.7 s | 7.0 s | 7.0 s and 8.3 s |
-  | Example 1, asked again | 6.6 s | 3.8 s | 3.5 s and 4.2 s |
-  | Loading the model before the first question | 3.1 s | 2.5 s | 4.1 s and 11.2 s |
-  | Every question: median, longest | 24 questions: 2.8 s, 6.6 s | 24 questions: 3.5 s, 13.1 s | 21 questions: 4.7 s, 13.4 s and 4.4 s, 14.4 s |
-  | Matched the expected answer | 18 of 24 (16 of the same 21) | 15 of 24 (13 of the same 21) | 16 of 21, both times |
+  | | Abdullah's 36 GB Mac (M5 Max), 27 Dec | The same Mac, 25 Dec | The same Mac, 23 Dec | Jessica's 24 GB MacBook Pro (M5 Pro), 21 Dec, two runs |
+  |---|---|---|---|---|
+  | Example 1, answered and checked | 7.1 s | 8.7 s | 7.0 s | 7.0 s and 8.3 s |
+  | Example 1, asked again | 4.6 s | 6.6 s | 3.8 s | 3.5 s and 4.2 s |
+  | Loading the model before the first question | 3.2 s | 3.1 s | 2.5 s | 4.1 s and 11.2 s |
+  | Every question: median, longest | 24 questions: 2.6 s, 5.4 s | 24 questions: 2.8 s, 6.6 s | 24 questions: 3.5 s, 13.1 s | 21 questions: 4.7 s, 13.4 s and 4.4 s, 14.4 s |
+  | Matched the expected answer | 18 of 24, the same ones as on 25 Dec | 18 of 24 (16 of the same 21) | 15 of 24 (13 of the same 21) | 16 of 21, both times |
 
   On the same 21 questions, the median on Abdullah's Mac was 3.9 seconds on 23 December and 2.9 on 25 December. On 25
   December Example 1 took three drafts both times, as the check turned down "all players" in an option. It no longer
   does (D-049). 201 more questions and 18 snapshot notes took 4.2 seconds at the median and 26.7 at most that day. Of
-  all 245 answers, 10 took more than 10 seconds.
+  all 245 answers, 10 took more than 10 seconds. On 27 December the 219 took 4.1 at the median and 14.4 at most, and
+  again 10 of all 245 took more than 10.
 - **What didn't match.** On Jessica's Mac, the 5 others were true, checked answers built from other rows. On Abdullah's
   on 23 December, 6 of the 9 others were too: the same 5, and one new question. The other 3 were poor answers:
   - "Which Cloud9 players got kills with the Vandal?" was answered with who had one.
@@ -888,12 +889,37 @@ runs on his Mac laptop (spec section 9).
     held to Riot's own text (D-049). One offered three abilities with no charges left.
   - **Those that could mislead** answered another question than the one asked, such as with only our own team for "How
     do teams get onto B?", or with kills with a gun for who had one. The checks added since catch 23 of the 36 (D-054).
-    They were written from this run, and only a pretend model has run with them, so how the real one takes them isn't
-    known yet.
+    They were written from this run. The run of 27 December, below, shows how the real model takes them.
   - **Sent back, the model does what the reason says when the reason names the count or the rounds:** 5 of 7 such
     questions were then answered, 3 of them well. Asked only whether there is a count that fits, it gave up again on 21
     of 26, and was right to on 8.
-- **What is left from that run.** 13 of the answers that could mislead aren't caught yet:
+- **The run of 27 December** asked the same 245 questions with those checks in (#133, #134 and #135). It was judged the
+  same way: five Claude agents read every answer and three others checked each problem. No coach has judged these
+  either. Again no untrue count was found, though not every one was counted again. Of the 201 extra questions:
+
+  | | 27 Dec | 25 Dec |
+  |---|---|---|
+  | Good | 82 | 73 |
+  | True, but of little help, or no answer | 91 | 80 |
+  | Could mislead | 26 | 36 |
+  | Wrong, always in an option | 2 | 12 |
+
+  - **How sure this is:** the agents weren't the same as last time, and whether an answer misleads or only helps little
+    is a judgement. Of the same questions, 46 got a better mark than on 25 December and 28 a worse one, so a small
+    difference says little. The fall in wrong options is the clearest: 11 answers had an ability do something it can't,
+    and now 1.
+  - **The 2 wrong ones:** a Boom Bot that can "eliminate enemies before they can react", and three abilities with no
+    charges left, offered for a retake from the moment on screen.
+  - **What the checks cost:** beside a refused option the model sent every good one again, in 34 of 34 drafts. Two
+    questions got no answer because true rows were turned down, once without saying which side was missing. In three
+    answers an older check dropped a true Paint Shells option, because Riot's own text says "each".
+  - **The side is the main one left** of the 26. At least 6 count the other half of the game than the one asked about,
+    or both together. The app reads the side from the question only to choose its first counts for a highlighted place.
+    It doesn't hold the rows to it, and misses wordings such as "our B hit".
+  - **Others left:** a buy named without a side is answered for one side without saying so (the second pistol round), a
+    question on which ability comes first gets only the order that never happened or a limit of 5 seconds, and a
+    question on one gun gets kills with any gun when the model sends the same rows twice.
+- **What was left from the run of 25 December.** 13 of the answers that could mislead weren't caught:
   - A bare "B" is answered for B Main or B Lobby, without B Site.
   - Part of the question is dropped without a word: "after they lose the pistol", the second pistol round, or a map
     other than the open game's. Or the count covers both sides of the game when the question was about one.
