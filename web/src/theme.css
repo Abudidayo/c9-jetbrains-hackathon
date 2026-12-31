@@ -1,24 +1,26 @@
 @import "tailwindcss";
 
 @theme static {
-  --color-canvas: #0c141c;
-  --color-header: #0e1822;
+  --color-canvas: #101114;
+  --color-header: #101114;
   --color-ink: #ece8e1;
-  --color-muted: #8d989f;
-  --color-border: #1f2c39;
-  --color-border-strong: #2e3d4c;
-  --color-border-hover: #586a79;
-  --color-faint: #7a8791;
-  --color-raised: #111b25;
+  --color-muted: #b9b6b0;
+  --color-border: #232427;
+  --color-border-strong: #36373a;
+  --color-border-hover: #5d5c5b;
+  --color-faint: #918f8b;
+  --color-raised: #17181c;
   /* The prototype's surfaces: a card is raised, a button or a text box sits just above the page. */
   --color-card: var(--color-raised);
-  --color-control: #0f1923;
-  --color-selected: #16222e;
-  --color-accent: #00aeef;
+  --color-control: #1e1f24;
+  --color-selected: #292a30;
+  /* What is selected or pressed is bone, with dark text on it. Teal and red only ever mean a team. */
+  --color-accent: var(--color-ink);
+  --color-accent-ink: #15161a;
   /* D-027: the coach's team is teal and the opponent red, for the whole game. */
-  --color-team-coach: #2fd9b6;
-  --color-team-opponent: #ff4655;
-  --color-accent-hover: #0095cc;
+  --color-team-coach: #33d2b4;
+  --color-team-opponent: #f4686c;
+  --color-accent-hover: #ffffff;
   /* Little homie: what it draws and its cursor. Never a team colour. */
   --color-homie: #d394e6;
   /* The buy levels, cheap to expensive, as the Economy chart draws them and the round bar's chips glow (D-057). */
@@ -29,6 +31,8 @@
   --color-sample-text: var(--color-faint);
   --font-sans: Barlow, system-ui, sans-serif;
   --font-display: "Barlow Condensed", system-ui, sans-serif;
+  --radius-box: 6px;
+  --radius-control: 4px;
   --spacing-section: 30px;
 }
 
