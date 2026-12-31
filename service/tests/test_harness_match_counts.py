@@ -99,20 +99,17 @@ def test_teamkills_and_self_kills_are_deaths_only():
     assert sentence(result.rows[0], result, rounds) == "Kite got 0 kills over 1 attack round. Only a few rounds."
 
 
-def test_named_player_and_side_cannot_be_replaced_by_other_rows():
+def test_checked_model_rows_stand_after_one_ranking_send_back():
     model = ScriptedModel(
         [
-            call("kill_totals", round_set="R4", kind="kills", player="Kite"),
-            call("kill_totals", round_set="R5", kind="kills", player="Quill"),
-            call("kill_totals", round_set="R4", kind="kills", player="Quill"),
-            call("write_answer", rows=["C1.1", "C2.1", "C3.1"]),
-            call("write_answer", rows=["C3.1"]),
+            call("kill_totals", round_set="R6", kind="kills"),
+            call("write_answer", rows=["C1.2"]),
+            call("write_answer", rows=["C1.2"]),
         ]
     )
-    answer = ask(model, question="How many kills did Quill get on defense?")
-    feedback = model.turns[-1].messages[-1]["content"]
-    assert "Count the player named in the question" in feedback and "these rows don't cover them" in feedback
-    assert [fact.text for fact in answer.claims] == ["Quill got 7 kills over 10 defense rounds."]
+    answer = ask(model, question="Who got the most kills on our team?")
+    assert "C1.1" in model.turns[-1].messages[-1]["content"]
+    assert len(answer.claims) == 1 and answer.claims[0].text.startswith("Orrin ")
 
 
 def test_unknown_winner_is_left_out_and_filtered_winners_are_rejected():
@@ -199,7 +196,7 @@ def test_rank_retries_missing_team_and_completes_ties():
         ]
     )
     answer = ask(model, question="Who got the most kills?")
-    assert "each team's matching round set" in model.turns[2].messages[-1]["content"]
+    assert "R3" in model.turns[2].messages[-1]["content"]
     assert [fact.text for fact in answer.claims] == [
         "Quill got 18 kills over 22 rounds.",
         "Juno got 18 kills over 22 rounds.",
@@ -224,3 +221,149 @@ def test_round_causes_and_performance_judgments_never_run_the_model(question):
     model = ScriptedModel([])
     answer = ask(model, question=question)
     assert answer.status == "no_answer" and not answer.claims and not model.turns
+
+
+@pytest.mark.parametrize(
+    "text,tool,round_set,filters",
+    [
+        ("Where do they get the most kills?", "count_kills", "R3", {"kind": "kills"}),
+        ("Where did Sentinels get the most kills on defense?", "count_kills", "R1", {"kind": "kills"}),
+        ("Where did we have the most deaths?", "count_kills", "R6", {"kind": "deaths"}),
+        ("Which area did they get the most kills in?", "count_kills", "R3", {"kind": "kills"}),
+        ("Who did Quill get the most kills against?", "duels", "R6", {"player": "Quill"}),
+        ("Who got the most kills in Market?", "count_kills", "R3", {"kind": "kills", "area": "Mid Market"}),
+        ("Who got the most kills in post-plants?", "count_kills", "R3", {"kind": "kills", "part": "after_plant"}),
+        ("Who gets the most kills when they push B?", "count_kills", "R2", {"kind": "kills"}),
+        ("Which side did they get the most kills on?", "count_kills", "R1", {"kind": "kills"}),
+        ("In which rounds did we get the most kills?", "count_kills", "R6", {"kind": "kills"}),
+        (
+            "How many rounds did Quill have a Vandal in the rounds we won?",
+            "weapon_use",
+            "R8",
+            {"action": "had", "gun": "Vandal", "player": "Quill"},
+        ),
+        (
+            "How many rounds did they use Recon Bolt in the rounds they won?",
+            "ability_use",
+            "R7",
+            {"ability": "Recon Bolt"},
+        ),
+    ],
+)
+def test_questions_with_other_details_keep_the_existing_count(text, tool, round_set, filters):
+    model = ScriptedModel([call(tool, round_set=round_set, **filters), call("write_answer", rows=["C1.1"])])
+    answer = ask(model, question=text)
+    assert answer.status == "answered" and answer.claims[0].tool == tool
+    assert len(model.turns) == 2
+    if tool == "weapon_use":
+        assert (answer.claims[0].count, answer.claims[0].out_of) == (9, 13)
+    elif tool == "ability_use":
+        assert (answer.claims[0].count, answer.claims[0].out_of) == (9, 9)
+
+
+@pytest.mark.parametrize("detail", ["after losing pistol", "after the plant", "with an Operator", "on A"])
+def test_whole_match_wins_do_not_answer_a_more_specific_question(detail):
+    model = ScriptedModel([call("rounds_won", round_set="R6"), *[call("write_answer", rows=["C1.1"])] * 3])
+    answer = ask(model, question=f"How many rounds did we win {detail}?")
+    assert not answer.claims
+
+
+@pytest.mark.parametrize(
+    "text,sets",
+    [
+        ("How many attack rounds did we win?", ["R5"]),
+        ("How many of our attack rounds did we win?", ["R5"]),
+        ("How many rounds do we win on attack?", ["R5"]),
+        ("How many pistol rounds did we win?", ["R9", "R10"]),
+        ("How many rounds did we lose on defense?", ["R4"]),
+    ],
+)
+def test_simple_round_win_questions_accept_the_ready_sets(text, sets):
+    model = ScriptedModel(
+        [
+            *(call("rounds_won", round_set=name) for name in sets),
+            call("write_answer", rows=[f"C{i}.1" for i in range(1, len(sets) + 1)]),
+        ]
+    )
+    answer = ask(model, question=text)
+    assert answer.status == "answered" and len(answer.claims) == len(sets)
+    assert len(model.turns) == len(sets) + 1
+
+
+@pytest.mark.parametrize(
+    "text,calls,keys",
+    [
+        ("Who got the most kills against us?", [call("kill_totals", round_set="R3", kind="kills")], ["C1.1"]),
+        (
+            "How many kills did Quill get against Sentinels?",
+            [call("kill_totals", round_set="R6", kind="kills", player="Quill")],
+            ["C1.1"],
+        ),
+        (
+            "Who top fragged?",
+            [call("kill_totals", round_set=rs, kind="kills") for rs in ("R3", "R6")],
+            ["C1.1"],
+        ),
+        (
+            "Who died the most?",
+            [call("kill_totals", round_set=rs, kind="deaths") for rs in ("R3", "R6")],
+            ["C1.1"],
+        ),
+        (
+            "Who had the most kills and the most deaths?",
+            [call("kill_totals", round_set="R6", kind=kind) for kind in ("kills", "deaths")],
+            ["C1.1", "C2.1"],
+        ),
+        (
+            "How many kills and how many deaths did Quill have?",
+            [call("kill_totals", round_set="R6", player="Quill", kind=kind) for kind in ("kills", "deaths")],
+            ["C1.1", "C2.1"],
+        ),
+    ],
+)
+def test_player_questions_keep_the_right_rows_on_the_first_draft(text, calls, keys):
+    model = ScriptedModel([*calls, call("write_answer", rows=keys)])
+    answer = ask(model, question=text)
+    assert answer.status == "answered" and len(model.turns) == len(calls) + 1
+    assert len(answer.claims) == (2 if len(calls) == 2 and text != "Who died the most?" else 1)
+
+
+def test_rank_uses_ready_eco_sets_and_adds_ties():
+    model = ScriptedModel(
+        [
+            *(call("kill_totals", round_set=f"R{i}", kind="kills") for i in range(7, 11)),
+            call("write_answer", rows=["C1.1", "C2.1"]),
+        ]
+    )
+    answer = ask(model, question="Who got the most kills on ecos?")
+    assert answer.status == "answered" and len(model.turns) == 5
+    assert {item.text.split()[0] for item in answer.claims} == {"Baxley", "Kite", "Solace"}
+    assert len(answer.claims) == 4
+
+
+def test_who_died_the_most_adds_a_tied_player_in_the_same_result(full_match):
+    _, (detail, data) = full_match
+    number, index = next(
+        (number, index)
+        for number, info in data.items()
+        for index, frame in enumerate(info.frames)
+        if isinstance(frame.action, Kill) and frame.action.victim_id == "juno" and not frame.reversed_action
+    )
+    info = data[number]
+    frames = list(info.frames)
+    frame = frames[index]
+    frames[index] = replace(frame, action=frame.action.model_copy(update={"victim_id": "baxley"}))
+    data = data | {number: replace(info, frames=frames)}
+    source = CatalogGameSource(sample_catalog(), lambda _: (detail, data))
+    model = ScriptedModel(
+        [
+            call("kill_totals", round_set="R3", kind="deaths"),
+            call("kill_totals", round_set="R6", kind="deaths"),
+            call("write_answer", rows=["C1.1"]),
+        ]
+    )
+    answer = ask(model, question="Who died the most?", source=source)
+    assert [item.text for item in answer.claims] == [
+        "Juno died 16 times over 22 rounds.",
+        "Pell died 16 times over 22 rounds.",
+    ]

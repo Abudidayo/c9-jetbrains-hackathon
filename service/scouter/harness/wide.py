@@ -14,6 +14,7 @@ from ..places import places_for_map
 from ..teams import map_key, nonblank_text
 from .ability_count import AbilityRow
 from .answer import ONE_GAME, Answer, AnswerClaim, CitedClaim, ClaimScope, LookedAt, NotLookedAt, _Question
+from .asked_count import match_question
 from .checker import MIN_ROUNDS, SMALL_SAMPLE_ROUNDS, Verdict
 from .count import DuelRow, HeatCount
 from .draft import Claim
@@ -129,6 +130,12 @@ class WideQuestion(_Question):
         self.has_places_elsewhere = False
         self.not_on: set[str] = set()
         self.nothing_on: str | None = None
+        intent = match_question(
+            self.asked.question, [self.reach.team], [p.player_name for p in self.game.players or [] if p.player_name]
+        )
+        self.open_game_totals = intent is not None and intent.tool == "kill_totals"
+        if self.open_game_totals:
+            self.match_question = None
 
     def start(self, highlighted: list[str], review: ReviewContext | None) -> tuple[ToolList, list[dict]] | None:
         """Climb the ladder and get the rounds ready. None when no game or no round fits."""
@@ -165,7 +172,6 @@ class WideQuestion(_Question):
         tools = ToolList(
             everyone, self.runner.coach_team_id, {self.reach.team_id: self.reach.team}, player_totals=False
         )
-        self.kill_ranking = None
         for tool in ("find_rounds", "compare"):
             del tools.models[tool]
         facts = [
@@ -215,7 +221,6 @@ class WideQuestion(_Question):
         return rounds, every_buy
 
     def run(self, tool: str, args: dict) -> ToolResult:
-
         if tool == "economy":
             # Saves out of the rounds they saved in would always be all of them.
             every = {rounds.name: every_buy.name for rounds, every_buy, _ in self.sets}
@@ -302,18 +307,11 @@ class WideQuestion(_Question):
     def _about_the_games(self) -> dict[str, object]:
         return {"looked_at": self.looked_at(), "not_looked_at": self.not_looked_at}
 
-    def ask_again(self, times: int) -> str | None:
-        if self.asked_count and self.asked_count.preferred_tool == "kill_totals":
-            return None
-        return super().ask_again(times)
-
     def no_answer(self, *, unreadable: bool = False) -> Answer:
         answer = super().no_answer(unreadable=unreadable)
         rounds = self.sets[0][0] if self.sets else None
         some = any(asked_for.rounds for asked_for, _, _ in self.sets)
-        if self.asked_count and self.asked_count.preferred_tool == "kill_totals":
-            message = "I can count player kill and death totals for the open game."
-        elif rounds is None and self.found.removed:
+        if rounds is None and self.found.removed:
             message = "Every game I could look at was removed."
         elif rounds is None:
             message = f"There are no {self._games()} here. Load one to compare."
@@ -321,7 +319,10 @@ class WideQuestion(_Question):
             message = f"I found no rounds of {self._which_rounds(rounds)} in the games I looked at."
         else:
             message = "I couldn't find an answer in these games."
-        return answer.model_copy(update={"message": message, **self._about_the_games()})
+        notes = list(answer.notes)
+        if self.open_game_totals:
+            notes.append("I can count player kill and death totals for the open game.")
+        return answer.model_copy(update={"message": message, "notes": notes, **self._about_the_games()})
 
     def answered(self, verdict: Verdict, *, left_out: bool = False, ran_out: bool = False) -> Answer:
         answer = super().answered(verdict, left_out=left_out, ran_out=ran_out)

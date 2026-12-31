@@ -1076,7 +1076,8 @@ section 12 of `docs/research/assistant-harness.md`.
 - `kill_totals` counts events from the Heatmap's whole-round kills and deaths layers, including events
   with no position to draw. Teamkills and self-kills only count as deaths. If missing records could change a player's
   total, it is unknown with a reason. The answer says, "Quill got 7 kills over 10 defense rounds."
-- For rankings, count every player in the requested open-game scope, then show every player tied at the highest or
-  lowest total. Ask once for different rows if the first picks miss the result. Unknown totals prevent a ranking.
+- Route simple whole-round questions to these counts only when the whole question fits. A different count, a missing
+  team, or a lower-ranked row can prompt one retry. Checked model picks stand after that. Add tied rows to a leading
+  pick up to the claim limit. Use the ready groups for questions that name several sides or buys.
 - Plain code writes both sentences and checks the wording and rounds against the row. The count cannot
   explain why a round or game was won. First kills and opening duels still get their own reply.

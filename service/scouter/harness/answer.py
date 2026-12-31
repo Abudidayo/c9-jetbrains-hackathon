@@ -16,14 +16,14 @@ from ..models import Observation, Side
 from ..places import MapPlace, places_for_map
 from ..store import SnapshotView
 from ..teams import nonblank_text, plain_text
-from .asked_count import IF_THEY_DO, asked_count, kill_ranking, kill_total_kind
+from .asked_count import IF_THEY_DO, asked_count, match_question
 from .briefing import Briefing, briefing_card
 from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
 from .compare import Comparison
 from .count import DuelRow
 from .draft import Claim, Draft, NotInData, Option
 from .find import DOES_NOT_HAVE, NO_PLANT, OTHER_SITE, side_label
-from .match_counts import KillTotalRow, RoundWinRow
+from .match_counts import KillTotalRow
 from .model import Model, ModelReply, ModelTimeout
 from .other_agents import ONE_OTHER, OtherAgents, find_other_agents
 from .prompt import Asked, first_messages
@@ -73,8 +73,8 @@ from .show import (
 )
 from .source import GameSource
 from .spike_count import SpikeCount
-from .tables import FILTERED_OUT, not_counted, round_ranges, round_set_for, shown_rows, table
-from .tool_list import ToolList
+from .tables import not_counted, round_ranges, round_set_for, shown_rows, table
+from .tool_list import MAX_CLAIMS, ToolList
 from .weapon_count import WeaponAction, WeaponCount, WeaponRow
 
 MAX_DRAFTS = 3
@@ -256,10 +256,7 @@ class _Question:
         self.about_getting_past = asks_to_get_past(asked.question, their_names)
         # The count the question names, and whether the model may still be asked about rows of another kind.
         self.asked_count = asked_count(asked.question)
-        self.kill_ranking = kill_ranking(asked.question)
-        self.asked_player_ids: set[str] = set()
-        self.asked_kill_kind = kill_total_kind(asked.question)
-        self.rank_problem: str | None = None
+        self.match_question = match_question(asked.question, [name for name in teams.values() if name])
         self.may_doubt = True
         self.only_doubted = False
         # The other team's side in the rounds an open game's question is about, when its words only imply one.
@@ -381,7 +378,7 @@ class _Question:
         return Answer(
             status="no_answer",
             message=UNREADABLE if unreadable else NO_ANSWER,
-            notes=[*self._nothing_counted(), *([self.rank_problem] if self.rank_problem else [])],
+            notes=self._nothing_counted(),
             ask_instead=self.suggestion(),
             not_looked_at=self.not_looked_at,
             calls=self.calls,
@@ -772,92 +769,108 @@ class _Question:
             rows = f"{count_name}.1 to {count_name}.{len(result.rows)}" if result.rows else "no rows"
             raise ValueError(f"Unknown row. {count_name} has {rows}.")
         row = result.rows[number - 1]
+        if result.tool == "rounds_won" and (not self.match_question or self.match_question.tool != result.tool):
+            raise ValueError("This row counts wins over its whole round set. Choose a count that covers the question.")
         if not self.asked_rounds.by_the_doer(row):
             raise ValueError(self.asked_rounds.wrong_team)
-        if isinstance(row, KillTotalRow):
-            if self.asked_player_ids and row.player_id not in self.asked_player_ids:
-                raise ValueError("Count the player named in the question.")
-            if self.asked_kill_kind and row.kind != self.asked_kill_kind:
-                raise ValueError(f"Count {self.asked_kill_kind} for this question.")
         rounds = round_set_for(result, self.runner.results)
-        if isinstance(row, (RoundWinRow, KillTotalRow)) and not self.asked_rounds.fits(row, rounds):
-            raise ValueError(self.asked_rounds.not_covered([(row, rounds)]))
         text = sentence(row, result, rounds)
         if text is None:
             raise ValueError("This row has no sentence to show. Pick another row.")
         return self.spread(CitedClaim(Claim(text=text, result=result.name, rounds=claim_rounds(row)), result, row))
 
-    def _ranking_rows(self, counts: dict[str, CountResult]) -> tuple[list[str], str | None]:
-        kind, least = self.kill_ranking
-        teams = [
-            team for team in self.team_words if not self.asked_rounds.team_ids or team in self.asked_rounds.team_ids
-        ]
-        sides = self.asked_rounds.sides or [None]
-        buys = self.asked_rounds.buys or [None]
-        ranked = []
-        for team in teams:
-            for side in sides:
-                for buy in buys:
-                    # Use the set for the full requested slice, not a subset chosen by the model.
-                    expected = next(
-                        (
-                            rounds
-                            for rounds in self.runner.results
-                            if isinstance(rounds, RoundSet)
-                            and rounds.team_id == team
-                            and rounds.side == side
-                            and (rounds.buy_level or {True: "pistol", False: "non-pistol", None: None}[rounds.pistol])
-                            == buy
-                            and not rounds.plant_site
-                            and not rounds.like
-                            and (
-                                rounds.winner == ("team" if team == self.asked_rounds.winner else "opponent")
-                                if self.asked_rounds.winner
-                                else rounds.winner is None
-                            )
-                        ),
-                        None,
-                    )
-                    found = next(
-                        (
-                            result
-                            for result in counts.values()
-                            if expected is not None
-                            and result.round_set == expected.name
-                            and result.tool == "kill_totals"
-                            and result.filters == {"kind": kind, "team": team, "player": None}
-                        ),
-                        None,
-                    )
-                    if found is None:
-                        return (
-                            [],
-                            f"Run kill_totals for {kind} on each team's matching round set, without a player filter.",
-                        )
-                    if (
-                        not found.rows
-                        or found.excluded_rounds
-                        or expected.unavailable_games
-                        or any(ref.reason not in FILTERED_OUT for ref in expected.excluded_rounds)
-                        or any(row.total is None or not row.names for row in found.rows)
-                    ):
-                        return [], f"The records don't give every player's {kind}, so the ranking can't be checked."
-                    ranked.extend((f"{found.name}.{i}", row.total) for i, row in enumerate(found.rows, 1))
-        if not ranked:
-            return [], f"No players could be ranked by {kind}."
-        best = (min if least else max)(total for _, total in ranked)
-        return [key for key, total in ranked if total == best], None
+    def _match_sets(self) -> dict[tuple, list[RoundSet]]:
+        """Ready sets grouped by side and buy so separate slices are compared like for like."""
+        sides, buys = self.asked_rounds.sides, self.asked_rounds.buys
+        teams = self.asked_rounds.team_ids or self.team_words.keys()
+        groups = defaultdict(list)
+        for item in self.runner.results:
+            if (
+                not isinstance(item, RoundSet)
+                or item.team_id not in teams
+                or item.winner
+                or item.plant_site
+                or item.like
+            ):
+                continue
+            buy = item.buy_level or {True: "pistol", False: "non-pistol", None: None}[item.pistol]
+            if buy not in (buys or [None]):
+                continue
+            # Ready buy sets are split by side even when the question names only the buy.
+            if sides and item.side not in sides or not sides and not buys and item.side is not None:
+                continue
+            if item.rounds:
+                groups[item.side, buy].append(item)
+        return groups
+
+    def _rank_rows(self, counts: dict[str, CountResult]) -> tuple[list[list[str]], list[str]]:
+        """Best rows of each slice and the round sets still needing a team count."""
+        intent = self.match_question
+        tops, missing = [], []
+        for sets in self._match_sets().values():
+            candidates = {}
+            for rounds in sets:
+                found = next(
+                    (
+                        result
+                        for result in counts.values()
+                        if result.round_set == rounds.name
+                        and result.tool == intent.tool
+                        and result.filters == {"team": rounds.team_id, "kind": intent.kind, "player": None}
+                    ),
+                    None,
+                )
+                if found is None:
+                    missing.append(rounds.name)
+                    continue
+                for index, row in enumerate(found.rows, 1):
+                    if isinstance(row, KillTotalRow) and row.total is not None and row.names:
+                        candidates[f"{found.name}.{index}"] = row.total
+            if candidates:
+                best = (min if intent.least else max)(candidates.values())
+                tops.append([key for key, total in candidates.items() if total == best])
+        return tops, missing
+
+    def _match_doubt(self, claims: list[CitedClaim], keys: list[str], missing: list[str], tops: list[list[str]]):
+        intent = self.match_question
+        if intent is None or not claims:
+            return None
+        appropriate = any(
+            item.result.tool == intent.tool and (intent.kind is None or item.result.filters.get("kind") == intent.kind)
+            for item in claims
+        )
+        if not appropriate or missing:
+            sets = missing or [item.name for group in self._match_sets().values() for item in group]
+            where = f" on {', '.join(sets)}" if sets else ""
+            kind = f" for {intent.kind}" if intent.kind else ""
+            return f"Run {intent.tool}{kind}{where} and send the rows that answer. {IF_THEY_DO}"
+        group_keys = {key for group in tops for key in group}
+        if tops and (
+            any(not set(keys).intersection(group) for group in tops)
+            or any(
+                item.result.tool == intent.tool and key not in group_keys
+                for key, item in zip(keys, claims, strict=True)
+                if item.result.filters.get("kind") == intent.kind
+            )
+        ):
+            named = ", ".join(key for group in tops for key in group)
+            return f"Consider the rows for the requested ranking ({named}). {IF_THEY_DO}"
+        return None
 
     def _rounds_not_covered(self, claims: list[CitedClaim]) -> str | None:
         return self.asked_rounds.not_covered(
             [(item.row, round_set_for(item.result, self.runner.results)) for item in claims]
         )
 
-    def _doubt(self, claims: list[CitedClaim]) -> str | None:
+    def _doubt(
+        self, claims: list[CitedClaim], keys: list[str], missing: list[str], tops: list[list[str]]
+    ) -> str | None:
         """Whether to ask the model about these rows: once, and only while it can still count again."""
         if not self.may_doubt or not self.runner.remaining_calls:
             return None
-        count = self.asked_count.doubt([item.result for item in claims]) if self.asked_count else None
+        count = self._match_doubt(claims, keys, missing, tops)
+        if not count and self.asked_count:
+            count = self.asked_count.doubt([item.result for item in claims])
         if side := self._other_side(claims):
             return f"{side} {count or IF_THEY_DO}"
         return count
@@ -928,17 +941,13 @@ class _Question:
         counts = {result.name: result for result in self.runner.results if isinstance(result, CountResult)}
         claims, keys, problems = [], [], []
         requested = list(dict.fromkeys(args.get("rows", [])))
-        rank_doubt = None
-        if self.kill_ranking and self.game_set is not None:
-            ranked, problem = self._ranking_rows(counts)
-            self.rank_problem = f"I couldn't check every player's {self.kill_ranking[0]}." if problem else None
-            if problem or set(requested) != set(ranked):
-                if self.may_doubt:
-                    rank_doubt = problem or f"Pick from these rows for the requested ranking: {', '.join(ranked)}."
-                    self.may_doubt = False
-                requested = ranked
-            if not requested and not rank_doubt:
-                problems.append(Problem(part="rows", rule=1, reason=problem))
+        tops, missing = [], []
+        if self.match_question and self.match_question.least is not None:
+            tops, missing = self._rank_rows(counts)
+            extra = [
+                key for group in tops if set(requested).intersection(group) for key in group if key not in requested
+            ]
+            requested += extra[: MAX_CLAIMS - len(requested)]
         for key in requested:
             try:
                 cited = self._cite(key, counts)
@@ -949,7 +958,7 @@ class _Question:
         if args.get("options") and not args.get("rows"):
             problems.append(Problem(part="options", rule=1, reason=NO_FACT))
         reason = self._rounds_not_covered(claims) if claims else None
-        doubt = (rank_doubt or self._doubt(claims)) if reason is None else None
+        doubt = self._doubt(claims, keys, missing, tops) if reason is None else None
         if doubt:
             self.may_doubt = False
             reason = doubt
@@ -999,8 +1008,10 @@ class _Question:
         if not ran_out:
             return self.no_answer()
         found = []
-        for result in () if self.kill_ranking else reversed(self.runner.results):
+        for result in reversed(self.runner.results):
             if not isinstance(result, CountResult):
+                continue
+            if result.tool == "rounds_won" and (not self.match_question or self.match_question.tool != result.tool):
                 continue
             rounds = round_set_for(result, self.runner.results)
             for shown in shown_rows(result, self.runner.results, **self.context):
@@ -1059,14 +1070,11 @@ def _answer(
     if not games.games or games.games[0].rounds is None:
         return question.no_answer(unreadable=True)
     game = games.games[0]
-    if question.asked_count and question.asked_count.preferred_tool == "kill_totals" and not question.kill_ranking:
-        question.asked_player_ids = {
-            player.player_id
-            for player in game.players or []
-            if player.player_id
-            and player.player_name
-            and re.search(rf"(?<!\w){re.escape(player.player_name)}(?!\w)", asked.question, re.I)
-        }
+    question.match_question = match_question(
+        asked.question,
+        [name for name in teams.values() if name],
+        [player.player_name for player in game.players or [] if player.player_name],
+    )
     other_id = next((key for key in teams if key != coach_team_id), coach_team_id)
     question.map_places = places_for_map(game.label.map)
     places = {place.name for place in question.map_places}

@@ -5,7 +5,7 @@ Each fact is true, but a coach reads it as the answer to the question. So the mo
 its second choice stands: a word list can't be sure what a question means. It reads common wordings only."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from functools import cache
 
@@ -30,21 +30,7 @@ ADVICE = re.compile(
 )
 GUN = re.compile(rf"\b(?:{'|'.join(GUNS_BY_KEY.values())}|gun|weapon|rifle|op|awp)s?\b", NO_CASE)
 KILLS = re.compile(r"\b(?:kill(?:s|ed|ing)?|frag(?:s|ged|ging)?)\b", NO_CASE)
-DEATHS = re.compile(r"\b(?:deaths?|die[ds]?|dying)\b", NO_CASE)
-RANK = re.compile(r"\b(most|least|fewest)\s+(kills|frags|deaths)\b", NO_CASE)
-ROUND_WINS = re.compile(
-    r"\b(?:how many rounds?\s+(?:did|does|have|has)\b[^.?!]*\b(?:win|won)\b|"
-    r"(?:did|does)\b[^.?!]*\bwin (?:more|fewer) rounds?\b|"
-    r"\b(?:win[- ]loss )?record\s+(?:on|in)\b)",
-    NO_CASE,
-)
 GUN_ROUNDS = re.compile(r"\b(?:gun|rifle) rounds?\b", NO_CASE)
-KILL_TOTAL_DETAIL = re.compile(
-    r"\b(?:first|opening|before|after|here|there|at|near|from)\b|"
-    r"\b(?:on|in)\s+(?:(?-i:[ABC])(?: site)?|mid)\b",
-    NO_CASE,
-)
-
 HAD = re.compile(
     r"\b(?:ha(?:d|ve|s|ving)|h(?:old|olds|olding|eld)|carr(?:y|ies|ied|ying)|bu(?:y|ys|ying)|bought)\b", NO_CASE
 )
@@ -74,12 +60,9 @@ class AskedCount:
     hint: str
     # The tool, and its action, whose rows it gets mistaken for, and what to ask the model about them.
     mistakes: tuple[tuple[str, str | None, str], ...] = ()
-    preferred_tool: str | None = None
 
     def doubt(self, results: Sequence[CountResult]) -> str | None:
         """Ask again when the question names a count and none of the results fits."""
-        if self.preferred_tool and results and all(result.tool != self.preferred_tool for result in results):
-            return f"{self.hint} Run that count and send its rows. {IF_THEY_DO}"
         for tool, action, words in self.mistakes:
             if results and all(
                 result.tool == tool and action in (None, getattr(result, "action", result.filters.get("kind")))
@@ -146,23 +129,61 @@ def _named_abilities(question: str) -> list[str]:
     )
 
 
-KILL_TOTALS_HINT = "kill_totals counts all kills or deaths per player."
-ROUND_WINS_HINT = "rounds_won counts wins. Use a round set that wasn't chosen by who won."
+SIDE = r"(?:attack|defen[cs]e|offen[cs]e)"
+BUY = (
+    r"(?:ecos?|sav(?:e|ing) rounds?|half[ -]?buys?|force[ -]?(?:buys?|rounds?)|full[ -]?buys?|pistols?|non[ -]?pistol)"
+)
+LEVEL = rf"(?:the )?{BUY}(?: rounds?)?"
+SLOTS = (
+    rf"(?: (?:on |in )?(?:the )?{SIDE}(?: (?:and|or) {SIDE})?(?: rounds?)?"
+    rf"| (?:on |in )?(?:our |their )?{LEVEL}"
+    r"| in this game| overall| on (?:our|their) team| for (?:us|them|{team}))*"
+)
+KIND = r"(?P<kind>kills|frags|deaths)"
 
 
-def kill_ranking(question: str) -> tuple[KillKind, bool] | None:
-    """The kind and whether to show the lowest total for a whole-round ranking."""
-    if GUN.search(question) or KILL_TOTAL_DETAIL.search(question) or re.search(r"\bwith\b", question, NO_CASE):
-        return None
-    if match := RANK.search(question):
-        kind = "deaths" if DEATHS.fullmatch(match[2]) else "kills"
-        return kind, match[1].lower() != "most"
-    return None
+@dataclass(frozen=True)
+class MatchQuestion:
+    tool: str
+    kind: KillKind | None = None
+    # None means a total, False means highest, True means lowest.
+    least: bool | None = None
+    subject: str | None = None
 
 
-def kill_total_kind(question: str) -> KillKind | None:
-    if match := re.search(r"\bhow many (kills|deaths)\b", question, NO_CASE):
-        return "deaths" if DEATHS.fullmatch(match[1]) else "kills"
+def match_question(question: str, teams: Iterable[str] = (), players: Iterable[str] = ()) -> MatchQuestion | None:
+    """Read simple whole-game or whole-round counts. Every word must have a place in the question."""
+    words = " ".join(question.strip().casefold().replace("’", "'").split()).rstrip("?.!")
+    teams = tuple(teams)
+    named = "|".join(re.escape(name.casefold()) for name in (*teams, *players) if name)
+    team = "|".join(re.escape(name.casefold()) for name in teams if name) or r"(?!)"
+    subject = rf"(?:we|they|our team|their team|the other team|{named or '(?!)'})"
+    owner = rf"(?:our|their|(?:{team})'s?)"
+    slot = SLOTS.format(team=f"(?:{team})")
+    rounds = rf"(?:{SIDE} )?(?:{BUY} )?rounds?"
+    for pattern in (
+        rf"how many (?:of {owner} )?{rounds} (?:did|do|does|have|has) (?P<subject>{subject}) "
+        rf"(?:win|won|lose|lost){slot}",
+        rf"what(?: is| was|'s) (?P<subject>{owner}) record{slot}",
+        rf"did (?P<subject>{subject}) win more rounds on {SIDE} or {SIDE}{slot}",
+    ):
+        if outcome := re.fullmatch(pattern, words):
+            owner_word = outcome["subject"].removesuffix("'s").removesuffix("'")
+            return MatchQuestion("rounds_won", subject=owner_word)
+    who = r"(?:who|which player)(?: on (?:our|their) team)?"
+    # In a ranking, a named team can only occur in a permitted team or buy slot.
+    if rank := re.fullmatch(rf"{who} (?:got|had|has|gets|ended with) (?:the )?(most|least|fewest) {KIND}{slot}", words):
+        return MatchQuestion("kill_totals", "deaths" if rank["kind"] == "deaths" else "kills", rank[1] != "most")
+    if re.fullmatch(rf"{who} top fragged{slot}", words):
+        return MatchQuestion("kill_totals", "kills", False)
+    if rank := re.fullmatch(rf"{who} died (?:the )?(most|least){slot}", words):
+        return MatchQuestion("kill_totals", "deaths", rank[1] == "least")
+    if total := re.fullmatch(rf"how many {KIND} (?:did|do|does) (?P<subject>{subject}) (?:get|have){slot}", words):
+        return MatchQuestion(
+            "kill_totals", "deaths" if total["kind"] == "deaths" else "kills", subject=total["subject"]
+        )
+    if total := re.fullmatch(rf"how many times did (?P<subject>{subject}) die{slot}", words):
+        return MatchQuestion("kill_totals", "deaths", subject=total["subject"])
     return None
 
 
@@ -181,16 +202,6 @@ def asked_count(question: str) -> AskedCount | None:
         return KILLS_WITH_A_GUN
     if not KILLS.search(question) and any(map(HAD.search, gun_questions)):
         return HAD_A_GUN
-    if ROUND_WINS.search(asked):
-        return AskedCount(ROUND_WINS_HINT, preferred_tool="rounds_won")
-    if kill_ranking(question) or (
-        not gun_questions
-        and not GUN_ROUNDS.search(question)
-        and not WHEN.search(question)
-        and kill_total_kind(asked)
-        and not KILL_TOTAL_DETAIL.search(question)
-    ):
-        return AskedCount(KILL_TOTALS_HINT, preferred_tool="kill_totals")
     if BEING_THERE.search(asked) and not FIGHTS.search(question):
         return WHERE_THEY_WERE
     return None

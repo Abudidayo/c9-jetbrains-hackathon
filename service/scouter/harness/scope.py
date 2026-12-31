@@ -8,7 +8,7 @@ from typing import Self
 from ..models import Side
 from ..places import known_maps
 from ..weapons import GUNS_BY_KEY, SIDEARMS
-from .asked_count import ROUND_WINS
+from .asked_count import match_question
 from .checker import BUY_LEVEL_WORDS, SIDE_WORDS
 from .count import DuelRow, EconomyRow
 from .find import side_label
@@ -599,7 +599,8 @@ def _teams_in(question: str, teams: dict[str, str | None], coach_team_id: str) -
 
 def winner_in(question: str, teams: dict[str, str | None], coach_team_id: str) -> str | None:
     """The team that won the rounds a question names, as in "the rounds we lost"."""
-    if ROUND_WINS.search(question):
+    intent = match_question(question, [name for name in teams.values() if name])
+    if intent and intent.tool == "rounds_won":
         return None
     named = WON_OR_LOST.search(question)
     if named is None or OTHER_ROUNDS.search(named[1]) or len(teams) != 2:
@@ -635,6 +636,7 @@ class AskedRounds:
     doer: str | None
     doer_name: str | None
     pistol_as_gun: bool = False
+    match_team: str | None = None
 
     @classmethod
     def of(cls, question: str, teams: dict[str, str | None], coach_team_id: str) -> Self:
@@ -642,8 +644,11 @@ class AskedRounds:
         names = [name for team_id, name in teams.items() if team_id in team_ids and name]
         winner = winner_in(question, teams, coach_team_id)
         doer = doer_in(question, teams, coach_team_id)
-        if ROUND_WINS.search(question) and len(team_ids) == 1:
-            doer = next(iter(team_ids))
+        intent = match_question(question, [name for name in teams.values() if name])
+        subjects = _teams_in(intent.subject, teams, coach_team_id) if intent and intent.subject else set()
+        if intent and intent.least is not None:
+            subjects = team_ids
+        match_team = next(iter(subjects)) if len(subjects) == 1 else None
         return cls(
             sides_in(question),
             buys_in(question),
@@ -654,13 +659,14 @@ class AskedRounds:
             doer,
             teams.get(doer),
             bool(PISTOL_AS_GUN.search(question)),
+            match_team,
         )
 
     def by_the_doer(self, row: CountRow) -> bool:
         """Whether a row is about the team whose kills, plants or buys the question asks for, if it asks for one's."""
         # A row of fights is about both teams. A row whose team isn't known is about neither.
-        if isinstance(row, (RoundWinRow, KillTotalRow)) and len(self.team_ids) == 1:
-            return row.team_id in self.team_ids
+        if isinstance(row, (RoundWinRow, KillTotalRow)) and self.match_team is not None:
+            return row.team_id == self.match_team
         return self.doer is None or isinstance(row, DuelRow) or getattr(row, "team_id", None) == self.doer
 
     @property

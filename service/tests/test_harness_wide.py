@@ -646,3 +646,13 @@ def test_round_wins_split_across_games_and_player_totals_are_open_game_only(libr
     assert answer.claims[-1].text.endswith("defense eco rounds across 2 games against Paper Rex.")
     assert {"rounds_won"} <= {tool["function"]["name"] for tool in model.turns[0].tools}
     assert "kill_totals" not in {tool["function"]["name"] for tool in model.turns[0].tools}
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["How many kills do they usually get on defense?", "Where do they usually get the most kills on defense?"],
+)
+def test_wide_kill_questions_keep_the_existing_count(library, question):
+    answer, model = ask(library, question, call("count_kills", round_set="R1", kind="kills"), look="same_map")
+    assert answer.status == "answered" and all(claim.tool == "count_kills" for claim in answer.claims)
+    assert len(model.turns) == 2
