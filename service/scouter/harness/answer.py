@@ -49,6 +49,7 @@ from .scope import (
     asks_after_plant,
     asks_only_about_first_kills,
     asks_to_get_past,
+    asks_who_played_better,
     asks_why_won_or_lost,
     buy_filter,
     buys_in,
@@ -1084,7 +1085,7 @@ def _answer(
     if asks_only_about_first_kills(asked.question):
         instead = question.suggestion(ABOUT_KILLS)
         return question.no_answer().model_copy(update={"message": NO_FIRST_KILLS, "ask_instead": instead})
-    if asks_why_won_or_lost(asked.question):
+    if asks_why_won_or_lost(asked.question) or asks_who_played_better(asked.question):
         return question.no_answer()
     # A coach who asks to look at other games wants more than a card on this one.
     if asked.look in (None, "this_game") and (

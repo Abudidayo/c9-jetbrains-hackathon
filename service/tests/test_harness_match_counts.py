@@ -219,7 +219,8 @@ def test_rank_retries_incorrect_least_deaths():
     assert [fact.text for fact in answer.claims] == ["Quill died 11 times over 22 rounds."]
 
 
-def test_why_we_won_never_runs_the_model():
+@pytest.mark.parametrize("question", ["Why did we win on defense?", "Who played better?"])
+def test_round_causes_and_performance_judgments_never_run_the_model(question):
     model = ScriptedModel([])
-    answer = ask(model, question="Why did we win on defense?")
+    answer = ask(model, question=question)
     assert answer.status == "no_answer" and not answer.claims and not model.turns

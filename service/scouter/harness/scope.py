@@ -155,6 +155,18 @@ _BEFORE_FIGHTS = frozenset(
 _REMARKS = frozenset("see understand get know sure idea".split())
 
 
+def asks_who_played_better(question: str) -> bool:
+    """A count alone cannot judge who played better."""
+    return bool(
+        re.fullmatch(
+            r"(?:who|which (?:team|player)) (?:played|performed) (?:better|best|worse|worst)"
+            r"(?: (?:on|in|during|overall)\b[^?!.]*)?[?!.]?",
+            question.strip(),
+            re.IGNORECASE,
+        )
+    )
+
+
 def asks_why_won_or_lost(question: str) -> bool:
     """Whether the question asks why a round or the game was won or lost. A sentence that only remarks on a loss
     beside another question, as in "How do they hold B? I don't see why we keep losing it", leaves the question to
