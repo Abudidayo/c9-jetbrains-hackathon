@@ -104,9 +104,11 @@ function TeamHeader({ team, label, labels, overview, loading, heading, children 
           <div className="my-team-record">
             {record?.wins != null && record.losses != null ? (
               <>
-                <p className="my-team-record-score" aria-label={`${record.wins} won, ${record.losses} lost`}>
-                  <span className="my-team-wins">{record.wins}</span><small>won</small>
-                  <span className="my-team-losses">{record.losses}</span><small>lost</small>
+                {/* The gaps between the words are only drawn, so a screen reader gets the sentence instead. */}
+                <p className="my-team-record-score">
+                  <span className="sr-only">{`${record.wins} won, ${record.losses} lost`}</span>
+                  <span className="my-team-wins" aria-hidden="true">{record.wins}</span><small aria-hidden="true">won</small>
+                  <span className="my-team-losses" aria-hidden="true">{record.losses}</span><small aria-hidden="true">lost</small>
                 </p>
                 <p className="my-team-caption">Record over {countOf(record.scored_games, "decided game")}</p>
               </>

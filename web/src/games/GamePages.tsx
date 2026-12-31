@@ -91,6 +91,12 @@ function GameList({ source, canAddGames }: {
   if (filters.evaluation) tags.push({ label: evaluationStatusWords(filters.evaluation), remove: { evaluation: undefined } });
   if (filters.order === "oldest") tags.push({ label: "Oldest first", remove: { order: "newest" } });
 
+  /** The tag goes away with its choice, so the focus moves to the search box beside it. */
+  function removeTag(remove: Partial<LibraryFilters>) {
+    setFilters({ ...filters, ...remove });
+    searchInput.current?.focus();
+  }
+
   function reset() {
     setFilters(defaultFilters);
   }
@@ -128,7 +134,7 @@ function GameList({ source, canAddGames }: {
               <ul className="my-team-tags" aria-label="Active filters" role="list">
                 {tags.map((tag) => (
                   <li key={tag.label}>
-                    <button type="button" aria-label={`Remove ${tag.label}`} onClick={() => setFilters({ ...filters, ...tag.remove })}>
+                    <button type="button" aria-label={`Remove ${tag.label}`} onClick={() => removeTag(tag.remove)}>
                       <span>{tag.label}</span>
                       <Icon name="close" size={12} />
                     </button>
