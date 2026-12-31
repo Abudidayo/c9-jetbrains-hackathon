@@ -11,7 +11,7 @@ import { emptyFrame, indexRound } from "../../map/frame";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { StillDrawings } from "../draw/CoachDrawings";
-import { busiestText, leftOutMayHold, noTeamNote, plural as heatPlural, thinPicture } from "../heatmap/heatDrawing";
+import { busiestText, heatTone, leftOutMayHold, noTeamNote, plural as heatPlural, thinPicture } from "../heatmap/heatDrawing";
 import { HeatFoot } from "../heatmap/HeatmapMap";
 import { EachPlayerList, HeatMini, type EachPlayerState } from "../heatmap/HeatmapPanel";
 import { HeatSpots } from "../heatmap/HeatSpots";
@@ -296,7 +296,7 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
             <MapView mapName={detail.game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId={game.coachTeamId ?? ""}
               showPlayers={false} region={box}
               underlay={(at) => !message && art.image
-                ? <HeatSpots layerKey="snapshot" spots={spots} mask={{ href: art.image.src, rotation: at.rotation }} />
+                ? <HeatSpots layerKey="snapshot" tone={heatTone(teamId ? game.colours.get(teamId) : undefined)} spots={spots} mask={{ href: art.image.src, rotation: at.rotation }} />
                 : null}>
               {(at) => <StillDrawings drawings={drawings} view={at} mapName={detail.game.map} />}
             </MapView>
@@ -348,7 +348,8 @@ function HeatPlayerPicture({ view, game }: { view: Extract<SnapshotView, { kind:
   return (
     <div className="snapshot-heat-player heat-mini">
       <HeatMini player={player} kind={choice.kind} spots={mini?.spots ?? []} thin={thin}
-        stale={false} unsure={unsure} art={art.image ?? null} view={projection ?? null} layerKey="snapshot" />
+        stale={false} unsure={unsure} art={art.image ?? null} view={projection ?? null} layerKey="snapshot"
+        tone={heatTone(teamId ? game.colours.get(teamId) : undefined)} />
       {counted && <p className="snapshot-counted">{counted}</p>}
       {art.status === "failed" && <span className="snapshot-map-note">Heat needs the map picture.</span>}
     </div>
@@ -542,7 +543,8 @@ function HeatPlayersPicture({ view, game }: { view: Extract<SnapshotView, { kind
   return (
     <>
       <div className="heat-panel snapshot-panel">
-        <EachPlayerList game={game.detail.game} state={state} players={players} unit={shown.layer?.unit ?? choice.kind} />
+        <EachPlayerList game={game.detail.game} state={state} players={players} unit={shown.layer?.unit ?? choice.kind}
+          tone={heatTone(teamId ? game.colours.get(teamId) : undefined)} />
       </div>
       <Counted lines={layers.length === players.length
         ? [eachPlayerCounted(layers, choice, data.game_ids.length > 1)]
@@ -570,7 +572,7 @@ function HeatNotesPicture({ view, game }: { view: Extract<SnapshotView, { kind: 
       <p className="heat-key">{showHeat ? words.key : words.empty}</p>
       {thin && <p className="heat-thin">{thin}</p>}
       <div className="heat-foot">
-        <HeatFoot data={data} kind={choice.kind} drawHeat={showHeat && Boolean(art.image)} places={places} notes={words.notes} />
+        <HeatFoot data={data} kind={choice.kind} tone={heatTone(teamId ? game.colours.get(teamId) : undefined)} drawHeat={showHeat && Boolean(art.image)} places={places} notes={words.notes} />
       </div>
     </div>
   );

@@ -1435,7 +1435,7 @@ it("takes the whole Economy chart and one player's loadout, and opens the Econom
   };
   await user.click(await screen.findByRole("tab", { name: "Stats" }));
   await user.click(await screen.findByRole("tab", { name: "Economy" }));
-  const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });
+  const chart = await screen.findByRole("group", { name: "Every round's buys: choose a round" });
   const row = (await screen.findByText("Ana")).closest("tr")!;
   const team = screen.getByRole("region", { name: "North bought, round 12" });
   await user.click(camera());
@@ -1449,7 +1449,7 @@ it("takes the whole Economy chart and one player's loadout, and opens the Econom
   clickPart(chart);
   let dialog = await waitFor(note);
   expect(within(dialog).getByText("Economy - North and South loadouts by round")).toBeVisible();
-  const drawn = await within(dialog).findByRole("group", { name: "Choose a round on the chart" });
+  const drawn = await within(dialog).findByRole("group", { name: "Every round's buys: choose a round" });
   expect(within(drawn).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
   // The picture says what the chart was counted over, on the page as the Economy view does.
   const counted = within(dialog).getByText(/^Counted over: each team's total at the end of the buy phase/);
