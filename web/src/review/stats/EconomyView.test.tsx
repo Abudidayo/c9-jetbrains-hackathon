@@ -292,6 +292,21 @@ it("splits the rounds into halves at the second pistol round, each naming the te
   expect(chart()).not.toHaveTextContent("Sides swap");
 });
 
+it("keeps overtime out of the second half, with no sides named, as the teams swap every round", () => {
+  open(economy([
+    buy(24, "a", 21000, "full buy", { side: "defense" }), buy(24, "b", 19000, "full buy", { side: "attack" }),
+    buy(25, "a", 21000, "full buy"), buy(25, "b", 19000, "full buy"),
+    buy(26, "a", 21000, null, { side: "defense" }), buy(26, "b", 19000, "full buy", { side: "attack" }),
+  ]), { roundNumbers: [24, 25, 26] });
+  const groups = within(chart()).getAllByRole("group");
+  expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual(["First half", "Second half", "Overtime"]);
+  expect(groups[2]).toHaveTextContent("Overtime Sides swap every round");
+  expect(groups[2].querySelectorAll(".economy-round")).toHaveLength(2);
+  // A round whose kind can't be named says so in the same words in the cell and to a screen reader.
+  const last = within(groups[2]).getByRole("button", { name: /^Round 26\. North: 21,000, not named/ });
+  expect(last).toHaveTextContent("Not named21,000");
+});
+
 it("leaves a team's side out of a half's name when no round of the half recorded it", () => {
   open(economy([buy(1, "a", 3900, "pistol"), buy(1, "b", 4000, "pistol", { side: null })]), { roundNumbers: [1] });
   expect(within(chart()).getByRole("group")).toHaveTextContent(/^First half North on attack1/);

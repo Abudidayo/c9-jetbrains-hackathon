@@ -8,6 +8,7 @@ import { playerName } from "../../map/playerDisplay";
 import { AbilityIcon } from "../utility/AbilityIcon";
 import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
+import { isOvertime } from "../roundHalves";
 import { TeamName } from "../TeamName";
 import type { TeamColours } from "../useCoachTeam";
 import { chartName, economyTeams, formatValue, kindNames, kindShort, roundAxis, sideName, type TeamBuy, type Teams } from "./economy";
@@ -35,7 +36,7 @@ function describe(entry: Entry) {
   if (!buy) return "not recorded";
   const kind = buy.kind ? kindNames[buy.kind].toLowerCase() : null;
   if (buy.loadout_value === null) return kind ? `${kind}, value not recorded` : "not recorded";
-  return kind ? `${formatValue(buy.loadout_value)}, ${kind}` : formatValue(buy.loadout_value);
+  return `${formatValue(buy.loadout_value)}, ${kind ?? "not named"}`;
 }
 
 function teamName(team: Team) {
@@ -50,17 +51,23 @@ function revealColumn(scroll: HTMLElement, column: HTMLElement) {
   else if (box.right > view.right) scroll.scrollLeft += box.right - view.right;
 }
 
-/** The rounds in halves. A half starts at each pistol round the rule names, after the first round. */
-function halvesOf(rounds: Round[], pistolRounds: readonly number[]) {
-  const halves: Round[][] = [];
-  rounds.forEach((round, index) => {
-    if (index === 0 || pistolRounds.includes(round.number)) halves.push([]);
-    halves[halves.length - 1].push(round);
+/**
+ * The rounds in halves, then overtime. A half starts at each pistol round the rule names, after the first round. The
+ * teams swap sides every round in overtime, so it names no sides.
+ */
+function halvesOf(rounds: Round[], pistolRounds: readonly number[], teams: Teams) {
+  const halves: { name: string; sides: string; rounds: Round[] }[] = [];
+  const regulation = rounds.filter((round) => !isOvertime(round.number));
+  regulation.forEach((round, index) => {
+    if (index === 0 || pistolRounds.includes(round.number)) {
+      halves.push({ name: ["First half", "Second half"][halves.length] ?? "Later rounds", sides: "", rounds: [] });
+    }
+    halves[halves.length - 1].rounds.push(round);
   });
-  return halves;
+  for (const half of halves) half.sides = halfSides(half.rounds, teams);
+  const overtime = rounds.filter((round) => isOvertime(round.number));
+  return overtime.length ? [...halves, { name: "Overtime", sides: "Sides swap every round", rounds: overtime }] : halves;
 }
-
-const halfName = (index: number) => ["First half", "Second half"][index] ?? "Later rounds";
 
 /** Each team's side in a half, from the first of its rounds that recorded one: "North on attack, South on defense". */
 function halfSides(half: Round[], teams: Teams) {
@@ -123,12 +130,12 @@ function Grid({ economy, rounds, teams, selectedRound, selectRound, known }: {
             <span>Round</span>
             {teams.map(({ team }) => <span key={team.id}><TeamName team={team} colours={colours} /></span>)}
           </div>
-          {halvesOf(rounds, economy.rule.pistol_rounds).map((half, index) => (
-            <div key={half[0].number} className="economy-half" role="group" aria-label={halfName(index)}>
+          {halvesOf(rounds, economy.rule.pistol_rounds, teams).map((half, index) => (
+            <div key={half.name} className="economy-half" role="group" aria-label={half.name}>
               {index > 0 && <span className="economy-swap" aria-hidden="true"><span>Sides swap</span></span>}
-              <p className="economy-half-title"><b>{halfName(index)}</b> <span>{halfSides(half, teams)}</span></p>
+              <p className="economy-half-title"><b>{half.name}</b> <span>{half.sides}</span></p>
               <div className="economy-rounds">
-                {half.map(({ number, entries, recorded }) => {
+                {half.rounds.map(({ number, entries, recorded }) => {
                   const label = recorded
                     ? `Round ${number}. ${entries.map((entry) => `${teamName(entry.team)}: ${describe(entry)}`).join(". ")}.`
                     : `Round ${number}. Not recorded.`;

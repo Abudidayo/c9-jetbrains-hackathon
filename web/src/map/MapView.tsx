@@ -122,6 +122,12 @@ function healthShare(player: Player) {
   return player.alive === true && typeof player.health === "number" ? Math.max(0, Math.min(1, player.health / 100)) : null;
 }
 
+/** A living player's health in words, or that it was not recorded. */
+function healthText(player: Player) {
+  if (player.alive !== true) return null;
+  return typeof player.health === "number" ? `${player.health} HP` : "Health not recorded";
+}
+
 function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broken, onError, onHover, onFocus, top = false }: {
   player: Player; coach: boolean; carrier: boolean; uncertain: boolean; x: number; y: number; size: number;
   facing: Facing | null; broken: boolean; onError: (url: string) => void;
@@ -131,7 +137,7 @@ function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broke
 }) {
   const agent = agentDisplayName(player.agent);
   const url = agentPortraitUrl(player.agent);
-  const label = [playerName(player.name), agent || "Unknown agent", weaponName(player.weapon),
+  const label = [playerName(player.name), agent || "Unknown agent", weaponName(player.weapon), healthText(player),
     player.alive === false && "Dead", player.alive === null && "Unknown whether this player was alive",
     carrier && "Carrying the spike"].filter(Boolean).join(", ");
   const radius = size / 2;
@@ -160,12 +166,13 @@ function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broke
         </button>
       </foreignObject>
       {/* The ring in the team's colour: faint all round, and bright for the player's health when it was recorded. A
-          dashed ring: the way to the next recorded place is unknown. */}
+          ring with gaps: the way to the next recorded place is unknown. */}
       {player.alive !== false && <g className="map-ring" data-team={team} data-uncertain={uncertain} aria-hidden="true"
         strokeWidth={ring}>
         <circle className="map-ring-track" r={radius - ring / 2} data-full={health === null || undefined} />
         {health !== null && health > 0 && <circle className="map-ring-health" r={radius - ring / 2}
           strokeDasharray={`${around * health} ${around}`} transform="rotate(-90)" />}
+        {uncertain && <circle className="map-ring-gaps" r={radius - ring / 2} />}
       </g>}
       {/* A small wedge on the face's edge, pointing the way the player moves. */}
       {facing && <polygon className="map-facing" data-team={team} aria-hidden="true"
@@ -415,7 +422,10 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   // state; each says in a few words what a mark means, and its hover title says the rest.
   const playersShown = showPlayers && players.length > 0;
   const spikeKey = carrier?.position ? `${playerName(carrier.name)} has the spike` : spikeLabel;
+  const livingShown = showPlayers && shown.some(({ player }) => player.alive === true);
   const ownKey = !keySlot ? [] : keyList([
+    livingShown && { id: "health", sample: keySamples.health, label: "Health left",
+      title: "The bright part of the ring is the health left, out of 100. A whole, dimmer ring: health not recorded." },
     playersShown && movement === "smooth" && { id: "estimated", sample: keySamples.estimated, label: "Estimated movement",
       title: movementNotices.smooth },
     playersShown && movement === "recorded" && { id: "recorded", sample: keySamples.lastSpot, label: "Last recorded spot",
@@ -484,6 +494,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
       {showPlayers && selected && <div className="map-tip" role="tooltip">
         <strong>{playerName(selected.name)}</strong><span>{agentDisplayName(selected.agent) ?? "Unknown agent"}</span>
         <small>{weaponName(selected.weapon)}</small>
+        {selected.alive === true && <small>{healthText(selected)}</small>}
         <MotionTip movement={movement} player={selected} motion={motion?.get(selected.player_id)} />
         {selected.alive === false && <small>Dead</small>}
         {selected.alive === null && <small>Unknown whether this player was alive</small>}

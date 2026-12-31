@@ -108,7 +108,7 @@ p.economy-counted { margin-top: 10px; }
   outline: 1px dashed color-mix(in srgb, var(--team-colour) 60%, transparent);
   outline-offset: -1px;
 }
-.economy-cell[data-missing] small { padding: 0 3px; font-size: 10px; line-height: 1.15; overflow-wrap: anywhere; }
+.economy-cell[data-missing] small { padding: 0 3px; line-height: 1.15; }
 
 .economy-round-title { margin: 22px 0 0; }
 .economy-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0 28px; }

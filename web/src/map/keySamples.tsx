@@ -13,6 +13,12 @@ const floor = mapColours.floor;
 export const keySamples = {
   team: (team: "coach" | "opponent") =>
     <circle cx="12" cy="12" r="8" stroke={`var(--color-team-${team})`} strokeWidth="3" />,
+  // Seventy of a hundred: the bright part starts at the top, as on the face.
+  health: <>
+    <circle cx="12" cy="12" r="8" stroke={ink} strokeWidth="3" opacity=".3" />
+    <circle cx="12" cy="12" r="8" stroke={ink} strokeWidth="3" strokeLinecap="butt" pathLength="100"
+      strokeDasharray="70 100" transform="rotate(-90 12 12)" />
+  </>,
   death: <>
     <path d="M6 6L18 18M18 6L6 18" stroke={floor} strokeWidth="5" />
     <path d="M6 6L18 18M18 6L6 18" stroke={ink} strokeWidth="3" />
