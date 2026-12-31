@@ -634,3 +634,15 @@ def test_questions_about_their_other_games_look_there_and_one_game_says_it_is_on
     economy = call("economy", round_set="R1")
     answer, _ = ask(library, "How often do Sentinels usually save in this game?", economy, rows=["C1.2"])
     assert ONE_GAME in answer.notes
+
+
+def test_round_wins_split_across_games_and_player_totals_are_open_game_only(library):
+    answer, model = ask(
+        library, "What's Sentinels' record on defense ecos?", call("rounds_won", round_set="R1"), look="same_map"
+    )
+    assert answer.status == "answered"
+    assert len(answer.claims) == 4
+    assert answer.claims[0].text.endswith("defense eco rounds in this game. Only a few rounds.")
+    assert answer.claims[-1].text.endswith("defense eco rounds across 2 games against Paper Rex.")
+    assert {"rounds_won"} <= {tool["function"]["name"] for tool in model.turns[0].tools}
+    assert "kill_totals" not in {tool["function"]["name"] for tool in model.turns[0].tools}

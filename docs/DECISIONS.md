@@ -1068,3 +1068,15 @@ section 12 of `docs/research/assistant-harness.md`.
 - **Lineups:** the lineup library doesn't come back for this build. The data has no landing spots, so every lineup would
   have to be entered by hand, with a video. A question such as "What are Sova's lineups on B?" gets "This isn't in the
   data".
+
+## D-063 How rounds won and kill totals are counted and said - Proposed
+
+- `rounds_won` counts the team's wins out of rounds with a known winner. It leaves out a round without a
+  winner and refuses a set already picked by who won. The answer says, "Cloud9 won 5 of 12 attack rounds."
+- `kill_totals` counts events from the Heatmap's whole-round kills and deaths layers, including events
+  with no position to draw. Teamkills and self-kills only count as deaths. If missing records could change a player's
+  total, it is unknown with a reason. The answer says, "Quill got 7 kills over 10 defense rounds."
+- For rankings, count every player in the requested open-game scope, then show every player tied at the highest or
+  lowest total. Ask once for different rows if the first picks miss the result. Unknown totals prevent a ranking.
+- Plain code writes both sentences and checks the wording and rounds against the row. The count cannot
+  explain why a round or game was won. First kills and opening duels still get their own reply.
