@@ -39,6 +39,12 @@ ROUND_WINS = re.compile(
     NO_CASE,
 )
 GUN_ROUNDS = re.compile(r"\b(?:gun|rifle) rounds?\b", NO_CASE)
+KILL_TOTAL_DETAIL = re.compile(
+    r"\b(?:first|opening|before|after|here|there|at|near|from)\b|"
+    r"\b(?:on|in)\s+(?:(?-i:[ABC])(?: site)?|mid)\b",
+    NO_CASE,
+)
+
 HAD = re.compile(
     r"\b(?:ha(?:d|ve|s|ving)|h(?:old|olds|olding|eld)|carr(?:y|ies|ied|ying)|bu(?:y|ys|ying)|bought)\b", NO_CASE
 )
@@ -146,9 +152,7 @@ ROUND_WINS_HINT = "rounds_won counts wins. Use a round set that wasn't chosen by
 
 def kill_ranking(question: str) -> tuple[KillKind, bool] | None:
     """The kind and whether to show the lowest total for a whole-round ranking."""
-    if GUN.search(GUN_ROUNDS.sub(" ", question)) or re.search(
-        r"\b(?:first|opening|before|after|with|at|near)\b|\b(?:on|in)\s+(?:[ABC]|[ABC] [Ss]ite|[Mm]id)\b", question
-    ):
+    if GUN.search(question) or KILL_TOTAL_DETAIL.search(question) or re.search(r"\bwith\b", question, NO_CASE):
         return None
     if match := RANK.search(question):
         kind = "deaths" if DEATHS.fullmatch(match[2]) else "kills"
@@ -181,9 +185,10 @@ def asked_count(question: str) -> AskedCount | None:
         return AskedCount(ROUND_WINS_HINT, preferred_tool="rounds_won")
     if kill_ranking(question) or (
         not gun_questions
+        and not GUN_ROUNDS.search(question)
         and not WHEN.search(question)
         and kill_total_kind(asked)
-        and not re.search(r"\b(?:first|opening|at|near|from)\b", asked, NO_CASE)
+        and not KILL_TOTAL_DETAIL.search(question)
     ):
         return AskedCount(KILL_TOTALS_HINT, preferred_tool="kill_totals")
     if BEING_THERE.search(asked) and not FIGHTS.search(question):
