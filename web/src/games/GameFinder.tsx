@@ -8,6 +8,7 @@ import { homeTeamIn } from "../teams/cloud9";
 import { TeamLogo } from "../teams/TeamLogo";
 import { GameCard } from "./GameCard";
 import { ListEnd } from "./MoreOnScroll";
+import { Icon } from "./Icon";
 import { GameOrderChoices, TeamDisclosure } from "./TeamGames";
 import { gameCount, labelFor, labelText, teamLabels } from "./teamLabels";
 import "./my-team.css";
@@ -56,10 +57,10 @@ function Choices({ label, items, selected, pick }: {
 }) {
   return <fieldset>
     <legend className="my-team-label">{label}</legend>
-    <div className="my-team-map-buttons">
+    <div className="my-team-chips">
       {items.map(item => <button key={item} type="button" aria-pressed={item === selected}
         onClick={() => pick(item === selected ? undefined : item)}>{item}</button>)}
-      {!items.length && <span className="text-muted">Unavailable</span>}
+      {!items.length && <span className="finder-none">Unavailable</span>}
     </div>
   </fieldset>;
 }
@@ -68,7 +69,8 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
   teams: Team[]; coachTeamId: string | null; statuses: Record<string, components["schemas"]["EvaluationStatus"] | null> | null;
 }) {
   const [chosen, setChosen] = useState<string>();
-  const team = teams.find(t => t.id === chosen) ?? homeTeamIn(teams, coachTeamId) ?? teams[0];
+  const home = homeTeamIn(teams, coachTeamId);
+  const team = teams.find(t => t.id === chosen) ?? home ?? teams[0];
   const labels = useMemo(() => teamLabels(teams), [teams]);
   const load = useCallback((signal: AbortSignal) => listTeamGames(team.id, { source: "local" }, signal), [team.id]);
   const { data, loading, error } = useApi(load);
@@ -123,9 +125,11 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
     return <button type="button" aria-expanded={open === key} aria-label={`Choose ${key}, ${text}`}
       onClick={() => { setOpen(key === open ? null : key); setQuery(""); }}>
       {key === "team" && <TeamLogo className="finder-logo" name={team.name} />}{text}
+      <Icon name="chevron" size={16} className="finder-chevron" />
     </button>;
   }
-  return <section className="library-page finder" onKeyDown={event => {
+  // Teal and red belong to the coach's team, so another team's results show in bone and grey.
+  return <section className="finder" data-side={team.id === home?.id ? "coach" : "opponent"} onKeyDown={event => {
     if (event.key === "Escape") setOpen(null);
   }}>
     <div className="finder-hero">
@@ -148,7 +152,8 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
         {open === "year" && years.map(y => <button key={y} aria-pressed={y === selectedYear} onClick={() => choose("year", y)}>{y}</button>)}
         {!open && !!matches.length && <>
           <span><b>{matches.length}</b> {matches.length === 1 ? "game" : "games"}</span>
-          <span><b className="finder-win">{wins}</b> won</span><span><b className="finder-loss">{losses}</b> lost</span>
+          <span><b className="finder-win">{wins}</b> won</span>
+          <span><b className="finder-loss">{losses}</b> lost</span>
           {!!unknown && <span><b>{unknown}</b> unknown</span>}
           <span><b>{rounds ?? "?"}</b> rounds</span>
           <small>Click a highlighted word to change it.</small>
@@ -164,7 +169,8 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
         {!!tags.length && <ul className="my-team-tags" aria-label="Active filters">
           {tags.map(([label, next], index) => <li key={index}>
             <button type="button" aria-label={`Remove ${label}`} onClick={() => filter(next)}>
-              {label}<span aria-hidden="true" className="my-team-tag-remove">×</span>
+              <span>{label}</span>
+              <Icon name="close" size={12} />
             </button>
           </li>)}
         </ul>}
@@ -181,11 +187,12 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
                   pick={stage => filter({ ...filters, stage, day: undefined })} />
                 <Choices label="Day" items={options(stage.map(g => g.day)).reverse()} selected={filters.day}
                   pick={day => filter({ ...filters, day })} />
-              </> : <p className="text-muted">Pick a tournament to filter by stage and day.</p>}
+              </> : <p className="finder-none">Pick a tournament to filter by stage and day.</p>}
               <GameOrderChoices selected={filters.order ?? "newest"} onSelect={order => filter({ ...filters, order })} />
             </div>
             <div className="my-team-filter-footer">
-              <button onClick={() => filter({})}>Reset</button><button onClick={close}>Done</button>
+              <button type="button" className="button-quiet" onClick={() => filter({})}>Reset</button>
+              <button type="button" className="button-main" onClick={close}>Done</button>
             </div>
           </>}
         </TeamDisclosure>
@@ -208,8 +215,8 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
           const art = mapImageUrl(m, "card");
           return <button key={m} aria-pressed={selectedMap === m} onClick={() => choose("map", m)}>
             <strong>{art && <img src={art} alt="" />}<span>{m}</span></strong>
-            <span>{gameCount(rows.length)} <b className="finder-win">{result.wins} W</b>
-              <b className="finder-loss">{result.losses} L</b>{!!result.unknown && ` ${result.unknown} ?`}</span>
+            <span>{gameCount(rows.length)} <b className="finder-win">{result.wins} won</b>
+              <b className="finder-loss">{result.losses} lost</b>{!!result.unknown && ` ${result.unknown} unknown`}</span>
           </button>;
         })}
       </div>

@@ -110,7 +110,7 @@ it("rings a logo in its team's colour, on the box and not on the picture a dark 
   const review = readFileSync(resolve(process.cwd(), "src/review/review.css"), "utf8");
   expect(review).toMatch(/\.game-review \[data-team="coach"\][^{]*\{\s*--team-colour: var\(--color-team-coach\)/);
   const myTeam = readFileSync(resolve(process.cwd(), "src/games/my-team.css"), "utf8");
-  expect(rule(myTeam, '.my-team-identity[data-side="coach"] > .my-team-initials')).toMatch(/--team-colour: var\(--color-team-coach\)/);
-  expect(rule(myTeam, '.my-team-identity[data-side="opponent"] > .my-team-initials'))
+  expect(rule(myTeam, '.my-team-view[data-side="coach"] .my-team-crest > .my-team-initials')).toMatch(/--team-colour: var\(--color-team-coach\)/);
+  expect(rule(myTeam, '.my-team-view[data-side="opponent"] .my-team-crest > .my-team-initials'))
     .toMatch(/--team-colour: var\(--color-team-opponent\)/);
 });

@@ -1,11 +1,12 @@
+/* Add a game: the sentence that picks a team, a map and a year, its games, and bringing in a file or folder. */
 .add-game-pick {
   display: grid;
   gap: 8px;
   width: min(100%, 660px);
   margin-top: 20px;
   padding: 20px;
-  border: 1px solid var(--color-border);
-  background: #111b25;
+  border-radius: var(--radius-box);
+  background: var(--color-card);
 }
 
 .add-game-pick label {
@@ -18,52 +19,8 @@
   gap: 8px 12px;
 }
 
-.add-game-path-row input {
+.add-game-path-row .field {
   flex: 1 1 220px;
-  min-width: 0;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-control);
-}
-
-.add-game-path-row input[aria-invalid="true"] {
-  border-color: #ff8390;
-}
-
-/* Find games, Add to Library, Try again and Added, as on the prototype's Add a game board. */
-.add-game-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 36px;
-  padding: 0 18px;
-  background: var(--color-accent);
-  color: var(--color-canvas);
-  font: 700 15px var(--font-display);
-  letter-spacing: .1em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.add-game-button:hover {
-  background: var(--color-accent-hover);
-}
-
-.add-game-button:disabled,
-.add-game-text-link:disabled {
-  background: var(--color-header);
-  color: var(--color-muted);
-  cursor: default;
-}
-
-.add-game-button:disabled {
-  background: var(--color-selected);
-}
-
-.add-game-error {
-  color: #ff8390;
 }
 
 .add-game-results-header {
@@ -71,6 +28,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 24px;
+  margin-bottom: 20px;
 }
 
 .add-game-results-header > div {
@@ -82,10 +40,12 @@
   display: grid;
   justify-items: start;
   padding: 12px 0;
+  font-size: 13px;
 }
 
 .add-game-card-actions [role="status"] {
   width: 100%;
+  color: var(--color-muted);
 }
 
 .add-game-card-actions [role="status"]:not(:empty) + * {
@@ -102,11 +62,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 36px;
-  color: var(--color-accent);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
+  font-size: 14px;
 }
 
 .add-game-path-progress {
@@ -122,13 +78,15 @@
 .add-game-progress-bar {
   height: 4px;
   overflow: hidden;
-  background: var(--color-border-strong);
+  border-radius: 2px;
+  background: var(--color-selected);
 }
 
 .add-game-progress-bar::after {
   display: block;
   width: 35%;
   height: 100%;
+  border-radius: 2px;
   background: var(--color-accent);
   content: "";
   animation: add-game-progress 1.5s ease-in-out infinite alternate;
@@ -138,27 +96,33 @@
   to { transform: translateX(185%); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .add-game-progress-bar::after {
-    animation: none;
-  }
-}
-
-.finder-header, .finder-bar, .finder-sentence, .finder-options {
+/* ---------- the sentence: "Show me Cloud9 on Ascent in 2026" ---------- */
+.finder-header,
+.finder-bar,
+.finder-sentence,
+.finder-options {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
-.finder-header, .finder-bar { justify-content: space-between; }
-.finder { margin-top: 12px; }
-.finder button { cursor: pointer; }
+
+.finder-header {
+  justify-content: space-between;
+}
+
+.finder {
+  margin-top: 12px;
+}
+
 .finder-hero {
   position: relative;
   isolation: isolate;
-  padding: 20px 0 16px;
-  border-bottom: 1px solid var(--color-border);
+  padding: 28px 0 24px;
+  margin-bottom: 28px;
+  box-shadow: 0 1px 0 var(--color-border);
 }
+
 .finder-background {
   position: absolute;
   inset: 0;
@@ -166,80 +130,255 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: .55;
+  opacity: .4;
   mask-image: linear-gradient(to right, transparent, rgb(0 0 0 / 12%) 42%, #000 100%);
 }
+
 .finder-sentence {
+  gap: 6px 10px;
   color: var(--color-muted);
-  font: 600 clamp(24px, 4vw, 44px)/1 var(--font-display);
-  letter-spacing: .04em;
-  text-transform: uppercase;
+  font-size: clamp(24px, 3.4vw, 36px);
+  font-weight: 600;
+  line-height: 1.2;
 }
-.finder-sentence button, .finder-options button {
+
+/* Each word that can change is a button, underlined with a straight bone line. */
+.finder-sentence button {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  min-height: 1.2em;
-  padding: 0 6px;
-  border-bottom: 3px solid var(--color-accent);
+  padding: 0 4px 2px;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  box-shadow: inset 0 -2px 0 var(--color-accent);
   color: var(--color-ink);
-  letter-spacing: inherit;
-  text-transform: inherit;
+  transition: background-color .14s;
 }
-.finder-sentence button:hover, .finder-sentence button[aria-expanded="true"] { background: var(--team-active); }
-.finder-logo { display: inline-grid; place-items: center; width: .88em; height: .88em; }
+
+.finder-sentence button:hover,
+.finder-sentence button[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--color-ink) 8%, transparent);
+}
+
+.finder-chevron {
+  color: var(--color-faint);
+  transition: transform .16s;
+}
+
+.finder-sentence button[aria-expanded="true"] .finder-chevron {
+  transform: rotate(180deg);
+}
+
+.finder-logo {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 3px;
+  background: var(--color-selected);
+  font-size: 13px;
+}
+
+.finder-logo.team-logo-frame {
+  background: none;
+}
+
 .finder-options {
   min-height: 46px;
   max-height: 200px;
   overflow: auto;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 16px;
   color: var(--color-muted);
   font-size: 14px;
 }
-.finder-options > span { margin-right: 20px; }
-.finder-options b { margin-right: 4px; font: 600 30px var(--font-display); color: var(--color-ink); }
-.finder .finder-win { color: var(--team-win); }
-.finder .finder-loss { color: var(--team-loss); }
-.finder-options button, .finder-options input {
-  height: 40px;
+
+.finder-options > span {
+  margin-right: 20px;
+}
+
+.finder-options b {
+  margin-right: 5px;
+  color: var(--color-ink);
+  font: 600 30px/1 var(--font-number);
+}
+
+.finder .finder-win {
+  color: var(--color-team-coach);
+}
+
+.finder .finder-loss {
+  color: var(--color-team-opponent);
+}
+
+[data-side="opponent"] .finder-win {
+  color: var(--color-ink);
+}
+
+[data-side="opponent"] .finder-loss {
+  color: var(--color-muted);
+}
+
+.finder-options small {
+  color: var(--color-faint);
+  font-size: 13px;
+}
+
+.finder-options button,
+.finder-options input {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
   padding: 0 12px;
-  background: var(--team-panel);
-  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  color: var(--color-ink);
+  font-weight: 500;
 }
-.finder-options .finder-logo { width: 22px; height: 22px; }
-.finder-options button > img { width: 58px; height: 32px; object-fit: cover; }
-.finder-options button:is(:hover,[aria-pressed=true]), .finder-tiles button:is(:hover,[aria-pressed=true]) { border-color: var(--color-accent); }
-.finder h2 { font: 600 21px var(--font-display); text-transform: uppercase; letter-spacing: .09em; }
-.finder-bar { position: relative; margin-top: 12px; justify-content: flex-end; }
-.finder-bar h2 { margin-right: auto; }
-.finder-bar > span { margin-left: auto; color: var(--color-muted); font-size: 14px; }
-.finder-bar .my-team-panel { max-height: min(60vh, 440px); overflow-y: auto; }
+
+.finder-options button:hover {
+  background: color-mix(in srgb, var(--color-ink) 11%, transparent);
+}
+
+.finder-options button[aria-pressed="true"] {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-weight: 600;
+}
+
+.finder-options .finder-logo {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
+
+.finder-options button > img {
+  width: 48px;
+  height: 27px;
+  margin-left: -6px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+.finder-none {
+  color: var(--color-faint);
+  font-size: 13px;
+}
+
+.finder h2 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.finder-bar {
+  position: relative;
+  min-height: 40px;
+  margin-bottom: 14px;
+}
+
+.finder-bar h2 {
+  margin-right: auto;
+}
+
+.finder-bar > span {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
 .finder .game-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-  gap: 12px;
-  margin: 12px 0;
+  margin-bottom: 20px;
 }
+
+.finder > h2 {
+  margin-top: 40px;
+}
+
+/* One tile per map in the year: its picture, its name and the team's results on it. */
 .finder-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 162px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
   gap: 12px;
-  margin-top: 8px;
+  margin-top: 14px;
 }
-.finder-tiles button { border: 1px solid var(--color-border-strong); background: var(--team-panel); }
+
+.finder-tiles button {
+  overflow: hidden;
+  border-radius: var(--radius-box);
+  background: var(--color-card);
+  text-align: left;
+  transition: background-color .14s;
+}
+
+.finder-tiles button:hover {
+  background: var(--color-control);
+}
+
+.finder-tiles button[aria-pressed="true"] {
+  background: var(--color-selected);
+  color: var(--color-accent);
+}
+
 .finder-tiles strong {
-  display: flex;
   position: relative;
+  display: flex;
   align-items: flex-end;
-  padding: 6px 10px;
-  height: 54px;
-  font: 600 19px var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  text-shadow: 0 1px 6px black;
+  height: 60px;
+  padding: 6px 12px;
+  font-size: 16px;
+  font-weight: 600;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 60%);
 }
-.finder-tiles strong span { position: relative; }
-.finder-tiles img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .5; }
-.finder-tiles button:is(:hover,[aria-pressed=true]) img { opacity: .9; }
-.finder-tiles button > span { display: flex; gap: 8px; align-items: center; padding: 7px 10px; font-size: 13px; }
-.finder-tiles b:first-child { margin-left: auto; }
+
+.finder-tiles strong span {
+  position: relative;
+}
+
+.finder-tiles img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .55;
+}
+
+.finder-tiles button:is(:hover, [aria-pressed="true"]) img {
+  opacity: .85;
+}
+
+.finder-tiles button > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: center;
+  padding: 8px 12px;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.finder-tiles b {
+  font-weight: 600;
+}
+
+.finder-tiles b:first-of-type {
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .add-game-progress-bar::after {
+    animation: none;
+  }
+
+  .finder-sentence button,
+  .finder-chevron,
+  .finder-tiles button {
+    transition: none;
+  }
+}
+
+/* Each card keeps its own height, with its add button and messages under it. */
+.add-game-grid .game-card {
+  flex: none;
+}

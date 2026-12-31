@@ -1,60 +1,55 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render } from "@testing-library/react";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { inventedGame } from "../api/fixtures";
 import { GameCard } from "./GameCard";
 
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-});
+afterEach(cleanup);
 
-// jsdom lays nothing out. A team takes 8px a character and 30px for its logo when nothing squeezes it, the score 41px
-// and the row 290px, about a Library card at 1440px.
-function layOut() {
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    const width = this.classList.contains("game-score") ? 41
-      : this.classList.contains("game-team") && this.style.width === "max-content"
-        ? 30 + 8 * (this.querySelector(".game-team-name")?.textContent?.length ?? 0) : 0;
-    return new DOMRect(0, 0, width, 20);
-  });
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
-    return this.classList.contains("game-matchup") ? 290 : 0;
-  });
-}
-
-function card(first: string, second: string) {
+function card(first: string, second: string, coachTeam?: { id: string }) {
   const game = {
     ...inventedGame,
     teams: [
-      { id: "invented-a", name: first, rounds_won: 13, missing: {} },
-      { id: "invented-b", name: second, rounds_won: 9, missing: {} },
+      { id: "invented-a", name: first, rounds_won: 9, missing: {} },
+      { id: "invented-b", name: second, rounds_won: 13, missing: {} },
     ],
   };
   const { container } = render(
-    <MemoryRouter><GameCard game={game} status="Not started" /></MemoryRouter>,
+    <MemoryRouter><GameCard game={game} status="Not started" coachTeam={coachTeam} /></MemoryRouter>,
   );
-  return container.querySelector(".game-matchup") as HTMLElement;
+  return container;
 }
 
-it("keeps both names whole on one line, as the board does, while they fit beside the score", () => {
-  layOut();
-  const row = card("Invented North", "South");
-  expect(row).not.toHaveAttribute("data-crowded");
-  expect([...row.querySelectorAll(".game-team-label")].map((label) => label.getAttribute("title")))
-    .toEqual(["Invented North", "South"]);
+const rows = (container: HTMLElement) => [...container.querySelectorAll(".game-row")];
+
+it("lists both teams as a scoreboard, the winner's row marked, each name whole in its title", () => {
+  const container = card("Invented Northern Lights", "Invented Southern Cross");
+  expect(rows(container).map((row) => row.querySelector(".game-team-label")?.getAttribute("title")))
+    .toEqual(["Invented Northern Lights", "Invented Southern Cross"]);
+  expect(rows(container).map((row) => row.getAttribute("data-leading"))).toEqual(["false", "true"]);
+  expect(container.querySelector(".game-matchup")).not.toHaveAttribute("data-ours");
+  // The score says what it counts, on screen and to a screen reader.
+  expect(container).toHaveTextContent("Rounds won");
+  expect(container).toHaveTextContent("Rounds won in this game: 9 to 13");
 });
 
-it("shares the row between two names too long to fit side by side, each keeping its full name in its title", () => {
-  layOut();
-  const row = card("Invented Northern Lights", "Invented Southern Cross");
-  expect(row).toHaveAttribute("data-crowded");
-  expect([...row.querySelectorAll(".game-team-label")].map((label) => label.getAttribute("title")))
-    .toEqual(["Invented Northern Lights", "Invented Southern Cross"]);
-  expect(row).toHaveTextContent("Invented Northern Lights");
+it("puts the coach's team first and gives the picture its result, as D-063 colours it", () => {
+  const container = card("Invented North", "Invented South", { id: "invented-b" });
+  // Each row: the initials standing in for a logo, the name, the score.
+  expect(rows(container).map((row) => row.textContent)).toEqual(["ISInvented South13", "INInvented North9"]);
+  expect(container.querySelector(".game-matchup")).toHaveAttribute("data-ours");
+  expect(container.querySelector(".game-art")).toHaveAttribute("data-result", "win");
+  expect(container).toHaveTextContent("Rounds won in this game: 13 to 9");
+});
+
+it("shows the evaluation status in the coach's words", () => {
+  const { container, rerender } = render(<MemoryRouter><GameCard game={inventedGame} status="In progress" /></MemoryRouter>);
+  expect(container.querySelector(".game-evaluation")).toHaveTextContent("EvaluationDrafting");
+  rerender(<MemoryRouter><GameCard game={inventedGame} status="Done" /></MemoryRouter>);
+  expect(container.querySelector(".game-evaluation")).toHaveTextContent("EvaluationLocked in");
+  rerender(<MemoryRouter><GameCard game={inventedGame} status={null} /></MemoryRouter>);
+  expect(container.querySelector(".game-evaluation")).toHaveTextContent("Status unavailable");
 });
 
 it("labels an invented game as invented, and only an invented one", () => {
@@ -75,15 +70,4 @@ it("labels an invented game on a team's card on My team too", () => {
     </MemoryRouter>,
   );
   expect(container).toHaveTextContent("Invented game");
-});
-
-it("keeps the board's 10px gap between each name and the score, \"Rounds won\" included", () => {
-  const css = readFileSync(resolve(import.meta.dirname, "games.css"), "utf8");
-  const rule = (selector: string) => css.match(new RegExp(`\\n${selector.replace(/[.[\]]/g, "\\$&")} \\{([^}]*)\\}`))?.[1];
-  expect(rule(".game-matchup")).toMatch(/gap: 10px;/);
-  // The label takes its own width in the score column, so the gap is kept from it too, not only from the score.
-  expect(rule(".game-score-label")).toBeDefined();
-  expect(rule(".game-score-label")).not.toMatch(/width/);
-  // Crowded, a name that fits in half the row stays whole and the longer one is cut short.
-  expect(rule(".game-matchup[data-crowded]")).toMatch(/minmax\(0, max-content\) auto minmax\(0, max-content\)/);
 });

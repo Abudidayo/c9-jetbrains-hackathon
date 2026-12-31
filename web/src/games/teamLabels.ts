@@ -8,6 +8,11 @@ export function labelText({ name, note }: TeamLabel) {
   return note ? `${name} (${note})` : name;
 }
 
+// A map as a coach writes it: the service may list "ascent" or "Ascent".
+export function mapLabel(name: string) {
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 export function countOf(count: number, noun: string) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
@@ -85,4 +90,16 @@ export function teamLabels(teams: LibraryTeam[], opponents: LibraryTeam[] = []) 
 export function labelFor(labels: Map<string, TeamLabel>, team?: LibraryTeam | null): TeamLabel {
   if (!team || (!team.id.trim() && !team.name?.trim())) return { name: "Opponent not recorded", unnamed: true };
   return labels.get(teamKey(team)) ?? nameLabel(team);
+}
+
+type EvaluationStatus = components["schemas"]["EvaluationStatus"];
+
+// What the coach reads for an evaluation's status. The saved values stay "In progress" and "Done"; the screen says it
+// the way agent select does: drafting, then locked in (DECISIONS D-063).
+const evaluationWords: Record<EvaluationStatus, string> = {
+  "Not started": "Not started", "In progress": "Drafting", Done: "Locked in",
+};
+
+export function evaluationStatusWords(status: EvaluationStatus) {
+  return evaluationWords[status];
 }
