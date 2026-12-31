@@ -31,8 +31,12 @@
   --color-sample-text: var(--color-faint);
   --font-sans: Barlow, system-ui, sans-serif;
   --font-display: "Barlow Condensed", system-ui, sans-serif;
+  /* Scores and big numbers, as the prototype draws them: semi condensed, a little narrower than the text. */
+  --font-number: "Barlow Semi Condensed", Barlow, system-ui, sans-serif;
   --radius-box: 6px;
   --radius-control: 4px;
+  /* A pop-up or menu lifted off the page. */
+  --shadow-pop: 0 0 0 1px rgb(236 232 225 / 10%), 0 18px 44px rgb(0 0 0 / 60%);
   --spacing-section: 30px;
 }
 
@@ -66,7 +70,8 @@ body {
   z-index: 10;
   inset: 8px auto auto var(--shell-gutter);
   padding: 8px 12px;
-  background: var(--color-header);
+  border-radius: var(--radius-control);
+  background: var(--color-control);
   clip-path: inset(50%);
 }
 
@@ -74,19 +79,126 @@ body {
   clip-path: none;
 }
 
+/* The shared controls: the main button in bone, a quiet button, a text link, a text field and the notice under a
+   form. */
+.button-main,
+.button-quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .14s, color .14s;
+}
+
+.button-main {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.button-main:hover {
+  background: var(--color-accent-hover);
+}
+
+.button-main:disabled {
+  background: var(--color-selected);
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.button-quiet {
+  padding-inline: 10px;
+  color: var(--color-muted);
+}
+
+.button-quiet:hover {
+  background: color-mix(in srgb, var(--color-ink) 5%, transparent);
+  color: var(--color-ink);
+}
+
+.text-link {
+  color: var(--color-muted);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-ink) 30%, transparent);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .14s, text-decoration-color .14s;
+}
+
+.text-link:hover {
+  color: var(--color-ink);
+  text-decoration-color: currentColor;
+}
+
+.text-link:disabled {
+  color: var(--color-faint);
+  text-decoration-color: currentColor;
+  cursor: default;
+}
+
+.field {
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  color: var(--color-ink);
+  font-weight: 500;
+  transition: background-color .14s;
+}
+
+.field::placeholder {
+  color: var(--color-faint);
+  font-weight: 400;
+}
+
+.field:hover,
+.field:focus {
+  background: color-mix(in srgb, var(--color-ink) 9%, transparent);
+}
+
+.field:disabled {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.field[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1px var(--color-ink);
+}
+
+.form-notice {
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* The plain top bar: the mark, a page's own details beside it, the two sections in the middle, the account on the right. */
 .app-header {
+  position: relative;
+  z-index: 5;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  min-height: 52px;
-  padding-inline: var(--shell-gutter);
-  border-bottom: 1px solid var(--color-border);
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding-inline: 24px;
   background: var(--color-header);
+  box-shadow: inset 0 -1px 0 var(--color-border);
 }
 
 .app-header-start {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 18px;
   min-width: 0;
 }
 
@@ -94,106 +206,85 @@ body {
   display: grid;
   flex: none;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  margin-left: -5px;
+  width: 36px;
+  height: 36px;
+  margin-left: -7px;
+  border-radius: var(--radius-box);
   color: var(--color-accent);
-}
-
-.app-mark svg {
-  transition: transform 350ms ease-out;
+  transition: background-color .14s;
 }
 
 .app-mark:hover {
-  opacity: .82;
+  background: color-mix(in srgb, var(--color-ink) 9%, transparent);
 }
 
-.app-mark:hover svg {
-  transform: rotate(90deg);
-}
-
-/* The slot takes the rest of the start side, even when empty, so a page can measure the room it has. */
+/* The slot takes the rest of the start side, even when empty, so a page can measure the room it has. A hairline sets
+   it off from the mark once it holds something. */
 .app-header-context {
   display: flex;
   flex: 1 1 0;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
   min-width: 0;
-  font: 600 15px/1 var(--font-display);
-  letter-spacing: .12em;
-  text-transform: uppercase;
+  min-height: 24px;
+  padding-left: 18px;
+  box-shadow: inset 1px 0 0 var(--color-border);
+  color: var(--color-muted);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.app-header-context:empty::before {
-  display: none;
-}
-
-.app-header-context::before {
-  content: "";
-  flex: none;
-  width: 1px;
-  height: 20px;
-  background: var(--color-border-strong);
-  transform: rotate(18deg);
+.app-header-context:empty {
+  box-shadow: none;
 }
 
 .app-nav {
   display: flex;
-  gap: 6px;
+  align-self: stretch;
+  gap: 4px;
 }
 
 .app-nav-link {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding-inline: 22px;
+  gap: 8px;
+  padding-inline: 14px;
   color: var(--color-muted);
-  font: 600 16px/1 var(--font-display);
-  letter-spacing: .12em;
-  text-transform: uppercase;
+  font-size: 14px;
+  font-weight: 600;
   white-space: nowrap;
+  transition: color .14s;
 }
 
-.app-nav-link::after {
-  content: "";
-  position: absolute;
-  inset: auto 14px -1px;
-  height: 2px;
-  background: #5f6c76;
-  transform: scaleX(0);
-  transition: transform 220ms ease-out;
+.app-nav-link svg {
+  opacity: .75;
 }
 
 .app-nav-link:hover {
   color: var(--color-ink);
-  background: radial-gradient(ellipse at 50% 100%, rgb(236 232 225 / 7%), transparent 72%);
 }
 
 .app-nav-link[aria-current] {
-  color: var(--color-ink);
-  background: radial-gradient(
-    ellipse at 50% 100%,
-    color-mix(in srgb, var(--color-accent) 16%, transparent),
-    transparent 72%
-  );
-}
-
-.app-nav-link[aria-current]::after {
-  background: var(--color-accent);
-}
-
-.app-nav-link[aria-current] svg {
   color: var(--color-accent);
 }
 
-.app-nav-link:hover::after,
+.app-nav-link[aria-current] svg {
+  opacity: 1;
+}
+
+/* A straight underline under the section that is open, square at both ends. */
 .app-nav-link[aria-current]::after {
-  transform: scaleX(1);
+  content: "";
+  position: absolute;
+  inset: auto 14px 0;
+  height: 2px;
+  background: var(--color-accent);
 }
 
 .app-nav-link:focus-visible {
-  outline-offset: -4px;
+  outline-offset: -6px;
 }
 
 .app-account {
@@ -201,8 +292,11 @@ body {
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 4px 16px;
   min-width: 0;
+  color: var(--color-muted);
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .app-coach {
@@ -213,38 +307,38 @@ body {
   white-space: nowrap;
 }
 
-.app-account button {
-  color: var(--color-accent);
-  cursor: pointer;
+.app-sign-out {
+  min-height: 32px;
+  padding-inline: 10px;
+  margin-right: -10px;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  font-weight: 600;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .14s, color .14s;
 }
 
-.app-account button:hover {
-  text-decoration: underline;
+.app-sign-out:hover {
+  background: color-mix(in srgb, var(--color-ink) 5%, transparent);
+  color: var(--color-ink);
+}
+
+.app-sign-out:disabled {
+  cursor: wait;
 }
 
 .app-account-error {
   grid-column: 1 / -1;
-  padding-block: 6px;
+  padding-block: 0 8px;
+  justify-self: end;
 }
 
 .app-sample-note {
-  display: flex;
-  align-items: center;
   justify-self: end;
-  gap: 8px;
-  color: var(--color-sample-text);
-  font-size: 12px;
+  color: var(--color-faint);
+  font-size: 13px;
   white-space: nowrap;
-}
-
-.app-sample-note::before {
-  content: "";
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--color-sample);
-  opacity: .7;
 }
 
 /* The page fills the window and the game review fits in it, like the prototype board. */
@@ -272,7 +366,7 @@ body {
 /* The hosted site's notices: a quiet footer at the end of the page, or the foot of the review's tools column. */
 .app-footer {
   padding: 14px var(--shell-gutter) 16px;
-  border-top: 1px solid var(--color-border);
+  box-shadow: inset 0 1px 0 var(--color-border);
 }
 
 .site-notices {
@@ -298,50 +392,72 @@ body {
 .sample-waiting-notice {
   max-width: calc(100% - 2 * var(--shell-gutter));
   margin-block-start: 8px;
-  padding: 6px 14px;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-header);
+  padding: 7px 14px;
+  border-radius: var(--radius-box);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-pop);
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
   text-align: center;
 }
 
 .page-title {
-  font: 600 46px/1 var(--font-display);
-  letter-spacing: .05em;
-  text-transform: uppercase;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -.005em;
+  overflow-wrap: anywhere;
 }
 
+/* The first tile of the Library: a quiet outlined box with a round plus. */
 .add-game-link {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  width: min(100%, 324px);
-  min-height: 196px;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
   padding: 12px;
-  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-box);
+  background: color-mix(in srgb, var(--color-ink) 2.5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-border);
   text-align: center;
+  transition: background-color .16s, box-shadow .16s;
 }
 
 .add-game-link:hover {
-  border-color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 6%, transparent);
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
 }
 
 .add-game-icon {
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
-  margin-bottom: 10px;
-  border: 1px solid var(--color-accent);
+  width: 44px;
+  height: 44px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-ink) 8%, transparent);
   color: var(--color-accent);
-  font-size: 34px;
-  line-height: 1;
+  transition: background-color .16s, color .16s;
+}
+
+.add-game-link:hover .add-game-icon {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.add-game-word {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.add-game-hint {
+  color: var(--color-faint);
+  font-size: 13px;
 }
 
 @media (max-width: 48rem) {
@@ -352,23 +468,42 @@ body {
 
 @media (max-width: 42rem) {
   .app-header {
-    grid-template-rows: 51px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .app-header-start {
+    gap: 10px;
+  }
+
+  .app-nav {
+    justify-content: center;
+    gap: 0;
   }
 
   .app-nav-link {
-    padding-inline: clamp(4px, 3vw, 12px);
+    padding-inline: 10px;
+  }
+
+  .app-nav-link[aria-current]::after {
+    inset-inline: 10px;
   }
 
   .app-header-context {
     display: none;
   }
 
-  .app-account {
+  .app-coach {
+    display: none;
+  }
+
+  /* The sample label keeps its words on a phone, on a line of its own under the bar. */
+  .app-account:has(.app-sample-note) {
     grid-column: 1 / -1;
-    justify-self: stretch;
-    justify-content: flex-end;
-    min-height: 32px;
-    border-top: 1px solid var(--color-border);
+    justify-content: center;
+    min-height: 28px;
+    margin-top: -6px;
   }
 }
 
@@ -379,22 +514,37 @@ body {
 
   .app-nav-link {
     gap: 6px;
-    padding-inline: 7px;
-    font-size: 15px;
+    padding-inline: 8px;
   }
 
-  .page-title {
-    font-size: 38px;
+  .app-nav-link svg {
+    display: none;
+  }
+
+  .add-game-link {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    min-height: 76px;
+    padding: 0 16px;
+  }
+
+  .add-game-icon {
+    width: 36px;
+    height: 36px;
+    margin: 0;
+  }
+
+  .add-game-hint {
+    margin-left: auto;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-mark svg,
-  .app-nav-link::after {
+  .app-mark,
+  .app-nav-link,
+  .add-game-link,
+  .add-game-icon {
     transition: none;
-  }
-
-  .app-mark:hover svg {
-    transform: none;
   }
 }

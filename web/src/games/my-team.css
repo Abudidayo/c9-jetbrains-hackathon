@@ -1,18 +1,13 @@
+/* My team, and the controls My team, the Library and Add a game share: buttons, the Sort and filter pop-up, tags and
+   the end of a growing list of cards. */
 .my-team,
 .library-page {
-  --team-panel: #111b25;
-  --team-active: #16222e;
-  --team-win: #5bd69a;
-  --team-check: #2fd9b6;
-  --team-loss: #ff4655;
-  --team-tint: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  max-width: 1344px;
+  margin-inline: auto;
 }
 
-.my-team {
-  margin-top: -10px;
-}
-
-.my-team button {
+.my-team button,
+.library-page button {
   cursor: pointer;
 }
 
@@ -21,257 +16,284 @@
   opacity: .65;
 }
 
-.my-team-header,
-.my-team-identity,
-.my-team-switcher {
+/* ---------- the team strip: who, record, last ten, switch ---------- */
+.my-team-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-}
-
-/* The board's header: 18px between items, the record set off by a rule, the switcher pushed to the right. */
-.my-team-header {
-  gap: 12px 18px;
-  padding-bottom: 12px;
+  gap: 20px 44px;
+  padding-bottom: 28px;
+  margin-bottom: 28px;
+  box-shadow: 0 1px 0 var(--color-border);
 }
 
 .my-team-identity {
-  flex-wrap: nowrap;
+  display: flex;
+  align-items: center;
   gap: 16px;
   min-width: 0;
 }
 
-.my-team-identity h1 {
-  overflow-wrap: anywhere;
-}
-
-/* My team's title is 44px on the board (MyTeam .mthead h1); the Library keeps the shared 46px. */
-@media (min-width: 29.01rem) {
-  .my-team-identity .page-title {
-    font-size: 44px;
-  }
-}
-
-.my-team-initials,
-.my-team-agent-name {
-  display: inline-grid;
+.my-team-crest {
+  display: grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  background: var(--color-border-strong);
-  color: var(--color-ink);
-  font: 600 11px/1 var(--font-sans);
-  text-transform: uppercase;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-box);
+  background: var(--color-card);
 }
 
-.my-team-identity > .my-team-initials {
-  width: 56px;
-  height: 56px;
+.my-team-crest > .my-team-initials {
+  width: 52px;
+  height: 52px;
+  font-size: 20px;
 }
 
-/* A team without a logo keeps its initials in a framed square of the crest's size. */
-.my-team-identity > span.my-team-initials:not(.team-logo-frame) {
-  font: 600 25px/1 var(--font-display);
-  background: var(--team-panel);
-  border: 1px solid currentColor;
-}
-
-.my-team-identity[data-side="coach"] > .my-team-initials {
+/* The ring in the team's colour (D-027) says whether the page is the coach's team, even with two white logos. */
+.my-team-view[data-side="coach"] .my-team-crest > .my-team-initials {
   --team-colour: var(--color-team-coach);
-  color: var(--color-team-coach);
 }
 
-.my-team-identity[data-side="opponent"] > .my-team-initials {
+.my-team-view[data-side="opponent"] .my-team-crest > .my-team-initials {
   --team-colour: var(--color-team-opponent);
-  color: var(--color-team-opponent);
 }
 
-/* The board's record (.mvrec): its label 6px above a 52px score, the dash 30px and dimmer than the W and L. */
-.my-team-record {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-left: 20px;
-  padding-left: 28px;
-  border-left: 1px solid var(--color-border);
+.my-team-sub {
+  margin-top: 4px;
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
+.my-team-caption {
+  margin-top: 6px;
+  color: var(--color-faint);
+  font-size: 13px;
+}
+
+.my-team-missing {
+  color: var(--color-muted);
+  font-size: 15px;
+  font-weight: 500;
 }
 
 .my-team-record-score {
   display: flex;
   align-items: baseline;
-  gap: 12px;
-  font: 600 52px/1 var(--font-display);
-}
-
-.my-team-record-score > span[aria-hidden] {
-  color: #5f6c76;
-  font-size: 30px;
+  gap: 5px;
+  font: 600 38px/.95 var(--font-number);
 }
 
 .my-team-record-score small {
-  margin-left: 6px;
-  font-size: 24px;
+  margin-right: 10px;
+  color: var(--color-muted);
+  font: 500 14px/1 var(--font-sans);
+}
+
+.my-team-record-score small:last-child {
+  margin-right: 0;
 }
 
 .my-team-wins {
-  color: var(--team-win);
+  color: var(--color-team-coach);
 }
 
 .my-team-losses {
-  color: var(--team-loss);
+  color: var(--color-team-opponent);
 }
 
-.my-team-label {
-  color: var(--color-muted);
-  font: 600 12.5px/1.2 var(--font-display);
-  letter-spacing: .14em;
-  text-transform: uppercase;
+[data-side="opponent"] .my-team-wins {
+  color: var(--color-ink);
 }
 
-/* What a number was counted over, quietly beside its label. */
-.my-team-label-count {
-  margin-left: 8px;
+[data-side="opponent"] .my-team-losses {
   color: var(--color-muted);
-  font: 400 12px/1.2 var(--font-sans);
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .my-team-recent {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
   min-width: 0;
-  margin-left: 12px;
 }
 
-/* Each result keeps the board's 26px circle (.mvt) in its 32px strip. On a window too narrow for all ten they wrap,
-   never squash. */
+/* Each result is a small square with W or L. On a window too narrow for all ten they wrap, never squash. */
 .my-team-form {
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-  padding-block: 3px;
-}
-
-.my-team-form li {
-  flex: none;
+  gap: 5px;
 }
 
 .my-team-form a {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
-  border: 1.5px solid color-mix(in srgb, currentColor 50%, transparent);
-  border-radius: 50%;
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  width: 24px;
+  height: 28px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-ink) 10%, transparent);
   color: var(--color-muted);
-  font-weight: 700;
-  transition: transform .16s ease-out, background-color .16s ease-out;
+  font: 700 13px/1 var(--font-number);
+  transition: transform .14s, filter .14s;
 }
 
-.my-team-form a svg {
-  display: block;
-}
-
-/* As on the board, a result lifts 2px under the pointer. */
 .my-team-form a:hover,
 .my-team-form a:focus-visible {
-  background: color-mix(in srgb, currentColor 26%, transparent);
+  filter: brightness(1.12);
   transform: translateY(-2px);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .my-team-form a {
-    transition: none;
-  }
+.my-team-form a[data-result="win"] {
+  background: var(--color-team-coach);
+  color: var(--color-accent-ink);
 }
 
-/* Anchor the details to the whole strip so even the last result fits on a phone. */
+.my-team-form a[data-result="loss"] {
+  background: color-mix(in srgb, var(--color-team-opponent) 16%, transparent);
+  color: var(--color-team-opponent);
+}
+
+[data-side="opponent"] .my-team-form a[data-result="win"] {
+  background: var(--color-accent);
+}
+
+[data-side="opponent"] .my-team-form a[data-result="loss"] {
+  background: color-mix(in srgb, var(--color-ink) 10%, transparent);
+  color: var(--color-muted);
+}
+
+/* Anchored to the whole strip, so even the last result's words fit on a phone. */
 .my-team-result-tip {
   display: none;
   position: absolute;
   z-index: 2;
-  top: calc(100% + 9px);
+  top: calc(100% + 8px);
   left: 0;
   width: max-content;
-  max-width: 100%;
-  padding: 4px 10px;
-  border: 1px solid var(--color-border-strong);
-  background: var(--team-active);
+  max-width: min(100%, 22rem);
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-pop);
   color: var(--color-ink);
-  font-size: 13px;
-  font-weight: 500;
+  font: 500 13px/1.35 var(--font-sans);
   overflow-wrap: anywhere;
   text-wrap: balance;
   pointer-events: none;
-}
-
-@media (min-width: 78rem) {
-  .my-team-result-tip {
-    max-width: 22rem;
-  }
 }
 
 .my-team-form a:is(:hover, :focus-visible) .my-team-result-tip {
   display: block;
 }
 
-.my-team-form a[data-result="win"] {
-  color: var(--team-win);
-}
-
-.my-team-form a[data-result="loss"] {
-  color: var(--team-loss);
-}
-
-.my-team-form li:last-child a {
-  box-shadow: 0 0 0 3px rgb(236 232 225 / 7%);
-}
-
 .my-team-switcher {
-  gap: 8px;
-  /* The menu opens leftwards from its button, so a button that wraps onto its own line stays on the right. */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
   margin-left: auto;
+}
+
+/* The team switch: the coach's rosters and Other teams in one quiet bar; the team shown is filled. */
+.my-team-switch {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: var(--radius-box);
+  background: var(--color-card);
+}
+
+.my-team-mine {
+  display: flex;
+  gap: 4px;
   min-width: 0;
 }
 
+.my-team-switch .my-team-button {
+  height: 36px;
+  min-height: 0;
+  padding: 0 12px;
+  background: none;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.my-team-switch .my-team-button:hover {
+  background: color-mix(in srgb, var(--color-ink) 9%, transparent);
+  color: var(--color-ink);
+}
+
+.my-team-switch .my-team-button[aria-pressed="true"],
+.my-team-switch .my-team-other > .my-team-button[data-active="true"] {
+  background: var(--color-selected);
+  color: var(--color-accent);
+}
+
+.my-team-switch .my-team-initials {
+  width: 18px;
+  height: 18px;
+}
+
+.my-team-other .my-team-chevron {
+  margin-left: -2px;
+  color: var(--color-faint);
+  transition: transform .16s;
+}
+
+.my-team-other > .my-team-button[aria-expanded="true"] .my-team-chevron {
+  transform: rotate(180deg);
+}
+
+/* ---------- buttons ---------- */
 .my-team-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 34px;
   min-width: 0;
-  padding: 4px 12px;
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-control);
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
   color: var(--color-ink);
+  font-size: 14px;
   font-weight: 600;
   overflow-wrap: anywhere;
+  transition: background-color .14s, color .14s;
 }
 
-.my-team-button:hover,
-.my-team-button[aria-pressed="true"],
+.my-team-button:hover {
+  background: color-mix(in srgb, var(--color-ink) 11%, transparent);
+}
+
 .my-team-button[aria-expanded="true"],
 .my-team-button[data-active="true"] {
-  border-color: var(--color-accent);
-}
-
-.my-team-button[aria-pressed="true"],
-.my-team-button[data-active="true"] {
-  background: var(--team-tint);
+  background: color-mix(in srgb, var(--color-ink) 13%, transparent);
 }
 
 .my-team-button svg {
   flex: none;
 }
 
+.my-team-filters > .my-team-button > svg {
+  color: var(--color-muted);
+}
+
+.library-filter-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ---------- pop-ups: Sort and filter, Other teams ---------- */
 .my-team-disclosure {
   position: relative;
   min-width: 0;
@@ -283,20 +305,20 @@
   top: calc(100% + 8px);
   right: 0;
   max-width: calc(100vw - 2 * var(--shell-gutter));
-  border: 1px solid var(--color-border-strong);
-  background: var(--team-panel);
-  box-shadow: 0 18px 44px rgb(0 0 0 / 60%);
+  border-radius: var(--radius-box);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-pop);
 }
 
 .my-team-other .my-team-panel {
   z-index: 6;
-  top: calc(100% + 6px);
-  width: 250px;
+  width: 260px;
   padding: 6px;
-  box-shadow: 0 14px 34px rgb(0 0 0 / 55%);
 }
 
-.my-team-other .my-team-label { padding: 8px 10px 6px; }
+.my-team-other .my-team-label {
+  padding: 6px 10px;
+}
 
 .my-team-other ul {
   max-height: min(342px, 45vh);
@@ -304,58 +326,154 @@
 }
 
 .my-team-other li button {
-  height: 38px;
-  min-height: 0;
-  gap: 10px;
-  padding: 0 10px;
-  color: var(--color-muted);
-  font-size: 14px;
-  transition: background-color .15s ease-out, color .15s ease-out;
-}
-
-.my-team-other li button,
-.my-team-opponents button {
   display: flex;
-  width: 100%;
-  min-height: 34px;
   align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 4px 10px;
+  border-radius: var(--radius-control);
+  font-size: 14px;
+  font-weight: 500;
   text-align: left;
   overflow-wrap: anywhere;
 }
 
-.my-team-other button:hover,
-.my-team-other button[aria-pressed="true"],
-.my-team-opponents button:hover,
-.my-team-opponents button[aria-pressed="true"] {
-  background: var(--team-active);
-  color: var(--color-ink);
+.my-team-other li button:hover {
+  background: color-mix(in srgb, var(--color-ink) 9%, transparent);
 }
 
 .my-team-other li button[aria-pressed="true"] {
-  box-shadow: inset 2px 0 var(--color-accent);
+  background: color-mix(in srgb, var(--color-ink) 13%, transparent);
+  font-weight: 600;
 }
 
-/* Games take the page; Players sit beside them on a wide screen and above them on a narrow one.
-   The page scrolls as one, so a long list of games never sits in a box of its own. */
+.my-team-label {
+  margin-bottom: 8px;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* One column of choices, each a chip; the chosen one is filled bone. */
+.my-team-filters .my-team-panel:not([hidden]) {
+  display: grid;
+  gap: 16px;
+  width: 360px;
+  max-height: min(70vh, 600px);
+  padding: 16px 16px 0;
+  overflow-y: auto;
+}
+
+.my-team-filters fieldset {
+  min-width: 0;
+}
+
+.my-team-filters legend {
+  padding: 0;
+}
+
+.my-team-filter-options {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+.my-team-chips,
+.my-team-opponent-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.my-team-opponent-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  max-height: 238px;
+  overflow: auto;
+}
+
+.my-team-chips button,
+.my-team-opponent-list button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 2px 10px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+  transition: background-color .14s, color .14s;
+}
+
+.my-team-opponent-list button > span:not(.my-team-option-count, .my-team-initials) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.my-team-chips button:hover,
+.my-team-opponent-list button:hover {
+  background: color-mix(in srgb, var(--color-ink) 11%, transparent);
+}
+
+.my-team-chips button[aria-pressed="true"],
+.my-team-opponent-list button[aria-pressed="true"] {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-weight: 600;
+}
+
+.my-team-option-count {
+  margin-left: auto;
+  color: var(--color-faint);
+  font: 600 12px/1 var(--font-number);
+}
+
+button[aria-pressed="true"] > .my-team-option-count {
+  color: color-mix(in srgb, var(--color-accent-ink) 66%, transparent);
+}
+
+.my-team-opponent-list .my-team-initials {
+  width: 18px;
+  height: 18px;
+  font-size: 9px;
+}
+
+.my-team-filter-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -16px;
+  padding: 12px 16px;
+  background: var(--color-raised);
+  box-shadow: inset 0 1px 0 var(--color-border);
+}
+
+/* ---------- games and players ---------- */
 .my-team-body {
-  --roster-width: clamp(272px, 20vw, 320px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px 28px;
-  margin-top: 6px;
+  gap: 32px 40px;
 }
 
-@media (min-width: 68.75rem) {
+@media (min-width: 67.5rem) {
   .my-team-body {
-    grid-template-columns: minmax(0, 1fr) var(--roster-width);
+    grid-template-columns: minmax(0, 1fr) 320px;
     align-items: start;
   }
 
-  /* Players stay in view as the games scroll by, in the page's one scroll. Players taller than the window (a short
-     window, or a player's details open) scroll with the page until their end is in view and stay there, so no part
-     of them ever needs a scroll of its own (--roster-top, set by the page). */
+  /* Players stay in view as the games scroll by, in the page's one scroll. Players taller than the window scroll with
+     the page until their end is in view and stay there (--roster-top, set by the page). */
   .my-team-roster {
     grid-row: 1;
     grid-column: 2;
@@ -369,19 +487,19 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  min-height: 34px;
-  margin-bottom: 12px;
+  min-height: 40px;
+  margin-bottom: 14px;
 }
 
 .my-team-section-bar h2,
 .my-team-picker h2 {
-  font: 600 22px/1.2 var(--font-display);
-  letter-spacing: .1em;
-  text-transform: uppercase;
+  margin-right: 4px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
 }
 
-/* The count and Sort and filter wrap together and stay on the right, so the panel, which lines up
-   with the button's right edge, opens over the games instead of off the left of the page. */
+/* The count and Sort and filter stay together on the right, so the pop-up opens over the games. */
 .my-team-games-actions {
   display: flex;
   flex-wrap: wrap;
@@ -393,243 +511,101 @@
 }
 
 .my-team-game-count {
+  color: var(--color-muted);
   font-size: 13px;
+  white-space: nowrap;
 }
 
 .my-team-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
 .my-team-tags button {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-height: 28px;
   padding: 2px 8px 2px 10px;
-  border: 1px solid var(--color-border-strong);
-  background: var(--team-panel);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-ink) 8%, transparent);
   font-size: 13px;
+  font-weight: 500;
   overflow-wrap: anywhere;
+  transition: background-color .14s;
+}
+
+.my-team-tags button svg {
+  flex: none;
+  color: var(--color-faint);
 }
 
 .my-team-tags button:hover {
-  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-ink) 14%, transparent);
 }
 
-.my-team-tag-remove {
-  color: var(--color-muted);
+.my-team-tags button:hover svg {
+  color: var(--color-ink);
 }
 
-/* The opponent's logo in its tag, as on the prototype. */
 .my-team-tags .my-team-initials {
-  width: 18px;
-  height: 18px;
-  font-size: 9px;
+  width: 16px;
+  height: 16px;
+  font-size: 8px;
 }
 
-/* A logo in the opponent list sits at the prototype's 20px; initials keep their 22px square. */
-.my-team-opponents .team-logo-frame.my-team-initials {
-  width: 20px;
-  height: 20px;
-}
-
-/* As on the prototype: a muted filter icon and no arrow, on My team and in the Library. */
-.my-team-filters > .my-team-button {
-  padding-right: 14px;
-}
-
-.my-team-filters > .my-team-button > svg {
-  color: var(--color-muted);
-}
-
-.my-team-filters .my-team-panel:not([hidden]) {
-  display: grid;
-  width: 620px;
-  grid-template-columns: minmax(0, 238px) minmax(0, 1fr);
-}
-
-.my-team-filters fieldset {
-  min-width: 0;
-}
-
-.my-team-filters legend {
-  padding-bottom: 7px;
-}
-
-.my-team-opponents {
-  margin: 14px;
-}
-
-.my-team-opponent-list {
-  max-height: 238px;
-  overflow: auto;
-}
-
-.my-team-option-count {
-  margin-left: auto;
-  color: var(--color-muted);
-  font-size: 12.5px;
-}
-
-.my-team-all-icon {
+/* A team's logo or initials, wherever My team names a team. */
+.my-team-initials,
+.my-team-agent-name {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  color: var(--color-muted);
-}
-
-/* The chosen row's globe takes the tick's colour, as on the board (.mvf-o.on svg). */
-button[aria-pressed="true"] > .my-team-all-icon {
-  color: var(--team-check);
-}
-
-.my-team-tick {
-  flex: none;
-  color: var(--team-check);
-}
-
-.my-team-filter-options {
-  display: grid;
-  align-content: start;
-  gap: 16px;
-  padding: 14px;
-  border-left: 1px solid var(--color-border);
-}
-
-.my-team-map-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.my-team-map-buttons button,
-.my-team-segment button {
-  min-height: 30px;
-  padding: 2px 10px;
-  background: var(--color-control);
-  color: var(--color-muted);
-  font-size: 13.5px;
-  overflow-wrap: anywhere;
-}
-
-.my-team-map-buttons button,
-.my-team-segment {
-  border: 1px solid var(--color-border-strong);
-}
-
-.my-team-segment {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-}
-
-.my-team-segment button + button {
-  border-left: 1px solid var(--color-border);
-}
-
-.my-team-map-buttons button:hover,
-.my-team-segment button:hover {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  background: var(--color-selected);
   color: var(--color-ink);
-}
-
-.my-team-map-buttons button[aria-pressed="true"],
-.my-team-segment button[aria-pressed="true"] {
-  background: var(--team-tint);
-  border-color: var(--color-accent);
-  color: var(--color-ink);
-}
-
-.my-team-filter-footer {
-  display: flex;
-  grid-column: 1 / -1;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--color-border);
-}
-
-.my-team-filter-footer button {
-  min-height: 32px;
-}
-
-.my-team-filter-footer button:last-child {
-  padding: 0 18px;
-  background: var(--color-accent);
-  color: var(--color-canvas);
-  font: 700 15px/1 var(--font-display);
-  letter-spacing: .1em;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
   text-transform: uppercase;
-}
-
-.my-team-filter-footer button:last-child:hover {
-  background: var(--color-accent-hover);
-}
-
-.my-team .my-team-game-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-  gap: 16px;
-}
-
-.my-team .game-card {
-  height: 100%;
-  min-height: 206px;
-}
-
-.my-team .game-art {
-  height: 148px;
 }
 
 .my-team-empty {
   display: grid;
   align-content: center;
-  justify-items: center;
-  gap: 10px;
-  min-height: 200px;
-  margin-top: 8px;
-  padding: 16px;
-  border: 1px dashed var(--color-border-strong);
+  justify-items: start;
+  gap: 14px;
+  padding: 40px 0;
   color: var(--color-muted);
-  text-align: center;
+  font-size: 15px;
 }
 
-.my-team-roster-panel {
-  border: 1px solid var(--color-border);
-  background: var(--team-panel);
+.my-team-empty strong {
+  color: var(--color-ink);
+  font-weight: 600;
 }
 
-.my-team-roster-note {
-  padding: 9px 12px 10px;
-  border-top: 1px solid var(--color-border);
-  color: var(--color-muted);
-  font-size: 12px;
+/* ---------- players ---------- */
+.my-team-players {
+  border-radius: var(--radius-box);
+  background: var(--color-card);
 }
 
-/* One compact row per player: face, name and main agent, K/D, and the agents they played on one line. */
 .my-team-player {
   /* Keeps the hidden screen-reader words inside the row, so a row scrolled out of the strip can't widen the page. */
   position: relative;
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px 10px;
-  padding: 10px 12px;
-  transition: background-color .15s ease-out;
+  gap: 0 12px;
+  padding: 14px 16px 12px;
 }
 
 .my-team-player + .my-team-player {
-  border-top: 1px solid var(--color-border);
-}
-
-.my-team-player:hover,
-.my-team-player[data-open] {
-  background: var(--team-active);
+  box-shadow: inset 0 1px 0 var(--color-border);
 }
 
 .my-team-main-face {
@@ -641,6 +617,8 @@ button[aria-pressed="true"] > .my-team-all-icon {
 .my-team-main-face .my-team-initials {
   width: 100%;
   height: 100%;
+  border-radius: 50%;
+  background: var(--color-control);
   object-fit: cover;
 }
 
@@ -650,17 +628,18 @@ button[aria-pressed="true"] > .my-team-all-icon {
 
 .my-team-player h3 {
   overflow: hidden;
-  font: 600 17px/1.1 var(--font-display);
-  letter-spacing: .05em;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
   text-overflow: ellipsis;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 
 .my-team-player-name p {
+  margin-top: 2px;
   overflow: hidden;
   color: var(--color-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -668,25 +647,25 @@ button[aria-pressed="true"] > .my-team-all-icon {
 .my-team-kd {
   display: grid;
   justify-items: end;
-  max-width: 116px;
+  max-width: 128px;
   text-align: right;
 }
 
 .my-team-kd b {
-  font: 600 21px/1 var(--font-display);
+  font: 600 21px/1.05 var(--font-number);
 }
 
 .my-team-kd span,
 .my-team-agents p,
 .my-team-player-detail {
-  color: var(--color-muted);
-  font-size: 11.5px;
-  line-height: 1.25;
+  color: var(--color-faint);
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .my-team-agents,
 .my-team-player-detail {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
 }
 
 .my-team-agents {
@@ -694,13 +673,13 @@ button[aria-pressed="true"] > .my-team-all-icon {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding-top: 4px;
+  margin-top: 10px;
 }
 
 .my-team-agents ul {
   display: flex;
   flex: 1;
-  gap: 10px;
+  gap: 6px 12px;
   min-width: 0;
   overflow: hidden;
 }
@@ -713,21 +692,26 @@ button[aria-pressed="true"] > .my-team-all-icon {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 5px;
-  font-size: 13px;
-  font-weight: 600;
+  gap: 6px;
+  font: 600 14px/1 var(--font-number);
 }
 
 .my-team-agents img {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-control);
   object-fit: cover;
 }
 
 .my-team-agents .my-team-agent-name {
   width: auto;
-  min-width: 22px;
-  padding: 0 5px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 12px;
+  font-family: var(--font-sans);
+  text-transform: none;
   white-space: nowrap;
 }
 
@@ -738,32 +722,31 @@ button[aria-pressed="true"] > .my-team-all-icon {
 
 .my-team-player[data-open] .my-team-agents ul {
   flex-wrap: wrap;
-  row-gap: 6px;
 }
 
 .my-team-player-more {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  min-width: 28px;
-  min-height: 26px;
+  gap: 4px;
+  min-height: 28px;
   margin-left: auto;
+  margin-right: -6px;
   padding: 0 6px;
-  border: 1px solid transparent;
-  color: var(--color-muted);
-  font-size: 12px;
+  border-radius: var(--radius-control);
+  color: var(--color-faint);
+  font-size: 13px;
   font-weight: 600;
 }
 
 .my-team-player-more:hover,
 .my-team-player-more[aria-expanded="true"] {
-  border-color: var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-ink) 9%, transparent);
   color: var(--color-ink);
 }
 
 .my-team-player-more svg {
-  transition: transform .15s ease-out;
+  transition: transform .16s;
 }
 
 .my-team-player-more[aria-expanded="true"] svg {
@@ -773,60 +756,73 @@ button[aria-pressed="true"] > .my-team-all-icon {
 .my-team-player-detail {
   display: grid;
   gap: 2px;
-  padding-top: 6px;
-  border-top: 1px solid var(--color-border);
+  margin-top: 10px;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .my-team-player-detail[hidden] {
   display: none;
 }
 
-@property --roster-fade {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 40px;
+.my-team-roster-note {
+  margin-top: 12px;
+  color: var(--color-faint);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
-@keyframes roster-end {
-  90% { --roster-fade: 40px; }
-  to { --roster-fade: 0px; }
+.my-team-roster-empty,
+.my-team-roster-failed {
+  padding: 14px 16px;
+  border-radius: var(--radius-box);
+  background: var(--color-card);
+  color: var(--color-muted);
+  font-size: 13px;
 }
 
-/* Below the side-by-side width the players run in one row above the games, scrolling sideways when they don't fit. */
-@media (max-width: 68.74rem) {
+.my-team-roster-failed {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.my-team-roster-panel + .my-team-roster-failed,
+.my-team-roster-empty + .my-team-roster-failed {
+  margin-top: 8px;
+}
+
+/* Below the side-by-side width the players sit above the games as a grid of their own rows. */
+@media (max-width: 67.49rem) {
+  .my-team-roster {
+    order: -1;
+  }
+
   .my-team-players {
     display: grid;
-    grid-auto-columns: minmax(236px, 1fr);
-    grid-auto-flow: column;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x mandatory;
-    scrollbar-width: thin;
-    scrollbar-color: var(--color-border-strong) transparent;
+    background: none;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    gap: 12px;
   }
 
-  /* The right edge fades while more players lie past it, so a cut-off row reads as "scroll for more". */
-  @supports (animation-timeline: scroll()) {
-    .my-team-players {
-      mask-image: linear-gradient(to right, #000 calc(100% - var(--roster-fade)), transparent);
-      animation: roster-end linear both;
-      animation-timeline: scroll(self inline);
-    }
-  }
-
-  .my-team-player {
-    align-content: start;
-    scroll-snap-align: start;
-  }
-
+  .my-team-player,
   .my-team-player + .my-team-player {
-    border-top: 0;
-    border-left: 1px solid var(--color-border);
+    align-content: start;
+    border-radius: var(--radius-box);
+    background: var(--color-card);
+    box-shadow: none;
   }
 }
 
+/* ---------- choosing a team, errors ---------- */
 .my-team-picker {
   margin-top: 16px;
+}
+
+.my-team-picker > p {
+  margin-top: 4px;
+  color: var(--color-muted);
 }
 
 .my-team-picker ul {
@@ -842,207 +838,44 @@ button[aria-pressed="true"] > .my-team-all-icon {
 
 .my-team-error {
   margin-bottom: 12px;
-  color: var(--team-loss);
-}
-
-@media (max-width: 48rem) {
-  .my-team-switcher {
-    flex-basis: 100%;
-    justify-content: flex-start;
-    margin-left: 0;
-  }
-
-  .my-team-record {
-    margin-left: 0;
-    padding-left: 12px;
-  }
-
-  .my-team-switcher,
-  .my-team-games-bar {
-    position: relative;
-  }
-
-  .my-team-disclosure {
-    position: static;
-  }
-
-  .my-team-tags {
-    order: 1;
-    flex-basis: 100%;
-  }
-
-  .my-team-other .my-team-panel {
-    right: auto;
-    left: 0;
-  }
-}
-
-@media (max-width: 38rem) {
-  .my-team-header {
-    column-gap: 16px;
-  }
-
-  .my-team-identity {
-    flex-basis: 100%;
-  }
-
-  .my-team-recent {
-    margin-left: 0;
-  }
-
-  .my-team-record {
-    padding-left: 0;
-    border-left: 0;
-  }
-
-  /* A phone keeps the header short so the players and games start on the first screen. */
-  .my-team-identity > .my-team-initials {
-    width: 48px;
-    height: 48px;
-  }
-
-  .my-team-record-score > span:not([aria-hidden]) {
-    font-size: 42px;
-  }
-
-  .my-team-record-score small {
-    font-size: 20px;
-  }
-
-  .my-team-other .my-team-panel {
-    width: 100%;
-  }
-
-  .my-team-filters .my-team-panel:not([hidden]) {
-    width: 100%;
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .my-team-opponent-list {
-    max-height: 112px;
-  }
-
-  .my-team-filter-options {
-    border-top: 1px solid var(--color-border);
-    border-left: 0;
-  }
-}
-
-:is(.my-team, .finder) .game-art {
-  container: game-art / inline-size;
-}
-
-:is(.my-team, .finder) .game-outcome {
-  position: absolute;
-  z-index: 1;
-  top: 10px;
-  left: 10px;
-  padding: 2px 8px;
-  background: var(--color-header);
   color: var(--color-ink);
-  font: 600 13px/1.3 var(--font-display);
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  white-space: nowrap;
+  font-weight: 500;
 }
 
-/* "Result unavailable" stays on one line, as the board's badge does. On a card too narrow for it and the date side by
-   side, the date moves under it instead of covering it. */
-@container game-art (max-width: 270px) {
-  :is(.my-team, .finder) .game-outcome[data-result="unknown"] ~ .game-meta {
-    top: 37px;
-  }
-}
-/* An invented game's label sits beside the date, so that row needs about 100px more beside the badge. */
-@container game-art (max-width: 380px) {
-  :is(.my-team, .finder) .game-outcome[data-result="unknown"] ~ .game-meta:has(.game-invented) {
-    top: 37px;
-  }
+/* ---------- placeholders while the page loads ---------- */
+.my-team-header .loading-line > span {
+  height: 30px;
 }
 
-:is(.my-team, .finder) .game-outcome[data-result="win"] {
-  background: var(--team-win);
-  color: var(--color-canvas);
+.my-team-record .loading-line {
+  width: 140px;
 }
 
-:is(.my-team, .finder) .game-outcome[data-result="loss"] {
-  background: var(--team-loss);
-  color: var(--color-canvas);
+.my-team-recent .loading-line {
+  width: 200px;
 }
 
-:is(.my-team, .finder) .game-meta {
-  max-width: calc(100% - 110px);
+.my-team-identity > .loading-placeholder {
+  width: 64px;
 }
 
-.my-team-switcher .my-team-button {
-  min-height: 44px;
-  font: 600 17px/1.15 var(--font-display);
-  letter-spacing: .06em;
-  text-transform: uppercase;
+.my-team-identity .loading-line > span {
+  height: 64px;
+  border-radius: var(--radius-box);
 }
 
-/* The board's team switch: a framed bar with the coach's team in it, lit (tint and accent border) while it is shown. */
-.my-team-mine {
-  display: flex;
-  min-width: 0;
-  height: 44px;
-  padding: 3px;
-  border: 1px solid var(--color-border-strong);
+.my-team-pending-name {
+  width: min(170px, 44vw);
+  height: 30px;
+  border-radius: var(--radius-control);
   background: var(--color-control);
 }
-.my-team-switcher .my-team-mine .my-team-button {
-  min-width: 132px;
-  min-height: 0;
-  height: 36px;
-  gap: 9px;
-  padding: 0 14px;
-  border-color: transparent;
-  background: none;
-  color: var(--color-muted);
-  white-space: nowrap;
-  transition: color .18s ease-out, border-color .18s ease-out, background-color .18s ease-out;
-}
-.my-team-switcher .my-team-mine .my-team-button:not(:only-child) {
-  padding-inline: 10px;
-}
-.my-team-mine .my-team-button .my-team-initials { opacity: .55; transition: opacity .18s ease-out; }
-.my-team-mine .my-team-button:hover { color: var(--color-ink); }
-.my-team-mine .my-team-button:hover .my-team-initials { opacity: .9; }
-.my-team-switcher .my-team-mine .my-team-button[aria-pressed="true"] {
-  border-color: var(--color-accent);
-  background: var(--team-tint);
-  color: var(--color-ink);
-}
-.my-team-mine .my-team-button[aria-pressed="true"] .my-team-initials { opacity: 1; }
-
-/* "Other teams", as on the board: the grid icon (or the team shown), muted until hovered, open or chosen. */
-.my-team-other > .my-team-button {
-  justify-content: flex-start;
-  gap: 10px;
-  min-width: 178px;
-  padding: 0 14px 0 12px;
-  color: var(--color-muted);
-  white-space: nowrap;
-  transition: color .18s ease-out, border-color .18s ease-out, background-color .18s ease-out;
-}
-.my-team-other > .my-team-button:hover,
-.my-team-other > .my-team-button[aria-expanded="true"] { border-color: #4a5b6b; color: var(--color-ink); }
-.my-team-other > .my-team-button[data-active="true"] { border-color: var(--color-accent); color: var(--color-ink); }
-.my-team-other .my-team-chevron { margin-left: auto; transition: transform .2s ease-out; }
-.my-team-other > .my-team-button[aria-expanded="true"] .my-team-chevron { transform: rotate(180deg); }
-@media (prefers-reduced-motion: reduce) {
-  .my-team-mine .my-team-button, .my-team-other > .my-team-button, .my-team-other .my-team-chevron { transition: none; }
-}
-
-.my-team-header .loading-line > span { height: 30px; }
-.my-team-record .loading-line { width: 126px; }
-.my-team-identity > .loading-placeholder { width: 56px; }
-.my-team-identity .loading-line > span { height: 56px; border-radius: 50%; }
 
 /* One row of placeholder cards, however many fit across, so no lone card hangs below. */
 .my-team .loading-cards {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-  max-height: 206px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 228px), 1fr));
+  gap: 20px 16px;
+  max-height: 260px;
   padding-block: 0;
   overflow: hidden;
 }
@@ -1052,19 +885,18 @@ button[aria-pressed="true"] > .my-team-all-icon {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
   padding-top: 0;
+  border-radius: var(--radius-box);
+  background: var(--color-card);
 }
 
 .my-team-roster .loading-players > span {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  height: 84px;
-  padding: 10px 12px;
-}
-
-.my-team-roster .loading-players > span + span {
-  border-top: 0;
+  gap: 12px;
+  height: 92px;
+  padding: 14px 16px;
+  background: none;
 }
 
 .my-team-roster .loading-players > span::before {
@@ -1077,33 +909,33 @@ button[aria-pressed="true"] > .my-team-all-icon {
   margin-top: 0;
 }
 
-@media (max-width: 68.74rem) {
+@media (max-width: 67.49rem) {
   .my-team-roster .loading-players {
-    grid-template-columns: none;
-    grid-auto-columns: minmax(236px, 1fr);
-    grid-auto-flow: column;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    gap: 12px;
+    max-height: 92px;
     overflow: hidden;
+    background: none;
   }
 
-  .my-team-roster .loading-players > span + span {
-    border-top: 1px solid var(--color-border);
-    border-left: 0;
+  .my-team-roster .loading-players > span {
+    border-radius: var(--radius-box);
+    background: var(--color-card);
   }
 }
-.my-team-pending-name {
-  width: min(170px, 44vw);
-  height: 34px;
-  background: var(--color-border-strong);
+
+.my-team-roster-progress {
+  margin-top: 8px;
 }
 
-/* The end of a list of game cards that grows as the coach scrolls. */
+/* ---------- the end of a list of game cards that grows as the coach scrolls ---------- */
 .game-list-watch {
   height: 1px;
   margin-top: -1px;
 }
 
 .game-list-more {
-  margin-top: 16px;
+  margin-top: 20px;
 }
 
 .game-list-failed {
@@ -1112,50 +944,86 @@ button[aria-pressed="true"] > .my-team-all-icon {
   align-items: center;
   justify-content: center;
   gap: 10px 14px;
-  margin-top: 16px;
+  margin-top: 20px;
   padding: 16px;
-  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-box);
+  background: var(--color-card);
   color: var(--color-muted);
 }
 
 .game-list-show {
   display: flex;
-  margin: 16px auto 0;
+  margin: 28px auto 0;
 }
 
 .game-list-end {
-  margin-top: 18px;
+  margin-top: 28px;
   padding-bottom: 8px;
-  color: var(--color-muted);
+  color: var(--color-faint);
   font-size: 13px;
   text-align: center;
 }
 
-.my-team-roster-progress {
-  border-top: 0;
-  padding-inline: 0;
+@media (max-width: 78.75rem) {
+  .my-team-switcher {
+    margin-left: 0;
+  }
 }
 
-.my-team-roster-empty,
-.my-team-roster-failed {
-  padding: 14px 12px;
-  border: 1px solid var(--color-border);
-  background: var(--team-panel);
-  color: var(--color-muted);
-  font-size: 13px;
+@media (max-width: 40rem) {
+  .my-team-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 20px;
+  }
+
+  .my-team-switcher,
+  .my-team-switch {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .my-team-switch {
+    overflow-x: auto;
+  }
+
+  /* The pop-ups line up with the page's edges instead of their button's. */
+  .my-team-switcher,
+  .my-team-games-bar {
+    position: relative;
+  }
+
+  .my-team-switch,
+  .my-team-disclosure {
+    position: static;
+  }
+
+  .my-team-tags {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .my-team-panel,
+  .my-team-other .my-team-panel,
+  .my-team-filters .my-team-panel:not([hidden]) {
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+  }
+
+  .my-team-switch .my-team-button {
+    padding-inline: 10px;
+  }
 }
 
-.my-team-roster-failed {
-  display: grid;
-  justify-items: start;
-  gap: 10px;
-}
-
-.my-team-roster-panel + .my-team-roster-failed,
-.my-team-roster-empty + .my-team-roster-failed {
-  border-top: 0;
-}
-
-.my-team-roster-empty + .my-team-roster-failed {
-  padding-top: 0;
+@media (prefers-reduced-motion: reduce) {
+  .my-team-form a,
+  .my-team-button,
+  .my-team-chips button,
+  .my-team-opponent-list button,
+  .my-team-other .my-team-chevron,
+  .my-team-player-more svg {
+    transition: none;
+  }
 }

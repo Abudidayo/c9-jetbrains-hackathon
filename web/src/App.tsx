@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Navigate, Outlet, Route, Routes, useMatch } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { AddGamePage } from "./games/AddGamePage";
 import { LibraryPage } from "./games/GamePages";
 import { MyTeamPage } from "./games/MyTeamPage";
@@ -19,9 +19,6 @@ interface AppProps {
 }
 
 function AppShell({ sampleDataLoaded = false, hosted = false }: AppProps) {
-  const addGame = useMatch("/library/add");
-  // The game review puts its match in the header slot instead of a page name.
-  const context = addGame ? "Add a game" : undefined;
   const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
   // A page that fills the window gives the notices a place of its own. Every other page has them in its footer.
   const [noticePlace, setNoticePlace] = useState<HTMLElement | null>(null);
@@ -29,7 +26,8 @@ function AppShell({ sampleDataLoaded = false, hosted = false }: AppProps) {
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <Header context={context} contextSlot={setHeaderSlot} sampleDataLoaded={sampleDataLoaded} />
+      {/* The game review puts its match in the header slot; other pages leave it empty. */}
+      <Header contextSlot={setHeaderSlot} sampleDataLoaded={sampleDataLoaded} />
       {hosted && <SampleWaitingNotice />}
       <main id="main-content" tabIndex={-1} className="app-main px-gutter pt-section pb-gutter">
         <HeaderSlot value={headerSlot}>

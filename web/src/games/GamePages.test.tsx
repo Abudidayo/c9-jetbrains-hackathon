@@ -220,6 +220,6 @@ it("sends the tab's evaluation statuses with every page on the hosted site", asy
   await waitFor(() => expect(cards()).toHaveLength(48));
   const [done, notStarted] = [cards()[30], cards()[31]];
   expect(done).toHaveTextContent("Invented Cup 30");
-  expect(done).toHaveTextContent("Done");
+  expect(done).toHaveTextContent("Locked in");
   expect(notStarted).toHaveTextContent("Not started");
 });

@@ -232,7 +232,7 @@ it("keeps a lasting job failure visible without offering to run the same add aga
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
-it("only applies the accent hover border to game cards that link to Review", async () => {
+it("only lifts the game cards that link to Review when the pointer is over them", async () => {
   checked({
     game: null,
     choices: [{ game, already_in_library: false }, { game: existingGame, already_in_library: true }],
@@ -244,13 +244,13 @@ it("only applies the accent hover border to game cards that link to Review", asy
   document.head.append(style);
   try {
     const [unlinked, linked] = list.querySelectorAll(".game-card");
-    const accentHover = Array.from(style.sheet!.cssRules).filter((rule): rule is CSSStyleRule =>
+    const lifted = Array.from(style.sheet!.cssRules).filter((rule): rule is CSSStyleRule =>
       rule instanceof CSSStyleRule && rule.selectorText.endsWith(":hover")
-      && rule.style.getPropertyValue("border-color") === "var(--color-accent)",
+      && rule.style.getPropertyValue("background") === "var(--color-control)",
     );
-    const gainsBorder = (card: Element) => accentHover.some((rule) => card.matches(rule.selectorText.replace(/:hover$/, "")));
-    expect(gainsBorder(linked)).toBe(true);
-    expect(gainsBorder(unlinked)).toBe(false);
+    const lifts = (card: Element) => lifted.some((rule) => card.matches(rule.selectorText.replace(/:hover$/, "")));
+    expect(lifts(linked)).toBe(true);
+    expect(lifts(unlinked)).toBe(false);
   } finally {
     style.remove();
   }
@@ -895,7 +895,7 @@ it("reads the review statuses again for Find games", async () => {
 
   const card = within(await screen.findByRole("list", { name: "Games found" })).getByRole("listitem");
   expect(within(card).getByText("In your Library")).toBeVisible();
-  expect(await within(card).findByText("Done")).toBeVisible();
+  expect(await within(card).findByText("Locked in")).toBeVisible();
 });
 
 it("reads the review statuses for Find games after the game check, so both see another tab's add", async () => {
@@ -921,7 +921,7 @@ it("reads the review statuses for Find games after the game check, so both see a
 
   const card = within(await screen.findByRole("list", { name: "Games found" })).getByRole("listitem");
   expect(within(card).getByText("In your Library")).toBeVisible();
-  expect(await within(card).findByText("Done")).toBeVisible();
+  expect(await within(card).findByText("Locked in")).toBeVisible();
   expect(within(card).queryByText("Not started")).toBeNull();
 });
 
@@ -969,7 +969,7 @@ it("shows the saved review status of a game added again", async () => {
   await user.click(within(card).getByRole("button", { name: "Add to Library" }));
 
   expect(await within(card).findByText("Added to your Library")).toBeVisible();
-  expect(await within(card).findByText("Done")).toBeVisible();
+  expect(await within(card).findByText("Locked in")).toBeVisible();
   expect(within(card).queryByText("Not started")).toBeNull();
 });
 
