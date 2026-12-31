@@ -49,13 +49,15 @@ The demo displays only invented games from the service and labels them in the he
 
 The shared Tailwind tokens live in `src/theme.css`, including `--color-team-coach` and `--color-team-opponent`, and
 the prototype's surfaces and text tones: `--color-raised` and `--color-selected` for panels and chosen items,
-`--color-faint` for quieter secondary text, and `--color-border-hover`.
+`--color-faint` for quieter secondary text, and `--color-border-hover`. `--font-number` is for scores, `--shadow-pop`
+lifts a pop-up, and `--radius-box` and `--radius-control` are the two corner sizes. The same file has the shared
+controls every page uses: `.button-main`, `.button-quiet`, `.text-link`, `.field` and `.form-notice` (D-063).
 
 Library and My team share the card in `src/games/GameCard.tsx`. They read the coach's team and saved
 evaluation statuses from the local work API. The match API has no logo fields, so the web app finds a
 team's logo by its name in `src/teams/team-logos.json` (`src/teams/README.md`, D-039). Teams on that list show their
 installed vlr.gg logo on the cards, My team and the game review. A team not on the list, or whose logo isn't installed,
-shows its initials, and so does the tournament. Cards use installed map artwork and show a placeholder when the picture is missing.
+shows its initials. Cards use installed map artwork and show a placeholder when the picture is missing.
 Library lists unreadable games separately and lets the coach see why each game could not be read.
 
 The game review opens on Replay. Arrow keys move between tabs or rounds. The selected round and time

@@ -856,6 +856,14 @@ it("clears the Library's search and filters in one click while some games still 
   await user.click(screen.getByRole("button", { name: "Ascent" }));
   expect(await screen.findByText("1 of 2 games")).toBeVisible();
   expectLibraryQuery({ ...defaults, search: "cup", map_name: "Ascent" });
+
+  // Taking a tag off takes the tag away, so the focus goes to the search box and isn't lost.
+  await user.click(screen.getByRole("button", { name: "Remove Ascent" }));
+  expect(search).toHaveFocus();
+  await user.click(sort);
+  await user.click(screen.getByRole("button", { name: "Ascent" }));
+  expect(await screen.findByText("1 of 2 games")).toBeVisible();
+
   nextResult = all;
   await user.click(clear()!);
   expect(await screen.findByText("2 games")).toBeVisible();
@@ -2120,7 +2128,7 @@ it("keeps tied scores out of the record and dates recent results like the cards 
   const lateCard = within(await screen.findByRole("list", { name: "Games" })).getAllByRole("link")[0];
   expect(within(lateCard).getByText("2 Jan 2030")).toBeVisible();
   expect(within(lateCard).getByText("Result unavailable")).toBeVisible();
-  expect(screen.getByLabelText("1 won, 0 lost")).toBeVisible();
+  expect(screen.getByText("1 won, 0 lost")).toBeVisible();
   expect(screen.getByText("Record over 1 decided game")).toBeVisible();
   // With a game left out for having no date, the strip keeps the board's label and says what it was drawn from.
   expect(screen.getByText("Last 10 games, newest on the right")).toBeVisible();

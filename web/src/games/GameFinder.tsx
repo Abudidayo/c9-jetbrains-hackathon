@@ -156,7 +156,6 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
           <span><b className="finder-loss">{losses}</b> lost</span>
           {!!unknown && <span><b>{unknown}</b> unknown</span>}
           <span><b>{rounds ?? "?"}</b> rounds</span>
-          <small>Click a highlighted word to change it.</small>
         </>}
       </div>
     </div>
