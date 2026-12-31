@@ -11,6 +11,7 @@ from .checker import check_draft
 from .compare import Comparison
 from .draft import Claim, Draft
 from .find import TEAM_NOT_IN_GAME
+from .match_counts import KillTotalRow
 from .reference import AgentAbilities
 from .results import CountResult, CountRow, Coverage, ExcludedRound, RoundMention, RoundSet
 from .runner import ToolResult
@@ -22,6 +23,7 @@ from .weapon_count import WeaponCount
 MAX_ROWS = 15
 COVERAGE_FIELDS = ("kills", "ability_casts", "positions", "caster_positions", "loadout_value", "spike_plant")
 COUNT_FILTERS = {
+    "kill_totals": "player",
     "economy": "team",
     "duels": "player",
     "count_kills": "player or area",
@@ -126,12 +128,16 @@ def shown_rows(
         key=lambda pair: (pair[1].count is not None, pair[1].count),
         reverse=True,
     )
+    if result.tool == "kill_totals":
+        ordered = list(enumerate(result.rows, 1))
     rows, claims = [], []
     for index, row in ordered[:MAX_ROWS]:
         key = f"{result.name}.{index}"
         line = sentence(row, result, round_set)
         if line is None:
-            reason = row.missing["count"] if row.count is None else "The records don't give all the names for this row."
+            reason = (row.missing.get("total") if isinstance(row, KillTotalRow) else None) or row.missing.get(
+                "count", "The records don't give all the names for this row."
+            )
             rows.append(ShownRow(key, row, None, reason))
             continue
         claim = Claim(text=line, result=result.name, rounds=claim_rounds(row))

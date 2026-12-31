@@ -19,12 +19,13 @@ from .count import DuelRow, HeatCount
 from .draft import Claim
 from .find import game_label, side_label
 from .game_state import ReviewContext
+from .match_counts import RoundWinRow
 from .prompt import Asked
 from .reach import MAX_OTHER_GAMES, Reach, other_games
 from .results import CountResult, CountRow, ExcludedRound, GameLabel, GameRow, GameSet, PlayerAgent, RoundSet
 from .runner import LimitReached, ToolResult, ToolRunner
 from .scope import buy_filter
-from .sentences import claim_rounds, sentence
+from .sentences import claim_rounds, round_win_game_words, sentence
 from .source import GameReplay, GameSource
 from .tables import not_counted, round_ranges, round_set_for, rounds_in
 from .tool_list import ToolList
@@ -45,6 +46,7 @@ Counts that fit common questions:
 - What utility do they use? ability_use, with split_by area or facing to see where from.
 - How often do they save, force or full buy? economy on {every_buy}, which holds their rounds at every buy \
 level. Use {every_buy} only for economy.
+- Round wins? rounds_won. Player kill and death totals are for the open game only.
 - Where do they plant or defuse? spike with split_by area. Which guns? weapon_use. Which of two abilities came \
 first? ability_order.
 - How do we get past it? The same counts, then agent_abilities for our agents, and up to three options.
@@ -160,7 +162,10 @@ class WideQuestion(_Question):
             self.map_places = places_for_map(self.map)
         label = self.game.label.model_copy(update={"map": self.map})
         everyone = self.game.model_copy(update={"label": label, "players": self._players()})
-        tools = ToolList(everyone, self.runner.coach_team_id, {self.reach.team_id: self.reach.team})
+        tools = ToolList(
+            everyone, self.runner.coach_team_id, {self.reach.team_id: self.reach.team}, player_totals=False
+        )
+        self.kill_ranking = None
         for tool in ("find_rounds", "compare"):
             del tools.models[tool]
         facts = [
@@ -210,6 +215,7 @@ class WideQuestion(_Question):
         return rounds, every_buy
 
     def run(self, tool: str, args: dict) -> ToolResult:
+
         if tool == "economy":
             # Saves out of the rounds they saved in would always be all of them.
             every = {rounds.name: every_buy.name for rounds, every_buy, _ in self.sets}
@@ -296,11 +302,18 @@ class WideQuestion(_Question):
     def _about_the_games(self) -> dict[str, object]:
         return {"looked_at": self.looked_at(), "not_looked_at": self.not_looked_at}
 
+    def ask_again(self, times: int) -> str | None:
+        if self.asked_count and self.asked_count.preferred_tool == "kill_totals":
+            return None
+        return super().ask_again(times)
+
     def no_answer(self, *, unreadable: bool = False) -> Answer:
         answer = super().no_answer(unreadable=unreadable)
         rounds = self.sets[0][0] if self.sets else None
         some = any(asked_for.rounds for asked_for, _, _ in self.sets)
-        if rounds is None and self.found.removed:
+        if self.asked_count and self.asked_count.preferred_tool == "kill_totals":
+            message = "I can count player kill and death totals for the open game."
+        elif rounds is None and self.found.removed:
             message = "Every game I could look at was removed."
         elif rounds is None:
             message = f"There are no {self._games()} here. Load one to compare."
@@ -394,7 +407,9 @@ class WideQuestion(_Question):
         open_id = self.runner.open_game_id
         labels = [self._label(game_id) for game_id in game_ids]
         opponent = self._opponent(game_ids[0])
-        if game_ids == [open_id]:
+        if isinstance(row, RoundWinRow):
+            where = round_win_game_words(result, row, open_id, weaker)
+        elif game_ids == [open_id]:
             where = "in this game"
         elif isinstance(row, DuelRow) or opponent is None:
             where = ""

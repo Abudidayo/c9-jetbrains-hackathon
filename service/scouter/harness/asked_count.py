@@ -11,6 +11,7 @@ from functools import cache
 
 from ..abilities import ability_names
 from ..weapons import GUNS_BY_KEY
+from .match_counts import KillKind
 from .results import CountResult
 
 NO_CASE = re.IGNORECASE
@@ -29,6 +30,14 @@ ADVICE = re.compile(
 )
 GUN = re.compile(rf"\b(?:{'|'.join(GUNS_BY_KEY.values())}|gun|weapon|rifle|op|awp)s?\b", NO_CASE)
 KILLS = re.compile(r"\b(?:kill(?:s|ed|ing)?|frag(?:s|ged|ging)?)\b", NO_CASE)
+DEATHS = re.compile(r"\b(?:deaths?|die[ds]?|dying)\b", NO_CASE)
+RANK = re.compile(r"\b(most|least|fewest)\s+(kills|frags|deaths)\b", NO_CASE)
+ROUND_WINS = re.compile(
+    r"\b(?:how many rounds?\s+(?:did|does|have|has)\b[^.?!]*\b(?:win|won)\b|"
+    r"(?:did|does)\b[^.?!]*\bwin (?:more|fewer) rounds?\b|"
+    r"\b(?:win[- ]loss )?record\s+(?:on|in)\b)",
+    NO_CASE,
+)
 GUN_ROUNDS = re.compile(r"\b(?:gun|rifle) rounds?\b", NO_CASE)
 HAD = re.compile(
     r"\b(?:ha(?:d|ve|s|ving)|h(?:old|olds|olding|eld)|carr(?:y|ies|ied|ying)|bu(?:y|ys|ying)|bought)\b", NO_CASE
@@ -59,9 +68,12 @@ class AskedCount:
     hint: str
     # The tool, and its action, whose rows it gets mistaken for, and what to ask the model about them.
     mistakes: tuple[tuple[str, str | None, str], ...] = ()
+    preferred_tool: str | None = None
 
     def doubt(self, results: Sequence[CountResult]) -> str | None:
-        """Ask again only when every result is the same kind of mistaken count."""
+        """Ask again when the question names a count and none of the results fits."""
+        if self.preferred_tool and results and all(result.tool != self.preferred_tool for result in results):
+            return f"{self.hint} Run that count and send its rows. {IF_THEY_DO}"
         for tool, action, words in self.mistakes:
             if results and all(
                 result.tool == tool and action in (None, getattr(result, "action", result.filters.get("kind")))
@@ -128,6 +140,28 @@ def _named_abilities(question: str) -> list[str]:
     )
 
 
+KILL_TOTALS_HINT = "kill_totals counts all kills or deaths per player."
+ROUND_WINS_HINT = "rounds_won counts wins. Use a round set that wasn't chosen by who won."
+
+
+def kill_ranking(question: str) -> tuple[KillKind, bool] | None:
+    """The kind and whether to show the lowest total for a whole-round ranking."""
+    if GUN.search(GUN_ROUNDS.sub(" ", question)) or re.search(
+        r"\b(?:first|opening|before|after|with|at|near)\b|\b(?:on|in)\s+(?:[ABC]|[ABC] [Ss]ite|[Mm]id)\b", question
+    ):
+        return None
+    if match := RANK.search(question):
+        kind = "deaths" if DEATHS.fullmatch(match[2]) else "kills"
+        return kind, match[1].lower() != "most"
+    return None
+
+
+def kill_total_kind(question: str) -> KillKind | None:
+    if match := re.search(r"\bhow many (kills|deaths)\b", question, NO_CASE):
+        return "deaths" if DEATHS.fullmatch(match[1]) else "kills"
+    return None
+
+
 def asked_count(question: str) -> AskedCount | None:
     asked = WHEN.sub(" ", question)
     if len(abilities := _named_abilities(asked)) == 2 and ORDER.search(asked):
@@ -143,6 +177,15 @@ def asked_count(question: str) -> AskedCount | None:
         return KILLS_WITH_A_GUN
     if not KILLS.search(question) and any(map(HAD.search, gun_questions)):
         return HAD_A_GUN
+    if ROUND_WINS.search(asked):
+        return AskedCount(ROUND_WINS_HINT, preferred_tool="rounds_won")
+    if kill_ranking(question) or (
+        not gun_questions
+        and not WHEN.search(question)
+        and kill_total_kind(asked)
+        and not re.search(r"\b(?:first|opening|at|near|from)\b", asked, NO_CASE)
+    ):
+        return AskedCount(KILL_TOTALS_HINT, preferred_tool="kill_totals")
     if BEING_THERE.search(asked) and not FIGHTS.search(question):
         return WHERE_THEY_WERE
     return None

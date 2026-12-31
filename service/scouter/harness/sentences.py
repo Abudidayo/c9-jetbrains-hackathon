@@ -9,6 +9,7 @@ from .ability_order import AbilityOrderCount
 from .checker import MIN_ROUNDS
 from .count import HEAT_PART_LABELS, DuelRow, EconomyRow, HeatCount, HeatRow
 from .find import side_label
+from .match_counts import KillTotalRow, RoundWinRow
 from .results import CountResult, CountRow, RoundMention, RoundSet
 from .similar import ResponseRow
 from .spike_count import SPIKE_VERBS, SpikeCount, SpikeRow
@@ -52,6 +53,22 @@ def _duel(row: DuelRow, rounds: str) -> str:
     )
 
 
+def round_win_game_words(result: CountResult, row: RoundWinRow, open_id: str, weaker: bool) -> str:
+    game_ids = row.sample.game_ids
+    if game_ids == [open_id]:
+        return "in this game"
+    opponent = next((split.opponent for split in result.by_opponent if set(game_ids) <= set(split.game_ids)), None)
+    if not opponent and len(game_ids) == 1:
+        game = next((game for game in result.games if game.game_id == game_ids[0]), None)
+        if game and row.label in (game.team_one, game.team_two):
+            opponent = game.team_two if row.label == game.team_one else game.team_one
+    if not opponent:
+        return ""
+    maps = {game.map for game in result.games if game.game_id in game_ids}
+    on_map = f"on {next(iter(maps))} " if weaker and len(maps) == 1 and None not in maps else ""
+    return f"{on_map}against {opponent}"
+
+
 def sentence(row: CountRow, result: CountResult, round_set: RoundSet, games: str = "") -> str | None:
     """The row as one line. `games` says which games it is about, such as "in this game" or "against Paper Rex"."""
     if row.count is None or not row.names:
@@ -61,7 +78,16 @@ def sentence(row: CountRow, result: CountResult, round_set: RoundSet, games: str
     who = row.names[0]
     part = getattr(result, "part", None)
     when = f" {HEAT_PART_LABELS[part]}" if part else ""
-    if isinstance(row, EconomyRow):
+    if isinstance(row, RoundWinRow):
+        line = f"{who} won {row.count} of {row.out_of} {rounds}"
+    elif isinstance(row, KillTotalRow):
+        if row.total is None:
+            return None
+        unit = "kill" if row.total == 1 else "kills"
+        times = "time" if row.total == 1 else "times"
+        phrase = f"got {row.total} {unit}" if row.kind == "kills" else f"died {row.total} {times}"
+        line = f"{who} {phrase} over {row.out_of} {rounds}"
+    elif isinstance(row, EconomyRow):
         buy = "an eco" if row.buy_level == "eco" else f"a {row.buy_level}"
         if row.buy_level == "pistol":
             buy += " round"
@@ -114,7 +140,9 @@ def counted_words(result: CountResult, who: str | None, against: str | None) -> 
             what = "Fights"
         case "position_heat":
             what, by = "Positions", "of"
-        case "count_kills":
+        case "rounds_won":
+            what = "Rounds won"
+        case "count_kills" | "kill_totals":
             what, by = ("Kills", "by") if asked["kind"] == "kills" else ("Deaths", "of")
         case "spike":
             what, at = "Plants" if asked["action"] == "plant" else "Defuses", "at"

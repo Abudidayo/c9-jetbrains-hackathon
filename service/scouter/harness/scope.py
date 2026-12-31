@@ -8,9 +8,11 @@ from typing import Self
 from ..models import Side
 from ..places import known_maps
 from ..weapons import GUNS_BY_KEY, SIDEARMS
+from .asked_count import ROUND_WINS
 from .checker import BUY_LEVEL_WORDS, SIDE_WORDS
 from .count import DuelRow, EconomyRow
 from .find import side_label
+from .match_counts import KillTotalRow, RoundWinRow
 from .results import CountRow, RoundSet
 from .weapon_count import WeaponRow
 
@@ -585,6 +587,8 @@ def _teams_in(question: str, teams: dict[str, str | None], coach_team_id: str) -
 
 def winner_in(question: str, teams: dict[str, str | None], coach_team_id: str) -> str | None:
     """The team that won the rounds a question names, as in "the rounds we lost"."""
+    if ROUND_WINS.search(question):
+        return None
     named = WON_OR_LOST.search(question)
     if named is None or OTHER_ROUNDS.search(named[1]) or len(teams) != 2:
         return None
@@ -626,6 +630,8 @@ class AskedRounds:
         names = [name for team_id, name in teams.items() if team_id in team_ids and name]
         winner = winner_in(question, teams, coach_team_id)
         doer = doer_in(question, teams, coach_team_id)
+        if ROUND_WINS.search(question) and len(team_ids) == 1:
+            doer = next(iter(team_ids))
         return cls(
             sides_in(question),
             buys_in(question),
@@ -641,11 +647,13 @@ class AskedRounds:
     def by_the_doer(self, row: CountRow) -> bool:
         """Whether a row is about the team whose kills, plants or buys the question asks for, if it asks for one's."""
         # A row of fights is about both teams. A row whose team isn't known is about neither.
+        if isinstance(row, (RoundWinRow, KillTotalRow)) and len(self.team_ids) == 1:
+            return row.team_id in self.team_ids
         return self.doer is None or isinstance(row, DuelRow) or getattr(row, "team_id", None) == self.doer
 
     @property
     def wrong_team(self) -> str:
-        name = self.doer_name or "one team"
+        name = self.doer_name or (self.team_names[0] if len(self.team_names) == 1 else "one team")
         return f"The question asks what {name} did, and this row is about the other team. Count {name} instead."
 
     def _fits(self, row: CountRow, rounds: RoundSet, side: Side | None, buy: str | None) -> bool:
