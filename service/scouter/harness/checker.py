@@ -1,6 +1,6 @@
 """Check a draft against the tools' evidence.
 
-MIN_ROUNDS and SMALL_SAMPLE_ROUNDS are starting values from the harness spec examples. C9-71 decides them (section 12).
+MIN_ROUNDS and SMALL_SAMPLE_ROUNDS are decided in D-062.
 
 Find and Count results have a string name and are read with model_dump(), including computed fields. Numbers can
 appear anywhere in nested dicts and lists. Timing values go under seconds or a key ending in _seconds. A share is a
