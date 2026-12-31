@@ -12,8 +12,8 @@ from ..places import known_maps
 from ..teams import game_date_key, map_key, nonblank_text
 from .whose import full_names, names_map, read_whose
 
-# C9-71 decides both (section 12). A wider look reads at most this many games on the same map besides the open one, and
-# this many on other maps, newest first. No patch or roster change cuts off older games.
+# Decided in D-062. A wider look reads at most this many games on the same map besides the open one, and this many on
+# other maps, newest first. No patch or roster change cuts off older games.
 MAX_OTHER_GAMES = 5
 # Rule 14 counts other games over one buy level. A question that names none gets this one, and the answer says so.
 DEFAULT_BUY = "full buy"

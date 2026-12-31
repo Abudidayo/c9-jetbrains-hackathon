@@ -31,8 +31,8 @@ the source of truth for look and behaviour. No screen for combos, lineups or fir
 
 Changed on 2026-12-14 (C9-79), proposed by Jessica and agreed by Abudi: this said "Out: combos, lineups, first kills".
 Little homie now answers about ability order (combos) in its chat (D-038), so the line says there is no screen for
-them. Whether little homie may answer about lineups waits on the lineup library (C9-71). First kills stay out of little
-homie too.
+them. The lineup library isn't coming back, so little homie doesn't answer about lineups (D-062). First kills stay out
+of little homie too.
 
 ## D-024 Stack - Accepted
 
@@ -286,16 +286,16 @@ Jessica answered the five open points of C9-79 on 2026-12-11 and Abudi agreed on
 - **Same numbers as the panels:** each Count tool uses the counting code of the panel its facts open in (Duels,
   Economy, Utility, Heatmap or Replay), so a number in an answer and the number on screen always agree.
 - **Still out:** `highlight`, now part of `open_view`; `find_lineups` and `suggest_lineup`, which need a lineup
-  library (whether it comes back is open on C9-71); and first kills, so `count_kills` does not split by first kill.
+  library (it isn't coming back, D-062); and first kills, so `count_kills` does not split by first kill.
 - **Under the minimum number of rounds:** the answer says it is only a few rounds, for example "2 of 2 eco rounds,
-  only a few rounds", and uses no habit word such as usually, always or most. The minimum itself is open on C9-71;
-  the examples use 4.
+  only a few rounds", and uses no habit word such as usually, always or most. The minimum is 4
+  (D-062).
 - **Game state:** what was happening in the game when the coach asks or takes a snapshot with the camera: the game's
   details (teams, map, date), the round and replay time, score and buys, who is alive and where, and what has
   happened in the round so far. A snapshot keeps the game state from the moment it was taken, and "snapshot" only
   ever means what the coach takes with the camera.
 - **One sub-issue per part:** each part of the spec is built under one sub-issue of C9-71 (section 2 of the spec,
-  "Build parts"). The points still open are in its section 12 and on C9-71 under "Decide here".
+  "Build parts"). The points that were still open are settled in D-062.
 
 ## D-039 Team logos come from vlr.gg, installed at setup - Accepted
 
@@ -1048,3 +1048,23 @@ should agree before code builds on it.
   they showed "Ult 5", and Replay agrees with them.
 - **Where it shows:** under each ability icon in the Replay roster: a ring and seconds left, "1 more kill", a slim
   fuel bar, and "5/7" or "Ready" under the ultimate, with the full words on hover. No new panel.
+
+## D-062 What was still open about little homie - Accepted
+
+Decided by Jessica on 2026-12-31 (C9-71). Except for the lineups, each point keeps what the app already does. They were
+section 12 of `docs/research/assistant-harness.md`.
+
+- **The assistant and the old PRD:** settled by PRODUCT.md and D-023. Little homie offers options, not predictions, and
+  only answers about the games in the app.
+- **The face:** little homie stays the character and the name.
+- **Few rounds:** a count over fewer than 4 rounds says it is only a few rounds. From 4 to 9 rounds it is called a small
+  sample (`MIN_ROUNDS` and `SMALL_SAMPLE_ROUNDS` in `service/scouter/harness/checker.py`). The Heatmap keeps its own
+  line for a thin picture (D-035).
+- **How many other games:** at most 5 besides the open one on the same map, and at most 5 on other maps, newest first
+  (`MAX_OTHER_GAMES` in `service/scouter/harness/reach.py`). The answer names what it didn't look at.
+- **Older games:** no patch or roster change cuts them off. The newest are read first, and the coach can take a game out.
+- **Other maps:** read only when the coach asks, or when no other game on this map has rounds that fit. They are marked
+  as weaker evidence.
+- **Lineups:** the lineup library doesn't come back for this build. The data has no landing spots, so every lineup would
+  have to be entered by hand, with a video. A question such as "What are Sova's lineups on B?" gets "This isn't in the
+  data".

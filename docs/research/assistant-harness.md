@@ -25,7 +25,7 @@ such as an ability order, a comparison or how other teams play against a setup, 
 It reads other teams' games in the library when the question needs them, for example "How would Sentinels play
 defense on this part of the map?" (section 7).
 
-Not in it: first kills. Lineups wait on a decision (section 12).
+Not in it: first kills and lineups (D-062).
 
 ## 2. Build parts
 
@@ -38,7 +38,7 @@ Each part is built under one sub-issue of C9-71.
 | Showing, drawing and writing notes | 5 Show tools; 6 rules 7 to 9; 10 "The answer", "Answers in the chat" and "Snapshot notes" | C9-56 Real answers in the review, drawing and writing notes |
 | Look beyond the open game | 7, with `find_similar_rounds` and `responses_to`; 6 rules 13 to 16; 11 example 2 | C9-53 Look beyond the open game |
 | The character and the ask panel | 10 "The character" and "The ask panel" | C9-52 The character and the ask panel |
-| Open decisions | 12 | C9-71, under "Decide here" |
+| Decisions | 12 | C9-71, settled in D-062 |
 
 ## 3. The answer flow
 
@@ -192,7 +192,7 @@ A tool does not stay out just because the map cannot show its answer: that answe
 | Tool | Why |
 |---|---|
 | `highlight` | Merged into `open_view`, which opens a panel with the item already picked. |
-| `find_lineups`, `suggest_lineup` | They need a lineup library: the data has no landing spots, only where a player stood and aimed. The library went with the Lineups tab (D-023), so whether it comes back is in section 12. The research on lineup sites is in this file's git history. |
+| `find_lineups`, `suggest_lineup` | They need a lineup library: the data has no landing spots, only where a player stood and aimed. The library went with the Lineups tab (D-023), and it isn't coming back (D-062). The research on lineup sites is in this file's git history. |
 
 First kills are out of the product, so `count_kills` does not split by first kill. Code answers a question that needs
 them with "I don't count first kills or opening duels.", before the model is asked, and a question it can answer
@@ -210,10 +210,9 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
 2. **Every claim names its rounds.** Each claim carries at least one round reference taken from its result. No round
    references, no claim.
 3. **Sample size is always shown.** Every count says what it was counted over, for example "5 of 12 rounds", with
-   "across k games" when there is more than one game. When a pattern rests on fewer rounds than the minimum (to be
-   decided; the examples use 4 rounds), the answer says it is only a few rounds, for example "2 of 2 eco rounds, only
-   a few rounds", and uses no habit word such as usually, always or most. Under a second line (to be decided; the
-   examples use 10 rounds) it is called a small sample.
+   "across k games" when there is more than one game. When a pattern rests on fewer than 4 rounds, the answer
+   says it is only a few rounds, for example "2 of 2 eco rounds, only a few rounds", and uses no habit word such as
+   usually, always or most. Under 10 rounds it is called a small sample (D-062).
 4. **Says when it does not have the data.** `check_coverage` runs first. A question about something on the "does not
    have" list (section 8) gets a plain "this isn't in the data" and a question it can answer instead.
 5. **Options, not predictions.** A claim says what happened in the counted rounds. An option says what an ability can
@@ -535,20 +534,8 @@ Small sample: 9 rounds in 4 games. What they did, not why rounds were won or los
 Not looked at: Sentinels on other maps                          [Include - weaker evidence]
 ```
 
-## 12. To decide
+## 12. Decided
 
-- The old PRD, archived on 7 Dec (#19), ruled out automated counter-strategy advice and a generic chatbot. PRODUCT.md
-  now has little homie, with options instead of predictions (D-023). Agree that this settles "the assistant vs the
-  PRD".
-- Ask the organisers whether the online version may send small lookup results from GRID games to a hosted model, with
-  training and retention off.
-- How much memory the laptop has, which decides the model size.
-- The number of rounds under which an answer says it is only a few rounds, and where a small sample starts. The
-  examples use 4 and 10.
-- Whether "Little homie" can be the face of it. The name is what Gekko calls his creature; the creature itself is
-  Riot's character.
-- How many other games a wider look reads at most, and which come first.
-- Whether a patch or roster change should cut off older games.
-- Whether evidence from other maps is ever shown by default, or only when asked.
-- Whether the lineup library comes back so little homie can answer about lineups in the chat. The data has no landing
-  spots, so a lineup needs our own entry: where to stand, where it lands and a video link. Who would add the entries.
+Nothing here is open any more. Jessica settled the last points on 2026-12-31; D-062 in `docs/DECISIONS.md` has each one.
+Where the model runs and how much memory it needs are in D-058, and the hosted site is in D-060. Sending anything from
+GRID games to a hosted model would still need a yes from the organisers.

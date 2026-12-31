@@ -1,5 +1,5 @@
 // Little homie's art: every picture and every animation, as on the prototype's "Little homie sprite" board. Another
-// character only needs another version of this file (C9-71 "Little homie as the face").
+// character would only need another version of this file, but little homie stays (D-062).
 
 /** What little homie is doing (docs/research/assistant-harness.md, section 10). */
 export type HomieState = "idle" | "sleeping" | "hover" | "held" | "landing" | "listening" | "thinking" | "talking"
