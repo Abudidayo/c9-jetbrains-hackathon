@@ -131,7 +131,10 @@ class WideQuestion(_Question):
         self.not_on: set[str] = set()
         self.nothing_on: str | None = None
         intent = match_question(
-            self.asked.question, [self.reach.team], [p.player_name for p in self.game.players or [] if p.player_name]
+            self.asked.question,
+            teams,
+            coach_team_id,
+            {p.player_name: p.team_id for p in self.game.players or [] if p.player_name},
         )
         self.open_game_totals = intent is not None and intent.tool == "kill_totals"
         if self.open_game_totals:

@@ -656,3 +656,11 @@ def test_wide_kill_questions_keep_the_existing_count(library, question):
     answer, model = ask(library, question, call("count_kills", round_set="R1", kind="kills"), look="same_map")
     assert answer.status == "answered" and all(claim.tool == "count_kills" for claim in answer.claims)
     assert len(model.turns) == 2
+
+
+def test_wide_round_win_question_may_say_usually(library):
+    answer, model = ask(
+        library, "How many rounds do they usually win on defense?", call("rounds_won", round_set="R1"), look="same_map"
+    )
+    assert answer.status == "answered" and all(item.tool == "rounds_won" for item in answer.claims)
+    assert len(model.turns) == 2

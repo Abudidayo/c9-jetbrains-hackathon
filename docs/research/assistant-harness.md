@@ -273,8 +273,9 @@ Code enforces these, not the model. Each one has a test that feeds it a draft or
   round count. A place, time or spike detail is turned down (D-051).
 - Claims on `rounds_won` and `kill_totals` must match the row's sentence and round references exactly. A win count
   gives wins over rounds with recorded winners. A player total gives kills or deaths over the rounds counted, and
-  a simple whole-round ranking may ask once for missing teams or higher or lower rows. The next checked picks stand.
-  If a pick leads the count, add tied rows up to the claim limit. Added words, including causes, are turned down (D-063).
+  the question must ask for a named player's total or a whole-round ranking. A buy must belong to the team counted.
+  Missing slices and ranking picks can prompt one retry. The next checked picks stand, with notes for missing slices
+  and ties beyond the claim limit. Added words, including causes, are turned down (D-063).
 - A claim that cites `compare` itself is turned down: it cites one of its two counts (D-048).
 - A claim or option with a word of cause or promise is turned down.
 - An option with a number, or with an agent the coach's team did not play and no named game, is turned down. A number

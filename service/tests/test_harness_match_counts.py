@@ -14,6 +14,7 @@ from test_harness_weapon import kill
 from scouter.catalog import sample_catalog
 from scouter.harness.checker import check_draft
 from scouter.harness.draft import Claim, Draft
+from scouter.harness.model import ModelTimeout
 from scouter.harness.runner import ToolRunner
 from scouter.harness.sentences import claim_rounds, sentence
 from scouter.harness.source import CatalogGameSource
@@ -311,7 +312,7 @@ def test_simple_round_win_questions_accept_the_ready_sets(text, sets):
         ),
         (
             "Who had the most kills and the most deaths?",
-            [call("kill_totals", round_set="R6", kind=kind) for kind in ("kills", "deaths")],
+            [call("kill_totals", round_set=rs, kind=kind) for rs in ("R3", "R6") for kind in ("kills", "deaths")],
             ["C1.1", "C2.1"],
         ),
         (
@@ -325,7 +326,9 @@ def test_player_questions_keep_the_right_rows_on_the_first_draft(text, calls, ke
     model = ScriptedModel([*calls, call("write_answer", rows=keys)])
     answer = ask(model, question=text)
     assert answer.status == "answered" and len(model.turns) == len(calls) + 1
-    assert len(answer.claims) == (2 if len(calls) == 2 and text != "Who died the most?" else 1)
+    assert len(answer.claims) == (
+        3 if len(calls) == 4 else 2 if len(calls) == 2 and text != "Who died the most?" else 1
+    )
 
 
 def test_rank_uses_ready_eco_sets_and_adds_ties():
@@ -367,3 +370,143 @@ def test_who_died_the_most_adds_a_tied_player_in_the_same_result(full_match):
         "Juno died 16 times over 22 rounds.",
         "Pell died 16 times over 22 rounds.",
     ]
+
+
+@pytest.mark.parametrize(
+    "text,tool,filters",
+    [
+        ("How many kills did Kite get with the Operator?", "kill_totals", {"kind": "kills", "player": "Kite"}),
+        ("How many kills did Kite get after the plant?", "kill_totals", {"kind": "kills", "player": "Kite"}),
+        ("How many kills did Kite get on A?", "kill_totals", {"kind": "kills", "player": "Kite"}),
+        ("How many kills did Kite get in round 5?", "kill_totals", {"kind": "kills", "player": "Kite"}),
+        ("How many kills did Kite get against Juno?", "kill_totals", {"kind": "kills", "player": "Kite"}),
+        ("How many kills did Kite get in B Main?", "kill_totals", {"kind": "kills", "player": "Kite"}),
+        ("Where do they get the most kills?", "kill_totals", {"kind": "kills"}),
+        ("How many rounds did we win on their ecos?", "rounds_won", {}),
+        ("How many rounds did they win on our ecos?", "rounds_won", {}),
+        ("How many rounds did Cloud9 win on Sentinels' ecos?", "rounds_won", {}),
+        ("Who on our team got the most kills on their ecos?", "kill_totals", {"kind": "kills"}),
+        ("Who got the most kills on their ecos?", "kill_totals", {"kind": "kills"}),
+        ("How many rounds did Quill win?", "rounds_won", {}),
+        ("How many kills did we get?", "kill_totals", {"kind": "kills"}),
+        ("How many kills did Quill get against Cloud9?", "kill_totals", {"kind": "kills", "player": "Quill"}),
+        ("How many deaths did Kite have?", "kill_totals", {"kind": "kills", "player": "Kite"}),
+        ("How many kills did Kite get?", "kill_totals", {"kind": "kills"}),
+    ],
+)
+def test_whole_round_count_cannot_answer_the_wrong_question_or_player(text, tool, filters):
+    rank = "most" in text
+    # The inserted buy sets are theirs first and ours second.
+    round_set = (
+        "R7"
+        if "ecos" in text and "they win" not in text
+        else "R10"
+        if "ecos" in text
+        else "R3"
+        if "they" in text
+        else "R6"
+    )
+    model = ScriptedModel([call(tool, round_set=round_set, **filters), *[call("write_answer", rows=["C1.1"])] * 3])
+    answer = ask(model, question=text)
+    assert not answer.claims
+    feedback = model.turns[-1].messages[-1]["content"]
+    if tool == "kill_totals" and not rank and text == "How many kills did Kite get?":
+        assert "Choose the row for Kite." in feedback
+    elif tool == "kill_totals":
+        assert "count_kills" in feedback and "weapon_use" in feedback
+
+
+@pytest.mark.parametrize(
+    "question,round_set,tool,filters",
+    [
+        ("How many rounds did we win this game?", "R6", "rounds_won", {}),
+        ("How many defensive rounds did we win?", "R4", "rounds_won", {}),
+        ("How many rounds did we win as defenders?", "R4", "rounds_won", {}),
+        ("How many attacking rounds did they win?", "R2", "rounds_won", {}),
+        ("How many rounds did they win against us?", "R3", "rounds_won", {}),
+        (
+            "How many kills did Quill normally have this game?",
+            "R6",
+            "kill_totals",
+            {"kind": "kills", "player": "Quill"},
+        ),
+        ("What was our record on our ecos?", "R10", "rounds_won", {}),
+        ("What was Cloud9's record on Cloud9's ecos?", "R10", "rounds_won", {}),
+        ("Who on our team got the most kills on our ecos?", "R10", "kill_totals", {"kind": "kills"}),
+    ],
+)
+def test_simple_match_question_variants(question, round_set, tool, filters):
+    model = ScriptedModel([call(tool, round_set=round_set, **filters), call("write_answer", rows=["C1.1"])])
+    answer = ask(model, question=question)
+    assert answer.status == "answered" and len(model.turns) == 2
+
+
+def test_partial_pistol_win_count_asks_once_and_labels_missing_rounds():
+    model = ScriptedModel(
+        [
+            call("rounds_won", round_set="R9"),
+            call("write_answer", rows=["C1.1"]),
+            call("write_answer", rows=["C1.1"]),
+        ]
+    )
+    answer = ask(model, question="How many pistol rounds did we win?")
+    assert "R10" in model.turns[-1].messages[-1]["content"]
+    assert answer.status == "answered" and len(answer.claims) == 1
+    assert "This leaves out our attack pistol rounds." in answer.notes
+
+
+def test_ranking_matches_team_and_rounds_despite_different_round_set_names():
+    model = ScriptedModel(
+        [
+            call("kill_totals", round_set="R6", kind="kills"),
+            call("kill_totals", round_set="R6", kind="kills", team="Sentinels"),
+            call("write_answer", rows=["C1.1"]),
+        ]
+    )
+    answer = ask(model, question="Who got the most kills?")
+    assert answer.status == "answered" and len(model.turns) == 3
+    assert len(answer.claims) == 2
+
+
+def test_ties_over_the_claim_limit_get_a_note(full_match):
+    _, (detail, data) = full_match
+    source = CatalogGameSource(sample_catalog(), lambda _: (detail, {n: with_kills(info) for n, info in data.items()}))
+    model = ScriptedModel(
+        [
+            call("kill_totals", round_set="R3", kind="kills"),
+            call("kill_totals", round_set="R6", kind="kills"),
+            call("write_answer", rows=["C1.1"]),
+        ]
+    )
+    answer = ask(model, question="Who got the most kills?", source=source)
+    assert len(answer.claims) == 5
+    assert "5 other players are tied with these." in answer.notes
+
+
+@pytest.mark.parametrize(
+    "text,player,expected",
+    [
+        ("How many kills did Kite get with the Operator?", "Kite", None),
+        ("How many kills did Kite get?", None, "Kite"),
+    ],
+)
+def test_timeout_fallback_checks_new_count_and_player_scope(text, player, expected):
+    args = {"player": player} if player else {}
+    model = ScriptedModel([call("kill_totals", round_set="R6", kind="kills", **args), ModelTimeout()])
+    answer = ask(model, question=text)
+    assert answer.status == "ran_out"
+    assert [fact.text.split()[0] for fact in answer.claims] == ([expected] if expected else [])
+
+
+def test_ranking_against_us_refuses_our_own_player_row():
+    model = ScriptedModel(
+        [
+            call("kill_totals", round_set="R6", kind="kills"),
+            call("write_answer", rows=["C1.1"]),
+            call("kill_totals", round_set="R3", kind="kills"),
+            call("write_answer", rows=["C2.1"]),
+        ]
+    )
+    answer = ask(model, question="Who got the most kills against us?")
+    assert "Choose a row for the team and rounds" in model.turns[2].messages[-1]["content"]
+    assert [fact.text for fact in answer.claims] == ["Juno got 18 kills over 22 rounds."]

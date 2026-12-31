@@ -5,11 +5,12 @@ Each fact is true, but a coach reads it as the answer to the question. So the mo
 its second choice stands: a word list can't be sure what a question means. It reads common wordings only."""
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 
 from ..abilities import ability_names
+from ..teams import plain_text
 from ..weapons import GUNS_BY_KEY
 from .match_counts import KillKind
 from .results import CountResult
@@ -129,62 +130,130 @@ def _named_abilities(question: str) -> list[str]:
     )
 
 
-SIDE = r"(?:attack|defen[cs]e|offen[cs]e)"
-BUY = (
-    r"(?:ecos?|sav(?:e|ing) rounds?|half[ -]?buys?|force[ -]?(?:buys?|rounds?)|full[ -]?buys?|pistols?|non[ -]?pistol)"
-)
-LEVEL = rf"(?:the )?{BUY}(?: rounds?)?"
-SLOTS = (
-    rf"(?: (?:on |in )?(?:the )?{SIDE}(?: (?:and|or) {SIDE})?(?: rounds?)?"
-    rf"| (?:on |in )?(?:our |their )?{LEVEL}"
-    r"| in this game| overall| on (?:our|their) team| for (?:us|them|{team}))*"
-)
-KIND = r"(?P<kind>kills|frags|deaths)"
+SIDE = r"(?:attack(?:ing)?|defen[cs](?:e|ive)|defending|offen[cs](?:e|ive))"
+BUY = r"(?:non[ -]?pistol|pistols?|ecos?|sav(?:e|ing) rounds?|(?:half|force|full)[ -]?buys?|force rounds?)"
+KIND = r"(?:kills|frags|deaths)"
+FREQUENCY = r"(?:(?:usually|normally|often) )?"
+RANK_WORD = r"(?:the )?(?:most|least|fewest)"
+TOPIC = r"(?:our|their) team"
 
 
 @dataclass(frozen=True)
 class MatchQuestion:
     tool: str
-    kind: KillKind | None = None
-    # None means a total, False means highest, True means lowest.
-    least: bool | None = None
-    subject: str | None = None
+    measures: tuple[tuple[KillKind, bool | None], ...] = ()
+    team_id: str | None = None
+    player: str | None = None
 
 
-def match_question(question: str, teams: Iterable[str] = (), players: Iterable[str] = ()) -> MatchQuestion | None:
-    """Read simple whole-game or whole-round counts. Every word must have a place in the question."""
-    words = " ".join(question.strip().casefold().replace("’", "'").split()).rstrip("?.!")
-    teams = tuple(teams)
-    named = "|".join(re.escape(name.casefold()) for name in (*teams, *players) if name)
-    team = "|".join(re.escape(name.casefold()) for name in teams if name) or r"(?!)"
-    subject = rf"(?:we|they|our team|their team|the other team|{named or '(?!)'})"
+def match_name(text: str) -> str:
+    return plain_text(text.replace("’", "'"))
+
+
+def match_question(
+    question: str,
+    teams: Mapping[str, str | None],
+    coach: str,
+    players: Mapping[str, str | None] | None = None,
+) -> MatchQuestion | None:
+    """Match a question, then read only whole-round qualifiers from its remaining words."""
+
+    words = match_name(question).rstrip("?.!")
+    other = next((team for team in teams if team != coach), None) if len(teams) == 2 else None
+    names = {match_name(name): team for team, name in teams.items() if name}
+    people = {match_name(name): team for name, team in (players or {}).items()}
+    aliases = names | dict.fromkeys(("we", "us", "our", "our team"), coach)
+    aliases.update(dict.fromkeys(("they", "them", "their", "their team", "the other team"), other))
+    team = "|".join(re.escape(name) for name in sorted(aliases, key=len, reverse=True))
+    player = "|".join(re.escape(name) for name in sorted(people.keys() - names.keys(), key=len, reverse=True))
     owner = rf"(?:our|their|(?:{team})'s?)"
-    slot = SLOTS.format(team=f"(?:{team})")
     rounds = rf"(?:{SIDE} )?(?:{BUY} )?rounds?"
-    for pattern in (
-        rf"how many (?:of {owner} )?{rounds} (?:did|do|does|have|has) (?P<subject>{subject}) "
-        rf"(?:win|won|lose|lost){slot}",
-        rf"what(?: is| was|'s) (?P<subject>{owner}) record{slot}",
-        rf"did (?P<subject>{subject}) win more rounds on {SIDE} or {SIDE}{slot}",
-    ):
-        if outcome := re.fullmatch(pattern, words):
-            owner_word = outcome["subject"].removesuffix("'s").removesuffix("'")
-            return MatchQuestion("rounds_won", subject=owner_word)
-    who = r"(?:who|which player)(?: on (?:our|their) team)?"
-    # In a ranking, a named team can only occur in a permitted team or buy slot.
-    if rank := re.fullmatch(rf"{who} (?:got|had|has|gets|ended with) (?:the )?(most|least|fewest) {KIND}{slot}", words):
-        return MatchQuestion("kill_totals", "deaths" if rank["kind"] == "deaths" else "kills", rank[1] != "most")
-    if re.fullmatch(rf"{who} top fragged{slot}", words):
-        return MatchQuestion("kill_totals", "kills", False)
-    if rank := re.fullmatch(rf"{who} died (?:the )?(most|least){slot}", words):
-        return MatchQuestion("kill_totals", "deaths", rank[1] == "least")
-    if total := re.fullmatch(rf"how many {KIND} (?:did|do|does) (?P<subject>{subject}) (?:get|have){slot}", words):
-        return MatchQuestion(
-            "kill_totals", "deaths" if total["kind"] == "deaths" else "kills", subject=total["subject"]
+    tail = r"(?P<tail>(?: .*)?)"
+    who = rf"(?:who|which player)(?: on (?P<subject>{TOPIC}))?"
+    shapes = (
+        (
+            "rounds_won",
+            rf"how many (?:of (?P<owner>{owner}) )?{rounds} (?:did|do|does|have|has) "
+            rf"(?P<subject>{team}) {FREQUENCY}(?:win|won|lose|lost)",
+        ),
+        ("rounds_won", rf"what(?: is| was|'s) (?P<subject>{owner}) record"),
+        ("rounds_won", rf"did (?P<subject>{team}) {FREQUENCY}win more rounds on {SIDE} or {SIDE}"),
+        (
+            "rank",
+            rf"{who} {FREQUENCY}(?:got|had|has|gets|ended with) "
+            rf"(?P<measures>{RANK_WORD} {KIND}(?: and {RANK_WORD} {KIND})?)",
+        ),
+        ("top", rf"{who} {FREQUENCY}top fragged"),
+        ("died", rf"{who} {FREQUENCY}died (?:the )?(?P<order>most|least)"),
+        (
+            "total",
+            rf"how many (?P<measures>{KIND}(?: and (?:how many )?{KIND})?) (?:did|do|does) "
+            rf"(?P<subject>{player or '(?!)'}) {FREQUENCY}(?:get|have)",
+        ),
+        ("times", rf"how many times did (?P<subject>{player or '(?!)'}) {FREQUENCY}die"),
+    )
+    for label, pattern in shapes:
+        if core := re.fullmatch(pattern + tail, words):
+            form = label
+            break
+    else:
+        return None
+
+    def team_of(word: str) -> str | None:
+        return aliases.get(word, aliases.get(word.removesuffix("'s").removesuffix("'")))
+
+    fields = core.groupdict()
+    subject = fields.get("subject")
+    person = subject if form in ("total", "times") else None
+    team_id = people.get(person) if person else team_of(subject) if subject else None
+    if subject and team_id is None:
+        return None
+    buy_owners = [team_of(fields["owner"])] if fields.get("owner") else []
+    slots = re.compile(
+        rf"(?:on|in) (?:the )?{SIDE}(?: (?:and|or) {SIDE})?(?: rounds?)?"
+        rf"|as (?:the )?(?:attackers|defenders)"
+        rf"|(?:(?:on|in) )?(?:(?P<owner>{owner}) )?(?:the )?{BUY}(?: rounds?)?"
+        rf"|(?:on (?P<on>{TOPIC})|for (?P<for>{team})|against (?P<against>{team}))"
+        r"|(?:in )?this game|overall"
+    )
+    remaining = fields["tail"].strip()
+    while remaining:
+        item = slots.match(remaining)
+        if item is None or remaining[item.end() : item.end() + 1] not in ("", " "):
+            return None
+        if item["owner"]:
+            buy_owners.append(team_of(item["owner"]))
+        if group := item["on"] or item["for"] or item["against"]:
+            named = team_of(group)
+            if named is None:
+                return None
+            if item["against"]:
+                if len(teams) != 2:
+                    return None
+                named = next(key for key in teams if key != named)
+            if team_id and named != team_id:
+                return None
+            team_id = named
+        remaining = remaining[item.end() :].lstrip()
+    if any(owner_id is None or owner_id != team_id for owner_id in buy_owners):
+        return None
+    if form == "rounds_won":
+        return MatchQuestion(form, team_id=team_id)
+    if form == "top":
+        measures = (("kills", False),)
+    elif form in ("died", "times"):
+        measures = (("deaths", fields.get("order") == "least" if form == "died" else None),)
+    else:
+        measures = tuple(
+            dict.fromkeys(
+                (
+                    "deaths" if part.endswith("deaths") else "kills",
+                    bool(re.search(r"\b(?:least|fewest)\b", part)) if form == "rank" else None,
+                )
+                for part in fields["measures"].split(" and ")
+            )
         )
-    if total := re.fullmatch(rf"how many times did (?P<subject>{subject}) die{slot}", words):
-        return MatchQuestion("kill_totals", "deaths", subject=total["subject"])
-    return None
+    return MatchQuestion("kill_totals", measures, team_id, person)
 
 
 def asked_count(question: str) -> AskedCount | None:

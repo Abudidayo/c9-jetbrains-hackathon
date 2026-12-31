@@ -599,7 +599,7 @@ def _teams_in(question: str, teams: dict[str, str | None], coach_team_id: str) -
 
 def winner_in(question: str, teams: dict[str, str | None], coach_team_id: str) -> str | None:
     """The team that won the rounds a question names, as in "the rounds we lost"."""
-    intent = match_question(question, [name for name in teams.values() if name])
+    intent = match_question(question, teams, coach_team_id)
     if intent and intent.tool == "rounds_won":
         return None
     named = WON_OR_LOST.search(question)
@@ -644,11 +644,7 @@ class AskedRounds:
         names = [name for team_id, name in teams.items() if team_id in team_ids and name]
         winner = winner_in(question, teams, coach_team_id)
         doer = doer_in(question, teams, coach_team_id)
-        intent = match_question(question, [name for name in teams.values() if name])
-        subjects = _teams_in(intent.subject, teams, coach_team_id) if intent and intent.subject else set()
-        if intent and intent.least is not None:
-            subjects = team_ids
-        match_team = next(iter(subjects)) if len(subjects) == 1 else None
+        intent = match_question(question, teams, coach_team_id)
         return cls(
             sides_in(question),
             buys_in(question),
@@ -659,7 +655,7 @@ class AskedRounds:
             doer,
             teams.get(doer),
             bool(PISTOL_AS_GUN.search(question)),
-            match_team,
+            intent.team_id if intent else None,
         )
 
     def by_the_doer(self, row: CountRow) -> bool:
@@ -685,7 +681,9 @@ class AskedRounds:
         if self.winner and (rounds.winner is None or (rounds.winner == "team") != (rounds.team_id == self.winner)):
             return False
         counted = getattr(row, "team_id", None) or rounds.team_id
-        if len(self.team_ids) == 1:
+        if self.match_team and isinstance(row, (RoundWinRow, KillTotalRow)):
+            teams = {self.match_team}
+        elif len(self.team_ids) == 1:
             teams = self.team_ids
         else:
             # "How do we get past them on defense?" can mean either team's side. Without a team, it's the counted one's.

@@ -4,7 +4,7 @@ import json
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import monotonic
 from typing import Literal
 
@@ -16,7 +16,7 @@ from ..models import Observation, Side
 from ..places import MapPlace, places_for_map
 from ..store import SnapshotView
 from ..teams import nonblank_text, plain_text
-from .asked_count import IF_THEY_DO, asked_count, match_question
+from .asked_count import IF_THEY_DO, asked_count, match_name, match_question
 from .briefing import Briefing, briefing_card
 from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
 from .compare import Comparison
@@ -256,7 +256,8 @@ class _Question:
         self.about_getting_past = asks_to_get_past(asked.question, their_names)
         # The count the question names, and whether the model may still be asked about rows of another kind.
         self.asked_count = asked_count(asked.question)
-        self.match_question = match_question(asked.question, [name for name in teams.values() if name])
+        self.match_question = match_question(asked.question, teams, runner.coach_team_id)
+        self.match_player_name: str | None = None
         self.may_doubt = True
         self.only_doubted = False
         # The other team's side in the rounds an open game's question is about, when its words only imply one.
@@ -585,6 +586,37 @@ class _Question:
 
     def _answer_notes(self, verdict: Verdict, claims: list[CitedClaim]) -> list[str]:
         notes = list(verdict.notes)
+        if (
+            self.game_set
+            and self.match_question
+            and any(item.result.tool == self.match_question.tool for item in claims)
+        ):
+            known = {result.name: result for result in self.runner.results if isinstance(result, CountResult)}
+            tops, gaps = self._match_evidence(known, claims)
+            for rounds in gaps:
+                whose = "our" if rounds.team_id == self.runner.coach_team_id else "their"
+                scope = " ".join(
+                    filter(
+                        None,
+                        (
+                            side_label(rounds.side) if rounds.side else None,
+                            rounds.buy_level or {True: "pistol", False: "non-pistol", None: None}[rounds.pistol],
+                        ),
+                    )
+                )
+                notes.append(f"This leaves out {whose} {scope + ' ' if scope else ''}rounds.")
+            shown = {
+                f"{item.result.name}.{item.result.rows.index(item.row) + 1}"
+                for item in claims
+                if item.row in item.result.rows
+            }
+            for group in tops:
+                omitted = set(group) - shown
+                if omitted and shown.intersection(group) and len(claims) == MAX_CLAIMS:
+                    number = len(omitted)
+                    wording = "player is" if number == 1 else "players are"
+                    notes.append(f"{number} other {wording} tied with these.")
+
         if self.game_set:  # Only the open game's own answers have it.
             notes += [*self._plant_notes(claims), *filter(None, [self._round_note(claims)])]
         if self.one_game_only:
@@ -769,8 +801,8 @@ class _Question:
             rows = f"{count_name}.1 to {count_name}.{len(result.rows)}" if result.rows else "no rows"
             raise ValueError(f"Unknown row. {count_name} has {rows}.")
         row = result.rows[number - 1]
-        if result.tool == "rounds_won" and (not self.match_question or self.match_question.tool != result.tool):
-            raise ValueError("This row counts wins over its whole round set. Choose a count that covers the question.")
+        if reason := self._match_row_problem(result, row):
+            raise ValueError(reason)
         if not self.asked_rounds.by_the_doer(row):
             raise ValueError(self.asked_rounds.wrong_team)
         rounds = round_set_for(result, self.runner.results)
@@ -779,11 +811,30 @@ class _Question:
             raise ValueError("This row has no sentence to show. Pick another row.")
         return self.spread(CitedClaim(Claim(text=text, result=result.name, rounds=claim_rounds(row)), result, row))
 
-    def _match_sets(self) -> dict[tuple, list[RoundSet]]:
-        """Ready sets grouped by side and buy so separate slices are compared like for like."""
+    def _match_row_problem(self, result: CountResult, row: CountRow) -> str | None:
+        intent = self.match_question
+        if result.tool == "rounds_won" and (not intent or intent.tool != result.tool):
+            return "This row counts wins over its whole round set. Choose a count that covers the question."
+        if isinstance(row, KillTotalRow):
+            if not intent or intent.tool != result.tool or row.kind not in {kind for kind, _ in intent.measures}:
+                return (
+                    "This row counts whole-round player totals. Use count_kills for a place, part or opponent, "
+                    "or weapon_use for a gun."
+                )
+            if intent.player and (not row.names or match_name(row.names[0]) != intent.player):
+                return f"Choose the row for {self.match_player_name}."
+        if intent and result.tool == intent.tool:
+            rounds = round_set_for(result, self.runner.results)
+            if not self.asked_rounds.fits(row, rounds):
+                return "Choose a row for the team and rounds the question asks about."
+        return None
+
+    def _match_sets(self) -> list[RoundSet]:
+        """The nonempty ready slices, each with the team whose rounds were requested."""
         sides, buys = self.asked_rounds.sides, self.asked_rounds.buys
-        teams = self.asked_rounds.team_ids or self.team_words.keys()
-        groups = defaultdict(list)
+        team_id = self.match_question.team_id
+        teams = {team_id} if team_id else self.asked_rounds.team_ids or self.team_words.keys()
+        ready = {}
         for item in self.runner.results:
             if (
                 not isinstance(item, RoundSet)
@@ -791,66 +842,96 @@ class _Question:
                 or item.winner
                 or item.plant_site
                 or item.like
+                or not item.rounds
             ):
                 continue
             buy = item.buy_level or {True: "pistol", False: "non-pistol", None: None}[item.pistol]
-            if buy not in (buys or [None]):
+            if buy not in (buys or [None]) or (sides and item.side not in sides):
                 continue
-            # Ready buy sets are split by side even when the question names only the buy.
-            if sides and item.side not in sides or not sides and not buys and item.side is not None:
+            if not sides and not buys and item.side is not None:
                 continue
-            if item.rounds:
-                groups[item.side, buy].append(item)
-        return groups
+            ready.setdefault((item.team_id, item.side, buy), item)
+        return list(ready.values())
 
-    def _rank_rows(self, counts: dict[str, CountResult]) -> tuple[list[list[str]], list[str]]:
-        """Best rows of each slice and the round sets still needing a team count."""
+    def _match_evidence(self, counts: dict[str, CountResult], claims: list[CitedClaim] | None = None):
+        """Find matching counts by team and round references, regardless of the round set's name."""
         intent = self.match_question
-        tops, missing = [], []
-        for sets in self._match_sets().values():
-            candidates = {}
-            for rounds in sets:
-                found = next(
-                    (
-                        result
-                        for result in counts.values()
-                        if result.round_set == rounds.name
-                        and result.tool == intent.tool
-                        and result.filters == {"team": rounds.team_id, "kind": intent.kind, "player": None}
-                    ),
-                    None,
-                )
-                if found is None:
-                    missing.append(rounds.name)
-                    continue
-                for index, row in enumerate(found.rows, 1):
-                    if isinstance(row, KillTotalRow) and row.total is not None and row.names:
-                        candidates[f"{found.name}.{index}"] = row.total
-            if candidates:
-                best = (min if intent.least else max)(candidates.values())
-                tops.append([key for key, total in candidates.items() if total == best])
-        return tops, missing
+        if not intent or not self.game_set:
+            return [], []
+        ready = self._match_sets()
+        grouped = defaultdict(dict)
+        missing = {}
+        for rounds in ready:
+            expected = set(rounds.rounds)
+            whole = {
+                ref
+                for item in ready
+                if item.team_id == rounds.team_id and (item.buy_level, item.pistol) == (rounds.buy_level, rounds.pistol)
+                for ref in item.rounds
+            }
+            for kind, least in intent.measures or ((None, None),):
+                pool = {}
+                for result in counts.values():
+                    if result.tool != intent.tool or result.filters.get("kind") != kind:
+                        continue
+                    scope = round_set_for(result, self.runner.results)
+                    refs = set(scope.rounds)
+                    if refs != expected and (self.asked_rounds.sides or refs != whole):
+                        continue
+                    if least is not None and result.filters.get("player") is not None:
+                        continue
+                    for index, row in enumerate(result.rows, 1):
+                        if (
+                            row.count is not None
+                            and getattr(row, "team_id", None) == rounds.team_id
+                            and not self._match_row_problem(result, row)
+                            and (
+                                claims is None
+                                or least is not None
+                                or any(item.result.name == result.name and item.row == row for item in claims)
+                            )
+                        ):
+                            pool[result.name, index] = row
+                    if pool:
+                        if least is not None:
+                            bucket = grouped[
+                                kind,
+                                least,
+                                scope.side if refs != expected else rounds.side,
+                                rounds.buy_level,
+                                rounds.pistol,
+                            ]
+                            bucket.update(
+                                (f"{name}.{index}", row.total)
+                                for (name, index), row in pool.items()
+                                if isinstance(row, KillTotalRow) and row.total is not None and row.names
+                            )
+                        break
+                if not pool:
+                    missing[rounds.name] = rounds
+        tops = []
+        for (_, least, *_), rows in grouped.items():
+            if rows:
+                best = (min if least else max)(rows.values())
+                tops.append([key for key, total in rows.items() if total == best])
+        return tops, list(missing.values())
 
-    def _match_doubt(self, claims: list[CitedClaim], keys: list[str], missing: list[str], tops: list[list[str]]):
+    def _match_doubt(self, claims: list[CitedClaim], keys: list[str], missing: list[RoundSet], tops: list[list[str]]):
         intent = self.match_question
         if intent is None or not claims:
             return None
-        appropriate = any(
-            item.result.tool == intent.tool and (intent.kind is None or item.result.filters.get("kind") == intent.kind)
-            for item in claims
-        )
-        if not appropriate or missing:
-            sets = missing or [item.name for group in self._match_sets().values() for item in group]
-            where = f" on {', '.join(sets)}" if sets else ""
-            kind = f" for {intent.kind}" if intent.kind else ""
-            return f"Run {intent.tool}{kind}{where} and send the rows that answer. {IF_THEY_DO}"
+        if missing or all(item.result.tool != intent.tool for item in claims):
+            sets = ", ".join(item.name for item in missing or self._match_sets())
+            where = f" on {sets}" if sets else ""
+            kinds = " and ".join(dict.fromkeys(kind for kind, _ in intent.measures))
+            detail = f" for {kinds}" if kinds else ""
+            return f"Run {intent.tool}{detail}{where} and send the rows that answer. {IF_THEY_DO}"
         group_keys = {key for group in tops for key in group}
         if tops and (
             any(not set(keys).intersection(group) for group in tops)
             or any(
                 item.result.tool == intent.tool and key not in group_keys
                 for key, item in zip(keys, claims, strict=True)
-                if item.result.filters.get("kind") == intent.kind
             )
         ):
             named = ", ".join(key for group in tops for key in group)
@@ -858,12 +939,14 @@ class _Question:
         return None
 
     def _rounds_not_covered(self, claims: list[CitedClaim]) -> str | None:
+        if self.match_question and all(item.result.tool == self.match_question.tool for item in claims):
+            return None
         return self.asked_rounds.not_covered(
             [(item.row, round_set_for(item.result, self.runner.results)) for item in claims]
         )
 
     def _doubt(
-        self, claims: list[CitedClaim], keys: list[str], missing: list[str], tops: list[list[str]]
+        self, claims: list[CitedClaim], keys: list[str], missing: list[RoundSet], tops: list[list[str]]
     ) -> str | None:
         """Whether to ask the model about these rows: once, and only while it can still count again."""
         if not self.may_doubt or not self.runner.remaining_calls:
@@ -942,8 +1025,8 @@ class _Question:
         claims, keys, problems = [], [], []
         requested = list(dict.fromkeys(args.get("rows", [])))
         tops, missing = [], []
-        if self.match_question and self.match_question.least is not None:
-            tops, missing = self._rank_rows(counts)
+        if self.match_question:
+            tops, missing = self._match_evidence(counts)
             extra = [
                 key for group in tops if set(requested).intersection(group) for key in group if key not in requested
             ]
@@ -1011,11 +1094,13 @@ class _Question:
         for result in reversed(self.runner.results):
             if not isinstance(result, CountResult):
                 continue
-            if result.tool == "rounds_won" and (not self.match_question or self.match_question.tool != result.tool):
-                continue
             rounds = round_set_for(result, self.runner.results)
             for shown in shown_rows(result, self.runner.results, **self.context):
-                if shown.claim is not None and self.asked_rounds.fits(shown.row, rounds):
+                if (
+                    shown.claim is not None
+                    and not self._match_row_problem(result, shown.row)
+                    and self.asked_rounds.fits(shown.row, rounds)
+                ):
                     found += self.spread(CitedClaim(shown.claim, result, shown.row))
                     break
             if len(found) >= 3:
@@ -1072,9 +1157,20 @@ def _answer(
     game = games.games[0]
     question.match_question = match_question(
         asked.question,
-        [name for name in teams.values() if name],
-        [player.player_name for player in game.players or [] if player.player_name],
+        teams,
+        coach_team_id,
+        {player.player_name: player.team_id for player in game.players or [] if player.player_name},
     )
+    if intent := question.match_question:
+        question.asked_rounds = replace(question.asked_rounds, match_team=intent.team_id)
+        question.match_player_name = next(
+            (
+                player.player_name
+                for player in game.players or []
+                if player.player_name and match_name(player.player_name) == intent.player
+            ),
+            None,
+        )
     other_id = next((key for key in teams if key != coach_team_id), coach_team_id)
     question.map_places = places_for_map(game.label.map)
     places = {place.name for place in question.map_places}
