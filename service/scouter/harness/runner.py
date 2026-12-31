@@ -67,6 +67,8 @@ class ToolRunner:
             "find_games": ("G", tools.find_games),
             "find_rounds": ("R", partial(self._from_games, tools.find_rounds)),
             "find_similar_rounds": ("R", partial(self._from_games, similar.find_similar_rounds)),
+            "rounds_won": ("C", partial(self._count_rounds, counts.rounds_won)),
+            "kill_totals": ("C", partial(self._count_rounds, counts.kill_totals)),
             "economy": ("C", partial(self._count_rounds, counts.economy)),
             "duels": ("C", partial(self._count_rounds, counts.duels)),
             "count_kills": ("C", partial(self._count_rounds, counts.count_kills)),
