@@ -143,7 +143,8 @@ function LittleHomieMark() {
 function LockControl({ editor, written }: { editor: EvaluationEditor; written: boolean }) {
   const { status } = editor.evaluation;
   const locked = status === "Done";
-  const words = evaluationStatusWords(status);
+  // Nothing is written yet, and the empty page says so itself.
+  const words = status === "Not started" ? "" : evaluationStatusWords(status);
   return (
     <>
       {words && <span className="evaluation-state" data-locked={locked || undefined}>{words}</span>}
