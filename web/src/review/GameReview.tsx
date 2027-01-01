@@ -685,7 +685,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       <div ref={reviewBody} className="review-body">
       <SnapshotContext.Provider value={controls}>
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${side ?? tab}`} tabIndex={0} className="review-grid"
-        data-side={sideShown ?? undefined}>
+        data-side={sideShown ?? undefined} data-wide-panel={tab === "Stats" && stats.view === "Economy" || undefined}>
         <div className="review-mapcol">
           <section ref={mapArea} className="review-map" aria-label={tab === "Heatmap" ? "Heat map" : `${tab} map`}>
             <div className="review-map-stage">
