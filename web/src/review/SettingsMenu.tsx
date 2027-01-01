@@ -1,19 +1,14 @@
 import { useContext, useId, type KeyboardEvent } from "react";
 import { AppearanceContext } from "../map/appearance";
-import type { Appearance } from "../map/appearance";
+import type { Appearance, Callouts } from "../map/appearance";
 import type { PlayerSettings } from "./playerSettings";
 import "./settings.css";
 
-/** How many of the map's places are named on it. */
-export type Callouts = "off" | "sites" | "main" | "all";
 const callouts: Record<Callouts, string> = { off: "None", sites: "Sites", main: "Main", all: "All" };
 const icons = { small: "Small", medium: "Medium", large: "Large" };
 const iconBackgrounds = { none: "None", light: "Light", solid: "Solid" };
 const viewFrom = { attacker: "Attacker side", defender: "Defender side" };
 const movement = { smooth: "Smooth", recorded: "Recorded spots", routes: "Routes" };
-
-/** The map's look with how many places it names. A map that only knows names on or off reads Main as on. */
-type MapLook = Appearance & { callouts?: Callouts };
 
 /** A row of choices, one of them on. The arrow keys move along the row. */
 function Choice<T extends string>({ label, options, value, pick, wide = false }: {
@@ -65,17 +60,15 @@ export function SettingsMenu({ change, keyList, settings, setSettings, slow, set
   /** Whether the round on screen has a recorded barrier drop. */
   dropKnown: boolean;
 }) {
-  const value = useContext(AppearanceContext) as MapLook;
+  const value = useContext(AppearanceContext);
   const keyId = useId();
-  const set = (part: Partial<MapLook>) => change?.({ ...value, ...part });
+  const set = (part: Partial<Appearance>) => change?.({ ...value, ...part });
   const play = (part: Partial<PlayerSettings>) => setSettings({ ...settings, ...part });
-  const named = value.callouts ?? (value.areaNames ? "main" : "off");
   return (
     <div className="settings">
       {change && <section className="settings-group" aria-labelledby={`${keyId}-map`}>
         <h3 id={`${keyId}-map`}>Map</h3>
-        <Choice label="Callouts" options={callouts} value={named}
-          pick={callouts => set({ callouts, areaNames: callouts !== "off" })} />
+        <Choice label="Callouts" options={callouts} value={value.callouts} pick={callouts => set({ callouts })} />
         <Switch label="Player names" on={value.nameplates} turn={nameplates => set({ nameplates })} />
         <Choice label="Agent icons" options={icons} value={value.icons} pick={icons => set({ icons })} />
         <Choice label="Icon background" options={iconBackgrounds} value={value.iconBackground}

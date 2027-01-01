@@ -69,11 +69,11 @@ it("names the map's places from none to all, and moves along a row with the arro
   render(<Menu onLook={onLook} />);
   const callouts = within(screen.getByRole("group", { name: "Callouts" }));
   await user.click(callouts.getByRole("button", { name: "None" }));
-  expect(onLook).toHaveBeenLastCalledWith(expect.objectContaining({ callouts: "off", areaNames: false }));
+  expect(onLook).toHaveBeenLastCalledWith(expect.objectContaining({ callouts: "off" }));
   expect(callouts.getByRole("button", { name: "None" })).toHaveAttribute("aria-pressed", "true");
   await user.keyboard("{ArrowRight}");
   expect(callouts.getByRole("button", { name: "Sites" })).toHaveFocus();
-  expect(onLook).toHaveBeenLastCalledWith(expect.objectContaining({ callouts: "sites", areaNames: true }));
+  expect(onLook).toHaveBeenLastCalledWith(expect.objectContaining({ callouts: "sites" }));
   await user.keyboard("{ArrowLeft}{ArrowLeft}");
   expect(callouts.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
 });
