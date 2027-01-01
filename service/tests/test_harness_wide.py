@@ -634,3 +634,33 @@ def test_questions_about_their_other_games_look_there_and_one_game_says_it_is_on
     economy = call("economy", round_set="R1")
     answer, _ = ask(library, "How often do Sentinels usually save in this game?", economy, rows=["C1.2"])
     assert ONE_GAME in answer.notes
+
+
+def test_round_wins_split_across_games_and_player_totals_are_open_game_only(library):
+    answer, model = ask(
+        library, "What's Sentinels' record on defense ecos?", call("rounds_won", round_set="R1"), look="same_map"
+    )
+    assert answer.status == "answered"
+    assert len(answer.claims) == 4
+    assert answer.claims[0].text.endswith("defense eco rounds in this game. Only a few rounds.")
+    assert answer.claims[-1].text.endswith("defense eco rounds across 2 games against Paper Rex.")
+    assert {"rounds_won"} <= {tool["function"]["name"] for tool in model.turns[0].tools}
+    assert "kill_totals" not in {tool["function"]["name"] for tool in model.turns[0].tools}
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["How many kills do they usually get on defense?", "Where do they usually get the most kills on defense?"],
+)
+def test_wide_kill_questions_keep_the_existing_count(library, question):
+    answer, model = ask(library, question, call("count_kills", round_set="R1", kind="kills"), look="same_map")
+    assert answer.status == "answered" and all(claim.tool == "count_kills" for claim in answer.claims)
+    assert len(model.turns) == 2
+
+
+def test_wide_round_win_question_may_say_usually(library):
+    answer, model = ask(
+        library, "How many rounds do they usually win on defense?", call("rounds_won", round_set="R1"), look="same_map"
+    )
+    assert answer.status == "answered" and all(item.tool == "rounds_won" for item in answer.claims)
+    assert len(model.turns) == 2

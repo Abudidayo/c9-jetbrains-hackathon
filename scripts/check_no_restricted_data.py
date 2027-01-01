@@ -1,19 +1,22 @@
 """Refuse commits that could contain licensed GRID data or restricted derivatives.
 
-Checks every staged file (default, used by the pre-commit hook) or every tracked file (``--all``, used in CI):
+Checks every staged file (default, used by the pre-commit hook), every tracked file (``--all``, used in CI) or the
+built web app that gets published (``--built web/dist``):
 
 1. Path rules: data file extensions, the data repo folder, anything under ``data/`` except its README, generated
    public payloads.
 2. Size: any file over 512 KB needs an explicit entry in ALLOWED_LARGE.
 3. Content, only when the GRID data repo is available locally (``STL_DATA_DIR``): no tracked text file may contain a
    real VALORANT or LoL series ID. ``2748743`` is allowed because it is the example in the data repo's public README.
+4. ``--built`` only, in place of 1 and 2: pages, scripts, styles, fonts and pictures are the only files a build may
+   hold. The site gets its games from the service, so a data file in the build, even JSON, is a mistake.
 
 For separate Git metadata without core.worktree, discovery checks adjacent folders within
 the shared workspace. If home is the shared workspace, only probe the exact starter name
 in home and its immediate directories. Set STL_DATA_DIR to the absolute starter path for
 other layouts.
 
-Exit code 0 = clean, 1 = a problem was found (the files are listed), 2 = git failed.
+Exit code 0 = clean, 1 = a problem was found (the files are listed), 2 = git failed or there is no build.
 Standard library only, so it runs before anything is installed.
 """
 
@@ -40,6 +43,8 @@ ALLOWED_LARGE: set[str] = {"service/sample/full-match/val/showmatch.json"}
 PUBLIC_EXAMPLE_IDS = {"2748743"}
 TEXT_SUFFIXES = {".py", ".md", ".json", ".csv", ".tsv", ".txt", ".ts", ".tsx", ".js", ".jsx", ".html", ".css", ".yml",
                  ".yaml", ".toml", ".svg"}
+
+BUILT_SUFFIXES = {".html", ".js", ".css", ".woff", ".woff2", ".png", ".svg", ".jpg", ".webp", ".ico"}
 
 
 def git_files(all_tracked: bool) -> list[str]:
@@ -158,13 +163,13 @@ def real_series_ids() -> set[str]:
     return ids - PUBLIC_EXAMPLE_IDS
 
 
-def content_problems(files: list[str], ids: set[str]) -> list[str]:
+def content_problems(files: list[str], ids: set[str], root: Path = REPO) -> list[str]:
     if not ids:
         return []
     token = re.compile(r"\b\d{5,9}\b")
     bad = []
     for f in files:
-        p = REPO / f
+        p = root / f
         if p.suffix not in TEXT_SUFFIXES or not p.is_file():
             continue
         hits = sorted(set(token.findall(p.read_text(errors="ignore"))) & ids)
@@ -173,7 +178,39 @@ def content_problems(files: list[str], ids: set[str]) -> list[str]:
     return bad
 
 
+def built_problems(folder: Path, ids: set[str]) -> tuple[list[str], list[str]]:
+    """Every file of a built site, and what may not be published."""
+    files = sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file())
+    bad = [f"{f}: not a page, script, style, font or picture" for f in files if Path(f).suffix not in BUILT_SUFFIXES]
+    return files, bad + content_problems(files, ids, folder)
+
+
+def check_built(folder: Path) -> int:
+    ids = real_series_ids()
+    files, problems = built_problems(folder, ids)
+    if "index.html" not in files:
+        print(f"check_no_restricted_data: no built site in {folder}. Build it first.", file=sys.stderr)
+        return 2
+    if problems:
+        print("Restricted-data check FAILED (built site). Do not publish it; see docs/DATA_LICENSING.md:")
+        print("  " + "\n  ".join(problems))
+        return 1
+    print(f"Restricted-data check passed: {len(files)} built files, {scan_note(ids)}.")
+    return 0
+
+
+def scan_note(ids: set[str]) -> str:
+    if ids:
+        return "with series-ID scan"
+    return "path rules only (no series index found - set STL_DATA_DIR if installed)"
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["--built"]:
+        if len(sys.argv) != 3:
+            print("Usage: check_no_restricted_data.py --built FOLDER", file=sys.stderr)
+            return 2
+        return check_built(Path(sys.argv[2]))
     all_tracked = "--all" in sys.argv[1:]
     try:
         files = git_files(all_tracked)
@@ -187,8 +224,7 @@ def main() -> int:
         print(f"Restricted-data check FAILED ({scope} files). Do not commit or push; see docs/DATA_LICENSING.md:")
         print("  " + "\n  ".join(problems))
         return 1
-    note = "with series-ID scan" if ids else "path rules only (no series index found - set STL_DATA_DIR if installed)"
-    print(f"Restricted-data check passed: {len(files)} {scope} files, {note}.")
+    print(f"Restricted-data check passed: {len(files)} {scope} files, {scan_note(ids)}.")
     return 0
 
 

@@ -1,5 +1,7 @@
 # Build log
 
+New rows: `docs/build-log-2027.md`.
+
 How we used JetBrains tools (Junie, Air, WebStorm) to build Team Scouter. One line per real task, added by the person
 who did it. Never invent or tidy up an entry after the fact.
 

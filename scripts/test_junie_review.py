@@ -352,7 +352,7 @@ class ReviewCommands(unittest.TestCase):
         self.git("config", "commit.gpgsign", "false")
         self.git("config", "core.hooksPath", "/dev/null")
         self.commit_file("app.py", "enabled = False\n")
-        self.commit_file("docs/build-log.md", "# Build log\n")
+        self.commit_file("docs/build-log-2027.md", "# Build log\n")
         self.git("update-ref", "refs/remotes/origin/main", "main")
         self.git("switch", "--quiet", "-c", "pull-request")
         self.commit_file("app.py", "enabled = True\n")
@@ -431,28 +431,28 @@ class ReviewCommands(unittest.TestCase):
 
     def test_merging_main_and_editing_the_build_log_keeps_the_review_current(self):
         self.merge_main("main.py", "added_on_main = True\n")
-        self.commit_file("docs/build-log.md", "# Build log\n\nReview recorded.\n")
+        self.commit_file("docs/build-log-2027.md", "# Build log\n\nReview recorded.\n")
         status, review = self.gate()
         self.assertEqual((status, review["ok"]), (0, True), review["why"])
 
     def test_build_log_conflict_from_main_keeps_the_review_current(self):
-        self.commit_file("docs/build-log.md", "# Build log\n\nPull request row.\n")
+        self.commit_file("docs/build-log-2027.md", "# Build log\n\nPull request row.\n")
         self.reviewed = self.git("rev-parse", "HEAD").stdout.strip()
-        merge = self.merge_main("docs/build-log.md", "# Build log\n\nMain row.\n", check=False)
+        merge = self.merge_main("docs/build-log-2027.md", "# Build log\n\nMain row.\n", check=False)
         self.assertEqual(merge.returncode, 1, merge.stdout + merge.stderr)
-        self.commit_file("docs/build-log.md", "# Build log\n\nMain row.\nPull request row.\n")
+        self.commit_file("docs/build-log-2027.md", "# Build log\n\nMain row.\nPull request row.\n")
         status, review = self.gate()
         self.assertEqual((status, review["ok"]), (0, True), review["why"])
 
     def test_code_changed_after_review_requires_another_review(self):
         self.merge_main("main.py", "added_on_main = True\n")
         self.commit_file("app.py", "enabled = False\nmode = 'new'\n")
-        self.commit_file("docs/build-log.md", "# Build log\n\nReview recorded.\n")
+        self.commit_file("docs/build-log-2027.md", "# Build log\n\nReview recorded.\n")
         status, review = self.gate()
         self.assertEqual((status, review["ok"]), (1, False))
         self.assertIn("app.py", review["why"])
         self.assertNotIn("main.py", review["why"])
-        self.assertNotIn("docs/build-log.md", review["why"])
+        self.assertNotIn("docs/build-log-2027.md", review["why"])
 
     def test_conflicting_merge_requires_another_review_even_with_the_reviewed_tree(self):
         merge = self.merge_main("app.py", "enabled = None\n", check=False)
@@ -530,7 +530,7 @@ class ReviewCommands(unittest.TestCase):
 
     def test_merging_only_main_since_the_review_is_nothing_new(self):
         self.merge_main("main.py", "added_on_main = True\n")
-        self.commit_file("docs/build-log.md", "# Build log\n\nReview recorded.\n")
+        self.commit_file("docs/build-log-2027.md", "# Build log\n\nReview recorded.\n")
         state, _ = self.prepare()
         self.assertEqual(state["status"], "nothing-new")
         note = jr.SKIP_NOTES[state["status"]].format(**state)
@@ -562,16 +562,16 @@ class ReviewCommands(unittest.TestCase):
         self.assertIn("This is a full review", brief)
 
     def test_a_build_log_conflict_alone_keeps_the_review_incremental(self):
-        self.commit_file("docs/build-log.md", "# Build log\n\nPull request row.\n")
+        self.commit_file("docs/build-log-2027.md", "# Build log\n\nPull request row.\n")
         self.reviewed = self.head()
-        merge = self.merge_main("docs/build-log.md", "# Build log\n\nMain row.\n", check=False)
+        merge = self.merge_main("docs/build-log-2027.md", "# Build log\n\nMain row.\n", check=False)
         self.assertEqual(merge.returncode, 1, merge.stdout + merge.stderr)
-        self.commit_file("docs/build-log.md", "# Build log\n\nMain row.\nPull request row.\n")
+        self.commit_file("docs/build-log-2027.md", "# Build log\n\nMain row.\nPull request row.\n")
         self.commit_file("app.py", "enabled = True\nmode = 'new'\n")
         state, brief = self.prepare()
         self.assertEqual((state["status"], state["scope"], state["files"]), ("ready", "changes", 1))
         self.assertTrue(state["build_log_conflict"])
-        self.assertIn(":(exclude)docs/build-log.md'`", brief)
+        self.assertIn(":(exclude)docs/build-log-2027.md'`", brief)
 
     def test_round_cap_and_force_still_apply_to_incremental_rounds(self):
         self.commit_file("app.py", "enabled = True\nmode = 'new'\n")

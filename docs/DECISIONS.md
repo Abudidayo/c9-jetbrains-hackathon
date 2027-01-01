@@ -1136,3 +1136,21 @@ The game review, from Abudi's words on the prototype ("It should be as simple as
 - **Marks on the map:** an ability is a dark disc with its icon in white and a ring in its key's colour (C, Q, E or X),
   never a team's. Heat is in the colour of the team it counts. All map colours are in `web/src/map/mapTheme.ts`, which
   also repaints the installed map pictures in the page's greys.
+
+## D-064 How rounds won and kill totals are counted and said - Accepted
+
+Agreed by Jessica on 2027-01-01 (C9-95).
+
+- `rounds_won` counts the team's wins out of rounds with a known winner. It leaves out a round without a
+  winner and refuses a set already picked by who won. The answer says, "Cloud9 won 5 of 12 attack rounds."
+- `kill_totals` counts events from the Heatmap's whole-round kills and deaths layers, including events
+  with no position to draw. Teamkills and self-kills only count as deaths. If missing records could change a player's
+  total, it is unknown with a reason. The answer says, "Quill got 7 kills over 10 defense rounds."
+- Route only whole-round questions to these counts. Player totals name a player or rank players. Counting one team's
+  results on the other team's buy is left out on purpose. Against the other team means the teams in the open game.
+- A different count, a missing ready slice, or a lower-ranked row can prompt one retry. Checked picks stand after
+  that. Say which slices are missing and how many tied rows the claim limit leaves out.
+- Attack and defense counted apart answer a whole-game question together. A question about rounds won takes no other
+  count. If the time runs out on a ranking, show its best players, or none if they couldn't be ranked.
+- Plain code writes both sentences and checks the wording and rounds against the row. The count cannot
+  explain why a round or game was won. First kills and opening duels still get their own reply.

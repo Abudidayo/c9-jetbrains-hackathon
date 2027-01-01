@@ -14,17 +14,19 @@ from ..places import places_for_map
 from ..teams import map_key, nonblank_text
 from .ability_count import AbilityRow
 from .answer import ONE_GAME, Answer, AnswerClaim, CitedClaim, ClaimScope, LookedAt, NotLookedAt, _Question
+from .asked_count import match_question
 from .checker import MIN_ROUNDS, SMALL_SAMPLE_ROUNDS, Verdict
 from .count import DuelRow, HeatCount
 from .draft import Claim
 from .find import game_label, side_label
 from .game_state import ReviewContext
+from .match_counts import RoundWinRow
 from .prompt import Asked
 from .reach import MAX_OTHER_GAMES, Reach, other_games
 from .results import CountResult, CountRow, ExcludedRound, GameLabel, GameRow, GameSet, PlayerAgent, RoundSet
 from .runner import LimitReached, ToolResult, ToolRunner
 from .scope import buy_filter
-from .sentences import claim_rounds, sentence
+from .sentences import claim_rounds, round_win_game_words, sentence
 from .source import GameReplay, GameSource
 from .tables import not_counted, round_ranges, round_set_for, rounds_in
 from .tool_list import ToolList
@@ -45,6 +47,7 @@ Counts that fit common questions:
 - What utility do they use? ability_use, with split_by area or facing to see where from.
 - How often do they save, force or full buy? economy on {every_buy}, which holds their rounds at every buy \
 level. Use {every_buy} only for economy.
+- Round wins? rounds_won. Player kill and death totals are for the open game only.
 - Where do they plant or defuse? spike with split_by area. Which guns? weapon_use. Which of two abilities came \
 first? ability_order.
 - How do we get past it? The same counts, then agent_abilities for our agents, and up to three options.
@@ -127,6 +130,15 @@ class WideQuestion(_Question):
         self.has_places_elsewhere = False
         self.not_on: set[str] = set()
         self.nothing_on: str | None = None
+        intent = match_question(
+            self.asked.question,
+            teams,
+            coach_team_id,
+            {p.player_name: p.team_id for p in self.game.players or [] if p.player_name},
+        )
+        self.open_game_totals = intent is not None and intent.tool == "kill_totals"
+        if self.open_game_totals:
+            self.match_question = None
 
     def start(self, highlighted: list[str], review: ReviewContext | None) -> tuple[ToolList, list[dict]] | None:
         """Climb the ladder and get the rounds ready. None when no game or no round fits."""
@@ -160,7 +172,9 @@ class WideQuestion(_Question):
             self.map_places = places_for_map(self.map)
         label = self.game.label.model_copy(update={"map": self.map})
         everyone = self.game.model_copy(update={"label": label, "players": self._players()})
-        tools = ToolList(everyone, self.runner.coach_team_id, {self.reach.team_id: self.reach.team})
+        tools = ToolList(
+            everyone, self.runner.coach_team_id, {self.reach.team_id: self.reach.team}, player_totals=False
+        )
         for tool in ("find_rounds", "compare"):
             del tools.models[tool]
         facts = [
@@ -308,7 +322,10 @@ class WideQuestion(_Question):
             message = f"I found no rounds of {self._which_rounds(rounds)} in the games I looked at."
         else:
             message = "I couldn't find an answer in these games."
-        return answer.model_copy(update={"message": message, **self._about_the_games()})
+        notes = list(answer.notes)
+        if self.open_game_totals:
+            notes.append("I can count player kill and death totals for the open game.")
+        return answer.model_copy(update={"message": message, "notes": notes, **self._about_the_games()})
 
     def answered(self, verdict: Verdict, *, left_out: bool = False, ran_out: bool = False) -> Answer:
         answer = super().answered(verdict, left_out=left_out, ran_out=ran_out)
@@ -394,7 +411,9 @@ class WideQuestion(_Question):
         open_id = self.runner.open_game_id
         labels = [self._label(game_id) for game_id in game_ids]
         opponent = self._opponent(game_ids[0])
-        if game_ids == [open_id]:
+        if isinstance(row, RoundWinRow):
+            where = round_win_game_words(result, row, open_id, weaker)
+        elif game_ids == [open_id]:
             where = "in this game"
         elif isinstance(row, DuelRow) or opponent is None:
             where = ""
