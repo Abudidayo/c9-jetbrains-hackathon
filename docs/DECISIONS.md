@@ -1069,7 +1069,9 @@ section 12 of `docs/research/assistant-harness.md`.
   have to be entered by hand, with a video. A question such as "What are Sova's lineups on B?" gets "This isn't in the
   data".
 
-## D-063 How rounds won and kill totals are counted and said - Proposed
+## D-063 How rounds won and kill totals are counted and said - Accepted
+
+Agreed by Jessica on 2027-01-01 (C9-95).
 
 - `rounds_won` counts the team's wins out of rounds with a known winner. It leaves out a round without a
   winner and refuses a set already picked by who won. The answer says, "Cloud9 won 5 of 12 attack rounds."

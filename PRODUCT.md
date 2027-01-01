@@ -12,8 +12,8 @@ web
 
 ## Stack
 
-Not decided. `docs/DECISIONS.md` D-024 proposes React, TypeScript, Vite and Tailwind with a Python backend (uv, ruff,
-pytest). It is settled on the Foundation issue in Linear before any app code is written.
+React, TypeScript, Vite and Tailwind for the web app, and a Python service (FastAPI, uv, ruff, pytest) that reads the
+match data and does all the counting (`docs/DECISIONS.md` D-024).
 
 ## Users
 
@@ -52,8 +52,10 @@ rounds it looked at, says when the data cannot answer, and offers options instea
 ## Operating Context
 
 - The version that works on real match data runs on the coach's own machine, with a local model.
-- For the submission there is also a packaged version judges can run, and a public version that shows an invented
-  sample game only.
+- For the submission there is also a public version that shows invented sample games only
+  (<https://c9-team-scouter-demo.onrender.com>). Little homie runs on a hosted model there, for judges who sign in, and
+  never sees match data (D-060).
+- A packaged version judges can run on their own machine is planned, not built yet.
 
 ## Capabilities and Constraints
 
