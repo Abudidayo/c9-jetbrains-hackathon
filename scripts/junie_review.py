@@ -40,7 +40,7 @@ SESSIONS = Path.home() / ".junie" / "sessions"
 BRIEF = ROOT / ".junie" / "review-brief.md"
 GUARD = ROOT / "scripts" / "check_no_restricted_data.py"
 GUIDELINES = ROOT / ".junie" / "guidelines.md"
-BUILD_LOG = ROOT / "docs" / "build-log.md"
+BUILD_LOG = ROOT / "docs" / "build-log-2027.md"
 DATA_REPO_NAME = "stl-hackathon-2026-grid-starter"
 
 MARKER_RE = re.compile(r"<!-- junie-review (\{.*?\}) -->", re.DOTALL)
@@ -246,7 +246,7 @@ def changed_files(old: str, new: str) -> list[str]:
     return split_paths(sh("git", "diff", "--name-only", "-z", "--no-renames", old, new))
 
 
-BUILD_LOG_PATH = "docs/build-log.md"
+BUILD_LOG_PATH = "docs/build-log-2027.md"
 
 
 def replay(merge_base: str, reviewed: str) -> tuple[Optional[str], list[str]]:

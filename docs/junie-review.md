@@ -34,7 +34,7 @@ what the Linear issue asks for.
 - **A later round reviews the whole pull request again**, and the verdict comment says so and why, when:
   - the head the last review saw is no longer in the branch's history, because the branch was force-pushed or rebased;
   - `main`, merged into the branch since the last review, conflicts with the reviewed changes (outside
-    `docs/build-log.md`), so the new changes can't be told apart from `main`'s.
+    `docs/build-log-2027.md`), so the new changes can't be told apart from `main`'s.
 - If the branch has only merged `main` or changed the build log since the last review, there is nothing new to review.
   The run says so and uses no credits or round; the last verdict still stands, and the merge gate counts it.
 
@@ -137,7 +137,7 @@ Once Junie's latest verdict is "Safe to merge":
 It is ready only when all three hold on the current head:
 
 1. Junie's latest verdict is "Safe to merge" and the pull request still makes the changes Junie reviewed.
-   Merging `main` into the branch and updating `docs/build-log.md` are fine. The gate compares the current branch
+   Merging `main` into the branch and updating `docs/build-log-2027.md` are fine. The gate compares the current branch
    with the result of applying the reviewed changes to the version of `main` the branch includes. If Git can't
    apply those changes cleanly, ask for another review. Pull requests that change only `.md` or `.txt` files skip
    this check.

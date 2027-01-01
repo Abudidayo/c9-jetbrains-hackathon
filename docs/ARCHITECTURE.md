@@ -45,7 +45,8 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
   [the API contract](API_CONTRACT.md).
 - Over named round sets, the harness counts buy levels with `economy`, player matchups with `duels`, kills and deaths
   by area with `count_kills`, recorded positions by area with `position_heat`, ability uses with `ability_use`, pairs of
-  abilities with `ability_order`, plants and defuses with `spike`, and guns held or used for kills with `weapon_use`.
+  abilities with `ability_order`, plants and defuses with `spike`, guns held or used for kills with `weapon_use`,
+  round wins with `rounds_won`, and player kill and death totals in the open game with `kill_totals`.
   `compare` puts two of these counts side by side.
 - `map_areas` names the places on a map, and `agent_abilities` says what each ability does, in Riot's own words. Neither
   is match data.

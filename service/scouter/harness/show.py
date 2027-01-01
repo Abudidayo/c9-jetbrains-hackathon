@@ -26,6 +26,7 @@ from ..store import (
 from .ability_count import AbilityCount, AbilityRow, CastMention
 from .count import DuelRow, EconomyRow, HeatCount, HeatRow
 from .draft import Option
+from .match_counts import RoundWinRow
 from .results import CountResult, CountRow, RoundMention, RoundSet
 from .sentences import claim_events
 from .spike_count import SpikeRow
@@ -182,10 +183,10 @@ def open_view(
         return DuelView(kind="duel", row_player_id=left, col_player_id=right, moment=moment)
     if isinstance(row, EconomyRow) or (isinstance(row, WeaponRow) and result.opens_in == "Economy"):
         return EconomyChartView(kind="economy_chart", moment=moment)
-    if isinstance(row, SpikeRow) and moment is not None:
+    if isinstance(row, (RoundWinRow, SpikeRow)) and moment is not None:
         return ReplayMapView(
             kind="replay_map",
-            region=region_around(place_named(places, row.area)),
+            region=region_around(place_named(places, row.area)) if isinstance(row, SpikeRow) else None,
             drawings=[],
             round_number=moment.round_number,
             seconds=moment.seconds,

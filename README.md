@@ -7,8 +7,18 @@ The coach adds an opponent's games, reviews each one - Replay, Utility, Stats, H
 snapshots, and can ask little homie, an assistant that answers only from the match data and names the rounds behind
 every answer.
 
-The web app shell is ready.
-The local match service reads games, rounds and replay events.
+**Try it:** <https://c9-team-scouter-demo.onrender.com> opens on an invented full match, so there is nothing to install.
+The first visit can take up to a minute while the free server wakes up. Every screen opens without signing in. Only
+asking little homie there needs a sign-in, which the judges get with our entry.
+
+What works today:
+
+- **My team** and **Library**: every game as a card, with search and filters, and a way to add a game.
+- **Game review**: Replay with drawing tools, Utility, Stats (Duels and Economy), Heatmap and Evaluations.
+- **Little homie**: answers about the open game, a team's other games, and how teams play against a setup. On a
+  coach's own machine it runs on a local model, so match data never leaves it.
+
+More:
 
 - What we are building: `PRODUCT.md`
 - What it looks like: the clickable prototype (private link, held by the team)
@@ -21,9 +31,10 @@ The local match service reads games, rounds and replay events.
 |---|---|
 | `PRODUCT.md` | Who it is for, what it does, the principles |
 | `web/` | Team Scouter web app |
-| `docs/` | Architecture, API contract, data licensing, decisions, testing, the little homie design |
-| `service/` | Read-only local match API and its invented demo game |
-| `scripts/` | `check_no_restricted_data.py` (commit guard) |
+| `docs/` | Architecture, API contract, data licensing, decisions, testing, the little homie design, the build log |
+| `service/` | Local match service: reads the games, does all the counting, runs little homie, and has two invented games |
+| `scripts/` | The restricted-data check, the check for missing data shown as zero, and the Junie review script |
+| `render.yaml` | The hosted sample site |
 | `fixtures/synthetic/` | Hand-made data for development and tests |
 | `data/` | Local only, git-ignored: everything built from the licensed data |
 
@@ -37,6 +48,9 @@ Use Node.js 24 LTS and npm. From the repository root, run `npm --prefix web ci` 
 then run `npm --prefix web run dev` to start the app. Open the URL Vite prints. See [the web app README](web/README.md)
 for routes and checks.
 
+Run `npm --prefix web run fetch:assets` once too. It downloads the public map, agent and ability pictures and the team
+logos. Without it the app still works, with area names and initials instead of pictures.
+
 With uv installed, start the service from the repository root:
 
 ```sh
@@ -44,7 +58,9 @@ uv run --locked --directory service python server.py
 ```
 
 Open the web app and sign in to see the game list. With no local dataset, the service shows two invented
-games: a short practice drill and a full match. See [service setup and tests](service/README.md) and the [API contract](docs/API_CONTRACT.md).
+games: a short practice drill and a full match. Little homie needs a local model of about 12 GB; the
+[service README](service/README.md#little-homies-model) says how to get it.
+See [service setup and tests](service/README.md) and the [API contract](docs/API_CONTRACT.md).
 
 Working with real match data needs the licensed GRID starter repository cloned **next to** this repo
 (`../stl-hackathon-2026-grid-starter`, or set `STL_DATA_DIR`). Git worktrees find it beside the main checkout. See `docs/DATA_LICENSING.md` and `docs/TESTING.md`.

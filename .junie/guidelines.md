@@ -85,5 +85,5 @@ leave it out entirely, not even as a nit.
 ## The build log
 
 Reviews run through `scripts/junie_review.py` (see `docs/junie-review.md`). It records each real review, with its cost,
-on the pull request and writes the `docs/build-log.md` rows from those records before merge. Do not write build-log
+on the pull request and writes the `docs/build-log-2027.md` rows from those records before merge. Do not write build-log
 entries yourself and never invent one.

@@ -744,5 +744,191 @@
         "Jett"
       ]
     }
+  },
+  {
+    "id": "round-wins-attack",
+    "question": "How many rounds did we win on attack?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "rounds_won",
+        "arguments": {
+          "round_set": "R5"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Cloud9 won 5 of 12 attack rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "round-wins-defense-ecos",
+    "question": "What's their record on defense ecos?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "rounds_won",
+        "arguments": {
+          "round_set": "R7"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Sentinels won 1 of 2 defense eco rounds. Only a few rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "round-wins-compare-sides",
+    "question": "Did we win more rounds on attack or defense?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "compare",
+        "arguments": {
+          "tool": "rounds_won",
+          "first": "R5",
+          "second": "R4"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1",
+          "C2.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Cloud9 won 5 of 12 attack rounds.",
+        "Cloud9 won 8 of 10 defense rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "most-kills",
+    "question": "Who got the most kills?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "kill_totals",
+        "arguments": {
+          "round_set": "R3",
+          "kind": "kills"
+        }
+      },
+      {
+        "tool": "kill_totals",
+        "arguments": {
+          "round_set": "R6",
+          "kind": "kills"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.2"
+        ]
+      },
+      {
+        "rows": [
+          "C1.1",
+          "C2.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Juno got 18 kills over 22 rounds.",
+        "Quill got 18 kills over 22 rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "most-deaths",
+    "question": "Who has the most deaths on our team?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "kill_totals",
+        "arguments": {
+          "round_set": "R6",
+          "kind": "deaths"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1",
+          "C1.2"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Kite died 14 times over 22 rounds.",
+        "Marlo died 14 times over 22 rounds."
+      ],
+      "option_agents": []
+    }
+  },
+  {
+    "id": "player-kills-defense",
+    "question": "How many kills did Quill get on defense?",
+    "highlighted": [],
+    "expected_calls": [
+      {
+        "tool": "kill_totals",
+        "arguments": {
+          "round_set": "R4",
+          "kind": "kills",
+          "player": "Quill"
+        }
+      }
+    ],
+    "drafts": [
+      {
+        "rows": [
+          "C1.1"
+        ]
+      }
+    ],
+    "expected_answer": {
+      "status": "answered",
+      "facts": [
+        "Quill got 7 kills over 10 defense rounds."
+      ],
+      "option_agents": []
+    }
   }
 ]
