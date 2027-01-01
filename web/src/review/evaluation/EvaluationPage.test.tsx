@@ -195,11 +195,43 @@ it("adds a heading and text, saves them in place and moves the state to Drafting
   expect(lastSave(service)?.status).toBe("In progress");
 });
 
+it("adds a block between two blocks", async () => {
+  const { user, page, service } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(0, 2)) });
+  const second = await within(page).findByRole("group", { name: "Text, block 2 of 2" });
+  await user.click(within(second).getByRole("button", { name: "Text before block 2" }));
+  expect(blockTexts()).toEqual(["Invented heading", "", "Invented body text."]);
+  expect(within(page).getByRole("group", { name: "Text, block 2 of 3" }).querySelector("textarea")).toHaveFocus();
+  await waitFor(() => expect(lastSave(service)?.content.blocks.map(block => block.kind))
+    .toEqual(["heading", "text", "text"]));
+});
+
+it("moves a block with the arrow keys on its handle, keeping the focus there", async () => {
+  const { user, page, service } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(0, 2)) });
+  const first = await within(page).findByRole("group", { name: "Heading, block 1 of 2" });
+  const grip = within(first).getByRole("button", { name: "Drag to reorder" });
+  expect(grip).toHaveAccessibleDescription("Or press the up and down arrow keys.");
+  grip.focus();
+  await user.keyboard("{ArrowDown}");
+  expect(blockTexts()).toEqual(["Invented body text.", "Invented heading"]);
+  expect(grip).toHaveFocus();
+  await waitFor(() => expect(lastSave(service)?.content.blocks.map(block => block.kind)).toEqual(["text", "heading"]));
+});
+
+it("offers no Undo once the evaluation is locked in", async () => {
+  const { user, page } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(0, 2)) });
+  const second = await within(page).findByRole("group", { name: "Text, block 2 of 2" });
+  await user.click(within(second).getByRole("button", { name: "Remove" }));
+  expect(within(page).getByRole("button", { name: "Undo" })).toBeVisible();
+  await user.click(within(page).getByRole("button", { name: "Lock in" }));
+  expect(within(page).queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  expect(blockTexts()).toEqual(["Invented heading"]);
+});
+
 it("adds blocks at the end, from where Alt and an arrow key move one between two others", async () => {
   const { user, page, service } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(0, 2)) });
   const first = await within(page).findByRole("group", { name: "Heading, block 1 of 2" });
-  // Nothing to add between blocks: the buttons are at the end only.
-  expect(within(first).queryByRole("button", { name: /^(Heading|Text)$/ })).not.toBeInTheDocument();
+  // Nothing to add before the first block.
+  expect(within(first).queryByRole("button", { name: /before block/ })).not.toBeInTheDocument();
   await user.click(within(page).getByRole("button", { name: "Heading" }));
   const added = within(page).getByRole("group", { name: "Heading, block 3 of 3" }).querySelector("textarea")!;
   expect(added).toHaveFocus();

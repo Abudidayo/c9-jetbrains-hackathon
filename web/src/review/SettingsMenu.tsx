@@ -36,12 +36,17 @@ function Choice<T extends string>({ label, options, value, pick, wide = false }:
   );
 }
 
+/** On or off. A `note` says why it can't be turned on here. */
 function Switch({ label, on, turn, note }: { label: string; on: boolean; turn: (on: boolean) => void; note?: string }) {
+  const id = useId();
   return (
-    <button type="button" className="settings-switch" role="switch" aria-checked={on} aria-disabled={note ? true : undefined}
-      title={note} onClick={() => { if (!note) turn(!on); }}>
-      <span>{label}</span><i aria-hidden="true" />
-    </button>
+    <>
+      <button type="button" className="settings-switch" role="switch" aria-checked={on} aria-disabled={note ? true : undefined}
+        aria-describedby={note ? id : undefined} onClick={() => { if (!note) turn(!on); }}>
+        <span>{label}</span><i aria-hidden="true" />
+      </button>
+      {note && <p id={id} className="settings-note">{note}</p>}
+    </>
   );
 }
 

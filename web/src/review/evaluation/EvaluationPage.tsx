@@ -100,13 +100,19 @@ function PlusIcon() {
   );
 }
 
-/** The three ways to add, at the end of the document. */
-function AddButtons({ add, full, take }: { add: (kind: NewBlockKind) => void; full: boolean; take?: () => void }) {
+/** The ways to add, at the end of the document and between two blocks. A snapshot is always added at the end. */
+function AddButtons({ add, full, take, before }: {
+  add: (kind: NewBlockKind) => void; full: boolean; take?: () => void;
+  /** The block they add before, counted from 1. Without it they add at the end. */
+  before?: number;
+}) {
+  const named = (kind: string) => before === undefined ? undefined : `${kind} before block ${before}`;
   return (
-    <div className="evaluation-adds" role="group" aria-label="Add to the evaluation">
-      <button type="button" className="evaluation-add" aria-disabled={full || undefined}
+    <div className="evaluation-adds" role="group"
+      aria-label={before === undefined ? "Add to the evaluation" : `Add before block ${before}`}>
+      <button type="button" className="evaluation-add" aria-label={named("Heading")} aria-disabled={full || undefined}
         onClick={() => !full && add("heading")}><PlusIcon />Heading</button>
-      <button type="button" className="evaluation-add" aria-disabled={full || undefined}
+      <button type="button" className="evaluation-add" aria-label={named("Text")} aria-disabled={full || undefined}
         onClick={() => !full && add("text")}><PlusIcon />Text</button>
       {take && <button type="button" className="evaluation-add" onClick={take}><CameraIcon />Snapshot</button>}
     </div>
@@ -253,13 +259,15 @@ interface BlockProps {
   editor: EvaluationEditor;
   register: (id: string, element: HTMLDivElement | null) => void;
   locked: boolean;
+  full: boolean;
+  add: (kind: NewBlockKind, at: number) => void;
   move: (id: string, step: -1 | 1, focus: HTMLElement | null) => void;
   remove: (id: string) => void;
   grab: (event: ReactPointerEvent<HTMLButtonElement>, id: string) => void;
   snapshots?: SnapshotTools;
 }
 
-function Block({ block, index, count, editor, register, locked, move, remove, grab, snapshots }: BlockProps) {
+function Block({ block, index, count, editor, register, locked, full, add, move, remove, grab, snapshots }: BlockProps) {
   const [editingNote, setEditingNote] = useState(false);
   const snapshotBody = useRef<HTMLDivElement>(null);
   // Add note puts the note's box on screen at once and the cursor in it.
@@ -289,9 +297,21 @@ function Block({ block, index, count, editor, register, locked, move, remove, gr
   return (
     <div ref={element => register(block.id, element)} className="evaluation-block" data-kind={block.kind}
       data-id={block.id} role="group" aria-label={`${name}, block ${index + 1} of ${count}`} onKeyDown={keys}>
+      {!locked && index > 0 && (
+        <div className="evaluation-insert">
+          <AddButtons add={kind => add(kind, index)} full={full} before={index + 1} />
+        </div>
+      )}
       {!locked && (
-        <button type="button" className="evaluation-grip" tabIndex={-1} aria-label="Drag to reorder"
-          onPointerDown={event => grab(event, block.id)}>
+        <button type="button" className="evaluation-grip" aria-label="Drag to reorder"
+          aria-description="Or press the up and down arrow keys." title="Drag to reorder"
+          onPointerDown={event => grab(event, block.id)}
+          onKeyDown={event => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            move(block.id, event.key === "ArrowUp" ? -1 : 1, event.currentTarget);
+          }}>
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
             {[3, 7, 11].flatMap(y => [4.5, 9.5].map(x => (
               <circle key={`${x}-${y}`} cx={x} cy={y} r="1.25" fill="currentColor" />
@@ -438,9 +458,9 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
     before.current = new Map(Array.from(elements.current, ([id, element]) => [id, element.getBoundingClientRect().top]));
   }
 
-  function add(kind: NewBlockKind) {
+  function add(kind: NewBlockKind, at = blocks.length) {
     rememberPositions();
-    const id = editor.add(kind, blocks.length);
+    const id = editor.add(kind, at);
     focusAfter.current = id === null ? null : { id };
   }
 
@@ -600,13 +620,13 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
             <div ref={list} className="evaluation-blocks">
               {blocks.map((block, index) => (
                 <Block key={block.id} block={block} index={index} count={blocks.length} editor={editor}
-                  register={register} locked={locked} move={move} remove={remove} grab={grab} snapshots={snapshots} />
+                  register={register} locked={locked} full={full} add={add} move={move} remove={remove} grab={grab} snapshots={snapshots} />
               ))}
               <div ref={dropLine} className="evaluation-drop" />
             </div>
             {!locked && (
               <div className="evaluation-end">
-                <AddButtons add={add} full={full} take={snapshots?.take} />
+                <AddButtons add={kind => add(kind)} full={full} take={snapshots?.take} />
                 {full && (
                   <p className="evaluation-full">
                     {blocks.length > blockLimit ? tooManyBlocks(blocks.length - blockLimit)
@@ -618,7 +638,8 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
           </>
         )}
       </div>
-      {removed && (
+      {/* Nothing changes in an evaluation that is locked in. */}
+      {removed && !locked && (
         <div className="evaluation-undo" role="status" onPointerEnter={() => setUndoHeld(true)}
           onPointerLeave={() => setUndoHeld(false)} onFocus={() => setUndoHeld(true)}
           onBlur={() => setUndoHeld(false)}>

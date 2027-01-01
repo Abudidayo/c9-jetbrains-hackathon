@@ -1,7 +1,7 @@
 /* The games an answer read, and what it left out (C9-53). */
 .looked-at { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--color-muted); font-size: 12.5px; }
 .looked-at ul { display: contents; }
-.looked-at li { display: flex; align-items: center; min-height: 28px; border: 1px solid var(--color-border); color: #d5d9dc; }
+.looked-at li { display: flex; align-items: center; min-height: 28px; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-control); color: var(--color-ink); }
 .looked-at li[data-weaker] { border-style: dashed; }
 .looked-at li > span { padding: 3px 8px; overflow-wrap: anywhere; }
 .looked-at small { margin-left: 6px; color: var(--color-muted); font-size: inherit; }

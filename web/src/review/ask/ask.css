@@ -245,16 +245,11 @@ button.ask-tick:hover, a.ask-tick:hover { border-color: var(--color-ink); }
 .ask-highlight-thumb .snapshot-map-frame { width: auto !important; height: 100%; max-width: 200px; }
 .ask-highlight-thumb .snapshot-missing { margin: 0; padding: 6px; font-size: 11.5px; }
 .ask-highlight-words { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.ask-highlight-eyebrow {
-  color: var(--color-muted);
-  font: 600 12.5px var(--font-display);
-  letter-spacing: .14em;
-  text-transform: uppercase;
-}
+.ask-highlight-eyebrow { color: var(--color-muted); font-size: 12.5px; font-weight: 500; }
 .ask-highlight-words b {
-  font: 600 24px/1.05 var(--font-display);
-  letter-spacing: .05em;
-  text-transform: uppercase;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 .ask-highlight-words > span:last-child { color: var(--color-muted); font-size: 13px; }
@@ -348,9 +343,9 @@ button.ask-tick:hover, a.ask-tick:hover { border-color: var(--color-ink); }
 .ask-composer-pick {
   margin: 12px 0 2px;
   color: var(--color-muted);
-  font: 600 12.5px/1.2 var(--font-display);
-  letter-spacing: .14em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.2;
 }
 .ask-composer-question {
   display: block;

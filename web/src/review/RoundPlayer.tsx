@@ -85,12 +85,17 @@ function PlayerTip({ tip, frame }: { tip: Tip; frame: RefObject<HTMLElement | nu
  * moved apart there.
  */
 const MARK_WIDTH: Record<RoundMark["kind"], number> = { kill: 16, cast: 8, plant: 15, defused: 16, barriers: 12 };
+/** How far down the timeline its line is, in pixels: `--line` in player.css. */
+const LINE = 26;
+/** How near the pointer must be to an ability's dot, in pixels, to read it. */
+const CAST_REACH = 5;
 const fractionOf = (at: number, duration: number) => duration > 0 ? Math.max(0, Math.min(1, at / duration)) : 0;
 
 /**
  * Row one: the round's time as a thin line filled up to its handle, with what happened on it. Each mark is a button:
- * hover or focus says what happened and when, and a click goes to two seconds before it. Marks that would touch are
- * moved apart, each crowd centred on where it happened. The time slider under them is the browser's own, so the
+ * hover or focus says what happened and when, and a click goes to two seconds before it. The abilities' dots cover much
+ * of the line in a busy round, so the mouse goes through them: a click or a drag lands on the line, and pointing at a
+ * dot still says what it is. Marks that would touch are moved apart, each crowd centred on where it happened. The time slider under them is the browser's own, so the
  * keyboard and screen readers work as everywhere.
  */
 const Timeline = memo(function Timeline({ playback, duration, marks, enabled, describedBy, showTip }: {
@@ -146,6 +151,10 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
     const box = bar.current?.getBoundingClientRect();
     if (!box?.width) return;
     const x = event.clientX - box.left;
+    const near = Math.abs(event.clientY - box.top - LINE) > CAST_REACH + 2 ? -1 : placed.reduce((best, { mark, x: at }, index) =>
+      mark.kind === "cast" && Math.abs(at - x) <= CAST_REACH && (best < 0 || Math.abs(at - x) < Math.abs(placed[best].x - x))
+        ? index : best, -1);
+    if (near >= 0) return markTip(near);
     // zero-ok: a pixel offset
     showTip({ x: x + (bar.current?.offsetLeft ?? 0), top: 0, content: <span className="round-player-tip-clock">{clockLabel(Math.max(0, Math.min(1, x / box.width)) * duration)}</span> });
   }
@@ -303,7 +312,10 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
       ) : (
         <p className="round-player-missing">
           {!count ? detail.missing.rounds ?? "No rounds recorded."
-            : <span title={round?.missing.started_at ?? round?.missing.ended_at}>Round time unavailable</span>}
+            : <span title={round?.missing.started_at ?? round?.missing.ended_at}>
+              Round time unavailable{typeof round?.clock?.barriers_drop === "number"
+                && `. Barriers dropped at ${clockLabel(round.clock.barriers_drop)}`}
+            </span>}
         </p>
       )}
       {(eventsUnavailable || (Boolean(count) && detail.missing.rounds)) && !pick && (

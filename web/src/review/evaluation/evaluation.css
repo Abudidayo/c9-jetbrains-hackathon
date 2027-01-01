@@ -175,6 +175,14 @@
 .evaluation-add[aria-disabled="true"]:hover { background: none; color: var(--color-faint); }
 .evaluation-full { margin: 8px 9px 0; color: var(--color-muted); font-size: 13px; }
 
+/* Between two blocks the same buttons show on hover or focus, over the gap. */
+.evaluation-insert { position: absolute; inset: -9px 0 auto; z-index: 4; display: flex; justify-content: center; height: 18px; align-items: center; opacity: 0; transition: opacity .12s; }
+.evaluation-insert:hover, .evaluation-insert:focus-within { opacity: 1; }
+.evaluation-insert .evaluation-adds { gap: 2px; border-radius: var(--radius-control); background: var(--color-control); box-shadow: var(--shadow-pop); pointer-events: none; }
+.evaluation-insert:is(:hover, :focus-within) .evaluation-adds { pointer-events: auto; }
+.evaluation-insert .evaluation-add { height: 26px; color: var(--color-muted); }
+.evaluation-insert .evaluation-add:hover { background: var(--color-selected); color: var(--color-ink); }
+
 /* Undo after a removal, at the foot of the panel. */
 .evaluation-undo {
   position: sticky;
@@ -208,6 +216,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .evaluation-undo { animation: none; }
-  .evaluation-text, .evaluation-grip, .evaluation-remove, .evaluation-add, .evaluation-button,
+  .evaluation-text, .evaluation-grip, .evaluation-remove, .evaluation-insert, .evaluation-add, .evaluation-button,
   .evaluation-snapshot-title.is-editable svg, .evaluation-edit-title, .evaluation-open { transition: none; }
 }

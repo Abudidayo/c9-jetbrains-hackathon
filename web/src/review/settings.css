@@ -61,6 +61,9 @@
 .settings-switch[aria-checked="true"] i { background: var(--color-accent); }
 .settings-switch[aria-checked="true"] i::after { background: var(--color-accent-ink); transform: translateX(12px); }
 
+/* Why a switch can't be turned on. */
+.settings-note { margin: 0; padding: 0 52px 6px 8px; color: var(--color-faint); font-size: 12px; line-height: 1.35; }
+
 /* The Map key: what the marks mean and what the map estimates, small and quiet under the settings. */
 .settings-key:has(ul:empty) { display: none; }
 .settings-key ul { display: grid; gap: 4px; margin: 0; padding: 2px 8px 4px; list-style: none; color: var(--color-muted); font-size: 12px; line-height: 1.35; }

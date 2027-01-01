@@ -193,7 +193,7 @@
   object-fit: cover;
   background: var(--color-selected);
   color: var(--color-ink);
-  font: 600 13px/1 var(--font-display);
+  font: 600 13px/1 var(--font-number);
   text-transform: uppercase;
 }
 .heat-portrait-big { width: 38px; height: 38px; opacity: .6; transition: opacity .15s ease-out, box-shadow .15s ease-out; }
@@ -484,9 +484,6 @@
   outline-offset: -1px;
   color: var(--color-faint);
 }
-.review-round-bar[data-picking] .review-clock-lead,
-.review-round-bar[data-picking] .review-clock,
-.review-round-bar[data-picking] .review-round-result { opacity: .35; }
 
 @keyframes heat-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes heat-drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }

@@ -236,7 +236,7 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   gap: 6px;
   margin-top: 6px;
   color: var(--color-ink);
-  font: 600 14px/1.3 var(--font-display);
+  font: 600 14px/1.3 var(--font-number);
   font-variant-numeric: tabular-nums;
 }
 .snapshot-clock svg { flex: none; color: var(--color-muted); }
@@ -414,7 +414,7 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 .duel-card .duels-player b { color: var(--color-ink); font-weight: 600; }
 .duel-card .duels-player small { color: var(--color-muted); font-size: 12px; }
 .duel-card .duels-portrait { width: 36px; height: 36px; }
-.duel-card-score { font: 600 28px/1 var(--font-display); color: var(--color-ink); }
+.duel-card-score { font: 600 28px/1 var(--font-number); color: var(--color-ink); }
 .duel-card-score[data-lead="coach"] { color: var(--color-team-coach); }
 .duel-card-score[data-lead="opponent"] { color: var(--color-team-opponent); }
 .duel-card-score[data-lead="missing"] { font: 400 13px var(--font-sans); color: var(--color-muted); }

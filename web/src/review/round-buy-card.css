@@ -18,7 +18,8 @@
   line-height: 1.2;
 }
 .round-buy-card:focus-visible { outline: var(--focus-ring); }
-.round-buy-title { margin: 0; color: var(--color-muted); font: 600 13px/16px var(--font-display); white-space: nowrap; }
+.round-buy-title { margin: 0; color: var(--color-muted); font: 600 13px/16px var(--font-number); text-align: center; white-space: nowrap; }
+.round-buy-title small { display: block; color: var(--color-faint); font: 500 11px/13px var(--font-sans); }
 .round-buy-blocked { margin: 0 0 6px; color: var(--color-ink); }
 .round-buy-note { max-width: 420px; margin: 6px 0 0; }
 
@@ -54,7 +55,7 @@
 .round-buy-side[data-side="right"] :is(.round-buy-missing, .round-buy-ult) { justify-self: end; }
 .round-buy-face { display: grid; place-items: center; width: var(--face); height: var(--face); background: var(--color-selected); object-fit: cover; color: var(--color-ink); font-size: 9px; }
 .round-buy-ult { justify-self: start; color: var(--color-muted); font-size: 11px; white-space: nowrap; }
-.round-buy-ult[data-ready] { padding: 0 3px; border: 1px solid var(--color-ink); color: var(--color-ink); font: 600 11px/13px var(--font-display); }
+.round-buy-ult[data-ready] { padding: 0 3px; border: 1px solid var(--color-ink); color: var(--color-ink); font: 600 11px/13px var(--font-number); }
 /* Armor: filled heavy, half-filled light, outline none. */
 .round-buy-armor { display: inline-grid; place-items: center; width: var(--armor); height: var(--armor); color: var(--color-faint); font-size: 11px; }
 .round-buy-armor svg { width: 100%; height: 100%; fill: none; stroke: var(--color-ink); stroke-width: 1.6; stroke-linejoin: round; opacity: .85; }

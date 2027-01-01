@@ -290,10 +290,17 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const askOpener = useRef<HTMLButtonElement>(null);
   const askField = useRef<HTMLInputElement>(null);
   const [typing, setTyping] = useState(false);
-  // Opening Ask puts the cursor in its question box; showing it again after the pencil leaves the focus where it is.
+  // Opening Ask puts the cursor in its question box; showing it again after the pencil leaves the focus where it is,
+  // and so does passing over its tab with the arrow keys.
   const askOpen = side === "Ask";
+  const keepFocus = useRef(false);
+  const selectSide = useCallback((next: ReviewSide, byArrow: boolean) => {
+    keepFocus.current = byArrow;
+    changeSide(next);
+  }, [changeSide]);
   useEffect(() => {
-    if (askOpen) askField.current?.focus({ preventScroll: true });
+    if (askOpen && !keepFocus.current) askField.current?.focus({ preventScroll: true });
+    keepFocus.current = false;
   }, [askOpen]);
   // A question asked from the pencil's box moves the focus to Ask, open or not before.
   const focusAsk = useRef(false);
@@ -680,7 +687,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   return (
     <div className="game-review" onKeyDown={onKeyDown}>
       <MatchHeader key={detail.game.id} detail={detail} colours={colours} back={visit.back} />
-      <StableTabs view={tab} side={side} selectView={selectTab} selectSide={changeSide}
+      <StableTabs view={tab} side={side} selectView={selectTab} selectSide={selectSide}
         evaluationButton={evaluationButton} askButton={askTab} />
       <div ref={reviewBody} className="review-body">
       <SnapshotContext.Provider value={controls}>
@@ -750,8 +757,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             picture={(view) => <SnapshotPicture view={view} game={pictureGame} />}
             about={askAbout} gameId={detail.game.id} mapName={detail.game.map}
             openRound={openAnswerRound} openView={openAnswerView} revealed={revealed} onAnswer={markAnswer} showOnMap={(marks) => { showPlan(marks); showMap(); }} />
-          {showEvaluation && (
-            <div ref={evaluationPanel} className="review-evaluation-side">
+          {/* Out of sight while the camera is used, and as it was after: its place on the page, and a removal to undo. */}
+          {side === "Evaluation" && (
+            <div ref={evaluationPanel} className="review-evaluation-side" hidden={!showEvaluation}>
               <EvaluationPage editor={evaluation} matchTitle={publicMatch.title} match={publicMatch}
                 snapshots={{
                   picture: (view) => <SnapshotPicture view={view} game={pictureGame} />,

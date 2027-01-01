@@ -438,7 +438,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
       && { id: "travel", sample: keySamples.travel, label: "Way of travel",
       title: "Cones show the way of travel, not aim" },
     showPlayers && spikeKey !== undefined && { id: "spike", label: spikeKey,
-      sample: <g color={spike.kind === "planted" ? "var(--color-sample)" : "var(--color-ink)"}>
+      sample: <g color="var(--color-ink)">
         <SpikeGlyph planted={spike.kind === "planted"} />
       </g> },
   ]);

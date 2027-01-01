@@ -166,7 +166,7 @@ function FaceToFace({ columns, round, colours }: { columns: TeamColumn[]; round:
     <>
       <div className="round-buy-head">
         {left && <TeamHead column={left} colours={colours} side="left" />}
-        <p className="round-buy-title" title="What each team took in at barrier drop">Round {round}</p>
+        <p className="round-buy-title">Round {round}<small>At barrier drop</small></p>
         {right && <TeamHead column={right} colours={colours} side="right" />}
       </div>
       {rows ? Array.from({ length: rows }, (_, row) => (

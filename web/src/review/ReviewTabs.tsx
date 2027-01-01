@@ -18,7 +18,8 @@ interface ReviewTabsProps {
   view: ReviewTab;
   side: ReviewSide | null;
   selectView: (tab: ReviewTab) => void;
-  selectSide: (side: ReviewSide) => void;
+  /** `byArrow`: reached with the arrow keys, so the focus stays on the tabs. */
+  selectSide: (side: ReviewSide, byArrow: boolean) => void;
   evaluationButton: Ref<HTMLButtonElement>;
   askButton: Ref<HTMLButtonElement>;
 }
@@ -29,7 +30,7 @@ interface ReviewTabsProps {
  */
 export function ReviewTabs({ view, side, selectView, selectSide, evaluationButton, askButton }: ReviewTabsProps) {
   const selected: AnyTab = side ?? view;
-  const select = (tab: AnyTab) => (isView(tab) ? selectView(tab) : selectSide(tab));
+  const select = (tab: AnyTab, byArrow = false) => (isView(tab) ? selectView(tab) : selectSide(tab, byArrow));
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next: number;
@@ -41,7 +42,7 @@ export function ReviewTabs({ view, side, selectView, selectSide, evaluationButto
       default: return;
     }
     event.preventDefault();
-    select(all[next]);
+    select(all[next], true);
     document.getElementById(`tab-${all[next]}`)?.focus();
   }
 
