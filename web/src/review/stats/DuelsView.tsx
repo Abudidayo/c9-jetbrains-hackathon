@@ -75,7 +75,12 @@ function cellLabel(cell: Cell, row: Contender, col: Contender, scope: string | n
 /** The pair's name as a snapshot names it, as "bang vs neT". */
 const pairName = (row: Contender, col: Contender) => `${playerName(row)} vs ${playerName(col)}`;
 
-/** A player's portrait is ringed in their team's colour, as in the Replay's round panel (D-027). */
+const agentName = (player: Contender) => agentDisplayName(player.agent) ?? "Agent unknown";
+
+/**
+ * A player's portrait, ringed in their team's colour as in the Replay's round panel (D-027), and their name. The face
+ * says the agent, so the agent's name is only on hover and for screen readers.
+ */
 function PlayerLabel({ player, side }: { player: Contender; side: Side }) {
   const portrait = agentPortraitUrl(player.agent);
   return (
@@ -83,11 +88,14 @@ function PlayerLabel({ player, side }: { player: Contender; side: Side }) {
       {portrait && <img className="duels-portrait" src={portrait} alt="" />}
       <span>
         <b>{playerName(player)}</b>
-        <small>{agentDisplayName(player.agent) ?? "Agent unknown"}</small>
+        <span className="sr-only">, {agentName(player)}</span>
       </span>
     </span>
   );
 }
+
+/** The hover of a player's name: the name in full, which a narrow column cuts short, and the agent. */
+const playerTitle = (player: Contender) => `${player.name?.trim() || player.missingName}, ${agentName(player)}`;
 
 /**
  * A player's face in a fight row: the agent's portrait, or the first letter of the name without one, in a ring of
@@ -168,14 +176,18 @@ function DuelsGridView({ grid, state, caption, watch, coachTeam, opponentTeam }:
 
   return (
     <>
-      {/* The grid scrolls sideways in its own box when the pane is narrow; the fight list below never does. */}
-      <div className="duels-scroll" data-scrolls-sideways role="region" aria-label="Fights grid, scrolls sideways" tabIndex={0}>
+      {/* The whole grid fits the panel, five players a side, so it never scrolls. */}
+      <div className="duels-scroll">
         <table className="duels-grid" style={{ "--duels-cols": grid.cols.length } as CSSProperties}>
           <caption className="sr-only">{caption}</caption>
+          <colgroup>
+            <col />
+            {grid.cols.map((player) => <col key={player.id} className="duels-col" />)}
+          </colgroup>
           {/* A name cut short by the narrow column is given in full on hover. */}
           <thead>
             {/* Each team is named once, over its players: the coach's team over the names down the side, the opponent
-                over the columns. The logo and name carry the team's colour, as the Replay's team headings do. */}
+                over the columns. The name carries the team's colour, as the Replay's team headings do. */}
             <tr>
               <th scope="col" className="duels-team-head duels-corner" data-team="coach">
                 <TeamName team={coachTeam} colours={colours} />
@@ -187,7 +199,7 @@ function DuelsGridView({ grid, state, caption, watch, coachTeam, opponentTeam }:
             <tr>
               <td />
               {grid.cols.map((player) => (
-                <th key={player.id} scope="col" data-team="opponent" data-active={highlighted?.col === player.id || undefined} title={player.name?.trim() || player.missingName}>
+                <th key={player.id} scope="col" data-team="opponent" data-active={highlighted?.col === player.id || undefined} title={playerTitle(player)}>
                   <PlayerLabel player={player} side="opponent" />
                 </th>
               ))}
@@ -196,7 +208,7 @@ function DuelsGridView({ grid, state, caption, watch, coachTeam, opponentTeam }:
           <tbody>
             {grid.rows.map((rowPlayer) => (
               <tr key={rowPlayer.id}>
-                <th scope="row" data-team="coach" data-active={highlighted?.row === rowPlayer.id || undefined} title={rowPlayer.name?.trim() || rowPlayer.missingName}>
+                <th scope="row" data-team="coach" data-active={highlighted?.row === rowPlayer.id || undefined} title={playerTitle(rowPlayer)}>
                   <PlayerLabel player={rowPlayer} side="coach" />
                 </th>
                 {grid.cols.map((colPlayer) => {
@@ -297,10 +309,9 @@ export function DuelsView({ gameId, rounds, coachTeam, opponentTeam, watch, stat
   const table = { part: "duels_table" as const, name: `${coachName} vs ${opponentName}` };
   return (
     <div className="duels" {...snapshotPart(table, "Duels: the whole table")}>
-      {/* The board's sub-line: what the fights were counted over. The teams are named over their players. */}
+      {/* What the fights were counted over, in a few words. The teams are named over their players. */}
       <p className="duels-sub">
-        Fights won - lost
-        {grid.roundsCounted ? `, over ${plural(grid.roundsCounted, "round")}.` : ". No rounds counted."}
+        Fights won - lost, {grid.roundsCounted ? plural(grid.roundsCounted, "round") : "no rounds counted"}
       </p>
       {grid.rows.length && grid.cols.length
         ? <DuelsGridView grid={grid} state={state} watch={watch} coachTeam={coachTeam} opponentTeam={opponentTeam}

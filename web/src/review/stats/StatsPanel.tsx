@@ -1,5 +1,4 @@
 import type { KeyboardEvent, ReactNode, Ref } from "react";
-import { BuyLevels } from "./BuyLevels";
 import { DuelsView } from "./DuelsView";
 import { EconomyView } from "./EconomyView";
 import { statsViewNames, type StatsViewName, type StatsViewProps } from "./useStatsState";
@@ -41,10 +40,8 @@ export function StatsPanel({ ref, inert, ...props }: StatsViewProps & { ref?: Re
         ))}
       </div>
       <div id="stats-view" role="tabpanel" aria-labelledby={`stats-tab-${view}`}>
-        <div className="stats-heading">
-          <h3>{view}</h3>
-          {view === "Economy" && props.state.economy.data && <BuyLevels rule={props.state.economy.data.rule} />}
-        </div>
+        {/* The switch above names the view on screen. */}
+        <h3 className="sr-only">{view}</h3>
         {statsViews[view](props)}
       </div>
     </section>

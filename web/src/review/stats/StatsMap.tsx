@@ -20,7 +20,6 @@ type Colour = "coach" | "opponent";
 const KILLER_SIZE = 44;
 const VICTIM_SIZE = 32;
 const HEAD_LENGTH = 9;
-const pointHint = "Point at a cell in the table to see those fights on the map.";
 
 const emptyTimeline: Timeline = { game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [], star_uses: [] };
 const emptyTime = "1970-01-01T00:00:00Z";
@@ -254,10 +253,10 @@ const roundList = (rounds: number[]) => rounds.length === 1 ? `round ${rounds[0]
 function duelKills(state: StatsMapState, game: Game, rounds: Round[] | null | undefined, coachTeamId?: string,
   opponentTeamId?: string): { kills: Kill[]; hint: string } {
   const shown = shownPair(state, game, rounds, coachTeamId, opponentTeamId);
-  if (!shown) return { kills: [], hint: pointHint };
+  if (!shown) return { kills: [], hint: "" };
   const { grid, row, col, names } = shown;
   const cell = grid.cell(row, col);
-  if (cell.kind !== "fights" || !cell.fights.length) return { kills: [], hint: `${names}: no fights to show.` };
+  if (cell.kind !== "fights" || !cell.fights.length) return { kills: [], hint: `${names}: no fights` };
   const nameOf = (id: string) => playerName((id === row.id ? row : col).name);
   return {
     kills: cell.fights.map((fight) => ({
@@ -265,7 +264,7 @@ function duelKills(state: StatsMapState, game: Game, rounds: Round[] | null | un
       tag: `R${fight.roundNumber}`,
       label: `Round ${fight.roundNumber}: ${nameOf(fight.killerId)} killed ${nameOf(fight.victimId)}`,
     })),
-    hint: `${names}. Line: from the killer to the player who died. Tag: the round.`,
+    hint: names,
   };
 }
 
@@ -317,8 +316,8 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
 
   const roundAnswer = !duels && round ? timelineOf(round.number) : undefined;
   const kills = fights?.kills ?? (round && roundAnswer && "data" in roundAnswer ? roundKills(round, roundAnswer.data) : []);
-  const hint = fights?.hint ?? (round ? `Every kill in round ${round.number}. Tag: the time in the round.`
-    : "No round is available to show.");
+  // The pair the map shows, by name. The round's kills need no words: the round bar says which round it is.
+  const hint = fights?.hint ?? (round ? "" : "No round is available to show.");
   const loading = wanted.filter((number) => !timelineOf(number));
   const failed = wanted.filter((number) => {
     const answer = timelineOf(number);
@@ -361,7 +360,7 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
   }
   const notices = (
     <>
-      {!noKills && !killsUnavailable && <span className="review-map-key">{hint}</span>}
+      {hint && !noKills && !killsUnavailable && <span className="review-map-key">{hint}</span>}
       {loading.length > 0 && <LoadingPlaceholder variant="line" label={`Loading ${roundList(loading)}...`} />}
       {failed.length > 0 && <span role="alert">Could not load {roundList(failed)}. {reasons.join(" ")}</span>}
       {killsUnavailable && <span>The kills of round {round?.number} are unavailable.</span>}
