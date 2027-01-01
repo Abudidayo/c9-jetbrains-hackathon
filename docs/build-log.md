@@ -1,5 +1,7 @@
 # Build log
 
+This file is full. New rows go in `docs/build-log-2027.md`.
+
 How we used JetBrains tools (Junie, Air, WebStorm) to build Team Scouter. One line per real task, added by the person
 who did it. Never invent or tidy up an entry after the fact.
 
@@ -902,4 +904,3 @@ who did it. Never invent or tidy up an entry after the fact.
 | 2026-12-29 | Jessica | Claude Code (Opus 5.6) in T3 Code | Fix the P1, the P2s and 5 of the nits (C9-95) | "This round" and "like this" always mean the open round, and "here" and "now" give way only to a side that is clearly implied. Only the team whose buy it is gets named. Left: questions with two buy levels, and those left after round 1 | Of the 1,603 unseen questions 26 now read differently from main, none for the worse. The same 7 open-game answers of the run would be asked about |
 | 2026-12-29 | Jessica | Claude Code (Opus 5.6) sub-agent in T3 Code | Review PR #138, round 3, the last, at `aeb04e2` (C9-95) | Safe to merge once one P2 is fixed: "How do we break their eco hold on B?" was sent to our ecos, as "we" comes just before the buy. Fixed the same day. The rest is listed in the pull request | The questions of both rounds again and 43 new ones, on main and two commits, 22 whole answers on whose buy is meant, and 19 with a highlighted place, also on main |
 | 2026-12-31 | Jessica | Claude Code (Opus 5.6) in T3 Code | Settle what was still open about little homie (C9-71) | Checked the 7 open points against the code and the docs. D-062 records them: 6 keep what the app does, and the lineup library doesn't come back. The spec, D-023, D-038 and three code comments no longer call them open | No behaviour changed. Ruff lint and format on the two changed Python files; the full suites run in CI |
-| 2026-12-31 | Jessica | Claude Code (Opus 5.6) in T3 Code | Bring the README and PRODUCT.md up to date | The README still said the app shell was ready and PRODUCT.md that the stack was not decided. Both now say what works, where the hosted sample is and that the packaged version is not built yet | Every review tab, My team, Library and Evaluations opened on the hosted site in a clean browser before the README said so. Asking little homie there was not tried |
