@@ -307,7 +307,7 @@
   color: var(--color-muted);
   font-size: 12.5px;
   font-weight: 500;
-  line-height: 1.1;
+  line-height: 1.5;
   white-space: nowrap;
 }
 /* The faces are at the top of the panel; three to a row, the name needs the room. */
