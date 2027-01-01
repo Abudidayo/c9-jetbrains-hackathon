@@ -145,8 +145,9 @@ from .compare import Comparison
 from .draft import Claim, Draft, Option
 from .effects import unbacked
 from .find import DOES_NOT_HAVE, TEAM_NOT_IN_GAME
+from .match_counts import RoundWinRow
 from .reference import AgentAbilities
-from .results import Coverage, GameSet, PlayerAgent, RoundSet
+from .results import CountResult, Coverage, GameSet, PlayerAgent, RoundSet
 
 MIN_ROUNDS = 4
 SMALL_SAMPLE_ROUNDS = 10
@@ -4390,6 +4391,30 @@ def _check_fixed_count_claim(
     )
 
 
+def _check_match_count(claim, result, rounds, open_game_id, report, notes):
+    """Check the complete sentence and its round references against one authoritative row."""
+    from .sentences import claim_rounds, round_win_game_words, sentence
+
+    if rounds is not None:
+        splits = [split.rows for split in (*result.by_game, *result.by_opponent)]
+        for row in [*result.rows, *(row for rows in splits for row in rows)]:
+            words = {""}
+            if isinstance(row, RoundWinRow):
+                words.update(round_win_game_words(result, row, open_game_id, weaker) for weaker in (False, True))
+            if not any(
+                expected.translate(QUOTES) == claim.text.translate(QUOTES)
+                for where in words
+                if (expected := sentence(row, result, rounds, where)) is not None
+            ):
+                continue
+            if claim.rounds == claim_rounds(row):
+                if MIN_ROUNDS <= row.out_of < SMALL_SAMPLE_ROUNDS:
+                    notes[f"Small sample: {row.out_of} rounds."] = None
+                return _Checked(set(row.sample.game_ids), bool(_set_level(rounds)))
+    report(1, "Use the count's exact sentence and the rounds it gives.")
+    return _Checked(set())
+
+
 def check_draft(
     draft: Draft,
     results: Sequence[BaseModel],
@@ -4427,6 +4452,11 @@ def check_draft(
         problems.append(Problem(part=part, rule=rule, reason=reason))
 
     comparisons = {result.name: result for result in results if isinstance(result, Comparison)}
+    match_counts = {
+        result.name: result
+        for result in results
+        if isinstance(result, CountResult) and result.tool in {"rounds_won", "kill_totals"}
+    }
     checked_claims: list[tuple[str, _Checked, _Evidence]] = []
     for index, claim in enumerate(draft.claims, 1):
         part = f"claim {index}"
@@ -4441,6 +4471,10 @@ def check_draft(
         facts = evidence.get(claim.result)
         if facts is None:
             add(part, 12, f"'{claim.result}' isn't a result for this question. Cite a result from this question.")
+            continue
+        if match_count := match_counts.get(claim.result):
+            checked = _check_match_count(claim, match_count, facts.round_set, open_game_id, partial(add, part), notes)
+            checked_claims.append((part, checked, facts))
             continue
         original = claim.text.translate(QUOTES)
         if facts.tool in FIXED_SENTENCE_TOOLS:

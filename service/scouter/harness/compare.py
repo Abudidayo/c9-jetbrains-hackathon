@@ -10,6 +10,7 @@ from ..models import Observation, RoundRef
 from .ability_count import AbilityRow
 from .ability_order import AbilityOrderCount, AbilityPairRow, PairAbility
 from .count import DuelRow, EconomyRow, HeatRow
+from .match_counts import KillTotalRow, RoundWinRow
 from .results import CountResult, CountRow, RoundSet
 from .spike_count import SpikeRow
 from .weapon_count import WeaponRow
@@ -78,6 +79,8 @@ def _duel_key(row: DuelRow):
 
 
 ROW_KEYS = {
+    RoundWinRow: lambda row: row.team_id,
+    KillTotalRow: lambda row: (row.team_id, row.player_id, row.kind),
     EconomyRow: _economy_key,
     HeatRow: _heat_key,
     AbilityRow: _ability_key,
