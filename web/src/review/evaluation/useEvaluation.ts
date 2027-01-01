@@ -26,7 +26,7 @@ export interface Evaluation {
 export type SnapshotSave =
   | { saved: true }
   | { saved: false; reason: "failed"; words: string | null }
-  | { saved: false; reason: "refused" | "too_long" | "full" | "too_much_drawing" };
+  | { saved: false; reason: "locked" | "refused" | "too_long" | "full" | "too_much_drawing" };
 
 /** A removed block and where it stood, so Undo can put it back. */
 export interface RemovedBlock {
@@ -345,6 +345,7 @@ export function useEvaluation(gameId: string, active: boolean) {
    */
   const addSnapshot = useCallback(async (
     snapshot: { view: SnapshotView; title: string; note: string; note_by_little_homie?: boolean },
+    unlock = false,
   ): Promise<SnapshotSave> => {
     if (tooMuchDrawing(snapshot.view)) return { saved: false, reason: "too_much_drawing" };
     const block: EvaluationBlock = { id: newBlockId(), kind: "snapshot", note_by_little_homie: false, ...snapshot };
@@ -352,11 +353,13 @@ export function useEvaluation(gameId: string, active: boolean) {
     if (timer.current !== undefined) flush();
     while (running.current) await running.current;
     const withSnapshot = (current: Evaluation): Evaluation => {
-      const next = { ...current, blocks: [...current.blocks, block] };
-      return !statusSettled.current && next.status === "Not started" ? { ...next, status: "In progress" } : next;
+      const status = unlock || (!statusSettled.current && current.status === "Not started")
+        ? "In progress" : current.status;
+      return { ...current, status, blocks: [...current.blocks, block] };
     };
     // The evaluation this snapshot is added to, and that with the snapshot on its end.
     let source = latest.current;
+    if (source.status === "Done" && !unlock) return { saved: false, reason: "locked" };
     if (source.blocks.length >= blockLimit) return { saved: false, reason: "full" };
     let draft = withSnapshot(source);
     if (tooLong(draft)) return { saved: false, reason: "too_long" };
@@ -390,11 +393,14 @@ export function useEvaluation(gameId: string, active: boolean) {
               const read = await getEvaluation(gameId);
               const theirs = fromDocument(read.document);
               source = merge(latest.current, saved.current.evaluation, theirs, statusChosen.current);
+              // A plain Save doesn't grant permission to unlock a version another tab locked.
+              if (theirs.status === "Done" && !unlock) source = { ...source, status: "Done" };
               saved.current = { evaluation: theirs, etag: read.etag };
               // A saved evaluation exists now, so its status is the one saved, never moved on by this snapshot.
               statusSettled.current = true;
               latest.current = source;
               setEvaluation(source);
+              if (source.status === "Done" && !unlock) return notAdded({ saved: false, reason: "locked" });
               if (source.blocks.length >= blockLimit) return notAdded({ saved: false, reason: "full" });
               draft = withSnapshot(source);
               if (tooLong(draft)) return notAdded({ saved: false, reason: "too_long" });
@@ -409,6 +415,7 @@ export function useEvaluation(gameId: string, active: boolean) {
         }
       }
       statusSettled.current = true;
+      if (unlock) statusChosen.current = true;
       saved.current = { evaluation: draft, etag };
       // Anything changed while the snapshot was on its way is kept, with the snapshot added after it.
       const current = latest.current;

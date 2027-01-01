@@ -677,7 +677,7 @@ const otherTabsHeading: EvaluationBlock = { id: "h-other", kind: "heading", text
 it("keeps what another tab saved and still saves the snapshot after it, when the evaluation changed in between", async () => {
   const { service, user } = openReview();
   service.beforeSave = () => service.saveElsewhere({
-    schema_version: 1, updated_at: "2030-01-02T12:00:00Z", status: "Done",
+    schema_version: 1, updated_at: "2030-01-02T12:00:00Z", status: "In progress",
     content: { title: "Invented title from another tab", blocks: [otherTabsHeading] },
   });
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
@@ -689,7 +689,7 @@ it("keeps what another tab saved and still saves the snapshot after it, when the
   expect(await screen.findByText("Saved to Evaluation")).toBeVisible();
   // The refused save wrote nothing. The one that followed holds the other tab's work and the snapshot.
   expect(service.saves).toHaveLength(1);
-  expect(service.saved!.status).toBe("Done");
+  expect(service.saved!.status).toBe("In progress");
   expect(service.saved!.content.title).toBe("Invented title from another tab");
   expect(service.saved!.content.blocks.map((block) => block.kind)).toEqual(["heading", "snapshot"]);
   expect(savedSnapshots(service).map((block) => block.note)).toEqual(["Invented note."]);

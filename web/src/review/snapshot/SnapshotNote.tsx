@@ -19,6 +19,8 @@ interface SnapshotNoteProps {
   bounds: () => Rect;
   /** The evaluation is read and can take the snapshot. */
   canSave: boolean;
+  /** Saving to a locked evaluation asks the coach to unlock it in the same save. */
+  locked?: boolean;
   /** The evaluation could not be read, so nothing can be saved to it yet. */
   problem: { message: string; retry: () => void } | null;
   /** The snapshot is on its way to the evaluation. It can't be cancelled then: the service may already have it. */
@@ -71,7 +73,7 @@ function CloseIcon() {
  * writes, the coach can go on typing, save or cancel, and closing the note drops what little homie was writing.
  */
 export function SnapshotNote({
-  title, clock, picture, pick, prefer, bounds, canSave, problem, saving, failure, save, cancel, write,
+  title, clock, picture, pick, prefer, bounds, canSave, locked, problem, saving, failure, save, cancel, write,
 }: SnapshotNoteProps) {
   const [note, setNote] = useState("");
   useConfirmLeave(note !== "");
@@ -239,7 +241,7 @@ export function SnapshotNote({
           <button type="button" className="snapshot-button is-primary" aria-disabled={!ready || undefined}
             title={ready ? "Ctrl or Cmd + Enter" : saving ? undefined : problem ? undefined : "Opening your evaluation..."}
             onClick={() => ready && saveNow()}>
-            {saving ? "Saving..." : "Save to Evaluation"}
+            {saving ? "Saving..." : locked ? "Unlock and save" : "Save to Evaluation"}
           </button>
         </div>
       </div>
