@@ -1,5 +1,6 @@
 import { useContext, useState, type Ref } from "react";
 import { signOut } from "./api/client";
+import { About } from "./About";
 import { SessionContext } from "./auth/session";
 import { Link, NavLink, useMatch } from "react-router-dom";
 import { Icon } from "./games/Icon";
@@ -8,6 +9,7 @@ interface HeaderProps {
   /** A page can show its own details here, after the logo (the game review shows the match). */
   contextSlot?: Ref<HTMLDivElement>;
   sampleDataLoaded: boolean;
+  hosted: boolean;
 }
 
 // Team Scouter's mark: a diamond inside a diamond.
@@ -20,7 +22,7 @@ export function AppMark() {
   );
 }
 
-export function Header({ contextSlot, sampleDataLoaded }: HeaderProps) {
+export function Header({ contextSlot, sampleDataLoaded, hosted }: HeaderProps) {
   const libraryPage = useMatch("/library");
 
   // The hosted sample site has no sign-in, so it has no session (DECISIONS D-030).
@@ -66,7 +68,7 @@ export function Header({ contextSlot, sampleDataLoaded }: HeaderProps) {
       </nav>
 
       <div className="app-account">
-        {sampleDataLoaded && <p className="app-sample-note">Sample data, invented results</p>}
+        {(sampleDataLoaded || hosted) && <About hosted={hosted} />}
         {coach && (
           <>
             <span className="app-coach" title={coach.name}>{coach.name}</span>

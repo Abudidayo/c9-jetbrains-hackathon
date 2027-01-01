@@ -139,14 +139,17 @@ it("shows each pair as fights won - lost from the coach's player, with what it w
   const grid = await screen.findByRole("table", { name: /North down the side, South across the top/ });
   // The first row names the two teams. The players of each follow.
   const [, header, ...rows] = within(grid).getAllByRole("row");
-  expect(within(header).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["CyOmen", "Unknown playerRaze"]);
-  expect(within(rows[0]).getByRole("rowheader")).toHaveTextContent("AnaJett");
+  expect(within(header).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Cy, Omen", "Unknown player, Raze"]);
+  expect(within(rows[0]).getByRole("rowheader")).toHaveTextContent("Ana, Jett");
+  // The face says the agent, so the agent's name is for screen readers and the hover only.
+  expect(within(rows[0]).getByText(", Jett")).toHaveClass("sr-only");
+  expect(within(rows[0]).getByRole("rowheader")).toHaveAttribute("title", "Ana, Jett");
   expect(cellTexts(rows[0])).toEqual(["2 - 1", "No fights of 1 round"]);
   expect(cellTexts(rows[1])).toEqual(["No data no shared round counted", "0 - 1 of 1 round"]);
   expect(screen.getByText(/North down the side, South across the top/)).toBeVisible();
-  // The board's heading and caption, with this game's teams and what the fights were counted over.
-  expect(screen.getByRole("heading", { level: 3, name: "Duels" })).toBeVisible();
-  const caption = screen.getByText("Fights won - lost, over 2 rounds.");
+  // The switch names the view on screen; the heading is for screen readers. The caption says what was counted over.
+  expect(screen.getByRole("heading", { level: 3, name: "Duels" })).toHaveClass("sr-only");
+  const caption = screen.getByText("Fights won - lost, 2 rounds");
   expect(caption).toBeVisible();
   expect(caption).toHaveClass("duels-sub");
   expect(screen.getByRole("button", { name: /Ana against Cy: 2 won, 1 lost, counted over the 2 rounds they both played/ })).toBeVisible();
@@ -222,7 +225,7 @@ it("names an agent the feed gives only by its ID, and never shows the ID", async
   const grid = await screen.findByRole("table", { name: /North down the side, South across the top/ });
   const [, header] = within(grid).getAllByRole("row");
   expect(within(header).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(
-    ["CyOmen", "Unknown playerAgent unknown"],
+    ["Cy, Omen", "Unknown player, Agent unknown"],
   );
   // Not in any text, label or tooltip. A portrait's file is named by the ID, which no one reads.
   const shown = [document.body.textContent, ...[...document.querySelectorAll("[title], [aria-label]")]
@@ -244,8 +247,8 @@ it("puts the saved team down the side, and flips the rows and the wins", async (
   const grid = await screen.findByRole("table", { name: /South down the side, North across the top/ });
   const [teams, header, ...rows] = within(grid).getAllByRole("row");
   expect(within(teams).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["SSouth", "NNorth"]);
-  expect(within(header).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["AnaJett", "BenSage"]);
-  expect(within(rows[0]).getByRole("rowheader")).toHaveTextContent("CyOmen");
+  expect(within(header).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Ana, Jett", "Ben, Sage"]);
+  expect(within(rows[0]).getByRole("rowheader")).toHaveTextContent("Cy, Omen");
   expect(cellTexts(rows[0])).toEqual(["1 - 2", "No data no shared round counted"]);
   expect(cellTexts(rows[1])).toEqual(["No fights of 1 round", "1 - 0 of 1 round"]);
   // Said once, in the table's name, for screen readers. The team headings over the players show it to everyone else.
@@ -293,7 +296,7 @@ it("shows a pair's own counted-over under its count only when it differs from th
   const scopeLines = within(grid).getAllByRole("button").map((cell) => cell.querySelector(".duels-of")?.textContent ?? null);
   // Ana and Cy were counted over both rounds, like the game: nothing repeated. The other pairs say how many.
   expect(scopeLines).toEqual([null, "of 1 round", "no shared round counted", "of 1 round"]);
-  expect(screen.getByText("Fights won - lost, over 2 rounds.")).toBeVisible();
+  expect(screen.getByText("Fights won - lost, 2 rounds")).toBeVisible();
   expect(screen.getByRole("button", { name: /^0 - 1, of 1 round, Ben against Unknown player: 0 won, 1 lost, counted over the 1 round they both played/ })).toBeVisible();
 });
 
@@ -431,7 +434,7 @@ it("says so when a player is listed on both teams, and leaves them out of the gr
   // The row of team headings, the opponents' row and Ben's row.
   expect(within(grid).getAllByRole("row")).toHaveLength(3);
   expect(within(grid).queryByRole("rowheader", { name: /Ana/ })).not.toBeInTheDocument();
-  expect(within(grid).getByRole("rowheader")).toHaveTextContent("BenSage");
+  expect(within(grid).getByRole("rowheader")).toHaveTextContent("Ben, Sage");
   expect(screen.getByText("Ana is listed on both teams, so their fights are not shown.")).toBeVisible();
 });
 
@@ -444,7 +447,7 @@ it("says which rounds the left-out kills come from, even when they are outside t
     },
   });
   await screen.findByRole("table");
-  expect(screen.getByText("Fights won - lost, over 1 round.")).toBeVisible();
+  expect(screen.getByText("Fights won - lost, 1 round")).toBeVisible();
   expect(screen.getByText("1 kill in round 13 left out because a player's team could not be confirmed.")).toBeVisible();
 });
 
@@ -488,21 +491,23 @@ const fiveASide: components["schemas"]["DuelStats"] = (() => {
   };
 })();
 
-it("scrolls the grid sideways inside its own box, so five opponents keep a readable width", async () => {
+it("fits five opponents in the panel, so the grid never scrolls sideways", async () => {
   const { user } = await openStatsTab({ stats: fiveASide });
   const grid = await screen.findByRole("table");
-  const box = screen.getByRole("region", { name: /Fights grid/ });
-  expect(box).toHaveClass("duels-scroll");
-  expect(box).toHaveAttribute("tabindex", "0");
-  expect(box).toContainElement(grid);
-  // The width of each column is worked out in the stylesheet from this count.
+  const box = grid.closest<HTMLElement>(".duels-scroll")!;
+  // Nothing to scroll, so no scrolling region for the keyboard to stop on.
+  expect(box).not.toHaveAttribute("data-scrolls-sideways");
+  expect(box).not.toHaveAttribute("tabindex");
+  expect(screen.queryByRole("region", { name: /Fights grid/ })).not.toBeInTheDocument();
+  // Each opponent has a column of its own, sized in the stylesheet; the names down the side take what is left.
   expect(grid.style.getPropertyValue("--duels-cols")).toBe("5");
+  expect(grid.querySelectorAll("col.duels-col")).toHaveLength(5);
   // Five opponents, each with a heading of their own, after the two team headings.
   const players = within(grid).getAllByRole("columnheader").filter((cell) => !cell.classList.contains("duels-team-head"));
   expect(players).toHaveLength(5);
   expect(within(grid).getAllByRole("rowheader")).toHaveLength(5);
 
-  // The list of fights is not inside the scrolling box, so it keeps the full width of the pane.
+  // The list of fights is not inside the grid's box, so it keeps the full width of the pane.
   await user.click(within(grid).getAllByRole("button")[0]);
   const open = screen.getByRole("region", { name: /NOne vs SOne/ });
   expect(box).not.toContainElement(open);
@@ -519,7 +524,7 @@ it("switches between Duels and Economy inside Stats, with the arrow, Home and En
   const { user } = await openStatsTab();
   await screen.findByRole("table");
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  expect(await screen.findByRole("group", { name: "Every round's buys: choose a round" })).toBeVisible();
+  expect(await screen.findByRole("group", { name: "Choose a round on the chart" })).toBeVisible();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Duels" }));
   expect(await screen.findByRole("table")).toBeVisible();
@@ -573,7 +578,7 @@ it("chooses a round on the round player from the Economy chart, and follows the 
   // The buys are read once when the game opens, for the round bar's glow and hover card (D-057).
   expect(economyRequests()).toBe(1);
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  const chart = await screen.findByRole("group", { name: "Every round's buys: choose a round" });
+  const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });
   expect(economyRequests()).toBe(1);
 
   // The round player starts on the first round, which the chart marks as chosen.
@@ -599,7 +604,7 @@ it("chooses a round on the round player from the Economy chart, and follows the 
 it("rewinds when the coach picks the current Economy column again", async () => {
   const { user } = await openStatsTab();
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  const chart = await screen.findByRole("group", { name: "Every round's buys: choose a round" });
+  const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });
   const chosen = within(chart).getByRole("button", { name: /^Round 12\./ });
   const slider = screen.getByRole("slider", { name: "Time in round" });
   fireEvent.change(slider, { target: { value: 15 } });
@@ -622,7 +627,7 @@ it("keeps the round's winner and the score out of the Economy view, and shows th
   await closeRounds();
 
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  await screen.findByRole("group", { name: "Every round's buys: choose a round" });
+  await screen.findByRole("group", { name: "Choose a round on the chart" });
   expectRound(12);
   rounds = await openRounds(user);
   expect(rounds.queryByRole("list", { name: "Team colours" })).not.toBeInTheDocument();
@@ -672,13 +677,16 @@ it("shows the fights of the cell pointed at on the Stats map, and not the Replay
     },
   });
   const map = within(screen.getByRole("region", { name: "Stats map" }));
-  expect(await map.findByText("Point at a cell in the table to see those fights on the map.")).toBeVisible();
+  // No words on the map until a cell is pointed at: the table is the way in.
+  await screen.findByRole("table");
+  expect(document.querySelector(".review-map-key")).toBeNull();
   expect(map.queryByRole("button", { name: /Ana/ })).not.toBeInTheDocument();
   expect(map.queryByText(/Teal: /)).not.toBeInTheDocument();
 
   const cell = await screen.findByRole("button", { name: /^2 - 1, Ana against Cy/ });
   await user.hover(cell);
-  expect(map.getByText("Ana vs Cy. Line: from the killer to the player who died. Tag: the round.")).toBeVisible();
+  // The pair, by name. Lines and tags explain themselves.
+  expect(map.getByText("Ana vs Cy")).toBeVisible();
   expect(await map.findByRole("img", { name: "Round 12: Ana killed Cy" })).toHaveAttribute("data-team", "coach");
   expect(map.getAllByRole("img", { name: /^Round 13: / }).map((fight) => fight.getAttribute("aria-label"))).toEqual([
     "Round 13: Cy killed Ana", "Round 13: Ana killed Cy",
@@ -688,7 +696,7 @@ it("shows the fights of the cell pointed at on the Stats map, and not the Replay
   expect(map.getAllByText(/^R1[23]/).map((tag) => tag.textContent)).toEqual(["R12, R13"]);
 
   await user.unhover(cell);
-  expect(map.getByText("Point at a cell in the table to see those fights on the map.")).toBeVisible();
+  expect(map.queryByText("Ana vs Cy")).not.toBeInTheDocument();
   expect(map.queryByRole("img")).not.toBeInTheDocument();
 });
 
@@ -703,8 +711,9 @@ it("shows every kill of the chosen round on the Economy map, and says which kill
   });
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   const map = within(screen.getByRole("region", { name: "Stats map" }));
-  expect(await map.findByText("Every kill in round 12. Tag: the time in the round.")).toBeVisible();
-  expect(map.getByRole("img", { name: "0:04: Ana killed Cy" })).toHaveAttribute("data-team", "coach");
+  expect(await map.findByRole("img", { name: "0:04: Ana killed Cy" })).toHaveAttribute("data-team", "coach");
+  // The round bar says which round it is, so the map adds no words of its own.
+  expect(document.querySelector(".review-map-key")).toBeNull();
   expect(map.getByText("0:04")).toBeVisible();
   // Dee has no recorded place, so that kill is not drawn and the map says so.
   expect(map.queryByRole("img", { name: "0:20: Ana killed Dee" })).not.toBeInTheDocument();

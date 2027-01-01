@@ -17,8 +17,7 @@ const leftAt = new Map<string, number>();
 
 export const askPanelId = "review-ask-panel";
 /** What the panel says before anything is asked, as on the board. */
-export const ASK_INTRO = "Use the pencil next to little homie to highlight an area of the map or a block on the right. "
-  + "Or pick a question below.";
+export const ASK_INTRO = "Pick a question, or highlight something with the pencil.";
 
 /**
  * What was highlighted, as on the board: a picture of the area of the map beside its name, or the block under its
@@ -170,7 +169,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
   function replyTo(question: Question, highlight: Highlight | null) {
     const reply = work.replyTo(question);
     switch (reply?.state) {
-      case "asking": return <p className="ask-answer">Little homie is working on it...</p>;
+      case "asking": return <p className="ask-answer">Thinking...</p>;
       case "failed": return (
         <>
           <div className="ask-message">
@@ -190,7 +189,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
       case "answered": return answerTo(question, reply);
       default: return (
         <div className="ask-message">
-          <p>The answer to this question isn't kept.</p>
+          <p>Answer not kept</p>
           <button type="button" className="ask-button" disabled={asking}
             onClick={() => askAgain(question, about(highlight))}>Ask again</button>
         </div>
@@ -204,8 +203,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
       <header className="ask-header">
         <span className="ask-face"><LittleHomieFace /></span>
         <div className="ask-title">
-          <h2>Little homie</h2>
-          <p>Answers come from counting the rounds of this game. It suggests options; you decide.</p>
+          <h2 title="Answers come from counting the rounds of this game. It suggests options; you decide.">Little homie</h2>
           <span className="ask-context">About: {highlight?.name ?? (economy ? "Economy" : "This game")}</span>
         </div>
         {(hasConversation || unreadable || startOver) && (
@@ -220,11 +218,11 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
         {loading && <LoadingPlaceholder className="ask-message" label="Loading earlier questions..." variant="rows" />}
         {error && (
           <div className="ask-message">
-            <p role="alert">Earlier questions could not be loaded. {error.message}</p>
+            <p role="alert">Earlier questions didn't load. {error.message}</p>
             <button type="button" className="ask-button" onClick={work.retryLoad}>Try again</button>
           </div>
         )}
-        {unreadable && <p className="ask-message" role="alert">Earlier questions for this game could not be read.</p>}
+        {unreadable && <p className="ask-message" role="alert">Earlier questions unreadable</p>}
         <div role="log" aria-label="Questions and answers">
           {questions.map((question, index) => {
             const { text, asked_at } = question;
@@ -245,7 +243,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
         </div>
         {saveError && (
           <div className="ask-message">
-            <p role="alert">Your questions could not be saved. {saveError}</p>
+            <p role="alert">Questions not saved. {saveError}</p>
             <button type="button" className="ask-button" onClick={work.retrySave}>Try again</button>
           </div>
         )}

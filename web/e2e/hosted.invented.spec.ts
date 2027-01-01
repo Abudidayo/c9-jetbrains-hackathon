@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 /**
- * The invented sample is marked invented wherever it appears (AGENTS.md hard rule; Junie category "Invented sample not
- * labelled as invented", PRs #24, #28, #31, #46). See docs/TESTING.md, "Invented label".
+ * The invented sample is marked invented (AGENTS.md hard rule; Junie category "Invented sample not labelled as
+ * invented", PRs #24, #28, #31, #46): by the service on every game, and by About on every page. See docs/TESTING.md,
+ * "Invented label".
  */
 test("the service marks every sample game invented", async ({ request }) => {
   const list = await (await request.get("/api/games")).json();
@@ -15,18 +16,30 @@ test("the service marks every sample game invented", async ({ request }) => {
   expect(detail.game.source).toBe("invented");
 });
 
-test("the Library card, My team card, review header and site header say invented", async ({ page }) => {
-  await page.goto("/library");
-  const card = page.getByRole("list", { name: "Games" }).getByRole("link").first();
-  await expect(card).toContainText("Invented game");
-  await expect(page.getByText("Sample data, invented results")).toBeVisible();
+const riot =
+  "Team Scouter was created under Riot Games' \"Legal Jibber Jabber\" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.";
 
-  await page.goto("/my-team");
-  await expect(page.getByRole("region", { name: "Games" }).getByRole("link").first()).toContainText("Invented game");
-
-  await page.goto("/library/games/practice.1.ascent");
-  await expect(page.locator(".review-match").getByText("Invented game")).toBeVisible();
-  // The review header moves into the top bar on wide screens and back into the page on phones: both carry the label.
-  await page.setViewportSize({ width: 390, height: 800 });
-  await expect(page.locator(".review-match").getByText("Invented game")).toBeVisible();
-});
+// The pages carry no sample notes (D-065): About in the header says the games are invented, on every page and width.
+for (const [width, height] of [[1440, 900], [1280, 720], [390, 800]]) {
+  test(`About says the games are invented on every page at ${width}px, the Riot notice in full`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    for (const path of ["/library", "/my-team", "/library/games/practice.1.ascent"]) {
+      await page.goto(path);
+      await expect(page.getByRole("main")).not.toContainText(/Invented game|Sample data/);
+      await expect(page.getByRole("contentinfo")).toHaveCount(0);
+      const about = page.getByRole("banner").getByRole("button", { name: "About" });
+      await about.click();
+      const dialog = page.getByRole("dialog", { name: "About Team Scouter" });
+      await expect(dialog).toContainText("These are sample games. The players and results are invented.");
+      await expect(dialog).toContainText("Changes you make here are temporary.");
+      await expect(dialog.getByText(riot, { exact: true })).toBeVisible();
+      // The whole box is on screen, even on a phone.
+      const box = (await dialog.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(about).toBeFocused();
+    }
+  });
+}

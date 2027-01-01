@@ -1,264 +1,283 @@
-.economy-view { min-width: 0; container-type: inline-size; }
+/* The Economy view in the side panel: a line chart of both teams' value over the rounds, then what each team bought in
+   the chosen round. Every round fits the chart's width, so nothing scrolls sideways. */
+.economy-view {
+  --plot-top: 6px;
+  --plot-h: 104px;
+  --axis-gap: 4px;
+  --axis-h: 16px;
+  --edge: 30px;
+  min-width: 0;
+  container-type: inline-size;
+}
 
 /* D-027: the coach's team is teal, the opponent is red, for the whole game. */
 .economy-view [data-team="coach"] { --team-colour: var(--color-team-coach); }
 .economy-view [data-team="opponent"] { --team-colour: var(--color-team-opponent); }
 .economy-view .review-team[data-team] { color: var(--team-colour); }
 
-.economy-sub, .economy-hint { margin: 2px 0 12px; color: var(--color-muted); font-size: 13px; }
-.economy-sub { margin-bottom: 16px; }
-/* What the numbers were counted over, on its own line in the caption's smaller type. */
-.economy-counted { display: block; margin: 2px 0 0; color: var(--color-muted); font-size: 11.5px; line-height: 1.4; }
-p.economy-counted { margin-top: 10px; }
-.economy-hint { margin-top: 8px; }
-.economy-note { margin: 8px 0 0; color: var(--color-faint); font-size: 12px; line-height: 1.4; }
+.economy-hint { margin: 10px 0 0; color: var(--color-muted); font-size: 13px; }
+/* What the numbers were counted over, under a snapshot's picture of a team's block or a player's row. */
+.economy-counted { margin: 8px 0 0; color: var(--color-muted); font-size: 11.5px; line-height: 1.4; }
 
-/* The grid, as on the prototype's Economy board: the names on the left, then a column per round, in halves. Only the
-   rounds scroll sideways; the names stay put. */
-.economy-scroll {
-  /* A regulation game's 24 rounds fit a wide panel; a narrow one scrolls. */
-  --cell-w: clamp(38px, (100cqw - 180px) / 24, 58px);
-  --number-h: 22px;
-  --cell-h: 46px;
-  --title-h: 34px;
-  overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; scrollbar-width: thin; }
-.economy-grid { display: flex; align-items: flex-start; width: max-content; }
-.economy-labels {
-  position: sticky;
-  z-index: 1;
-  left: 0;
-  display: grid;
-  grid-template-rows: var(--number-h) repeat(2, var(--cell-h));
-  gap: 3px;
-  padding: var(--title-h) 10px 0 0;
-  background: var(--color-raised);
-  color: var(--color-muted);
-  font-size: 12.5px;
-}
-.economy-labels > span { display: flex; align-items: center; max-width: 96px; white-space: nowrap; }
-.economy-labels .review-team { gap: 6px; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
-.economy-labels .review-monogram { width: 16px; height: 16px; font-size: 8px; }
-.economy-half { position: relative; display: flex; }
-.economy-half-title {
-  position: absolute;
-  top: 0;
-  left: 2px;
-  height: var(--title-h);
-  margin: 0;
-  color: var(--color-muted);
-  font-size: 12.5px;
-  line-height: 20px;
-  white-space: nowrap;
-}
-.economy-half-title b { color: var(--color-ink); font-weight: 600; }
-/* Between the halves, a dashed line with "Sides swap" written down it. */
-.economy-swap { position: relative; display: grid; place-items: center; width: 22px; margin-top: var(--title-h); }
-.economy-swap::before { content: ""; position: absolute; inset: 0 auto 0 50%; border-left: 1px dashed var(--color-border-strong); }
-.economy-swap span {
-  position: relative;
-  padding: 6px 0;
-  background: var(--color-raised);
-  color: var(--color-faint);
-  font-size: 11px;
-  white-space: nowrap;
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-}
-.economy-swap + .economy-half-title { left: 24px; }
-.economy-rounds { display: flex; gap: 3px; padding-top: var(--title-h); }
-.economy-round {
-  display: grid;
-  grid-template-rows: var(--number-h) repeat(2, var(--cell-h));
-  gap: 3px;
-  width: var(--cell-w);
-  padding: 0;
-  border-radius: var(--radius-box);
-  color: var(--color-muted);
-  cursor: pointer;
-  transition: background-color .15s ease-out;
-}
-.economy-round[data-inert] { cursor: default; }
-.economy-round:hover:not([data-inert]) .economy-round-number { color: var(--color-ink); }
-/* The chosen round is filled, behind its number and both cells. */
-.economy-round[aria-pressed="true"] { background: var(--color-selected); box-shadow: 0 0 0 3px var(--color-selected); }
-.economy-round:focus-visible { outline-offset: 3px; }
-/* The round's number, grey: the grid never says who won a round (D-032). */
-.economy-round-number { display: grid; place-items: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.economy-round[aria-pressed="true"] .economy-round-number { color: var(--color-ink); font-weight: 600; }
-/* A team's cell: a soft tint of its colour, filled from the bottom as far as its value goes. */
-.economy-cell {
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 1px;
-  min-width: 0;
-  border-radius: var(--radius-control);
-  background:
-    linear-gradient(to top, color-mix(in srgb, var(--team-colour) 34%, var(--color-canvas)) calc(var(--fill, 0) * 100%), transparent 0),
-    color-mix(in srgb, var(--team-colour) 9%, var(--color-canvas));
-  color: var(--color-ink);
-  line-height: 1.1;
-  text-align: center;
-}
-.economy-cell b { font-size: 13px; font-weight: 600; }
-.economy-cell small { color: var(--color-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.economy-round:hover:not([data-inert]) .economy-cell small, .economy-round[aria-pressed="true"] .economy-cell small { color: var(--color-ink); }
-/* A value not recorded: no fill and a dashed edge in the team's colour, never an empty cell that reads as zero. */
-.economy-cell[data-missing] {
-  background: none;
-  outline: 1px dashed color-mix(in srgb, var(--team-colour) 60%, transparent);
-  outline-offset: -1px;
-}
-.economy-cell[data-missing] small { font-family: var(--font-number); line-height: 1.15; }
-
-.economy-round-title { margin: 22px 0 0; }
-.economy-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0 28px; }
-.economy-team { min-width: 0; margin-top: 12px; container-type: inline-size; }
-/* One heading line, as on the board: "Cloud9 bought  • Attack", then the kind of round, the totals and the camera. */
-/* When the pane is too narrow for one line, the kind, the value and the camera move together to a second line, kept
-   whole, rather than breaking "Full buy" from its value. */
-.economy-team-head {
+/* The key: each team's line in its colour. */
+.economy-legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 9px;
+  gap: 2px 14px;
+  margin: 6px 0 0 var(--edge);
+  padding: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+  list-style: none;
+}
+.economy-legend li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.economy-legend li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.economy-key-sample { flex: none; width: 12px; height: 2px; border-radius: 1px; background: var(--team-colour); }
+.economy-key-missing { box-sizing: border-box; width: 8px; height: 8px; border: 1.5px dashed var(--color-muted); border-radius: 50%; }
+
+.economy-chart {
+  position: relative; /* The hover card and the Buy levels card are placed against this box. */
+  display: grid;
+  grid-template-columns: var(--edge) minmax(0, 1fr);
+  align-items: start;
+  margin-top: 14px;
+}
+.economy-axis { position: relative; height: calc(var(--plot-top) + var(--plot-h)); }
+.economy-plot { position: relative; min-width: 0; height: calc(var(--plot-top) + var(--plot-h) + var(--axis-gap) + var(--axis-h)); }
+
+/* The levels' names down the left, muted, each at the middle of its band. Pointing at one opens the Buy levels card. */
+.economy-band-name {
+  position: absolute;
+  top: calc(var(--plot-top) + var(--plot-h) * (1 - var(--at)));
+  left: 0;
+  height: 18px;
+  padding: 0;
+  color: var(--color-faint);
+  font: 500 11.5px/18px var(--font-sans);
+  text-align: left;
+  text-decoration: underline dotted var(--color-border-hover);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  transform: translateY(-50%);
+  transition: color .15s ease-out;
+}
+.economy-band-name:hover, .economy-band-name:focus-visible, .economy-band-name[aria-expanded="true"] { color: var(--color-ink); }
+/* The card hangs under the names, across the chart, never wider than the panel. */
+.economy-levels-card.buy-levels-card { top: calc(var(--plot-top) + var(--plot-h) + 8px); left: 0; width: min(308px, 100cqi); }
+
+.economy-lines {
+  position: absolute;
+  top: var(--plot-top);
+  left: 0;
+  width: 100%;
+  height: var(--plot-h);
+  overflow: visible;
+}
+/* Quiet grey bands: the higher the level, the lighter its band. The bands part the levels; there are no lines. */
+.economy-band { fill: var(--color-ink); fill-opacity: .02; }
+.economy-band[data-band="half"] { fill-opacity: .045; }
+.economy-band[data-band="full"] { fill-opacity: .07; }
+/* Where the teams swap sides: before the second half and before overtime. */
+.economy-half { stroke: var(--color-border-hover); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+.economy-line { fill: none; stroke: var(--team-colour); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+
+.economy-columns { position: absolute; inset: 0; display: flex; }
+.economy-round {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border-radius: 2px;
+  color: var(--color-faint);
+}
+.economy-round[data-inert] { cursor: default; }
+.economy-round:not([data-inert]):hover .economy-round-plot { background: color-mix(in srgb, var(--color-ink) 7%, transparent); }
+/* The chosen round is filled from the top of the chart to its number. */
+.economy-round[aria-pressed="true"] .economy-round-plot { background: color-mix(in srgb, var(--color-ink) 13%, transparent); }
+.economy-round:focus-visible { z-index: 2; outline-offset: -1px; }
+.economy-round-plot { position: relative; flex: none; height: var(--plot-h); margin: var(--plot-top) 0 var(--axis-gap); border-radius: 2px; }
+/* The round's number, grey: the chart never says who won a round (D-032). Only some are written, so none overlap. */
+.economy-round-number {
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: var(--axis-h);
+  overflow: visible;
+  color: var(--color-faint);
+  font: 500 10.5px/1 var(--font-number);
+  white-space: nowrap;
+}
+.economy-round-number[data-hidden] { visibility: hidden; }
+.economy-round[aria-pressed="true"] .economy-round-number { color: var(--color-ink); font-weight: 600; }
+
+/* A round with nothing to draw: a hatched column, so the lines visibly stop. */
+.economy-round[data-gap] .economy-round-plot {
+  background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--color-ink) 9%, transparent) 3px 4px);
+}
+
+/* A recorded value: a point on the team's line. */
+.economy-point {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--at) * 100%);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--team-colour);
+  transform: translate(-50%, 50%);
+  pointer-events: none;
+}
+/* A team with no value in a round the other team has one: a dashed ring in its colour at the foot of the column. */
+.economy-missing {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
   box-sizing: border-box;
-  min-height: 32px;
+  width: 7px;
+  height: 7px;
+  border: 1.5px dashed var(--team-colour);
+  border-radius: 50%;
+  transform: translateX(-50%);
+}
+
+/* The hover card, over the chart and kept inside it. */
+.economy-tip {
+  position: absolute;
+  z-index: 5;
+  top: calc(var(--plot-top) + var(--plot-h) + var(--axis-gap) + var(--axis-h) + 4px);
+  left: 0; /* Moved sideways by the chart once it knows how wide the card is. */
+  display: grid;
+  gap: 3px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  padding: 7px 10px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-box);
+  background: var(--color-card);
+  box-shadow: 0 16px 40px rgb(0 0 0 / .6);
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  pointer-events: none;
+}
+.economy-tip b { color: var(--color-ink); font: 600 12.5px/1.2 var(--font-sans); }
+.economy-tip-row { display: grid; grid-template-columns: 10px minmax(0, auto) auto; align-items: center; gap: 7px; }
+.economy-tip-row i { width: 10px; height: 2px; background: var(--team-colour); }
+.economy-tip-row span { overflow: hidden; color: var(--team-colour); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.economy-tip-row em { color: var(--color-ink); font-style: normal; white-space: nowrap; }
+
+/* The chosen round's buys. */
+.economy-round-title { margin: 14px 0 0; color: var(--color-faint); font: 600 12px/16px var(--font-sans); }
+.economy-team { min-width: 0; margin-top: 6px; }
+.economy-team + .economy-team { margin-top: 10px; }
+/* One line: "Cloud9 bought  Attack", then the kind of round with its glow, the value and the camera. */
+.economy-team-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
   border-bottom: 1px solid var(--color-border-strong);
 }
 .economy-team-title {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 0 6px;
+  gap: 5px;
   min-width: 0;
   margin: 0;
   color: var(--color-ink);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 20px;
+  line-height: 18px;
   white-space: nowrap;
 }
-.economy-team-title .review-team[data-team] { gap: 9px; color: inherit; }
-/* A team name too long for the pane wraps onto more lines instead of pushing the pane wider. */
-.economy-team-title { flex-shrink: 1; white-space: normal; }
-.economy-team-title .review-team { min-width: 0; }
-.economy-team-title .review-monogram { width: 20px; height: 20px; font-size: 9px; }
-.economy-team-side {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
+.economy-team-title .review-team { gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.economy-team-title .review-monogram { width: 16px; height: 16px; font-size: 7px; }
+.economy-bought { flex: none; color: var(--color-muted); font-weight: 500; }
+/* In the laptop's panel the team's name, side, kind, value and camera fill the line, so "bought" is left to screen
+   readers there rather than cutting the team's name short. */
+@container (max-width: 320px) {
+  .economy-bought { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
-.economy-team-side::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--color-border-hover); }
-.economy-team-end { display: flex; flex: 1 0 auto; align-items: center; justify-content: flex-end; gap: 9px; }
-.economy-team-facts {
-  display: flex;
-  gap: 0 9px;
-  white-space: nowrap;
-  color: var(--color-muted);
-  font-size: 12.5px;
-  line-height: 17px;
-  text-align: right;
-}
-.economy-team-facts b { font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
-/* The board's camera on a team block is always in view, not only on hover. Its 32px target reaches past the 24px box
-   above and below, so the heading line stays 32px high, as on the board. */
-.economy-team .economy-team-camera { margin: -4px -4px -4px 0; opacity: 1; }
-.economy-players { margin: 8px 0 0; color: var(--color-muted); font-size: 12.5px; }
-/* A row per player, 32px high as on the board, with the board's columns: face and name, gun, armor, abilities and
-   value. As on the board there is no heading row on screen (Abudi, 2026-12-15): the shield marks the armor and the
-   value sits at the right end, as the team's value does in the heading line. A gun's name is never cut short, and
-   abilities that do not fit on one line take a second, so the row grows rather than hiding a charge. */
+.economy-team-side { flex: none; color: var(--color-faint); font-size: 12px; }
+.economy-team-end { display: flex; flex: 1 0 auto; align-items: center; justify-content: flex-end; gap: 8px; }
+.economy-team-kind { display: inline-flex; align-items: center; gap: 5px; color: var(--color-ink); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.economy-team-kind::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--color-border-hover); }
+.economy-team-kind[data-buy="eco"] { --buy: var(--color-buy-eco); }
+.economy-team-kind[data-buy="half"] { --buy: var(--color-buy-half); }
+.economy-team-kind[data-buy="full"] { --buy: var(--color-buy-full); }
+.economy-team-kind[data-buy]::before { background: var(--buy); }
+.economy-team-kind[data-unknown]::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--color-border-hover); }
+.economy-team-value { color: var(--color-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.economy-team .economy-team-camera { margin: -4px -6px -4px -4px; opacity: 1; }
+.economy-players { margin: 6px 0 0; color: var(--color-muted); font-size: 12.5px; }
+
+/* A slim row per player: face and name, gun, armor, abilities, ultimate and value. */
 .economy-loadouts {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
 .economy-loadouts :is(th, td) {
   box-sizing: border-box;
-  height: 32px;
-  padding: 1px 0 1px 8px;
+  height: 26px;
+  padding: 0 0 0 6px;
   border-bottom: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-weight: 400;
   text-align: left;
   vertical-align: middle;
 }
+.economy-loadouts tr:last-child :is(th, td) { border-bottom: 0; }
 .economy-loadouts :is(th, td):first-child { padding-left: 0; }
-.economy-loadouts :is(th, td):nth-child(5) { text-align: right; }
-/* The column names are for screen readers only: the heading row takes no room and draws no line. */
-.economy-loadouts-head th { height: 0; padding: 0; border: 0; }
-/* Player, gun, armor, abilities, value. The gun starts where the board's does, 124px in; the abilities take what is
-   left: four to a line in the desktop pane. */
-.economy-col-player { width: 116px; }
-.economy-col-guns { width: 109px; }
-.economy-col-armor { width: 50px; }
-.economy-col-value { width: 58px; }
+.economy-col-gun { width: 52px; }
+.economy-col-armor { width: 20px; }
+.economy-col-charges { width: 64px; }
+.economy-col-ult { width: 34px; }
+.economy-col-value { width: 40px; }
 .economy-loadouts tbody th { color: var(--color-ink); font-weight: 600; }
-.economy-loadouts tbody td { color: var(--color-muted); }
-.economy-loadouts td small { display: block; margin-top: 1px; color: var(--color-muted); font-size: 12px; font-weight: 400; }
-/* A gun as the board shows it: a 17px picture, then its price in muted type. The sidearm sits under it, smaller. */
-.economy-gun { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
-.economy-gun img { flex: none; width: auto; max-width: 64px; height: 17px; object-fit: contain; object-position: left center; }
-.economy-gun em { color: var(--color-muted); font-size: 12.5px; font-style: normal; }
-.economy-gun-name { color: var(--color-ink); overflow-wrap: anywhere; white-space: normal; }
-.economy-sidearms { display: flex; flex-wrap: wrap; gap: 0 8px; margin-top: 2px; }
-.economy-sidearms .economy-gun { gap: 4px; }
-.economy-sidearms .economy-gun img { max-width: 40px; height: 12px; opacity: .8; }
-.economy-sidearms .economy-gun em, .economy-sidearms .economy-gun-name { font-size: 11.5px; }
-.economy-sidearms .economy-gun-name { color: var(--color-muted); }
-.economy-value { white-space: nowrap; }
-/* The armor as the board gives it: its mark, then the number in the row's muted type. */
-.economy-armor { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.economy-shield { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--color-ink); stroke-width: 1.6; stroke-linejoin: round; opacity: .85; }
-.economy-armor[data-none] { font-size: 12px; }
-.economy-loadouts:has(.economy-armor[data-unknown]) .economy-col-armor { width: 58px; }
-.economy-armor[data-unknown] { flex-direction: column; gap: 0; font-size: 11px; line-height: 1.1; }
-.economy-armor[data-none] .economy-shield { opacity: .35; }
-.economy-unknown { color: var(--color-muted); font-size: 12px; }
-.economy-player { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.economy-player > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.economy-player img, .economy-player > i { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--color-selected); object-fit: cover; }
-.economy-player small { display: block; overflow: hidden; color: var(--color-muted); font-size: 12px; font-weight: 400; text-overflow: ellipsis; }
-.economy-charges { display: flex; flex-wrap: wrap; gap: 2px 4px; color: var(--color-muted); font-size: 12px; }
-.economy-charges span { display: inline-flex; flex: none; align-items: center; gap: 2px; }
-.economy-charges .utility-icon { width: 20px; height: 20px; object-fit: contain; opacity: .85; }
-.economy-charges .utility-icon-letters { font-size: 11px; }
-/* The ultimate in words after the other abilities: "Ult 5/7", and "Ult ready" in the row's ink. */
-.economy-charges .economy-ult { margin-left: 4px; color: var(--color-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.economy-charges .economy-ult[data-ready] { color: var(--color-ink); font-weight: 600; }
-/* A narrower pane, such as the review's side panel on a laptop, draws the guns and abilities a little smaller and
-   tightens the fixed columns, so four abilities still share a line. */
-@container (max-width: 440px) {
-  .economy-col-player { width: 92px; }
-  .economy-col-guns { width: 86px; }
-  .economy-col-armor { width: 46px; }
-  .economy-col-value { width: 52px; }
-  .economy-gun { gap: 5px; }
-  .economy-gun img { max-width: 46px; }
-  .economy-sidearms .economy-gun img { max-width: 36px; }
-  .economy-charges { gap: 2px 4px; }
-  .economy-charges .utility-icon { width: 18px; height: 18px; }
-}
-/* On a small laptop the fixed columns tighten again, so three abilities still share a line. */
-@container (max-width: 400px) {
-  .economy-col-player { width: 88px; }
-  .economy-col-guns { width: 80px; }
-  .economy-loadouts :is(th, td) { padding-left: 6px; }
-  .economy-loadouts-head th { padding: 0; }
-  .economy-player { gap: 6px; }
-  .economy-gun img { max-width: 44px; }
-}
-@container (max-width: 320px) {
+.economy-value { color: var(--color-ink); text-align: right !important; white-space: nowrap; }
+.economy-player { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.economy-player > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.economy-player img, .economy-player > i { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--color-selected); object-fit: cover; }
+
+.economy-gun { display: flex; align-items: center; height: 14px; min-width: 0; }
+.economy-gun img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: left center; opacity: .92; }
+.economy-gun-name { overflow: hidden; color: var(--color-ink); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.economy-unknown { color: var(--color-faint); font-size: 11px; white-space: nowrap; }
+
+/* Armor: filled heavy, half-filled light, outline none. */
+.economy-armor { display: inline-grid; place-items: center; width: 14px; height: 14px; color: var(--color-faint); font-size: 11px; }
+.economy-armor svg { width: 100%; height: 100%; fill: none; stroke: var(--color-ink); stroke-width: 1.6; stroke-linejoin: round; opacity: .85; }
+.economy-armor [data-fill] { fill: var(--color-ink); stroke: none; }
+.economy-armor[data-none] svg { opacity: .35; }
+
+.economy-charges { display: flex; gap: 4px; }
+.economy-charge { display: grid; justify-items: center; gap: 2px; width: 16px; }
+.economy-charge :is(.utility-icon, .utility-icon-letters) { width: 16px; height: 16px; font-size: 7px; opacity: .9; }
+.economy-charge[data-empty] :is(.utility-icon, .utility-icon-letters) { opacity: .28; }
+.economy-dots { display: flex; gap: 2px; height: 3px; }
+.economy-dots i { width: 3px; height: 3px; border-radius: 50%; background: var(--color-ink); }
+.economy-dots b { color: var(--color-faint); font: 600 8px/3px var(--font-sans); }
+
+.economy-ult { color: var(--color-muted); font-size: 11px; white-space: nowrap; }
+.economy-ult[data-ready] > span:first-child { padding: 0 3px; border: 1px solid var(--color-ink); border-radius: 2px; color: var(--color-ink); font: 600 11px/13px var(--font-number); }
+
+/* A phone's panel is a little wider than the desktop one; a very narrow one drops the faces first. */
+@container (max-width: 280px) {
   .economy-player img, .economy-player > i { display: none; }
-  .economy-col-player { width: 72px; }
-  .economy-col-guns { width: 76px; }
-  .economy-loadouts { font-size: 12px; }
-  .economy-gun img { max-width: 40px; }
+  .economy-col-gun { width: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .economy-band-name { transition: none; }
 }

@@ -21,6 +21,10 @@
   --color-team-coach: #33d2b4;
   --color-team-opponent: #f4686c;
   --color-accent-hover: #ffffff;
+  /* Something went wrong, such as a wrong password. Red like the opponent's, but it never means a team. */
+  --color-error: #ff6b6b;
+  /* VALORANT's own red, only for "Locked in" across a game card, as agent select says it. */
+  --color-lock: #ff4655;
   /* Little homie: what it draws and its cursor. Never a team colour. */
   --color-homie: #d394e6;
   /* The buy levels, cheap to expensive, as the Economy chart draws them and the round bar's chips glow (D-057). */
@@ -56,6 +60,13 @@ body {
   color: var(--color-ink);
   font: 400 14px/1.35 var(--font-sans);
   font-variant-numeric: tabular-nums;
+}
+
+/* Everything that can be clicked says so with the hand. Each control's own rule still wins. */
+:where(a[href], button, summary, select, label:has(input[type="checkbox"], input[type="radio"]), input[type="checkbox"],
+  input[type="radio"], input[type="range"], [role="button"], [role="tab"], [role="option"], [role="switch"],
+  [role="menuitem"]):where(:not(:disabled, [aria-disabled="true"])) {
+  cursor: pointer;
 }
 
 :focus-visible {
@@ -170,7 +181,7 @@ body {
 }
 
 .field[aria-invalid="true"] {
-  box-shadow: inset 0 0 0 1px var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-error);
 }
 
 .form-notice {
@@ -178,6 +189,24 @@ body {
   font-size: 14px;
   font-weight: 500;
   line-height: 1.4;
+}
+
+/* A notice that says something went wrong: red, with a small warning sign before its words. */
+.form-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--color-error);
+}
+
+.form-error::before {
+  content: "";
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: .14em;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0Zm-1 4v5h2V4H7Zm0 6.5v2h2v-2H7Z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 /* The plain top bar: the mark, a page's own details beside it, the two sections in the middle, the account on the right. */
@@ -333,13 +362,6 @@ body {
   justify-self: end;
 }
 
-.app-sample-note {
-  justify-self: end;
-  color: var(--color-faint);
-  font-size: 13px;
-  white-space: nowrap;
-}
-
 /* The page fills the window and the game review fits in it, like the prototype board. */
 .app-shell {
   display: flex;
@@ -362,23 +384,20 @@ body {
   min-height: 0;
 }
 
-/* The hosted site's notices: a quiet footer at the end of the page, or the foot of the review's tools column. */
-.app-footer {
-  padding: 14px var(--shell-gutter) 16px;
-  box-shadow: inset 0 1px 0 var(--color-border);
+/* The sample's About pop-up, under its button in the header. */
+.app-about {
+  display: grid;
+  gap: 8px;
+  width: min(320px, calc(100vw - 16px));
+  padding: 14px 16px;
+  color: var(--color-muted);
+  font-size: 13.5px;
+  line-height: 1.45;
 }
 
-.site-notices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
+.app-about-legal {
   color: var(--color-faint);
   font-size: 12px;
-  line-height: 1.4;
-}
-
-.site-notices-temporary {
-  color: var(--color-muted);
 }
 
 /* In the page's flow under the header, so it pushes the page down and scrolls with it, never covering a control. */
@@ -454,11 +473,6 @@ body {
   font-weight: 600;
 }
 
-.add-game-hint {
-  color: var(--color-faint);
-  font-size: 13px;
-}
-
 @media (max-width: 48rem) {
   :root {
     --shell-gutter: 24px;
@@ -500,14 +514,6 @@ body {
     height: 1px;
     clip-path: inset(50%);
   }
-
-  /* The sample label keeps its words on a phone, on a line of its own under the bar. */
-  .app-account:has(.app-sample-note) {
-    grid-column: 1 / -1;
-    justify-content: center;
-    min-height: 28px;
-    margin-top: -6px;
-  }
 }
 
 @media (max-width: 29rem) {
@@ -536,10 +542,6 @@ body {
     width: 36px;
     height: 36px;
     margin: 0;
-  }
-
-  .add-game-hint {
-    margin-left: auto;
   }
 }
 

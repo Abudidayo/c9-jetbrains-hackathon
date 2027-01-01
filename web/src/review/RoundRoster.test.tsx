@@ -247,10 +247,10 @@ it("shows letters in place of a portrait that is missing or doesn't load", () =>
 
 it("says when there is nobody to show, but not while the round loads", () => {
   showWith({});
-  expect(screen.getByText("No player details yet.")).toBeVisible();
+  expect(screen.getByText("No players yet")).toBeVisible();
   cleanup();
   showWith({ hasSamples: false });
-  expect(screen.getByText("Player details unavailable.")).toBeVisible();
+  expect(screen.getByText("Players not recorded")).toBeVisible();
   cleanup();
   showWith({ loading: true });
   expect(screen.queryByText(/^(No player|Player) details/)).not.toBeInTheDocument();

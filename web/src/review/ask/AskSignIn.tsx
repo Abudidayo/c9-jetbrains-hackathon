@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { signIn } from "../../api/client";
+import { ApiError, signIn } from "../../api/client";
+import { signInFaults, type SignInField } from "../../auth/signInFaults";
 
 /** Signs a judge in on the hosted sample site, in the place of the question that needs it. */
 export function AskSignIn({ refused = "", signedIn }: {
@@ -12,6 +13,8 @@ export function AskSignIn({ refused = "", signedIn }: {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(refused);
+  // The fields the message is about, red until the judge types in them.
+  const [faulty, setFaulty] = useState<SignInField[]>([]);
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const emailField = useRef<HTMLInputElement>(null);
@@ -39,7 +42,13 @@ export function AskSignIn({ refused = "", signedIn }: {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    setMessage("");
+    const faults = signInFaults({ email, password });
+    setFaulty(faults?.fields ?? []);
+    setMessage(faults?.text ?? "");
+    if (faults) {
+      (faults.fields[0] === "email" ? emailField : passwordField).current?.focus();
+      return;
+    }
     setBusy(true);
     try {
       await signIn({ email: email.trim(), password });
@@ -47,22 +56,28 @@ export function AskSignIn({ refused = "", signedIn }: {
     } catch (cause) {
       if (!shown.current) return;
       setMessage(cause instanceof Error ? cause.message : "Could not sign in. Try again.");
+      if (cause instanceof ApiError && cause.status === 401) setFaulty(["email", "password"]);
       setPassword("");
       setBusy(false);
       focusOn(passwordField.current);
     }
   }
 
+  const fault = (field: SignInField) => faulty.includes(field)
+    ? { "aria-invalid": true, "aria-describedby": `${id}-message` } : {};
+  const typed = (field: SignInField) => setFaulty(fields => fields.filter(name => name !== field));
   return (
-    <form ref={form} className="ask-sign-in" aria-labelledby={`${id}-title`} onSubmit={submit}>
-      <p id={`${id}-title`}>Sign in to ask little homie.</p>
+    <form ref={form} className="ask-sign-in" aria-labelledby={`${id}-title`} noValidate onSubmit={submit}>
+      <p id={`${id}-title`}>Sign in to ask little homie</p>
       <label htmlFor={`${id}-email`}>Email</label>
-      <input ref={emailField} id={`${id}-email`} type="email" autoComplete="email" required maxLength={254}
-        readOnly={busy} value={email} onChange={event => setEmail(event.target.value)} />
+      <input ref={emailField} id={`${id}-email`} className="field" type="email" autoComplete="email" required maxLength={254}
+        readOnly={busy} value={email} {...fault("email")}
+        onChange={event => { setEmail(event.target.value); typed("email"); }} />
       <label htmlFor={`${id}-password`}>Password</label>
-      <input ref={passwordField} id={`${id}-password`} type="password" autoComplete="current-password" required
-        readOnly={busy} value={password} onChange={event => setPassword(event.target.value)} />
-      {message && <p role="alert">{message}</p>}
+      <input ref={passwordField} id={`${id}-password`} className="field" type="password" autoComplete="current-password"
+        required readOnly={busy} value={password} {...fault("password")}
+        onChange={event => { setPassword(event.target.value); typed("password"); }} />
+      {message && <p id={`${id}-message`} role="alert" className="form-notice form-error">{message}</p>}
       <button type="submit" className="ask-sign-in-go" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</button>
     </form>
   );

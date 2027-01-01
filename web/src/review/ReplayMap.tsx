@@ -10,6 +10,7 @@ import type { RoundFrame, Timeline } from "../map/frame";
 import { isPlacedAway, screenDeploys } from "../map/abilities";
 import { RecentCasts } from "./RecentCasts";
 import { KillLines } from "./KillLines";
+import { teamsGap } from "./teamsGap";
 import { TurretMarks } from "./turret/TurretMarks";
 import { isTurret, TURRET_NOTE, turretPlacements, turretsAt } from "./turret/turrets";
 
@@ -86,8 +87,8 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   const key = [
     `Teal: ${teamName(game.teams.find(team => team.id === blueTeamId))}. `
       + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}.`,
-    "X marks a death.",
-    casts.any && "Ability tags mark where a player cast, not where it landed.",
+    "X: death.",
+    casts.any && "Tags: where cast, not where landed.",
   ].filter((line): line is string => Boolean(line));
   const explanations = [
     casts.kept && "Small icons: where a Toxic Screen was sent out from, kept for the round whether or not it is still up.",
@@ -137,13 +138,13 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
           </>}
         </MapView>}
       {hasNotices && <div className="review-map-notices">
-        {!round && <p>No round is available to replay.</p>}
+        {!round && <p>No rounds recorded</p>}
         {round && loading && <LoadingPlaceholder variant="line" label={`Loading round ${number}...`} />}
-        {error && <p role="alert">Could not load round {number}. {error.message}</p>}
-        {round && !loading && !hasStart && <p>The start time for this round is unavailable.</p>}
-        {round && !loading && !blueTeamId && <p>The teams for this round are unknown.</p>}
-        {!map && <p>{game.map ? `Map unavailable for ${game.map}.` : "Map name unavailable."}</p>}
-        {noPositions && <p>No player positions for this round.</p>}
+        {error && <p role="alert">Round {number} didn't load. {error.message}</p>}
+        {round && !loading && !hasStart && <p>Round start not recorded</p>}
+        {round && !loading && !blueTeamId && <p>{teamsGap(game.teams)}</p>}
+        {!map && <p>{game.map ? `No map of ${game.map}` : "Map not recorded"}</p>}
+        {noPositions && <p>No positions recorded</p>}
       </div>}
     </div>
   );

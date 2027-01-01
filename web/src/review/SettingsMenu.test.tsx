@@ -27,13 +27,13 @@ const switchFor = (name: string) => screen.getByRole("switch", { name });
 it("starts with every playing choice on, and remembers what the coach turns off in this browser", async () => {
   const user = userEvent.setup();
   render(<Menu />);
-  for (const name of ["Kills on the bar", "Abilities on the bar", "Skip the buy phase", "Play the next round by itself"]) {
+  for (const name of ["Kills on the bar", "Abilities on the bar", "Skip the buy phase", "Autoplay next round"]) {
     expect(switchFor(name)).toHaveAttribute("aria-checked", "true");
   }
   expect(switchFor("Slow motion")).toHaveAttribute("aria-checked", "false");
 
   await user.click(switchFor("Kills on the bar"));
-  await user.click(switchFor("Play the next round by itself"));
+  await user.click(switchFor("Autoplay next round"));
   expect(switchFor("Kills on the bar")).toHaveAttribute("aria-checked", "false");
   expect(storedPlayerSettings()).toEqual({ ...defaultPlayerSettings, kills: false, autoNext: false });
 
@@ -49,7 +49,7 @@ it("can't skip the buy phase of a round whose barrier drop was not recorded, and
   const skip = switchFor("Skip the buy phase");
   expect(skip).toHaveAttribute("aria-checked", "false");
   expect(skip).toHaveAttribute("aria-disabled", "true");
-  expect(skip).toHaveAccessibleDescription("This round's barrier drop was not recorded, so its buy phase can't be skipped.");
+  expect(skip).toHaveAccessibleDescription("No barrier drop recorded this round");
   await user.click(skip);
   expect(skip).toHaveAttribute("aria-checked", "false");
   // The coach's choice is kept for the rounds that have one.

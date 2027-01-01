@@ -52,7 +52,7 @@
   padding: 0;
   border: 0;
   background: none;
-  cursor: grab;
+  cursor: pointer; /* A click opens it; it can also be carried. */
   touch-action: none;
   user-select: none;
 }
@@ -377,7 +377,7 @@ button.ask-tick:hover, a.ask-tick:hover { border-color: var(--color-ink); }
 }
 
 /* ---- Signing in to ask, on the hosted sample site ---- */
-/* Signing in to ask, as on the sign-in page: filled fields, a bone button, and a plain notice when it is refused. */
+/* Signing in to ask, as on the sign-in page: filled fields, a bone button, and a red notice when it is refused. */
 .ask-sign-in { display: grid; gap: 0; max-width: 340px; margin: 10px 0 14px; color: var(--color-muted); font-size: 14px; overflow-wrap: anywhere; }
 .ask-sign-in > p:first-child { color: var(--color-ink); font-weight: 500; }
 .ask-sign-in label { margin: 14px 0 6px; color: var(--color-ink); font-size: 13px; font-weight: 600; }
@@ -396,7 +396,7 @@ button.ask-tick:hover, a.ask-tick:hover { border-color: var(--color-ink); }
 .ask-sign-in input:is(:hover, :focus) { background: color-mix(in srgb, var(--color-ink) 9%, transparent); }
 .ask-sign-in input:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 .ask-sign-in input:read-only { color: var(--color-muted); }
-.ask-sign-in [role="alert"] { margin-top: 14px; color: var(--color-ink); font-weight: 500; line-height: 1.4; }
+.ask-sign-in [role="alert"] { margin-top: 14px; color: var(--color-error); font-weight: 500; line-height: 1.4; }
 .ask-sign-in-go {
   display: inline-flex;
   align-items: center;

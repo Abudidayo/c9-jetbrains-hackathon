@@ -96,21 +96,16 @@ it("shows a team's logo on My team, or its initials", () => {
 const rule = (css: string, selector: string) =>
   css.replace(/\/\*[\s\S]*?\*\//g, "").match(new RegExp(`${selector.replace(/[.[\]]/g, "\\$&")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
 
-it("rings a logo in its team's colour, on the box and not on the picture a dark logo's filter turns white", () => {
+it("draws a logo bare, with no ring or frame, and filters only the picture of a dark logo (D-065)", () => {
   const css = readFileSync(resolve(process.cwd(), "src/teams/team-logo.css"), "utf8");
-  // Where the screen has a team colour (D-027) the ring takes it; elsewhere there is no ring.
-  expect(rule(css, "span.team-logo-frame")).toMatch(/outline:\s*[\d.]+px solid var\(--team-colour, transparent\)/);
-  // A filter would paint the ring white too, so the picture must be the only thing filtered.
+  // The team's name beside the logo carries its colour; the logo itself has no ring.
+  expect(rule(css, "span.team-logo-frame")).not.toMatch(/outline|box-shadow|--team-colour/);
+  expect(rule(css, "span.team-logo-frame")).toMatch(/border:\s*0/);
   expect(rule(css, "span.team-logo-frame")).not.toMatch(/filter/);
   expect(rule(css, "img.team-logo[data-invert]")).toMatch(/filter:\s*brightness\(0\) invert\(1\)/);
   expect(rule(css, "img.team-logo")).not.toMatch(/outline|border/);
-
-  // Each place that names a team's colour gives its logo that colour: the review's ancestors set it by `data-team`,
-  // My team's crest by its side.
-  const review = readFileSync(resolve(process.cwd(), "src/review/review.css"), "utf8");
-  expect(review).toMatch(/\.game-review \[data-team="coach"\][^{]*\{\s*--team-colour: var\(--color-team-coach\)/);
-  const myTeam = readFileSync(resolve(process.cwd(), "src/games/my-team.css"), "utf8");
-  expect(rule(myTeam, '.my-team-view[data-side="coach"] .my-team-crest > .my-team-initials')).toMatch(/--team-colour: var\(--color-team-coach\)/);
-  expect(rule(myTeam, '.my-team-view[data-side="opponent"] .my-team-crest > .my-team-initials'))
-    .toMatch(/--team-colour: var\(--color-team-opponent\)/);
+  // No page rings a logo in its team's colour.
+  for (const file of ["src/games/my-team.css", "src/games/games.css"]) {
+    expect(readFileSync(resolve(process.cwd(), file), "utf8")).not.toMatch(/--team-colour/);
+  }
 });

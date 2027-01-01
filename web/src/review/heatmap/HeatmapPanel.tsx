@@ -114,7 +114,7 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
           <button type="button" aria-pressed={!state.picking} onClick={() => state.setPicking(false)}>All rounds</button>
           <button type="button" aria-pressed={state.picking} aria-disabled={several || undefined}
             title={several ? "Only for this game" : undefined}
-            onClick={() => { if (!several) state.setPicking(true); }}>
+            onClick={() => { if (!several) state.askToPick(); }}>
             Pick rounds{several && <span className="sr-only"> (only for this game)</span>}
           </button>
         </span>
@@ -250,10 +250,10 @@ function EachPlayer({ game, state, players, tone }: { game: Game; state: EachPla
     return miniPictures(players, state.kind, cellSize, view.project, Math.hypot(edge.x - origin.x, edge.y - origin.y));
   }, [view, players, state.kind, cellSize]);
 
-  if (waitingForPicks) return <p className="heat-each-none">Pick rounds in the round bar below.</p>;
+  if (waitingForPicks) return <p className="heat-each-none">No rounds picked</p>;
   if (!data && state.answer.loading) return <LoadingPlaceholder label="Loading player heatmaps..." variant="cards" />;
   if (!players.length) {
-    return <p className="heat-each-none">{data ? "No players recorded for this team." : " "}</p>;
+    return <p className="heat-each-none">{data ? "No players recorded" : " "}</p>;
   }
   return (
     <div className="heat-minis" data-stale={stale || undefined}>

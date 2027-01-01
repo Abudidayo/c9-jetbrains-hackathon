@@ -90,9 +90,11 @@ export function Popover({ anchor, close, label, align = "end", side = "up", clas
     };
   }, [anchor, keepWith]);
 
+  // Only once it has its place: until then it is hidden, and a hidden box can't take the focus.
+  const placed = place.visibility === undefined;
   useEffect(() => {
-    box.current?.focus({ preventScroll: true });
-  }, []);
+    if (placed) box.current?.focus({ preventScroll: true });
+  }, [placed]);
 
   // Drawn at the end of the page, the pop-up sits in the Tab order right after its button.
   function keys(event: ReactKeyboardEvent<HTMLDivElement>) {

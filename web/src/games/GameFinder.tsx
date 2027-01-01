@@ -161,10 +161,10 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
     </div>
     {loading && <p role="status">Loading games…</p>}
     {error && <p role="alert">{error.message}</p>}
-    {data && !games.length && <p role="status">No games found for this team.</p>}
+    {data && !games.length && <p role="status">No games for this team.</p>}
     {!!matches.length && <>
       <div className="finder-bar">
-        <h2>Pick a game to analyse</h2>
+        <h2>Games</h2>
         {!!tags.length && <ul className="my-team-tags" aria-label="Active filters">
           {tags.map(([label, next], index) => <li key={index}>
             <button type="button" aria-label={`Remove ${label}`} onClick={() => filter(next)}>
@@ -173,7 +173,7 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
             </button>
           </li>)}
         </ul>}
-        <span role="status">{shown.length !== matches.length && `${shown.length} of `}{gameCount(matches.length)} in your Library</span>
+        <span role="status">{shown.length !== matches.length && `${shown.length} of `}{gameCount(matches.length)}</span>
         <TeamDisclosure className="my-team-filters" label="Sort and filter" badge={tags.length} active={!!tags.length}>
           {close => <>
             <div className="my-team-filter-options">
@@ -186,7 +186,7 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
                   pick={stage => filter({ ...filters, stage, day: undefined })} />
                 <Choices label="Day" items={options(stage.map(g => g.day)).reverse()} selected={filters.day}
                   pick={day => filter({ ...filters, day })} />
-              </> : <p className="finder-none">Pick a tournament to filter by stage and day.</p>}
+              </> : <p className="finder-none">Pick a tournament first.</p>}
               <GameOrderChoices selected={filters.order ?? "newest"} onSelect={order => filter({ ...filters, order })} />
             </div>
             <div className="my-team-filter-footer">

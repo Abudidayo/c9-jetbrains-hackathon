@@ -186,7 +186,7 @@ it("shows a single mark and missing notice without player positions, up to the e
   vi.mocked(abilityIconUrl).mockReturnValueOnce("/invented/turret.png");
   const { container, rerender } = render(replay(5));
   expect(container.querySelector(".turret-mark .cast-chip img")).toHaveAttribute("src", "/invented/turret.png");
-  expect(screen.getByText("No player positions for this round.")).toBeInTheDocument();
+  expect(screen.getByText("No positions recorded")).toBeInTheDocument();
   expect(container.querySelectorAll(".cast-chip")).toHaveLength(1);
   expect(key).toHaveTextContent("Turret cast and facing");
   expect(key).not.toHaveTextContent("Death");

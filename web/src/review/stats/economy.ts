@@ -19,8 +19,9 @@ export function economyTeams(coachTeam: Team | undefined, opponentTeam: Team | u
 /** The chart's name as the camera and a snapshot's title give it: "North and South". */
 export const chartName = (teams: Teams) => teams.map(({ team }) => team.name?.trim() || "Team unknown").join(" and ");
 
-// The Buy levels card's bar runs to at least this value, so a full buy has room past where it starts.
-export const LEVELS_TOP = 28_000;
+// The chart always shows 0 to 28,000. A game that went higher stretches the top, so no value is cut off.
+export const CHART_TOP = 28_000;
+const TOP_STEP = 4_000;
 
 // Display names only. What counts as which kind is decided by the service and arrives as `kind`.
 export const kindNames: Record<BuyKind, string> = {
@@ -41,13 +42,31 @@ export const kindGlow: Record<BuyKind, "eco" | "half" | "full" | undefined> = {
   "full buy": "full",
 };
 
-/** The kind in a word, for the Economy grid's small cells: "Full buy" is "Full". */
-export const kindShort = (kind: BuyKind) => kindNames[kind].replace(/ (buy|round)$/, "");
-
 const numbers = new Intl.NumberFormat("en-US");
 
 export function formatValue(value: number) {
   return numbers.format(value);
+}
+
+export function chartTop(values: readonly (number | null)[]) {
+  const highest = Math.max(0, ...values.filter((value): value is number => value !== null));
+  return Math.max(CHART_TOP, Math.ceil(highest / TOP_STEP) * TOP_STEP);
+}
+
+// Runs of consecutive recorded values. A missing value ends the run, so the line has a gap and never drops to zero.
+export function runs<T>(items: readonly T[], isRecorded: (item: T) => boolean): T[][] {
+  const result: T[][] = [];
+  let current: T[] = [];
+  for (const item of items) {
+    if (isRecorded(item)) {
+      current.push(item);
+    } else if (current.length) {
+      result.push(current);
+      current = [];
+    }
+  }
+  if (current.length) result.push(current);
+  return result;
 }
 
 /** The side in a coach's words, "Attack" or "Defense", as the round bar names the halves. Any other code is unknown. */

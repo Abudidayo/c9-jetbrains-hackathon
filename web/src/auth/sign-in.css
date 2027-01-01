@@ -53,12 +53,6 @@
   letter-spacing: -.01em;
 }
 
-.lg-sub {
-  margin-top: 10px;
-  color: var(--color-muted);
-  font-size: 15px;
-}
-
 /* The two tabs read like the header's sections: a straight underline under the open one, square at both ends. */
 .lg-tabs {
   position: relative;
@@ -353,9 +347,6 @@
   }
   .lg-h br {
     display: none;
-  }
-  .lg-sub {
-    margin-top: 6px;
   }
   .lg-tabs {
     margin-top: 16px;

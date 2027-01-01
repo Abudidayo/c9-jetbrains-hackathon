@@ -101,7 +101,7 @@ it("shows the missing-records reason alongside selectable rounds", async () => {
 
   const player = within(await screen.findByRole("region", { name: "Round player" }));
   expectRound(12);
-  expect(player.getByText(`Problem with the saved copy: ${reason}`)).toBeVisible();
+  expect(player.getByText("Some rounds missing")).toHaveAttribute("title", reason);
 });
 
 it("says the reply can't be read when the game details have no list of what is missing", async () => {
@@ -170,10 +170,8 @@ it("shows the full team names in the review header, with the tournament and stag
   expect(header.queryByText(stage)).not.toBeInTheDocument();
   expect(heading).toHaveAttribute("title", `${event}, ${stage}`);
   expect(within(heading).getByText("13").parentElement).toHaveAttribute("title", expect.stringContaining(`${event}, ${stage}`));
-  // The invented-game tag sits beside the score, outside the details.
-  const tag = header.getByText("Invented game");
-  expect(tag).toBeVisible();
-  expect(tag.closest("p")).toBeNull();
+  // No tag beside the score: the sample site says it is invented elsewhere.
+  expect(header.queryByText("Invented game")).not.toBeInTheDocument();
 });
 
 it("says on the scoreline when the tournament and stage are missing", async () => {
@@ -230,11 +228,11 @@ it("explains loading, a failed round request and a round without positions", asy
   expect(roster.getByText("Loading players for North...")).toBeInTheDocument();
   expect(roster.getByText("Loading players for South...")).toBeInTheDocument();
   finishRequest(Response.json({ detail: "Round not found." }, { status: 404 }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load round 12. Round not found.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Round 12 didn't load. Round not found.");
   expect(screen.queryByText("Loading round 12...")).not.toBeInTheDocument();
   expect(roster.queryByRole("status")).not.toBeInTheDocument();
   await pickRound(user, "Round 13, North");
-  expect(await screen.findByText("No player positions for this round.")).toBeVisible();
+  expect(await screen.findByText("No positions recorded")).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   // With nobody on the map there are no colours to explain.
   expect(screen.queryByText(/^Teal: /)).not.toBeInTheDocument();
@@ -257,18 +255,18 @@ it("distinguishes a round with only null positions from one with a later recorde
   });
   const replay = within(await screen.findByRole("region", { name: "Replay map" }));
   const clock = screen.getByRole("slider", { name: "Time in round" });
-  expect(await replay.findByText("No player positions for this round.")).toBeVisible();
-  expect(replay.queryByText("No player positions yet.")).not.toBeInTheDocument();
+  expect(await replay.findByText("No positions recorded")).toBeVisible();
+  expect(replay.queryByText("No positions yet")).not.toBeInTheDocument();
   fireEvent.change(clock, { target: { value: 8 } });
-  expect(replay.getByText("No player positions for this round.")).toBeVisible();
-  expect(replay.queryByText("No player positions yet.")).not.toBeInTheDocument();
+  expect(replay.getByText("No positions recorded")).toBeVisible();
+  expect(replay.queryByText("No positions yet")).not.toBeInTheDocument();
 
   await pickRound(user, "Round 13, North");
-  expect(await replay.findByText("No player positions yet.")).toBeVisible();
-  expect(replay.queryByText("No player positions for this round.")).not.toBeInTheDocument();
+  expect(await replay.findByText("No positions yet")).toBeVisible();
+  expect(replay.queryByText("No positions recorded")).not.toBeInTheDocument();
   fireEvent.change(clock, { target: { value: 8 } });
   expect(replay.getByRole("button", { name: /Lark/ })).toBeVisible();
-  expect(replay.queryByText("No player positions yet.")).not.toBeInTheDocument();
+  expect(replay.queryByText("No positions yet")).not.toBeInTheDocument();
 });
 
 it("heads each team with the service's count of who is alive, which follows the clock", async () => {
@@ -333,10 +331,10 @@ it.each([{ players: null }, { players: [] }, { players: [{
     game_id: inventedGame.id, round_number: number, players, events: [], missing: {},
   }));
   const replay = within(await screen.findByRole("region", { name: "Replay map" }));
-  expect(await replay.findByText("The start time for this round is unavailable.")).toBeVisible();
-  expect(replay.getByText("No player positions for this round.")).toBeVisible();
-  expect(replay.getByText("The teams for this round are unknown.")).toBeVisible();
-  expect(replay.getByText("Map name unavailable.")).toBeVisible();
+  expect(await replay.findByText("Round start not recorded")).toBeVisible();
+  expect(replay.getByText("No positions recorded")).toBeVisible();
+  expect(replay.getByText("Teams not recorded")).toBeVisible();
+  expect(replay.getByText("Map not recorded")).toBeVisible();
   // With no map there is nothing to change the look of.
   expect(replay.queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
 });
@@ -413,7 +411,7 @@ function playbackButton(name: "Play" | "Pause") {
 }
 
 async function waitForTimeline() {
-  await within(await screen.findByRole("region", { name: "Replay map" })).findByText("No player positions for this round.");
+  await within(await screen.findByRole("region", { name: "Replay map" })).findByText("No positions recorded");
 }
 
 it("plays at normal speed, faster with fast forward, and pauses while dragging or on Pause", async () => {
@@ -540,7 +538,7 @@ it("stops at a round whose timeline fails to load instead of playing on into the
   for (let step = 0; step < 5; step++) await frame(250);
   expectRound(2);
 
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load round 2.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Round 2 didn't load.");
   expect(playbackButton("Play")).toBeDisabled();
   for (let step = 0; step < 8; step++) await frame(250);
   expectRound(2);
@@ -581,7 +579,7 @@ it("keeps Replay shortcuts when the focused slider is removed", async () => {
   expect(slider).toHaveFocus();
 
   await user.keyboard("]");
-  expect(screen.getByText("Round time unavailable")).toBeVisible();
+  expect(screen.getByText("Round time missing")).toBeVisible();
   expect(panel).toHaveFocus();
   await user.keyboard("[[");
   expectRound(12);
@@ -855,7 +853,8 @@ it("keeps the clock still on Stats, whose map shows no players, and leaves playb
   await pickRound(user, "Round 13, North");
   await user.click(screen.getByRole("tab", { name: "Stats" }));
   const map = within(screen.getByRole("region", { name: "Stats map" }));
-  expect(await map.findByText("Point at a cell in the table to see those fights on the map.")).toBeVisible();
+  // With no cell of the table pointed at, the map says nothing.
+  expect(map.queryByText(/Point at a cell/)).not.toBeInTheDocument();
   expect(map.queryByRole("button", { name: /Lark/ })).not.toBeInTheDocument();
   const slider = scrubber();
   expect(slider).toBeDisabled();
@@ -1015,7 +1014,7 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(within(screen.getByRole("group", { name: "What happened" })).getAllByRole("button")
     .map(button => button.getAttribute("aria-label"))).toEqual(["Lark killed Fern, 0:04",
     "Lark planted the spike on A Site, 0:05", "Fern killed Unknown player, 0:05", "Spike defused, 0:08"]);
-  expect(roundLine()).toHaveTextContent("won, spike exploded.");
+  expect(roundLine()).toHaveTextContent("won, spike exploded");
 
   const key = openMapKey();
   fireEvent.change(slider, { target: { value: 9 } });
@@ -1046,7 +1045,7 @@ it("draws a kill over the area names and under the players, and says in the Map 
   // Nothing is written above the map but art that is not installed: the key is in the Appearance menu, one line per
   // fact.
   const above = [...map.querySelector(".map-notices")!.children].map(note => note.textContent);
-  expect(above.filter(note => !note?.endsWith("not installed yet."))).toEqual([]);
+  expect(above.filter(note => !["Map picture missing", "Agent pictures missing"].includes(note ?? ""))).toEqual([]);
   const key = openMapKey();
   expect(key.getAllByRole("listitem").map(item => item.textContent)).toEqual([
     "Team unknown", "North", "Death", "Health left", "Estimated movement", "Spike carrier unknown",
@@ -1206,10 +1205,10 @@ it("explains missing kills and spike events beside the slider only when events a
     game_id: inventedGame.id, round_number: number, players: [], events: null, missing: { events: reason },
     alive: [], star_uses: [],
   } satisfies components["schemas"]["Timeline"]) : emptyTimeline(number));
-  const notice = await screen.findByText("Kills and spike events unavailable");
+  const notice = await screen.findByText("Kills and spike missing");
   expect(notice).toBeVisible();
   expect(notice).toHaveAttribute("title", reason);
-  expect(scrubber()).toHaveAccessibleDescription("Kills and spike events unavailable");
+  expect(scrubber()).toHaveAccessibleDescription("Kills and spike missing");
   expect(within(screen.getByRole("region", { name: "Round player" })).queryByRole("group", { name: "What happened" }))
     .not.toBeInTheDocument();
 
@@ -1225,12 +1224,12 @@ it.each(["Replay", "Utility", "Stats", "Heatmap"])("says the kills and spike eve
   const pending = new Promise<Response>(resolve => { finishRequest = resolve; });
   const user = openReview(Response.json(detail), undefined, number => number === 12 ? pending : emptyTimeline(number));
   await user.click(await screen.findByRole("tab", { name }));
-  expect(screen.queryByText("Kills and spike events unavailable")).not.toBeInTheDocument();
+  expect(screen.queryByText("Kills and spike missing")).not.toBeInTheDocument();
 
   finishRequest(Response.json({ detail: reason }, { status: 503 }));
-  const notice = await screen.findByText("Kills and spike events unavailable");
+  const notice = await screen.findByText("Kills and spike missing");
   expect(notice).toHaveAttribute("title", expect.stringContaining(reason));
-  expect(scrubber()).toHaveAccessibleDescription("Kills and spike events unavailable");
+  expect(scrubber()).toHaveAccessibleDescription("Kills and spike missing");
 
   await pickRound(user, "Round 13, North");
   await waitFor(() => expect(notice).not.toBeInTheDocument());
@@ -1271,7 +1270,7 @@ it("says a recorded defuse in the round's details on Replay, and nothing of how 
   const round = { ...detail.rounds[0], end_reason: "defuse" };
   const user = openReview(Response.json({ ...detail, rounds: [round] }));
   await waitForTimeline();
-  expect(roundLine()).toHaveTextContent("North attack, South defend. North won, spike defused.");
+  expect(roundLine()).toHaveTextContent("North won, spike defused");
 
   await user.click(screen.getByRole("tab", { name: "Stats" }));
   await user.click(screen.getByRole("tab", { name: "Economy" }));
@@ -1286,7 +1285,7 @@ it("leaves the timeline out of a round without a recorded end, as nothing on it 
   } };
   openReview(Response.json({ ...detail, rounds: [round] }));
   // The recorded barrier drop is said in words instead.
-  expect(await screen.findByText("Round time unavailable. Barriers dropped at 0:30")).toBeVisible();
+  expect(await screen.findByText("Round time missing")).toHaveAttribute("title", expect.stringContaining("Barriers dropped at 0:30"));
   expect(screen.queryByRole("slider")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^Barriers drop/ })).not.toBeInTheDocument();
 });
@@ -1503,7 +1502,7 @@ it("marks a kill at the end of a defused round without a defuse it has no record
   expect(await screen.findByRole("button", { name: "Unknown player killed Unknown player, 1:30" })).toBeInTheDocument();
   // The record says how the round ended, but has no defuse event: the timeline puts nothing it can't place.
   expect(screen.queryByRole("button", { name: /^Spike defused/ })).not.toBeInTheDocument();
-  expect(roundLine()).toHaveTextContent("North won, spike defused.");
+  expect(roundLine()).toHaveTextContent("North won, spike defused");
 });
 
 it("rewinds the chosen round when it is picked again, and plays it from where it is with Space", async () => {
@@ -1586,11 +1585,12 @@ it.each([
     missing: reason === null ? { end_reason: unavailable } : {} };
   const user = openReview(Response.json({ ...detail, rounds: [round] }));
   await waitForTimeline();
-  expect(roundLine()).toHaveTextContent(new RegExp(`${label}\\.$`));
-  const result = roundLine()!.querySelector(":scope > span:last-child")!;
-  if (reason === null) expect(result).toHaveAttribute("title", unavailable);
+  // Two words on screen, how it ended on hover and for a screen reader.
+  expect(roundLine()).toHaveTextContent(new RegExp(`^${label}$`));
+  const result = roundLine()!;
+  if (reason === null) expect(result).toHaveAttribute("title", expect.stringContaining(unavailable));
   if (reason === "roundVoided") {
-    expect(result).toHaveAttribute("title", "The record's wording for how the round ended wasn't recognised.");
+    expect(result).toHaveAttribute("title", expect.stringContaining("The record's wording for how the round ended wasn't recognised."));
   }
   // The round chip says the same to a screen reader. Its hover card shows the buys and never the result (D-057).
   const chip = (await openRounds(user)).getByRole("radio");
@@ -1623,7 +1623,7 @@ it("gives the saved team the coach's team colour and leaves missing winners and 
   const legend = within(rounds.getByRole("list", { name: "Team colours" }));
   expect(legend.getByText("South")).toHaveAttribute("data-team", "coach");
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("? - ?");
-  expect(screen.getByText("Round time unavailable")).toBeVisible();
+  expect(screen.getByText("Round time missing")).toBeVisible();
   expect(screen.queryByRole("slider")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Play" })).toBeDisabled();
 });
@@ -1664,7 +1664,7 @@ it("distinguishes both teams throughout the review when the saved team is not pl
 
 it("reports a failed team lookup and still gives the two teams different colours", async () => {
   const user = openReview(Response.json(detail), Response.json({ detail: "Storage unavailable." }, { status: 503 }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your team colours.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Team colours didn't load.");
   const legend = within((await openRounds(user)).getByRole("list", { name: "Team colours" }));
   expect(legend.getByText("North")).toHaveAttribute("data-team", "coach");
   expect(legend.getByText("South")).toHaveAttribute("data-team", "opponent");
@@ -1674,7 +1674,7 @@ it("reports a plain saved-team 404 when loading the Review colours", async () =>
   openReview(Response.json(detail), new Response("Not found", { status: 404 }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Could not load your team colours. The local match service could not answer. Check that it is running, then try again.",
+    "Team colours didn't load. The local match service could not answer. Check that it is running, then try again.",
   );
 });
 
@@ -2501,7 +2501,7 @@ const onScreen = ([x, y]: number[]): [number, number] => [20 + x * 400 / MAP_SIZ
 it("places a Vision cone with a click, looking straight up, wide as the chosen size", async () => {
   const { choose, layer, surface, work } = await openEditor();
   await choose("Vision");
-  expect(screen.getByText(/Click where the player stands/)).toBeInTheDocument();
+  expect(screen.getByText(/Click where they stand/)).toBeInTheDocument();
   await choose("Thick");
   drag(surface, [220, 210]);
   const cone = visionOn(layer);
@@ -2820,7 +2820,7 @@ it("does not erase again on a retry a Star that another browser erased and broug
   refuse = true;
   await choose("Erase");
   drag(surface, [120, 210]);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save drawings. Storage unavailable.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Drawings not saved. Storage unavailable.");
 
   // The other browser brings the Star back with Undo before the coach tries saving again here.
   store({ method: "PUT", body: JSON.stringify(placed) });
@@ -3053,7 +3053,7 @@ it("removes with Undo a Star whose save got a plain refusal from something in be
   loseNextAnswer(true);
   await choose("Star");
   drag(surface, [120, 210]);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save drawings.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Drawings not saved.");
 
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(lastSave(work)?.content).toEqual([]));
@@ -3341,13 +3341,13 @@ it("asks before the page closes while a drawing is still waiting to be saved", a
 
 it.each([
   { kind: "the service can't read them", failure: () => Response.json({ detail: "Storage unavailable." }, { status: 503 }),
-    message: "Could not load drawings. Storage unavailable." },
+    message: "Drawings didn't load. Storage unavailable." },
   // A 404 without the service's own answer does not show that nothing is saved.
   { kind: "a plain 404 answers instead of the service", failure: () => new Response("Not Found", { status: 404 }),
-    message: "Could not load drawings. The local match service could not answer. Check that it is running, then try again." },
+    message: "Drawings didn't load. The local match service could not answer. Check that it is running, then try again." },
   // Nor does the service's answer for a path it doesn't know, such as from an older service.
   { kind: "the service does not know the path", failure: () => Response.json({ detail: "Not Found" }, { status: 404 }),
-    message: "Could not load drawings. Not Found" },
+    message: "Drawings didn't load. Not Found" },
 ])("blocks writes after a failed load when $kind and restores saved work after a retry", async ({ failure, message }) => {
   const stored = { schema_version: 1, updated_at: "2030-01-01T12:00:00Z",
     content: [{ kind: "Pen", colour: "White", size: "Medium", points: [{ x: 100, y: 200 }] }] };
@@ -3458,7 +3458,7 @@ it("shows a failed save and retries the latest drawing document", async () => {
   const { choose, surface, user } = await openEditor(work);
   await choose("Pen");
   drag(surface, [120, 110]);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save drawings. Storage unavailable.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Drawings not saved. Storage unavailable.");
   await user.click(screen.getByRole("button", { name: "Try saving again" }));
   await waitFor(() => expect(work.mock.calls.filter(([options]) => options?.method === "PUT")).toHaveLength(2));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -3487,7 +3487,7 @@ it("keeps a drawing whose save fails after Replay closes and saves it from the r
   cleanup();
   fail?.();
   const user = openReview(Response.json(detail), undefined, emptyTimeline, work);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save drawings. Storage unavailable.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Drawings not saved. Storage unavailable.");
   expect(leave()).toBe(true);
   const layer = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
   await waitFor(() => expect(layer.querySelectorAll('[data-drawing="Pen"]')).toHaveLength(1));
@@ -3557,8 +3557,8 @@ it("closes the round list on a click but keeps it open on a tap, so the round's 
 
 const askName = "Ask little homie";
 // What a question from an earlier visit shows in its answer's place, with its button.
-const notKept = "The answer to this question isn't kept.Ask again";
-const askIntro = "Use the pencil next to little homie to highlight an area of the map or a block on the right. Or pick a question below.";
+const notKept = "Answer not keptAsk again";
+const askIntro = "Pick a question, or highlight something with the pencil.";
 const suggestions = [
   "How do we get onto B against their setup?",
   "How do they hold A on defense?",
@@ -3626,7 +3626,8 @@ it("opens and closes Ask with both buttons, moves focus, and loads the empty con
   expect(viewPanel).toHaveAttribute("inert");
   expect(within(panel).getByText("About: This game")).toBeVisible();
   expect(within(panel).getByText(askIntro)).toBeVisible();
-  expect(within(panel).getByText("Answers come from counting the rounds of this game. It suggests options; you decide.")).toBeVisible();
+  expect(within(panel).getByRole("heading", { name: "Little homie" }))
+    .toHaveAttribute("title", "Answers come from counting the rounds of this game. It suggests options; you decide.");
   expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
   expect(await within(panel).findByRole("heading", { name: "Suggested" })).toBeVisible();
   expect(suggestedQuestions(panel).map(button => button.textContent)).toEqual(suggestions);
@@ -3706,7 +3707,7 @@ it.each([
 ])("protects an unreadable conversation until the coach chooses New question %#", async (document) => {
   const { user, put } = openAskReview({ saved: document });
   const { panel, field } = await openAsk(user);
-  expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions for this game could not be read.");
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions unreadable");
   expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
   expect(field).toHaveAttribute("readonly");
   expect(within(panel).getByRole("button", { name: "Ask" })).toBeDisabled();
@@ -3726,7 +3727,7 @@ it("shows a failed load, then retries before letting the coach ask", async () =>
   const { user, put } = openAskReview({ load });
   const { panel, field } = await openAsk(user);
   expect(await within(panel).findByRole("alert")).toHaveTextContent(
-    "Earlier questions could not be loaded. Cannot load the saved work.",
+    "Earlier questions didn't load. Cannot load the saved work.",
   );
   expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
   expect(field).toHaveAttribute("readonly");
@@ -3755,7 +3756,7 @@ it("saves one list at a time, and after a failed save later questions wait for T
   expect(put).toHaveBeenCalledTimes(1);
   finishFirst(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
   expect(await within(panel).findByRole("alert")).toHaveTextContent(
-    "Your questions could not be saved. The work folder is unavailable.",
+    "Questions not saved. The work folder is unavailable.",
   );
   await waitFor(() => expect(within(panel).getAllByText(noAnswerMessage)).toHaveLength(2));
   expect(put).toHaveBeenCalledTimes(1);
@@ -3800,7 +3801,7 @@ it("keeps a question cleared after a failed save showed it, even one another tab
 
   await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
   expect(await within(panel).findByRole("alert")).toHaveTextContent(
-    "Your questions could not be saved. The work folder is unavailable.",
+    "Questions not saved. The work folder is unavailable.",
   );
   // The failed save read the other tab's question first, so the coach saw it before clearing the list.
   expect(within(panel).getByText(other.text)).toBeVisible();
@@ -3823,7 +3824,7 @@ it("keeps a question cleared that a save wrote although its answer was lost", as
   box.service = service;
   const { panel } = await openAsk(user);
   await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
-  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved.");
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Questions not saved.");
   expect(service.saved).toEqual(expect.objectContaining({ content: [expect.objectContaining({ text: suggestions[0] })] }));
 
   await user.click(within(panel).getByRole("button", { name: "New question" }));
@@ -3880,7 +3881,7 @@ it("doesn't save over questions that became unreadable after they loaded", async
   service.saved = { ...askDocument("Saved by a newer version?"), schema_version: 2 };
 
   await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
-  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved. The saved "
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Questions not saved. The saved "
     + "questions for this game could not be read, so they were not replaced. Your latest changes are not saved yet.");
   expect(put).not.toHaveBeenCalled();
   expect(service.saved).toEqual(expect.objectContaining({ schema_version: 2 }));
@@ -3898,7 +3899,7 @@ it("starts a new list with New question when a save finds the saved questions un
   service.saved = { ...askDocument("Saved by a newer version?"), schema_version: 2 };
 
   await user.click(within(panel).getByRole("button", { name: suggestions[0] }));
-  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved. The saved "
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Questions not saved. The saved "
     + "questions for this game could not be read, so they were not replaced. Your latest changes are not saved yet. "
     + "To start a new list in their place, choose New question.");
   expect(put).not.toHaveBeenCalled();
@@ -3936,7 +3937,7 @@ it("offers New question when the service can't read the saved questions file", a
   const unreadableFile = () => Response.json({ detail: "The saved work could not be read." }, { status: 503 });
   const { user, put } = openAskReview({ load: unreadableFile });
   const { panel, field } = await openAsk(user);
-  expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions for this game could not be read.");
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions unreadable");
   expect(field).toHaveAttribute("readonly");
   await user.type(field, "Do not overwrite{Enter}");
   expect(put).not.toHaveBeenCalled();
@@ -4060,7 +4061,7 @@ it("asks before the page closes while a question is waiting to be saved or faile
   await user.click(await within(panel).findByRole("button", { name: suggestions[0] }));
   expect(leave()).toBe(true);
   finishFirst(Response.json({ detail: "The work folder is unavailable." }, { status: 503 }));
-  expect(await within(panel).findByRole("alert")).toHaveTextContent("Your questions could not be saved.");
+  expect(await within(panel).findByRole("alert")).toHaveTextContent("Questions not saved.");
   expect(leave()).toBe(true);
 
   await user.click(within(panel).getByRole("button", { name: "Try again" }));

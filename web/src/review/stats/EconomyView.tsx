@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent, type Ref } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
 import { abilityInfo, abilityKeyOrder } from "../../map/abilities";
@@ -11,8 +11,12 @@ import { snapshotPart } from "../snapshot/snapshotParts";
 import { isOvertime } from "../roundHalves";
 import { TeamName } from "../TeamName";
 import type { TeamColours } from "../useCoachTeam";
-import { chartName, economyTeams, formatValue, kindNames, kindShort, roundAxis, sideName, type TeamBuy, type Teams } from "./economy";
-import { gunPrice, gunPriceText } from "./guns";
+import {
+  buyBands, chartName, chartTop, economyTeams, formatValue, kindGlow, kindNames, roundAxis, runs, sideName, type TeamBuy,
+  type Teams,
+} from "./economy";
+import { BuyLevelNames } from "./BuyLevels";
+import { gunPrice } from "./guns";
 import type { StatsViewProps } from "./useStatsState";
 import "./economy.css";
 
@@ -28,8 +32,11 @@ export interface Entry {
   buy?: TeamBuy;
 }
 
-/** `recorded`: the round has an entry. The grid says nothing about who won a round (D-032). */
-type Round = { number: number; entries: Entry[]; recorded: boolean };
+/**
+ * `recorded`: the round has an entry. `valued`: at least one of those entries has a value to draw. The chart says
+ * nothing about who won a round (D-032).
+ */
+type Round = { number: number; entries: Entry[]; recorded: boolean; valued: boolean };
 
 function describe(entry: Entry) {
   const { buy } = entry;
@@ -43,134 +50,284 @@ function teamName(team: Team) {
   return team.name?.trim() || "Team unknown";
 }
 
-/** Brings a round into the grid's own scroll area, sideways only. The page never moves. */
-function revealColumn(scroll: HTMLElement, column: HTMLElement) {
-  const view = scroll.getBoundingClientRect();
-  const box = column.getBoundingClientRect();
-  if (box.left < view.left) scroll.scrollLeft += box.left - view.left;
-  else if (box.right > view.right) scroll.scrollLeft += box.right - view.right;
-}
-
-/**
- * The rounds in halves, then overtime. A half starts at each pistol round the rule names, after the first round. The
- * teams swap sides every round in overtime, so it names no sides.
- */
-function halvesOf(rounds: Round[], pistolRounds: readonly number[], teams: Teams) {
-  const halves: { name: string; sides: string; rounds: Round[] }[] = [];
-  const regulation = rounds.filter((round) => !isOvertime(round.number));
-  regulation.forEach((round, index) => {
-    if (index === 0 || pistolRounds.includes(round.number)) {
-      halves.push({ name: ["First half", "Second half"][halves.length] ?? "Later rounds", sides: "", rounds: [] });
-    }
-    halves[halves.length - 1].rounds.push(round);
-  });
-  for (const half of halves) half.sides = halfSides(half.rounds, teams);
-  const overtime = rounds.filter((round) => isOvertime(round.number));
-  return overtime.length ? [...halves, { name: "Overtime", sides: "Sides swap every round", rounds: overtime }] : halves;
-}
-
-/** Each team's side in a half, from the first of its rounds that recorded one: "North on attack, South on defense". */
-function halfSides(half: Round[], teams: Teams) {
-  return teams.flatMap(({ team }) => {
-    const code = half.map((round) => round.entries.find((entry) => entry.team.id === team.id)?.buy?.side).find(Boolean);
-    const side = sideName(code ?? null);
-    return side ? [`${teamName(team)} on ${side.toLowerCase()}`] : [];
-  }).join(", ");
-}
-
-/** One team's cell in a round: the kind of round and the team's value, filled from the bottom by the value. */
-function Cell({ entry, fullest }: { entry: Entry; fullest: number }) {
-  const { buy } = entry;
-  const value = buy?.loadout_value ?? null;
+/** Each team's line, in its colour. The dashed mark is explained only when the chart has one. */
+function Key({ teams, missing, counted }: { teams: Omit<Entry, "buy">[]; missing: boolean; counted: string }) {
   return (
-    <span className="economy-cell" data-team={entry.colour} data-missing={value === null || undefined}
-      style={value === null || !fullest ? undefined : { "--fill": value / fullest } as CSSProperties}>
-      {!buy ? <small>Not recorded</small> : (
-        <>
-          <b>{buy.kind ? kindShort(buy.kind) : "Not named"}</b>
-          <small>{value === null ? "Not recorded" : formatValue(value)}</small>
-        </>
+    <ul className="economy-legend" aria-label="Team colours" title={`Counted over: ${counted}.`}>
+      {teams.map(({ team, colour }) => (
+        <li key={team.id} data-team={colour}>
+          <i className="economy-key-sample" aria-hidden="true" />
+          <span>{teamName(team)}</span>
+        </li>
+      ))}
+      {missing && (
+        <li className="economy-legend-note" title="A team's value was not recorded in that round.">
+          <span className="economy-key-missing" aria-hidden="true" />Not recorded
+        </li>
       )}
+    </ul>
+  );
+}
+
+/** A click leaves the button focused. Only a key press should keep the card open after the pointer leaves. */
+function keyboardFocus(element: HTMLElement) {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
+/** The hover card: the round, then each team's value and kind of round. */
+function Tip({ round, ref }: { round: Round; ref: Ref<HTMLSpanElement> }) {
+  return (
+    <span className="economy-tip" ref={ref} aria-hidden="true">
+      <b>Round {round.number}</b>
+      {round.recorded ? round.entries.map((entry) => (
+        <span key={entry.team.id} className="economy-tip-row" data-team={entry.colour}>
+          <i />
+          <span>{teamName(entry.team)}</span>
+          <em>{describe(entry)}</em>
+        </span>
+      )) : <span className="economy-tip-row"><em>Not recorded</em></span>}
     </span>
   );
 }
 
 /**
- * Every round as a column, as on the prototype's Economy board: the round's number, then each team's kind of round and
- * value. The rounds are split into halves, each named with the teams' sides. Click a round to choose it. The grid says
- * nothing about who won a round (D-032).
+ * The round numbers written under the chart: 1, 5, 9, 13 and so on (13 starts the second half, 25 overtime), the last
+ * round and the chosen one. A number too close to the chosen round or the last one is left out, so none overlap.
  */
-function Grid({ economy, rounds, teams, selectedRound, selectRound, known }: {
+function numbered(rounds: Round[], selectedRound: number | undefined) {
+  const last = rounds.at(-1)?.number;
+  const shown = new Set(rounds.map(({ number }) => number).filter((number) => number % 4 === 1));
+  for (const keep of [last, selectedRound]) {
+    if (keep === undefined || !rounds.some(({ number }) => number === keep)) continue;
+    for (const number of [...shown]) if (Math.abs(number - keep) < 2) shown.delete(number);
+    shown.add(keep);
+  }
+  return shown;
+}
+
+/**
+ * Both teams' value over every round, as a line each on quiet bands for the buy levels. Every round fits the width, so
+ * the chart never scrolls. Pointing at a round opens its card; a click chooses it. It never says who won a round.
+ */
+function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
   economy: Economy;
   rounds: Round[];
-  teams: Teams;
+  top: number;
   selectedRound?: number;
   selectRound: (roundNumber: number) => void;
   /** Rounds the round bar can show. A round nobody recorded and the bar does not list cannot be chosen. */
   known: ReadonlySet<number>;
 }) {
-  const scroll = useRef<HTMLDivElement>(null);
-  const colours: TeamColours = new Map(teams.map(({ team, colour }) => [team.id, colour]));
-  const values = rounds.flatMap((round) => round.entries.flatMap(({ buy }) => typeof buy?.loadout_value === "number" ? [buy.loadout_value] : []));
-  // zero-ok: with no value recorded nothing is filled, and the note leaves out the fullest value.
-  const fullest = Math.max(0, ...values);
+  const { rule } = economy;
+  const share = (value: number) => value / top;
+  const y = (value: number) => 100 - share(value) * 100;
+  const x = (index: number) => ((index + 0.5) / rounds.length) * 100;
+  // Half the width of a lone value's stroke: a third of its column.
+  const lone = (1 / 3 / rounds.length) * 100;
+  const bands = buyBands(rule, top);
+  const teams = rounds[0]?.entries ?? [];
+  const area = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLSpanElement>(null);
+  // The round whose card is open, and where its column's middle is, measured from the left of the chart.
+  const [tip, setTip] = useState<{ round: number; at: number } | null>(null);
+  // A dashed line before the second half and before overtime, where the teams swap sides.
+  const swaps = rounds.flatMap(({ number }, index) => index > 0 && (rule.pistol_rounds.includes(number)
+    || (isOvertime(number) && !isOvertime(rounds[index - 1].number))) ? [index] : []);
+  const labels = numbered(rounds, selectedRound);
 
-  // The round bar can choose a round the grid has scrolled away from. Follow it, only when that round is not fully in view.
-  useEffect(() => {
-    const column = selectedRound === undefined ? null : scroll.current?.querySelector<HTMLElement>(`[data-round="${selectedRound}"]`);
-    if (scroll.current && column) revealColumn(scroll.current, column);
-  }, [selectedRound]);
+  // The card is centred on its column, then pulled back inside the chart's own box.
+  useLayoutEffect(() => {
+    if (!tip || !card.current || !area.current) return;
+    const room = area.current.clientWidth - card.current.offsetWidth;
+    card.current.style.left = `${Math.min(Math.max(tip.at - card.current.offsetWidth / 2, 0), Math.max(room, 0))}px`;
+  }, [tip]);
+
+  function showTip(event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) {
+    const column = event.currentTarget;
+    if (event.type === "focus" && !keyboardFocus(column)) return;
+    const chart = area.current?.getBoundingClientRect();
+    if (!chart) return;
+    const box = column.getBoundingClientRect();
+    setTip({ round: Number(column.dataset.round), at: box.left + box.width / 2 - chart.left });
+  }
+  const hideTip = (event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) => {
+    const number = Number(event.currentTarget.dataset.round);
+    setTip((open) => open?.round === number ? null : open);
+  };
+  const tipRound = tip && rounds.find((round) => round.number === tip.round);
 
   return (
-    <>
-      <div className="economy-scroll" data-scrolls-sideways ref={scroll}>
-        <div className="economy-grid" role="group" aria-label="Every round's buys: choose a round">
-          {/* The names stay at the left while the rounds scroll. */}
-          <div className="economy-labels" aria-hidden="true">
-            <span>Round</span>
-            {teams.map(({ team }) => <span key={team.id}><TeamName team={team} colours={colours} /></span>)}
-          </div>
-          {halvesOf(rounds, economy.rule.pistol_rounds, teams).map((half, index) => (
-            <div key={half.name} className="economy-half" role="group" aria-label={half.name}>
-              {index > 0 && <span className="economy-swap" aria-hidden="true"><span>Sides swap</span></span>}
-              <p className="economy-half-title"><b>{half.name}</b> <span>{half.sides}</span></p>
-              <div className="economy-rounds">
-                {half.rounds.map(({ number, entries, recorded }) => {
-                  const label = recorded
-                    ? `Round ${number}. ${entries.map((entry) => `${teamName(entry.team)}: ${describe(entry)}`).join(". ")}.`
-                    : `Round ${number}. Not recorded.`;
-                  const body = (
-                    <>
-                      <span className="economy-round-number">{number}</span>
-                      {entries.map((entry) => <Cell key={entry.team.id} entry={entry} fullest={fullest} />)}
-                    </>
-                  );
-                  // The round bar owns the rounds. A round it does not list and nobody recorded has nothing to choose.
-                  return recorded || known.has(number) ? (
-                    <button key={number} type="button" className="economy-round" aria-label={label}
-                      aria-pressed={number === selectedRound} data-round={number} onClick={() => selectRound(number)}>
-                      {body}
-                    </button>
-                  ) : (
-                    <span key={number} role="img" className="economy-round" aria-label={label} data-round={number} data-inert>
-                      {body}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
+    <div className="economy-chart" ref={area}>
+      <BuyLevelNames rule={rule} top={top} />
+
+      <div className="economy-plot">
+        <svg className="economy-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          {bands.map((band) => (
+            <rect key={band.id} className="economy-band" data-band={band.id}
+              x={0} width={100} y={y(band.to)} height={y(band.from) - y(band.to)} />
           ))}
+          {swaps.map((index) => (
+            <line key={index} className="economy-half" x1={(index / rounds.length) * 100} x2={(index / rounds.length) * 100} y1={0} y2={100} />
+          ))}
+          {teams.map(({ team, colour }) => runs(
+            rounds.map((round, index) => ({ index, buy: round.entries.find((entry) => entry.team.id === team.id)?.buy })),
+            (point) => point.buy?.loadout_value != null,
+          ).map((run) => (
+            // A value with no recorded neighbour is a short level stroke across its column, so it still shows.
+            <polyline key={`${team.id}-${run[0].index}`} className="economy-line" data-team={colour}
+              points={(run.length > 1 ? run.map((point) => ({ at: x(point.index), point }))
+                : [{ at: x(run[0].index) - lone, point: run[0] }, { at: x(run[0].index) + lone, point: run[0] }])
+                .map(({ at, point }) => `${at},${y(point.buy!.loadout_value!)}`).join(" ")} />
+          )))}
+        </svg>
+
+        <div className="economy-columns" role="group" aria-label="Choose a round on the chart">
+          {rounds.map(({ number, entries, recorded, valued }) => {
+            const label = recorded
+              ? `Round ${number}. ${entries.map((entry) => `${teamName(entry.team)}: ${describe(entry)}`).join(". ")}.`
+              : `Round ${number}. Not recorded.`;
+            const body = (
+              <>
+                <span className="economy-round-plot">
+                  {valued && entries.map((entry) => entry.buy?.loadout_value == null ? (
+                    // The other team's line runs here, so this team's missing value is marked at the foot of the column.
+                    <span key={entry.team.id} className="economy-missing" data-team={entry.colour} />
+                  ) : (
+                    <span key={entry.team.id} className="economy-point" data-team={entry.colour}
+                      style={{ "--at": share(entry.buy.loadout_value) } as CSSProperties} />
+                  ))}
+                </span>
+                <span className="economy-round-number" data-hidden={labels.has(number) ? undefined : true}>{number}</span>
+              </>
+            );
+            // The round bar owns the rounds. A round it does not list and nobody recorded has nothing to choose.
+            return recorded || known.has(number) ? (
+              <button key={number} type="button" className="economy-round" aria-label={label}
+                aria-pressed={number === selectedRound} data-round={number} data-gap={valued ? undefined : true}
+                onPointerEnter={showTip} onPointerLeave={hideTip} onFocus={showTip} onBlur={hideTip} onClick={() => selectRound(number)}>
+                {body}
+              </button>
+            ) : (
+              <span key={number} role="img" className="economy-round" aria-label={label}
+                data-round={number} data-gap data-inert onPointerEnter={showTip} onPointerLeave={hideTip}>
+                {body}
+              </span>
+            );
+          })}
         </div>
       </div>
-      <p className="economy-note">
-        Each cell: the kind of round and the value the team took into it. The fuller the cell, the higher the value
-        {fullest ? ` (fullest: ${formatValue(fullest)})` : ""}.
-      </p>
-    </>
+      {tipRound && <Tip round={tipRound} ref={card} />}
+    </div>
   );
 }
 
 type PlayerLoadout = components["schemas"]["PlayerLoadout"];
+
+function armorWords(armor: number | null) {
+  return armor === null ? "armor not recorded" : armor >= 50 ? `heavy armor (${armor})` : armor > 0 ? `light armor (${armor})` : "no armor";
+}
+
+const shield = "M10 2.6l6 2.3v4.6c0 3.7-2.5 6.6-6 7.9-3.5-1.3-6-4.2-6-7.9V4.9z";
+
+/**
+ * Armor as one mark, as on the round's buy card: filled heavy, half-filled light, an outline for none. Missing armor is
+ * a dash with the reason on hover, never an empty shield.
+ */
+function Armor({ armor, missing }: { armor: number | null; missing: string | undefined }) {
+  if (armor === null) {
+    return (
+      <span className="economy-armor" data-unknown title={missing ?? "Armor not recorded"}>
+        <span aria-hidden="true">-</span><span className="sr-only">Armor unknown</span>
+      </span>
+    );
+  }
+  const fill = armor >= 50 ? shield : armor > 0 ? "M10 2.6 4 4.9v4.6c0 3.7 2.5 6.6 6 7.9z" : undefined;
+  return (
+    <span className="economy-armor" data-none={fill ? undefined : true} title={armorWords(armor)}>
+      <svg viewBox="0 0 20 20" aria-hidden="true">{fill && <path data-fill d={fill} />}<path d={shield} /></svg>
+      <span className="sr-only">{armor ? `Armor ${armor}` : "No armor"}</span>
+    </span>
+  );
+}
+
+/** A gun and its price, for the hover and screen readers. The price comes from a fixed game table, never the match. */
+function gunWords(name: string) {
+  const price = gunPrice(name);
+  return price === undefined ? name : `${name}, ${price ? `${formatValue(price)} credits` : "free"}`;
+}
+
+/**
+ * The main gun's picture, or its name when the picture is not installed. The sidearm and the prices are on hover. Every
+ * player holds at least a Classic, so a gun is never said as none: a list without one is unknown.
+ */
+function Guns({ player }: { player: PlayerLoadout }) {
+  const guns = player.guns;
+  if (!guns?.length) return <span className="economy-unknown" title={player.missing.guns ?? "No gun was recorded"}>unknown</span>;
+  const picture = gunPictureUrl(guns[0]);
+  const words = guns.map(gunWords).join(". ");
+  return (
+    <span className="economy-gun" title={words}>
+      {picture ? <img src={picture} alt="" /> : <span className="economy-gun-name" aria-hidden="true">{guns[0]}</span>}
+      <span className="sr-only">{words}</span>
+    </span>
+  );
+}
+
+function ultimateWords({ ultimate_points: points, ultimate_points_needed: needed, ultimate_ready: ready, missing }: PlayerLoadout) {
+  if (ready) return "Ultimate ready at barrier drop";
+  if (points === null) return missing.ultimate_points ?? "Ultimate points not recorded";
+  const held = `${points} ultimate ${points === 1 ? "point" : "points"}`;
+  return needed === null ? `${held}. ${missing.ultimate_points_needed ?? "The points needed are unknown."}` : `Ultimate: ${points} of ${needed} points`;
+}
+
+/**
+ * The ultimate at barrier drop, as on the round's buy card: a boxed "Ult" when ready, the points held out of the points
+ * it needs, "5/7", or the points alone when the points needed are unknown. Unknown points are a dash, never a 0.
+ */
+function Ultimate({ player }: { player: PlayerLoadout }) {
+  const { ultimate_points: points, ultimate_points_needed: needed, ultimate_ready: ready } = player;
+  const words = ultimateWords(player);
+  const text = ready ? "Ult" : points === null ? "-" : needed === null ? `${points}` : `${points}/${needed}`;
+  return (
+    <span className="economy-ult" data-ready={ready || undefined} title={words}>
+      <span aria-hidden="true">{text}</span><span className="sr-only">{words}</span>
+    </span>
+  );
+}
+
+/** Abilities held: each icon with a dot per charge. One with none left is dimmed; unknown charges show "?". */
+function Charges({ player }: { player: PlayerLoadout }) {
+  if (!player.abilities) {
+    return <span className="economy-unknown" title={player.missing.abilities ?? "Not recorded"}>not recorded</span>;
+  }
+  // The ultimate has its own mark after the abilities, so its charge isn't shown twice.
+  const abilities = player.abilities.map(({ id, charges }) => ({ id, info: abilityInfo(player.agent, id), charges }))
+    .filter(({ info }) => info.slot !== "Ultimate")
+    .sort((a, b) => abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
+  if (!abilities.length) return <span className="economy-unknown" title="No ability was recorded">none</span>;
+  return (
+    <span className="economy-charges">
+      {abilities.map(({ id, info, charges }) => {
+        const label = `${info.name}: ${charges ?? "charges unknown"}`;
+        return (
+          <span key={id} className="economy-charge" data-empty={charges === 0 || undefined} title={label} role="img" aria-label={label}>
+            <AbilityIcon info={info} letters />
+            <span className="economy-dots" aria-hidden="true">
+              {charges === null ? <b>?</b> : Array.from({ length: charges }, (_, dot) => <i key={dot} />)}
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** What a player's value is, said on hover. */
+const valueWords = "Value: what the player took into the round at barrier drop, saved and gifted gear included";
 
 /** A number of a loadout, or a dash that says it was not recorded, with the reason on hover. Never a 0 for a gap. */
 function Amount({ value, missing }: { value: number | null; missing: string | undefined }) {
@@ -179,187 +336,56 @@ function Amount({ value, missing }: { value: number | null; missing: string | un
     : <>{formatValue(value)}</>;
 }
 
-/** The board's armor mark: a small shield before the number, so the column reads without a heading. */
-function ShieldIcon() {
-  return (
-    <svg className="economy-shield" viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M10 2.6l6 2.3v4.6c0 3.7-2.5 6.6-6 7.9-3.5-1.3-6-4.2-6-7.9V4.9z" />
-    </svg>
-  );
-}
-
-/**
- * The armor a player had at barrier drop: the shield, then the points. None is said only when the data recorded 0
- * points. Missing armor is labelled unknown with the reason on hover.
- */
-function Armor({ armor, missing }: { armor: number | null; missing: string | undefined }) {
-  if (armor === null) {
-    return (
-      <span className="economy-armor" data-none data-unknown title={missing ?? "Armor not recorded"}>
-        <ShieldIcon />
-        <span><span className="sr-only">Armor </span>unknown</span>
-      </span>
-    );
-  }
-  return (
-    <span className="economy-armor" data-none={armor ? undefined : true}
-      title={armor ? `Armor at barrier drop: ${armor}` : "No armor at barrier drop"}>
-      <ShieldIcon />
-      {armor ? formatValue(armor) : "none"}
-    </span>
-  );
-}
-
-/**
- * A player's gun the data doesn't give, with the reason on hover. Every player holds at least a Classic, so a gun is
- * never said as none: an inventory listed without one leaves it unknown.
- */
-function GunUnknown({ reason }: { reason: string | undefined }) {
-  return <span className="economy-unknown" title={reason ?? "No gun was recorded"}>unknown</span>;
-}
-
-/** A field the data leaves out, with the reason on hover. */
-function NotRecorded({ reason }: { reason: string | undefined }) {
-  return <span className="economy-unknown" title={reason ?? "Not recorded"}>not recorded</span>;
-}
-
-/** A field the data recorded as empty: the player had none. */
-function NoneRecorded({ what }: { what: string }) {
-  return <span className="economy-unknown" title={what}>none</span>;
-}
-
-/**
- * A gun as the board shows it: its picture, then its price in muted type ("Free", "500"). The name is the picture's
- * text for screen readers and the hover, and is written out when the picture is not installed. The price comes from a
- * fixed game table, never from the match data, and a gun the table does not list shows none.
- */
-function Gun({ name }: { name: string }) {
-  const picture = gunPictureUrl(name);
-  const price = gunPrice(name);
-  return (
-    <span className="economy-gun" title={price === undefined ? name : `${name}, ${price ? `${formatValue(price)} credits` : "free"}`}>
-      {picture ? <img src={picture} alt={name} /> : <span className="economy-gun-name">{name}</span>}
-      {price !== undefined && <em>{gunPriceText(price)}</em>}
-    </span>
-  );
-}
-
-/** What a player's value is, said on hover, as the board has no heading row over it. */
-const valueWords = "Value: what the player took into the round at barrier drop, saved and gifted gear included, and the credits left after the buy phase";
-
-/**
- * The player's ultimate at barrier drop, in the words Abudi asked for (D-057): "Ult ready", or the points held out of
- * the points it needs, "Ult 5/7". The feed has no field for the points needed; the service reads them from the same
- * game, and when it couldn't, only the points held are shown, with the reason on hover. Unknown points are a dash,
- * never a 0.
- */
-function Ultimate({ player }: { player: PlayerLoadout }) {
-  const { ultimate_points: points, ultimate_points_needed: needed, ultimate_ready: ready, missing } = player;
-  if (ready) return <span className="economy-ult" data-ready title="Ultimate ready at barrier drop">Ult ready</span>;
-  if (points === null) {
-    return (
-      <span className="economy-ult" title={missing.ultimate_points ?? "Ultimate points not recorded"}>
-        Ult <span aria-label="not recorded">-</span>
-      </span>
-    );
-  }
-  if (needed === null) {
-    return (
-      <span className="economy-ult" title={`${points} ultimate ${points === 1 ? "point" : "points"}. ${missing.ultimate_points_needed ?? "The points needed are unknown."}`}>
-        Ult {points}
-      </span>
-    );
-  }
-  return <span className="economy-ult" title={`Ultimate: ${points} of ${needed} points`}>Ult {points}/{needed}</span>;
-}
-
-function LoadoutRow({ player, teamId, round, summary }: { player: PlayerLoadout; teamId: string; round: number; summary: boolean }) {
+function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: string; round: number }) {
   const name = playerName(player.name);
+  const agent = agentDisplayName(player.agent) || "Agent unknown";
   const part = { part: "economy_player" as const, teamId, playerId: player.player_id, round, name };
   const portrait = agentPortraitUrl(player.agent);
-  // The ultimate has its own words after the other abilities, so its charge isn't shown twice.
-  const abilities = player.abilities?.map(({ id, charges }) => ({ info: abilityInfo(player.agent, id), charges }))
-    .filter(({ info }) => info.slot !== "Ultimate")
-    .sort((a, b) => abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
+  const left = player.credits === null ? player.missing.credits ?? "Credits left not recorded"
+    : `${formatValue(player.credits)} credits left after the buy phase`;
   return (
-    <tr {...(summary ? {} : snapshotPart(part, `Economy: ${name}'s loadout, round ${round}`))}>
-      <th scope="row">
-        <div className="economy-player">
+    <tr {...snapshotPart(part, `Economy: ${name}'s loadout, round ${round}`)}>
+      <th scope="row" title={`${name}, ${agent}`}>
+        <span className="economy-player">
           {portrait ? <img src={portrait} alt="" /> : <i aria-hidden="true" />}
-          <div>{name}<small>{agentDisplayName(player.agent) || "Agent unknown"}</small></div>
-        </div>
+          <span>{name}<span className="sr-only">, {agent}</span></span>
+        </span>
       </th>
-      <td className="economy-guns">
-        {/* The main gun as the board shows it, with the sidearm under it, smaller. */}
-        {player.guns?.length ? (
-          <>
-            <Gun name={player.guns[0]} />
-            {player.guns.length > 1 && (
-              <span className="economy-sidearms">{player.guns.slice(1).map((gun) => <Gun key={gun} name={gun} />)}</span>
-            )}
-          </>
-        ) : <GunUnknown reason={player.missing.guns} />}
-      </td>
+      <td><Guns player={player} /></td>
       <td><Armor armor={player.armor} missing={player.missing.armor} /></td>
-      <td>
-        <div className="economy-charges">
-          {abilities?.length ? abilities.map(({ info, charges }, index) => {
-            const label = `${info.name}: ${charges ?? "charges unknown"}`;
-            return (
-              <span key={index} title={label} role="img" aria-label={label}>
-                <AbilityIcon info={info} letters />{charges ?? "?"}
-              </span>
-            );
-          }) : abilities ? <NoneRecorded what="No ability was recorded" />
-            : <NotRecorded reason={player.missing.abilities} />}
-          <Ultimate player={player} />
-        </div>
-      </td>
-      {/* The value, with what the player had left after the buy phase under it, so a row keeps the board's five
-          columns and every ability has room. With no heading row on screen, the hover says what the number is. */}
-      {!summary && <td className="economy-value" title={valueWords}>
+      <td><Charges player={player} /></td>
+      <td><Ultimate player={player} /></td>
+      <td className="economy-value" title={`${valueWords}. ${left}.`}>
         <Amount value={player.loadout_value} missing={player.missing.loadout_value} />
-        <small title="Credits left after the buy phase"><Amount value={player.credits} missing={player.missing.credits} /> left</small>
-      </td>}
+        <span className="sr-only">. {left}</span>
+      </td>
     </tr>
   );
 }
 
 /**
- * What a team's players bought in a round, a row each. As on the board there is no heading row on screen: the face, the
- * gun, the shield before the armor and the icons say what each column is. The column names stay for screen readers.
- * The widths are on the columns, so they hold with the heading row out of sight. A snapshot of one player's row shows
- * the same table with that row only.
+ * What a team's players bought in a round, one slim row each: face and name, gun, armor, abilities, ultimate and value.
+ * There is no heading row on screen; the column names stay for screen readers. A snapshot of one player's row shows the
+ * same table with that row only.
  */
-export function Loadouts({ team, round, players, summary = false }: {
-  team: Team; round: number; players: PlayerLoadout[];
-  /**
-   * A passing summary, such as the round bar's hover card (D-057): a snapshot can't take its rows, and it leaves out
-   * each player's value, as the team's value is in its heading, so the abilities keep their room in a small card.
-   */
-  summary?: boolean;
-}) {
+export function Loadouts({ team, round, players }: { team: Team; round: number; players: PlayerLoadout[] }) {
   return (
     <table className="economy-loadouts" aria-label={`${teamName(team)} bought at barrier drop, round ${round}`}>
       <colgroup>
-        <col className="economy-col-player" /><col className="economy-col-guns" /><col className="economy-col-armor" />
-        <col />{!summary && <col className="economy-col-value" />}
+        <col /><col className="economy-col-gun" /><col className="economy-col-armor" /><col className="economy-col-charges" />
+        <col className="economy-col-ult" /><col className="economy-col-value" />
       </colgroup>
-      <thead className="economy-loadouts-head">
-        <tr>
-          <th><span className="sr-only">Player</span></th><th><span className="sr-only">Guns</span></th>
-          <th><span className="sr-only">Armor</span></th><th><span className="sr-only">Abilities</span></th>
-          {!summary && <th><span className="sr-only">Value</span></th>}
-        </tr>
+      <thead className="sr-only">
+        <tr><th>Player</th><th>Guns</th><th>Armor</th><th>Abilities</th><th>Ultimate</th><th>Value</th></tr>
       </thead>
-      <tbody>{players.map(player => <LoadoutRow key={player.player_id} player={player} teamId={team.id} round={round} summary={summary} />)}</tbody>
+      <tbody>{players.map(player => <LoadoutRow key={player.player_id} player={player} teamId={team.id} round={round} />)}</tbody>
     </table>
   );
 }
 
 /**
- * What a team bought in the chosen round, as on the prototype: one heading line, "<team> bought", with the side, the
- * kind of round and the team's value, then a row per player. A saved snapshot uses the same block.
+ * What a team bought in the chosen round: one heading line, "<team> bought", with the side, the kind of round and the
+ * team's value, then a row per player. A saved snapshot uses the same block.
  */
 export function TeamBlock({ entry, colours, round }: { entry: Entry; colours: TeamColours; round: number }) {
   const { team, buy } = entry;
@@ -371,48 +397,41 @@ export function TeamBlock({ entry, colours, round }: { entry: Entry; colours: Te
       {...snapshotPart(part, `Economy: ${name} bought, round ${round}`)}>
       <div className="economy-team-head">
         <h4 className="economy-team-title">
-          {/* "Bought", as on the board: Abudi's call on 2026-12-15 to match it. A row still includes saved and gifted
-              gear, and the Value hover says so, as the data doesn't say who paid. */}
-          <TeamName team={team} colours={colours} /> <span>bought</span>
+          {/* "Bought", as on the board (D-032), written out where the line has room. A row still includes saved and gifted
+              gear, and the value's hover says so. */}
+          <TeamName team={team} colours={colours} /> <span className="economy-bought">bought</span>
         </h4>
         {buy && (
           <span className="economy-team-side" title={side ? undefined : "The side was not recorded for this round."}>
             {side ?? "Side unknown"}
           </span>
         )}
-        {/* The kind of round and the team's value, as the board gives them after the side. The value is explained on
-            hover and by the Value column below; what each player had left is under it. In a narrow pane they move to a
-            second line together with the camera, never split. */}
         <span className="economy-team-end">
-          {buy && (
-            <span className="economy-team-facts">
-              <span title={buy.kind === null ? buy.missing.kind ?? "The kind could not be named." : undefined}>
-                {buy.kind ? kindNames[buy.kind] : "Kind not named"}
-              </span>
-              <span title="Value: what the team took into the round at barrier drop, saved and gifted gear included">
-                <b>{buy.loadout_value === null ? "Value not recorded" : formatValue(buy.loadout_value)}</b>
-              </span>
+          {buy && <>
+            <span className="economy-team-kind" data-buy={buy.kind ? kindGlow[buy.kind] : undefined}
+              data-unknown={buy.kind ? undefined : true}
+              title={buy.kind === null ? buy.missing.kind ?? "The kind could not be named." : undefined}>
+              {buy.kind ? kindNames[buy.kind] : "Kind not named"}
             </span>
-          )}
+            <span className="economy-team-value"
+              title={buy.loadout_value === null ? buy.missing.loadout_value ?? "No value was recorded."
+                : "Value: what the team took into the round at barrier drop, saved and gifted gear included"}>
+              {buy.loadout_value === null ? "Value not recorded" : formatValue(buy.loadout_value)}
+            </span>
+          </>}
           <PartCamera target={part} label={`Economy: ${name} bought, round ${round}`} className="economy-team-camera" />
         </span>
       </div>
-      {buy && (buy.loadout_value === null || buy.credits === null) && (
-        <p className="economy-players">
-          {[buy.loadout_value === null && (buy.missing.loadout_value ?? "No value was recorded."),
-            buy.credits === null && (buy.missing.credits ?? "No credit total was recorded.")].filter(Boolean).join(" ")}
-        </p>
-      )}
-      {!buy ? <p className="economy-players">Nothing was recorded for this team in round {round}.</p>
+      {!buy ? <p className="economy-players">Not recorded.</p>
         : buy.players?.length ? <Loadouts team={team} round={round} players={buy.players} />
-          : <p className="economy-players">
-            Player loadouts not recorded.{buy.credits !== null && ` The team had ${formatValue(buy.credits)} credits left.`}
+          : <p className="economy-players" title={buy.missing.players ?? undefined}>
+            Player loadouts not recorded.{buy.credits !== null && ` ${formatValue(buy.credits)} credits left.`}
           </p>}
     </section>
   );
 }
 
-/** One column for every round from 1 up, so a round nobody recorded keeps its own column. */
+/** One column for every round from 1 up, so a round nobody recorded stays an empty column and never closes the gap. */
 function economyRounds(buys: TeamBuy[], teams: Teams, gameRounds: GameRounds): Round[] {
   const known = gameRounds?.map((round) => round.number) ?? [];
   return roundAxis(buys.map((buy) => buy.round_number), known).map((number) => {
@@ -420,32 +439,45 @@ function economyRounds(buys: TeamBuy[], teams: Teams, gameRounds: GameRounds): R
       ...entry,
       buy: buys.find((buy) => buy.round_number === number && buy.team_id === entry.team.id),
     }));
-    return { number, entries, recorded: entries.some((entry) => entry.buy) };
+    return {
+      number,
+      entries,
+      recorded: entries.some((entry) => entry.buy),
+      valued: entries.some((entry) => entry.buy?.loadout_value != null),
+    };
   });
 }
 
 /**
- * The grid of every round's buys, with the chosen round filled. A snapshot of it is drawn by the same code. `buys` must
- * hold at least one round.
+ * The chart of every round's value and its key, with the chosen round filled. A snapshot of the chart is drawn by the
+ * same code. `buys` must hold at least one round.
  */
 export function EconomyChart({ economy, buys, teams, gameRounds, selectedRound, selectRound }: {
   economy: Economy; buys: TeamBuy[]; teams: Teams; gameRounds: GameRounds; selectedRound: number | undefined;
   selectRound: (roundNumber: number) => void;
 }) {
+  const rounds = economyRounds(buys, teams, gameRounds);
+  const known = new Set(gameRounds?.map((round) => round.number));
+  const top = chartTop(buys.map((buy) => buy.loadout_value));
+  // A team with no value in a round the other team has one is drawn as a dashed mark.
+  const missing = rounds.some((round) => round.valued && round.entries.some((entry) => entry.buy?.loadout_value == null));
   return (
-    <Grid economy={economy} rounds={economyRounds(buys, teams, gameRounds)} teams={teams} selectedRound={selectedRound}
-      selectRound={selectRound} known={new Set(gameRounds?.map((round) => round.number))} />
+    <>
+      <Chart economy={economy} rounds={rounds} top={top} selectedRound={selectedRound} selectRound={selectRound}
+        known={known} />
+      <Key teams={teams} missing={missing} counted={economy.counted_over} />
+    </>
   );
 }
 
 function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, selectedRound, selectRound }:
   StatsViewProps & { economy: Economy }) {
   const { buys } = economy;
-  if (!buys) return <p>{economy.missing.buys ?? "No round records were available for this game."}</p>;
-  if (!buys.length) return <p>No rounds were recorded for this game.</p>;
+  if (!buys) return <p className="economy-hint">{economy.missing.buys ?? "No round records were available for this game."}</p>;
+  if (!buys.length) return <p className="economy-hint">No rounds were recorded for this game.</p>;
 
   const teams = economyTeams(coachTeam, opponentTeam);
-  if (!teams.length) return <p>The teams of this game were not recorded.</p>;
+  if (!teams.length) return <p className="economy-hint">The teams of this game were not recorded.</p>;
 
   const colours: TeamColours = new Map(teams.map(({ team, colour }) => [team.id, colour]));
   const selected = selectedRound === undefined ? undefined : economyRounds(buys, teams, gameRounds)
@@ -459,34 +491,26 @@ function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, sel
           selectRound={selectRound} />
       </div>
       {selectedRound === undefined ? (
-        <p className="economy-hint">Choose a round to see each team’s loadout.</p>
-      ) : selected?.recorded ? (
-        <>
-          <h4 className="economy-round-title sr-only">Round {selectedRound}</h4>
-          <div className="economy-teams">
-            {selected.entries.map((entry) => (
-              <TeamBlock key={entry.team.id} entry={entry} colours={colours} round={selectedRound} />
-            ))}
-          </div>
-        </>
+        <p className="economy-hint">Choose a round on the chart.</p>
       ) : (
         <>
-          <h4 className="economy-round-title sr-only">Round {selectedRound}</h4>
-          <p className="economy-hint">Nothing was recorded for round {selectedRound}.</p>
+          <h4 className="economy-round-title">Round {selectedRound}</h4>
+          {selected?.recorded ? (
+            <div className="economy-teams">
+              {selected.entries.map((entry) => (
+                <TeamBlock key={entry.team.id} entry={entry} colours={colours} round={selectedRound} />
+              ))}
+            </div>
+          ) : <p className="economy-hint">Not recorded.</p>}
         </>
       )}
     </>
   );
 }
 
-/** The board's caption under the Economy heading, with what the numbers were counted over in smaller type. */
+/** What the numbers were counted over, under a snapshot's picture of the chart, which has no hover. */
 export function EconomySub({ economy }: { economy: Economy }) {
-  return (
-    <p className="economy-sub">
-      What each team took into every round.
-      <span className="economy-counted">Counted over: {economy.counted_over}.</span>
-    </p>
-  );
+  return <p className="economy-counted">Counted over: {economy.counted_over}.</p>;
 }
 
 /** What the numbers were counted over, under a picture of one team's block or one player's row. */
@@ -500,7 +524,9 @@ export function EconomyView(props: StatsViewProps) {
   if (loading) return <LoadingPlaceholder label="Loading economy..." variant="rows" />;
   return (
     <div className="economy-view">
-      <EconomySub economy={data} />
+      {/* On screen, what the numbers were counted over is the key's hover, and the Buy levels card says what the
+          height is. */}
+      <p className="sr-only">Counted over: {data.counted_over}.</p>
       <EconomyBody {...props} economy={data} />
     </div>
   );

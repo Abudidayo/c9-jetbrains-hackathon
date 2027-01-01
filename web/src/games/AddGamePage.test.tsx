@@ -154,7 +154,8 @@ it("shows the cards for a folder, marks an existing game and rechecks the chosen
   expect(within(existing).getByText("In your Library")).toBeVisible();
   expect(within(existing).getByRole("button", { name: "Added" })).toBeDisabled();
   expect(within(available).queryByRole("link")).toBeNull();
-  expect(within(available).getByText("Not started")).toBeVisible();
+  // A game not started has no status tag, and isn't locked in.
+  expect(within(available).queryByText(/Not started|Locked in/)).toBeNull();
 
   checked();
   await user.click(within(available).getByRole("button", { name: "Add to Library" }));
@@ -181,8 +182,9 @@ it("shows the path check and a single game card, then returns to the focused pat
   expect(screen.queryByText("Looking for games in this folder...")).toBeNull();
   expect(screen.getByText("Ascent")).toBeVisible();
   expect(screen.getByText("1 Jan 2030")).toBeVisible();
-  expect(screen.getByRole("group", { name: "Stage: Practice Groups" })).toHaveTextContent("Groups");
-  expect(screen.getByText("Invented scrim")).toBeInTheDocument();
+  // The tournament and stage are on hover over the date, and read to a screen reader.
+  expect(screen.getByText("1 Jan 2030").closest(".game-meta")).toHaveAttribute("title", "Invented scrim, Practice Groups");
+  expect(screen.getByText(", Invented scrim, Practice Groups")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Add to Library" })).toBeEnabled();
 
   await user.click(screen.getByRole("button", { name: "Pick another file or folder" }));
@@ -327,7 +329,7 @@ it.each(["Open game", "Go to Library"])("shows checking, copying and success, th
   }
 
   expect(await screen.findByRole("link", { name: /Ascent/ })).toHaveAttribute("href", `/library${reviewPath}`);
-  expect(screen.getByRole("link", { name: /Add a game/ })).toHaveTextContent("Pick a team, a map and a year");
+  expect(screen.getByRole("link", { name: /Add a game/ })).toHaveTextContent(/^Add a game$/);
   expect(requestsFor("/library/games")).toHaveLength(1);
 });
 
@@ -714,10 +716,14 @@ it("asks for a path when only spaces are entered", async () => {
   await user.type(input, "   ");
   await user.click(screen.getByRole("button", { name: "Find games" }));
 
-  expect(await screen.findByText("Enter the full path to a game file or folder.")).toBeVisible();
+  // The problem is in red with its sign, and so is the field, until the coach types in it.
+  expect(await screen.findByText("Enter the full path to a game file or folder.")).toHaveClass("form-notice", "form-error");
   expect(input).toHaveAttribute("aria-invalid", "true");
   expect(input).toHaveFocus();
   expect(requestsFor("/library/check")).toHaveLength(0);
+  await user.type(input, "/games");
+  expect(input).toHaveAttribute("aria-invalid", "false");
+  expect(screen.queryByText("Enter the full path to a game file or folder.")).toBeNull();
 });
 
 it("opens the saved copy after a restart even when the original path is gone", async () => {
@@ -963,7 +969,7 @@ it("shows the saved review status of a game added again", async () => {
   respond(jobPath, job("done"));
   const user = await findGames();
   const card = within(await screen.findByRole("list", { name: "Games found" })).getByRole("listitem");
-  expect(within(card).getByText("Not started")).toBeVisible();
+  expect(within(card).queryByText(/Not started|Locked in/)).toBeNull();
   // The game was removed from the Library earlier, and its review was kept.
   respond("/work/evaluation-statuses", { [game.id]: "Done" });
   await user.click(within(card).getByRole("button", { name: "Add to Library" }));
@@ -1090,7 +1096,7 @@ it("browses one team's games by map and year, shows more as the coach scrolls, a
   await user.click(screen.getByRole("button", { name: "Done" }));
   await user.click(screen.getByRole("button", { name: "Choose team, Ivy" }));
   await user.click(screen.getByRole("button", { name: "Oak" }));
-  expect(await screen.findByText("No games found for this team.")).toBeVisible();
+  expect(await screen.findByText("No games for this team.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Import a file or folder" }));
   expect(screen.getByRole("textbox", { name: "Game file or folder" })).toBeVisible();
 });

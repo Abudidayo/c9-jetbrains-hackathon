@@ -176,10 +176,12 @@ function SaveNote({ editor }: { editor: EvaluationEditor }) {
       </span>
     );
   }
-  const text = state === "waiting" || state === "saving" ? "Saving..."
-    : keepsWorkInTab() ? "Kept in this tab only. Reloading the page clears it."
-      : state === "saved" ? "Saved on this machine" : "Saves on this machine as you write";
-  return <span className="evaluation-saved" role="status" title={text}>{text}</span>;
+  const [text, title] = state === "waiting" || state === "saving" ? ["Saving...", "Saving on this machine"]
+    : keepsWorkInTab() ? ["Clears on reload", "Kept in this tab only. Reloading the page clears it."]
+      : state === "saved" ? ["Saved", "Saved on this machine"] : ["Saves as you write", "Saves on this machine as you write"];
+  // Only what just happened is worth a word on the page (D-065). The rest is for screen readers, and About says it.
+  const quiet = state !== "waiting" && state !== "saving" && (keepsWorkInTab() || state !== "saved");
+  return <span className={quiet ? "sr-only" : "evaluation-saved"} role="status" title={title}>{text}</span>;
 }
 
 /**
@@ -331,7 +333,7 @@ function Block({ block, index, count, editor, register, locked, full, add, move,
                 {/* Saved before the camera kept where it came from: the note is kept, the picture can't be drawn. */}
                 {block.view
                   ? snapshots.picture(block.view)
-                  : <p className="snapshot-missing">The picture was not kept with this snapshot.</p>}
+                  : <p className="snapshot-missing">Picture not kept</p>}
               </div>
             )}
             {/* A picture without a note keeps the page quiet: Add note brings the box back. */}
@@ -596,8 +598,8 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
         {load.state === "loading" && <LoadingPlaceholder label="Loading your evaluation..." variant="document" />}
         {load.state === "failed" && (
           <div className="evaluation-message" role="alert">
-            <b>Your evaluation could not be opened</b>
-            <p>{load.message} Nothing has been changed.</p>
+            <b>Your evaluation didn't open</b>
+            <p>{load.message}</p>
             <button type="button" className="evaluation-button" onClick={editor.retryLoad}>Try again</button>
           </div>
         )}
@@ -612,9 +614,7 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
               }} />
             {blocks.length === 0 && (
               <p className="evaluation-empty">
-                {locked ? "Nothing was written." : snapshots
-                  ? "Nothing here yet. Add a heading or some text, or take a snapshot of the map."
-                  : "Nothing here yet. Add a heading or some text."}
+                {locked ? "Nothing written" : "Nothing here yet"}
               </p>
             )}
             <div ref={list} className="evaluation-blocks">
@@ -630,7 +630,7 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
                 {full && (
                   <p className="evaluation-full">
                     {blocks.length > blockLimit ? tooManyBlocks(blocks.length - blockLimit)
-                      : `An evaluation holds up to ${number.format(blockLimit)} blocks. Remove one to add another.`}
+                      : `Full: ${number.format(blockLimit)} blocks`}
                   </p>
                 )}
               </div>
@@ -644,8 +644,9 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
           onPointerLeave={() => setUndoHeld(false)} onFocus={() => setUndoHeld(true)}
           onBlur={() => setUndoHeld(false)}>
           {/* Putting the block back would go over the limit, so Undo waits until there is room. */}
-          <span>{full ? "Block removed. Remove another block to put it back." : "Block removed"}</span>
-          <button ref={undoButton} type="button" aria-disabled={full || undefined} onClick={undo}>Undo</button>
+          <span>Block removed</span>
+          <button ref={undoButton} type="button" aria-disabled={full || undefined} onClick={undo}
+            title={full ? "Remove another block to put it back" : undefined}>Undo</button>
         </div>
       )}
     </section>

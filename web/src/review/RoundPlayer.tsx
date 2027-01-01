@@ -251,13 +251,14 @@ function ControlButton({ label, keys, shortcut, className, pressed, disabled, on
 /**
  * The round player under the map, as plain as a video player. Row one is the round's timeline. Row two holds the
  * rounds (previous, the round with a pop-up of every round, next), playing (back 5 seconds, play, fast forward), and
- * the time and the gear for the settings. With the Heatmap's Pick rounds on, row one picks rounds for the heat.
+ * the time and the gear for the settings. Off the Replay the timeline, playing and the time change nothing, so they
+ * are left out and keep their room. With the Heatmap's Pick rounds on, the rounds pop-up picks rounds for the heat.
  */
 export function RoundPlayer({ detail, colours, playback, settings, tab, showResult, pick, economy, selectRoundNumber, settingsMenu }: {
   detail: GameDetail; colours: TeamColours; playback: RoundPlayback; settings: PlayerSettings;
   tab: string; showResult: boolean; economy: ApiResult<Economy>; selectRoundNumber: (number: number) => void;
-  /** The Heatmap's Pick rounds: row one picks rounds for the heat. */
-  pick?: RoundPicks & { pickable: number[]; setPicks: (rounds: number[]) => void };
+  /** The Heatmap's Pick rounds: the rounds pop-up picks rounds for the heat. It opens each time `askedToPick` counts up. */
+  pick?: RoundPicks & { pickable: number[]; setPicks: (rounds: number[]) => void; askedToPick: number };
   /** The settings pop-up's contents. */
   settingsMenu: ReactNode;
 }) {
@@ -273,6 +274,19 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
   const roundButton = useRef<HTMLButtonElement>(null);
   const gear = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<"rounds" | "settings" | null>(null);
+  // Pick rounds opens the rounds pop-up, and turning it off closes a pop-up that was picking.
+  const asked = pick?.askedToPick;
+  const [seen, setSeen] = useState({ asked, picking: Boolean(pick) });
+  if (seen.asked !== asked || seen.picking !== Boolean(pick)) {
+    setSeen({ asked, picking: Boolean(pick) });
+    if (pick && asked !== seen.asked && asked) setOpen("rounds");
+    else if (seen.picking && !pick && open === "rounds") setOpen(null);
+  }
+  // Esc in a pop-up that Pick rounds opened goes back to Pick rounds.
+  const askedFrom = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    askedFrom.current = asked && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, [asked]);
   const pickedBy = useRef<string | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
   const count = rounds?.length;
@@ -285,7 +299,8 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
   }, [active, duration, request.error, index]);
 
   function closePop(refocus: boolean) {
-    const from = open === "rounds" ? roundButton.current : gear.current;
+    const from = open === "settings" ? gear.current : askedFrom.current?.isConnected ? askedFrom.current : roundButton.current;
+    askedFrom.current = null;
     setOpen(null);
     if (refocus) from?.focus();
   }
@@ -294,51 +309,40 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
     <ControlButton {...props} showTip={setTip} frame={frame} />;
 
   return (
-    <section ref={frame} className="round-player" aria-label={pick ? "Pick rounds for the heat map" : "Round player"}
-      data-idle={active || pick ? undefined : true}>
-      {pick ? (
-        <div className="round-player-pick">
-          <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber}
-            showScore={false} pick={pick} economy={economy} />
-          <div className="heat-picks" role="group" aria-label="Round actions">
-            <span aria-live="polite"><b>{pick.picked.length}</b> of {pick.pickable.length} picked</span>
-            <button type="button" disabled={pick.picked.length === pick.pickable.length}
-              onClick={() => pick.setPicks(pick.pickable)}>All</button>
-            <button type="button" disabled={!pick.picked.length} onClick={() => pick.setPicks([])}>Clear</button>
-          </div>
-        </div>
-      ) : round && duration !== null ? (
+    <section ref={frame} className="round-player" aria-label="Round player" data-idle={active ? undefined : true}>
+      {round && duration !== null ? (
         <Timeline playback={playback} duration={duration} marks={marks} enabled={active} showTip={setTip}
           describedBy={eventsUnavailable ? "review-events-unavailable" : undefined} />
       ) : (
         <p className="round-player-missing">
-          {!count ? detail.missing.rounds ?? "No rounds recorded."
-            : <span title={round?.missing.started_at ?? round?.missing.ended_at}>
-              Round time unavailable{typeof round?.clock?.barriers_drop === "number"
-                && `. Barriers dropped at ${clockLabel(round.clock.barriers_drop)}`}
+          {!count ? <span title={detail.missing.rounds ?? undefined}>No rounds</span>
+            : <span title={[round?.missing.started_at ?? round?.missing.ended_at, typeof round?.clock?.barriers_drop === "number"
+                && `Barriers dropped at ${clockLabel(round.clock.barriers_drop)}`].filter(Boolean).join(". ") || undefined}>
+              Round time missing
             </span>}
         </p>
       )}
-      {(eventsUnavailable || (Boolean(count) && detail.missing.rounds)) && !pick && (
+      {(eventsUnavailable || (Boolean(count) && detail.missing.rounds)) && (
         <p className="round-player-note">
           {eventsUnavailable && <span id="review-events-unavailable" title={request.error?.message ?? timeline?.missing.events}>
-            Kills and spike events unavailable
+            Kills and spike missing
           </span>}
-          {Boolean(count) && detail.missing.rounds && <span>Problem with the saved copy: {detail.missing.rounds}</span>}
+          {Boolean(count) && detail.missing.rounds && <span title={detail.missing.rounds}>Some rounds missing</span>}
         </p>
       )}
       <div className="round-player-controls">
         <div className="round-player-rounds">
-          {button({ label: "Previous round", shortcut: "[", keys: "[", disabled: index <= 0 || !count,
+          {!pick && button({ label: "Previous round", shortcut: "[", keys: "[", disabled: index <= 0 || !count,
             onClick: () => playback.selectRound(index - 1), children: <Glyph name="previous" /> })}
           <button ref={roundButton} type="button" className="round-player-round" aria-haspopup="dialog"
             aria-expanded={open === "rounds"} disabled={!count}
-            aria-label={round ? `Round ${round.number} of ${count}, pick a round` : "Pick a round"}
-            onClick={() => setOpen(open === "rounds" ? null : "rounds")}>
-            {round ? <span>Round <b>{round.number}</b><span className="round-player-of"> of {count}</span></span> : <span>Rounds</span>}
+            aria-label={pick ? undefined : round ? `Round ${round.number} of ${count}, pick a round` : "Pick a round"}
+            onClick={() => { askedFrom.current = null; setOpen(open === "rounds" ? null : "rounds"); }}>
+            {pick ? <span><b>{pick.picked.length}</b> {pick.picked.length === 1 ? "round" : "rounds"} picked</span>
+              : round ? <span>Round <b>{round.number}</b><span className="round-player-of"> of {count}</span></span> : <span>Rounds</span>}
             <Glyph name="down" size={12} />
           </button>
-          {button({ label: "Next round", shortcut: "]", keys: "]", disabled: !count || index >= count - 1,
+          {!pick && button({ label: "Next round", shortcut: "]", keys: "]", disabled: !count || index >= count - 1,
             onClick: () => playback.selectRound(index + 1), children: <Glyph name="next" /> })}
         </div>
         <div className="round-player-play">
@@ -369,7 +373,25 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
         </div>
       </div>
       {tip && <PlayerTip tip={tip} frame={frame} />}
-      {open === "rounds" && (
+      {open === "rounds" && pick && (
+        <Popover anchor={roundButton} close={closePop} label="Pick rounds" align="start" className="round-player-pop"
+          keepWith=".round-buy-card">
+          {/* Picking leaves the pop-up open, so several rounds can be picked. */}
+          <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber}
+            showScore={false} pick={pick} economy={economy} />
+          <div className="round-player-pop-foot">
+            {showResult ? <RoundKey detail={detail} colours={colours} /> : <span />}
+            <span className="round-player-pick-actions">
+              <span className="sr-only" aria-live="polite">{pick.picked.length} of {pick.pickable.length} picked</span>
+              <button type="button" className="button-quiet" disabled={pick.picked.length === pick.pickable.length}
+                onClick={() => pick.setPicks(pick.pickable)}>All</button>
+              <button type="button" className="button-quiet" disabled={!pick.picked.length}
+                onClick={() => pick.setPicks([])}>Clear</button>
+            </span>
+          </div>
+        </Popover>
+      )}
+      {open === "rounds" && !pick && (
         <Popover anchor={roundButton} close={closePop} label="Rounds" align="start" className="round-player-pop"
           keepWith=".round-buy-card">
           {/* A round picked with the mouse closes the pop-up and gives the focus back to the review, where Space plays

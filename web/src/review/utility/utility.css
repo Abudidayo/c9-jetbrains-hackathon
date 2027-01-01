@@ -125,9 +125,8 @@
 .utility-muted { margin: 6px 0 0; }
 .utility-unrecorded { margin-top: 8px; color: var(--color-faint); }
 .utility-notes { margin: 8px 0 0; padding-left: 18px; }
-.utility-hint { margin-top: 14px; color: var(--color-faint); }
-.utility-rule { margin-top: 6px; color: var(--color-faint); }
 
+.utility-afar { margin: 0 0 6px; font-size: 12.5px; }
 .utility-hd { margin: 20px 0 6px; color: var(--color-muted); font-size: 13px; font-weight: 500; }
 
 /* Where: one row per place, with a bar for the share of rounds. */
@@ -253,4 +252,3 @@
 /* Utility placed from afar (Astra's stars, Brimstone's and Omen's smokes): the mark is where the player stood only,
    dashed as its tag is in the Replay. */
 .utility-marks[data-afar] .utility-mark { border-style: dashed; }
-.utility-afar { margin: 0 0 6px; font-size: 12.5px; }

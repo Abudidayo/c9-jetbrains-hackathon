@@ -53,6 +53,9 @@ export interface HeatmapState {
   /** Pick rounds is on. It applies to this game only, so it is off whenever other games are added. */
   picking: boolean;
   setPicking: (picking: boolean) => void;
+  /** Turns Pick rounds on from the panel. Each time counts up `askedToPick`, which opens the player's rounds pop-up. */
+  askToPick: () => void;
+  askedToPick: number;
   /** The picked rounds of the team shown that it played on the side shown. */
   picked: number[];
   /** Whether the team shown played the side shown in a round, so the round can be picked. */
@@ -109,6 +112,7 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
   const [part, setPart] = useState<HeatPart>("whole");
   const [kind, setKind] = useState<HeatKind>("positions");
   const [pickOn, setPicking] = useState(false);
+  const [askedToPick, setAskedToPick] = useState(0);
   // Picks are kept per team, across both sides, so switching side and back keeps each side's picks.
   const [picks, setPicksByTeam] = useState<Record<string, number[]>>({});
   // Other games are kept per team, as the games offered are the team's own.
@@ -211,6 +215,8 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
     kind, setKind,
     picking,
     setPicking,
+    askToPick: () => { setPicking(true); setAskedToPick((count) => count + 1); },
+    askedToPick,
     picked,
     canPick,
     whyNot,

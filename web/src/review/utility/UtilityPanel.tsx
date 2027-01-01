@@ -276,16 +276,15 @@ function UtilityPick({ stats, view, state }: { stats: UtilityStats; view: Utilit
         </div>
       )}
       {view.playerNotFound && player && (
-        <p className="utility-muted">The player picked has no record here, so {playerName(player)} is shown.</p>
+        <p className="utility-muted">Player picked not here: {playerName(player)} shown</p>
       )}
       {view.abilityNotFound && ability && (
-        <p className="utility-muted">
-          {view.abilityNotFound} has no record for {playerName(player)} here, so {ability.info.name} is shown.
-        </p>
+        <p className="utility-muted">{view.abilityNotFound} not here: {ability.info.name} shown</p>
       )}
       {view.withoutRecord.length > 0 && (
-        <p className="utility-muted utility-unrecorded">
-          {view.withoutRecord.join(", ")}: no record in {scope}, so not known whether {view.withoutRecord.length === 1 ? "it was" : "they were"} used.
+        <p className="utility-muted utility-unrecorded"
+          title={`No record in ${scope}, so not known whether ${view.withoutRecord.length === 1 ? "it was" : "they were"} used`}>
+          {view.withoutRecord.join(", ")}: not recorded
         </p>
       )}
     </div>
@@ -326,20 +325,16 @@ export function UtilityPlaces({ stats, view, state, watch }: {
         </h3>
         <p>
           {usedText(playerName(player), overall, side, part, view.sideUnknown)}
-          {time && <>, <span title="Time after the barriers dropped">{timeText(time)}</span> ({timeCountText(time)})</>}.
+          {time && <>, <span title={`Time after the barriers dropped, over ${timeCountText(time)}`}>{timeText(time)}</span>
+            <span className="sr-only"> ({timeCountText(time)})</span></>}.
         </p>
       </div>
       <NotesList notes={notes} />
 
-      <h4 className="utility-hd" id="utility-where">Where</h4>
-      {afar && (
-        <p className="utility-muted utility-afar">
-          {ability.info.name} is placed from afar and where is not in the data. These are the places {playerName(player)} stood
-          to cast it.
-        </p>
-      )}
+      <h4 className="utility-hd" id="utility-where" title={stats.place_rule.summary}>Where</h4>
+      {afar && <p className="utility-muted utility-afar">Where {playerName(player)} stood to cast it</p>}
       {overall.places.length ? (
-        <ul className="utility-places" aria-labelledby="utility-where">
+        <ul className="utility-places" aria-labelledby="utility-where" aria-description={stats.place_rule.summary}>
           {overall.places.map((place) => (
             <PlaceRow key={placeKey(place)} place={place} count={overall}
               kept={view.keptPlace === placeKey(place)} afar={afar} state={state} />
@@ -348,12 +343,7 @@ export function UtilityPlaces({ stats, view, state, watch }: {
       ) : (
         <p className="utility-muted">{notUsedText(overall, side, part, view.sideUnknown)}</p>
       )}
-      {view.keptPlace
-        ? <KeptPlace view={view} watch={watch} />
-        : overall.places.length > 0 && (
-          <p className="utility-muted utility-hint">Point at a place to see only those on the map. Click to keep it.</p>
-        )}
-      <p className="utility-muted utility-rule">{stats.place_rule.summary}</p>
+      {view.keptPlace && <KeptPlace view={view} watch={watch} />}
     </>
   );
 }

@@ -31,7 +31,7 @@
 .round-buy-team[data-side="right"] { flex-direction: row-reverse; }
 .round-buy-logo {
   display: inline-grid; flex: none; place-items: center; box-sizing: border-box; width: 18px; height: 18px; padding: 2px;
-  border: 1.5px solid var(--team-colour); border-radius: 50%; background: var(--color-header);
+  border-radius: 50%; background: var(--color-control);
   color: var(--color-ink); font: 600 7px/1 var(--font-sans);
 }
 .round-buy-logo .team-logo { width: 100%; height: 100%; object-fit: contain; }

@@ -83,19 +83,18 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
 
   let box: ReactNode = null;
   if (editor.textPoint) box = <TextEntry editor={editor} returnToMap={returnToMap} />;
-  else if (editor.tool === "Text" && editor.enabled) box = <p className="draw-note">Click the map where the text goes.</p>;
+  else if (editor.tool === "Text" && editor.enabled) box = <p className="draw-note">Click the map to type</p>;
   else if (editor.tool === "Vision" && editor.enabled) box = <p className="draw-note">
-    Click where the player stands, or drag the way they look. Size sets how wide they see. Use Move to drag the round
-    handle and turn it.
+    Click where they stand, or drag the way they look
   </p>;
   const problems = (editor.loading || editor.error || editor.saveError) && <>
     {editor.loading && <LoadingPlaceholder variant="line" className="draw-message" label="Loading drawings..." />}
     {editor.error && <div className="draw-message">
-      <p role="alert">Could not load drawings. {editor.error.message}</p>
+      <p role="alert">Drawings didn't load. {editor.error.message}</p>
       <button type="button" onClick={editor.retryLoad}>Try loading again</button>
     </div>}
     {editor.saveError && <div className="draw-message">
-      <p role="alert">Could not save drawings. {editor.saveError}</p>
+      <p role="alert">Drawings not saved. {editor.saveError}</p>
       <button type="button" onClick={editor.retrySave}>Try saving again</button>
     </div>}
   </>;

@@ -96,7 +96,7 @@ it("shows recorded states when scrubbing forward and back, including the precise
   expect(alive.querySelector("img, span")).toBeInTheDocument();
   rerender(<MapView {...props} at="2030-01-01T11:59:59Z" />);
   expect(screen.queryAllByRole("button")).toHaveLength(0);
-  expect(screen.getByText("No player positions yet.")).toBeInTheDocument();
+  expect(screen.getByText("No positions yet")).toBeInTheDocument();
 });
 
 it("shows the name, agent and weapon by pointer and keyboard, with a portrait fallback", async () => {
@@ -121,15 +121,15 @@ it("shows the name, agent and weapon by pointer and keyboard, with a portrait fa
 
 it("keeps unavailable positions, maps and streams explicit", () => {
   const { rerender } = render(<MapView {...props} mapName={null} />);
-  expect(screen.getByText("Map name unavailable.")).toBeInTheDocument();
+  expect(screen.getByText("Map not recorded")).toBeInTheDocument();
   rerender(<MapView {...props} timeline={{ ...props.timeline, players: [ { ...player, position: null } ] }} />);
   expect(screen.getByText("No position for Wren")).toBeInTheDocument();
   expect(screen.queryAllByRole("button")).toHaveLength(0);
   rerender(<MapView {...props} timeline={{ ...props.timeline, players: null, events: null, missing: { players: "No timed player observations were recorded for this round." } }} />);
-  expect(screen.getByText("No player positions for this round.")).toBeInTheDocument();
+  expect(screen.getByText("No positions recorded")).toBeInTheDocument();
   expect(screen.queryByText(/timed player observations/i)).toBeNull();
   rerender(<MapView {...props} timeline={{ ...props.timeline, players: [] }} />);
-  expect(screen.getByText("No player positions for this round.")).toBeInTheDocument();
+  expect(screen.getByText("No positions recorded")).toBeInTheDocument();
   expect(screen.getByText("Spike carrier unknown")).toBeInTheDocument();
   rerender(<MapView {...props} showPlayers={false}>{() => <text>Invented cast</text>}</MapView>);
   expect(screen.getByText("Invented cast")).toBeInTheDocument();
@@ -143,7 +143,7 @@ it("describes unknown player details without showing a character ID", async () =
   const marker = screen.getByRole("button", { name: /Unknown player, Unknown agent/ });
   expect(marker).toHaveTextContent("?");
   await user.hover(marker);
-  expect(screen.getByRole("tooltip")).toHaveTextContent("Unknown whether this player was alive");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Alive or dead unknown");
   expect(screen.getByRole("tooltip")).not.toHaveTextContent(unknown.agent);
 });
 
@@ -376,8 +376,8 @@ it("describes missing art in plain words and sends the setup command to the cons
   vi.mocked(agentPortraitUrl).mockReturnValue(undefined);
   vi.mocked(mapImageUrl).mockReturnValue(undefined);
   const { container } = render(<MapView {...props} />);
-  expect(screen.getByText("Map picture not installed yet.")).toBeVisible();
-  expect(screen.getByText("Agent portraits not installed yet.")).toBeVisible();
+  expect(screen.getByText("Map picture missing")).toBeVisible();
+  expect(screen.getByText("Agent pictures missing")).toBeVisible();
   expect(container).not.toHaveTextContent(/npm|fetch:assets/);
   expect(info).toHaveBeenCalledWith(expect.stringContaining("npm run fetch:assets"));
   expect(container.querySelector("img, image.map-art")).toBeNull();
@@ -426,7 +426,7 @@ it("draws each movement style's marks, and the ring in Routes grows while the la
   expect(Number(arrow.getAttribute("transform")!.slice(7, -1)))
     .toBeCloseTo(Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI);
   expect(container.querySelector(".map-trail, .map-route")).toBeNull();
-  expect(view).toHaveTextContent("Movement between recorded spots is estimated");
+  expect(view).toHaveTextContent("Movement estimated between recorded spots");
   // Standing on the last place, there is no way of travel and no arrow.
   rerender(map("smooth", "2030-01-01T12:00:04Z"));
   expect(container.querySelector(".map-facing")).toBeNull();
@@ -500,7 +500,7 @@ it("keeps missing-data notes and the estimate note on the line after the key", (
   expect(caption.firstElementChild).toHaveTextContent("Invented key");
   // Smooth estimates the way between recorded spots, so it says so on the line. Only what the arrows mean waits behind
   // the marker.
-  for (const note of ["Movement between recorded spots is estimated", "No position for Moth", "Spike carrier unknown"]) {
+  for (const note of ["Movement estimated between recorded spots", "No position for Moth", "Spike carrier unknown"]) {
     expect(screen.getByText(note)).toBeVisible();
     expect(screen.getByText(note).closest(".map-note-inline")).not.toBeNull();
   }
@@ -518,7 +518,7 @@ it("puts only the static explanations behind Map notes, one keyboard step away",
   // The spike note is about missing data, so it stays on the line.
   expect(screen.getByText("Spike carrier unknown").closest(".map-note-inline")).not.toBeNull();
   // Routes estimates nothing; its explanation of the rings waits behind the marker.
-  expect(screen.queryByText("Movement between recorded spots is estimated")).toBeNull();
+  expect(screen.queryByText("Movement estimated between recorded spots")).toBeNull();
   const button = screen.getByRole("button", { name: "Map notes" });
   expect(button).toHaveAccessibleDescription("Rings grow while a player's last recorded spot gets older");
   expect(button).toHaveAttribute("aria-expanded", "false");
@@ -568,7 +568,7 @@ it("puts the key's drawn entries, the estimate and the spike into a slot, and ke
   expect(slot.children[0]).toHaveAttribute("title", "Where an invented mark is.");
   expect(slot.children[1]).toHaveAttribute("title",
     "The bright part of the ring is the health left, out of 100. A whole, dimmer ring: health not recorded.");
-  expect(slot.children[2]).toHaveAttribute("title", "Movement between recorded spots is estimated");
+  expect(slot.children[2]).toHaveAttribute("title", "Movement estimated between recorded spots");
   // The carrier's badge and the arrow appear when there is a carrier and a recorded move.
   const walk = [0, 1, 2].map(step => ({ ...player, at: `2030-01-01T12:00:0${step}Z`,
     previous_event_at: step ? `2030-01-01T12:00:0${step - 1}Z` : null, position: { x: 5000 + step * 300, y: -4000 } }));

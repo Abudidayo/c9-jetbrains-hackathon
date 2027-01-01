@@ -51,7 +51,7 @@ it("copies only explicitly included text in the fragment, keeping order and unic
   expect(write).not.toHaveBeenCalled();
   fireEvent.click(screen.getByLabelText("Private note"));
   fireEvent.click(copyLink());
-  await screen.findByText("Public link copied. Paste it wherever you want to share your notes.");
+  await screen.findByText("Link copied");
   const link = new URL(write.mock.calls[0][0]);
   expect(link.search).toBe("");
   expect(sharedLines(write)).toEqual([["h1", "Practice 🏆"], ["h2", "Warm up"], ["p", "A & B\n#2"]]);
@@ -63,10 +63,10 @@ it("starts with the saved title and shares it, with no headings or text", async 
   expect(publicTitle()).toHaveValue("Retake drills");
   expect(copyLink()).toBeEnabled();
   expect(screen.queryByText(/Nothing to share/)).not.toBeInTheDocument();
-  expect(screen.getByText(/The link will show only the public title\. To share notes too, add headings or text/))
+  expect(screen.getByText("Only the title will show"))
     .toBeVisible();
   fireEvent.click(copyLink());
-  await screen.findByText(/^Public link copied\./);
+  await screen.findByText("Link copied");
   expect(sharedLines(write)).toEqual([["h1", "Retake drills"]]);
 });
 
@@ -74,7 +74,7 @@ it("lets the coach change the public title without changing the saved one", asyn
   const write = openShare([{ id: "a", kind: "text", text: "Trade faster" }], "Saved title");
   fireEvent.change(publicTitle(), { target: { value: "  Week 3 notes  " } });
   fireEvent.click(copyLink());
-  await screen.findByText(/^Public link copied\./);
+  await screen.findByText("Link copied");
   expect(sharedLines(write)).toEqual([["h1", "Week 3 notes"], ["p", "Trade faster"]]);
 });
 
@@ -88,9 +88,9 @@ it.each([
 ])("leaves a saved title that names %s out of the box and says why", async (_, saved) => {
   const write = openShare([{ id: "a", kind: "heading", text: "Warm up" }], saved);
   expect(publicTitle()).toHaveValue("");
-  expect(screen.getByText("Your title names the match, so type a public one.")).toBeVisible();
+  expect(screen.getByText("Your title names the match: type a public one")).toBeVisible();
   fireEvent.click(copyLink());
-  await screen.findByText(/^Public link copied\./);
+  await screen.findByText("Link copied");
   expect(write.mock.calls[0][0]).not.toMatch(/North|South|Ascent|2030|13/i);
   expect(sharedLines(write)).toEqual([["h1", "Evaluation"], ["h2", "Warm up"]]);
 });
@@ -98,7 +98,7 @@ it.each([
 it("asks for a public title when the page shows the match as the title", () => {
   openShare([], "");
   expect(publicTitle()).toHaveValue("");
-  expect(screen.getByText("Your evaluation shows the match as its title, so type a public one.")).toBeVisible();
+  expect(screen.getByText("Type a public title")).toBeVisible();
   expect(copyLink()).toBeDisabled();
   fireEvent.change(publicTitle(), { target: { value: "Week 3" } });
   expect(screen.queryByText(/shows the match as its title/)).not.toBeInTheDocument();
@@ -109,19 +109,19 @@ it("says what to do when there is nothing to share", () => {
   openShare([], "", noMatch);
   expect(copyLink()).toBeDisabled();
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Nothing to share yet. Type a public title, or add headings or text to the evaluation.");
+    "Nothing to share yet");
 
   cleanup();
   openShare([{ id: "a", kind: "text", text: "Trade faster" }], "", noMatch);
   fireEvent.click(screen.getByRole("checkbox"));
   expect(copyLink()).toBeDisabled();
-  expect(screen.getByRole("status")).toHaveTextContent("Nothing to share yet. Type a public title or check some text.");
+  expect(screen.getByRole("status")).toHaveTextContent("Nothing to share yet");
 });
 
 it("rejects oversized links and says how to shorten them", () => {
   openShare([{ id: "a", kind: "text", text: "夏".repeat(4000) }], "Notes");
   expect(copyLink()).toBeDisabled();
-  expect(screen.getByRole("status")).toHaveTextContent("This link is too long. Uncheck some text to make it shorter.");
+  expect(screen.getByRole("status")).toHaveTextContent("Link too long: uncheck some text");
   fireEvent.click(screen.getByRole("checkbox"));
   expect(copyLink()).toBeEnabled();
 });
@@ -131,7 +131,7 @@ it("offers manual copying if the browser blocks the clipboard", async () => {
   write.mockRejectedValueOnce(new Error("Permission denied"));
   fireEvent.click(copyLink());
   const manual = await screen.findByRole("textbox", {
-    name: "Your browser did not let us copy the link. Select it here and copy it yourself.",
+    name: "Couldn't copy. Copy it from here:",
   });
   await waitFor(() => expect(manual).toHaveAttribute("readonly"));
 });
@@ -146,11 +146,11 @@ it("leaves out notes that name the match, and keeps the coach's own team and the
     { id: "f", kind: "text", text: "Southpaw stance" },
   ], "");
   expect(screen.queryByText(/vs south|retake was slow|11-13/i)).not.toBeInTheDocument();
-  expect(screen.getByText(/^Text that names the match \(the other team, the date or the score\) is left out/))
+  expect(screen.getByText("Text that names the match is left out"))
     .toBeVisible();
   fireEvent.change(publicTitle(), { target: { value: "Week 3" } });
   fireEvent.click(copyLink());
-  await screen.findByText(/^Public link copied\./);
+  await screen.findByText("Link copied");
   expect(sharedLines(write)).toEqual([
     ["h1", "Week 3"], ["h2", "Warm up"], ["p", "North holds B on Ascent with two"], ["p", "Southpaw stance"],
   ]);
@@ -160,7 +160,7 @@ it("won't copy a public title that names the match", () => {
   openShare([{ id: "a", kind: "text", text: "Trade faster" }], "");
   fireEvent.change(publicTitle(), { target: { value: "vs SOUTH" } });
   expect(screen.getByText(
-    "This title names the match. Type one that leaves out the other team, the date and the score.")).toBeVisible();
+    "Names the match: leave out the other team, the date and the score")).toBeVisible();
   expect(copyLink()).toBeDisabled();
 });
 

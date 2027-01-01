@@ -68,7 +68,7 @@ function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; 
         {phase === "copying" && <Progress message="Copying it into your Library..." />}
         {phase === "added" && <p>Added to your Library</p>}
         {(state?.phase === "failed" || retry) && (
-          <p className="form-notice">{state.message}</p>
+          <p className="form-notice form-error">{state.message}</p>
         )}
       </div>
       {phase === "existing" && <button className="button-main" disabled>Added</button>}
@@ -382,7 +382,7 @@ export function AddGamePage() {
               Pick another file or folder
             </button>
           </div>
-          {cardError && <p className="form-notice" role="status">{cardError.message}</p>}
+          {cardError && <p className="form-notice form-error" role="status">{cardError.message}</p>}
           <ul className="game-grid add-game-grid" aria-label="Games found" role="list">
             {step.choices.map((choice) => {
               const { game, already_in_library: existing } = choice;
@@ -424,7 +424,6 @@ export function AddGamePage() {
             : <p role="status">Loading teams…</p>)}
           {step.kind === "pick" && showImport && (
             <>
-              <p className="mt-2 text-muted">Bring in a game from a file or folder on this computer. It then shows up in your Library like the others.</p>
               <form className="add-game-pick" onSubmit={findGames}>
                 <label htmlFor="game-path">Game file or folder</label>
                 <div className="add-game-path-row">
@@ -439,7 +438,7 @@ export function AddGamePage() {
                     spellCheck={false}
                     autoCapitalize="none"
                     autoComplete="off"
-                    aria-describedby={step.error ? "game-path-help game-path-error" : "game-path-help"}
+                    aria-describedby={step.error ? "game-path-error" : undefined}
                     aria-invalid={Boolean(step.error)}
                     onChange={(event) => {
                       setPath(event.target.value);
@@ -448,8 +447,7 @@ export function AddGamePage() {
                   />
                   <button className="button-main" type="submit">Find games</button>
                 </div>
-                <p className="text-muted" id="game-path-help">Paste the full path of a game file, or of the folder it came in.</p>
-                {step.error && <p role="status" className="form-notice" id="game-path-error">{step.error}</p>}
+                {step.error && <p role="status" className="form-notice form-error" id="game-path-error">{step.error}</p>}
               </form>
             </>
           )}

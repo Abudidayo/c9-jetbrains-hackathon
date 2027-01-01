@@ -104,7 +104,7 @@ it("sends one question at a time, then opens the rounds and the panel behind the
   await user.type(field, question);
   expect(panel).toHaveAttribute("data-state", "listening");
   await user.keyboard("{Enter}");
-  expect(within(panel).getByText("Little homie is working on it...")).toBeVisible();
+  expect(within(panel).getByText("Thinking...")).toBeVisible();
   expect(panel).toHaveAttribute("data-state", "thinking");
   // The character by the map does the same.
   const character = document.querySelector(".ask-opener .little-homie");
@@ -168,7 +168,7 @@ it("New question and leaving the game stop the question that is running, which c
 
 it("says an earlier visit's answer isn't kept, and asks the question again in its place", async () => {
   const { service, user, panel } = await openAsk(() => Response.json(answer), [{ text: question, asked_at: "2000-01-01T12:00:00Z" }]);
-  expect(await within(panel).findByText("The answer to this question isn't kept.")).toBeVisible();
+  expect(await within(panel).findByText("Answer not kept")).toBeVisible();
   await user.click(within(panel).getByRole("button", { name: "Ask again" }));
   expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
   expect(service.asked).toMatchObject([{ question }]);
@@ -296,10 +296,10 @@ it.each(["another question", "counting again"])("signs in once when %s comes whi
   await user.type(within(panel).getByLabelText("Password"), "invented password{Enter}");
   if (what === "counting again") await user.click(within(panel).getByRole("button", leaveOut));
   else await user.type(field, "Another one?{Enter}");
-  expect(await within(panel).findByText("Little homie is working on it...")).toBeVisible();
+  expect(await within(panel).findByText("Thinking...")).toBeVisible();
   expect(service.asked).toHaveLength(2);
   letIn();
-  await waitFor(() => expect(within(panel).queryByText("Little homie is working on it...")).not.toBeInTheDocument());
+  await waitFor(() => expect(within(panel).queryByText("Thinking...")).not.toBeInTheDocument());
   expect(within(panel).queryByLabelText("Email")).not.toBeInTheDocument();
   expect([service.signIns, service.asked.length]).toEqual([1, 3]);
 });

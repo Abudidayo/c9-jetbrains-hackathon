@@ -7,7 +7,6 @@ import { getGame, isHosted, writeSnapshotNote, type Answer } from "../api/client
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { HeaderSlot } from "../headerSlot";
-import { NoticePlace } from "../noticePlace";
 import { getMapByName } from "../map";
 import type { MapLayer } from "../map";
 import { AppearanceContext, useStoredAppearance } from "../map/appearance";
@@ -126,16 +125,15 @@ const characterCount = new Intl.NumberFormat("en-GB").format(textLimit);
 function notSavedWords(result: Exclude<SnapshotSave, { saved: true }>) {
   switch (result.reason) {
     case "failed":
-      return `Not saved. ${result.words ?? "The snapshot could not be saved."} Your note is kept here, so you can try again.`;
+      return result.words ? `Not saved: ${result.words}` : "Not saved. Try again.";
     case "refused":
-      return "Not saved. The local match service would not take this snapshot, so it was left out of your evaluation.";
+      return "Not saved: the match service refused it";
     case "too_long":
-      return `Not saved. A text is over ${characterCount} characters. Shorten it, then save again.`;
+      return `Not saved: a text is over ${characterCount} characters`;
     case "full":
-      return `Not saved. Your evaluation already has ${blockLimit} blocks. Remove one, then save again.`;
+      return `Not saved: the evaluation is full (${blockLimit} blocks)`;
     case "too_much_drawing":
-      return "Not saved. This snapshot holds more drawing than one snapshot can keep. Drag a smaller box, or clear some "
-        + "drawings, then take it again.";
+      return "Not saved: too much drawing. Drag a smaller box.";
   }
 }
 
@@ -178,7 +176,6 @@ const MatchHeader = memo(function MatchHeader({ detail, colours, back }: {
         </span>{" "}
         <TeamName team={second} colours={colours} logoAfter />
       </h1>
-      {game.source === "invented" && <span className="review-sample">Invented game</span>}
       {back && <BackLink back={back} />}
     </div>
   );
@@ -194,8 +191,6 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 }) {
   const { colours, blueTeamId, error: teamError } = team;
   const { viewFrom } = useContext(AppearanceContext);
-  // The hosted site's notices go at the foot of the tools column, as the review fills the window.
-  const placeNotices = useContext(NoticePlace);
   const active = tab === "Replay";
   const navigate = useNavigate();
   const location = useLocation();
@@ -692,7 +687,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       <div ref={reviewBody} className="review-body">
       <SnapshotContext.Provider value={controls}>
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${side ?? tab}`} tabIndex={0} className="review-grid"
-        data-side={sideShown ?? undefined} data-wide-panel={tab === "Stats" && stats.view === "Economy" || undefined}>
+        data-side={sideShown ?? undefined}>
         <div className="review-mapcol">
           <section ref={mapArea} className="review-map" aria-label={tab === "Heatmap" ? "Heat map" : `${tab} map`}>
             <div className="review-map-stage">
@@ -729,8 +724,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           <RoundPlayer detail={detail} colours={colours} playback={playback} settings={settings}
             selectRoundNumber={selectRound} tab={tab} showResult={showWinner} pick={pickingRounds ? heat : undefined}
             economy={stats.economy} settingsMenu={settingsMenu} />
-          {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
-          {placeNotices && <div className="review-notices" ref={placeNotices} />}
+          {teamError && <p className="review-team-error" role="alert">Team colours didn't load. {teamError.message}</p>}
         </div>
         <div className="review-side-column">
           <div className="review-view-panel" hidden={covered} inert={covered}>

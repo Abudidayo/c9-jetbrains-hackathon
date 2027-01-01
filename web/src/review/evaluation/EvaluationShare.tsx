@@ -69,20 +69,19 @@ export function EvaluationShare({ evaluation, match = noMatch }: { evaluation: E
 
   // Says why the saved title is not in the box, until the coach types one.
   const titleHint = titleNamesMatch || title ? null
-    : titleHeld === "names match" ? "Your title names the match, so type a public one."
-    : titleHeld === "match shown" ? "Your evaluation shows the match as its title, so type a public one."
+    : titleHeld === "names match" ? "Your title names the match: type a public one"
+    : titleHeld === "match shown" ? "Type a public title"
     : null;
 
   // One line under the notes: what stops the copy and what to do about it, or how the copy went. A title that names
   // the match, or a saved title that was held back, already says so under the box.
   let status: ReactNode = null;
   if (empty && !titleHint) {
-    status = lines.length ? "Nothing to share yet. Type a public title or check some text."
-      : "Nothing to share yet. Type a public title, or add headings or text to the evaluation.";
-  } else if (tooLong) status = "This link is too long. Uncheck some text to make it shorter.";
-  else if (result === "copied") status = "Public link copied. Paste it wherever you want to share your notes.";
+    status = "Nothing to share yet";
+  } else if (tooLong) status = "Link too long: uncheck some text";
+  else if (result === "copied") status = "Link copied";
   else if (result === "manual") {
-    status = <label>Your browser did not let us copy the link. Select it here and copy it yourself.
+    status = <label>Couldn't copy. Copy it from here:
       <input readOnly value={link} onFocus={event => event.target.select()} />
     </label>;
   }
@@ -102,15 +101,13 @@ export function EvaluationShare({ evaluation, match = noMatch }: { evaluation: E
         }
       }}>
       <h2>Share evaluation</h2>
-      <p>Anyone with the link can read the public title and the checked text. Leave out private details and match
-        data. Snapshots, their notes and little homie's answers stay here.</p>
-      <p>This copy cannot be revoked or updated.</p>
+      <p>Anyone with the link sees the title and the checked text, for good. Leave out match data. Snapshots and
+        answers stay here.</p>
       <label className="share-title">Public title
         <input type="text" value={title} placeholder="Evaluation" maxLength={200}
           onChange={event => { setTitle(event.target.value); setResult("ready"); }} />
       </label>
-      {titleNamesMatch && <p>This title names the match. Type one that leaves out the other team, the date and the
-        score.</p>}
+      {titleNamesMatch && <p>Names the match: leave out the other team, the date and the score</p>}
       {titleHint && <p>{titleHint}</p>}
       {lines.length ? <div className="share-lines">
         {lines.map(([kind, text], i) => (
@@ -125,10 +122,8 @@ export function EvaluationShare({ evaluation, match = noMatch }: { evaluation: E
             <span data-kind={kind}>{text}</span>
           </label>
         ))}
-      </div> : title.trim() && <p>The link will show only the public title. To share notes too, add headings or
-        text to the evaluation.</p>}
-      {leftOut && <p>Text that names the match (the other team, the date or the score) is left out, so the match stays
-        on this machine.</p>}
+      </div> : title.trim() && <p>Only the title will show</p>}
+      {leftOut && <p>Text that names the match is left out</p>}
       <div role="status" className="share-status">{status}</div>
       <div className="share-actions">
         <button className="evaluation-button" type="button" onClick={() => dialog.current?.close()}>Close</button>

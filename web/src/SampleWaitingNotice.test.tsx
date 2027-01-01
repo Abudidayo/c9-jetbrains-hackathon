@@ -20,7 +20,7 @@ it("shows the waiting message in the status region and clears it when the reques
   vi.stubGlobal("fetch", vi.fn(() => pending));
   render(<SampleWaitingNotice />);
   const status = screen.getByRole("status");
-  const message = "Getting the sample game ready. This can take up to a minute when the site has been quiet.";
+  const message = "Getting the sample game ready. This can take up to a minute.";
   const request = listGames();
   expect(status).toBeEmptyDOMElement();
   await act(() => vi.advanceTimersByTimeAsync(3_000));

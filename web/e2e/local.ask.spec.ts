@@ -107,7 +107,7 @@ test("answers a question about a highlighted site with facts, rounds and options
   // The answer stays in the tab only. After a reload the question is there and can be asked again.
   await page.reload();
   await page.getByRole("button", { name: "Ask little homie" }).click();
-  await expect(ask.getByText("The answer to this question isn't kept.")).toBeVisible();
+  await expect(ask.getByText("Answer not kept")).toBeVisible();
   await picture(page, "6-not-kept");
   await ask.getByRole("button", { name: "Ask again" }).click();
   await expect(ask.getByRole("heading", { name: "Options to try" })).toBeVisible();

@@ -83,8 +83,8 @@ export function SettingsMenu({ change, keyList, settings, setSettings, slow, set
         <Switch label="Abilities on the bar" on={settings.abilities} turn={abilities => play({ abilities })} />
         <Switch label="Slow motion" on={slow} turn={setSlow} />
         <Switch label="Skip the buy phase" on={settings.skipBuy && dropKnown} turn={skipBuy => play({ skipBuy })}
-          note={dropKnown ? undefined : "This round's barrier drop was not recorded, so its buy phase can't be skipped."} />
-        <Switch label="Play the next round by itself" on={settings.autoNext} turn={autoNext => play({ autoNext })} />
+          note={dropKnown ? undefined : "No barrier drop recorded this round"} />
+        <Switch label="Autoplay next round" on={settings.autoNext} turn={autoNext => play({ autoNext })} />
       </section>
       {change && (
         <details className="settings-group">

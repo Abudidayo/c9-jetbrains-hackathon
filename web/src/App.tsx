@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { AddGamePage } from "./games/AddGamePage";
 import { LibraryPage } from "./games/GamePages";
@@ -8,9 +7,7 @@ import { SessionGate } from "./auth/SessionGate";
 import { Header } from "./Header";
 import { HeaderSlot } from "./headerSlot";
 import { hostedStartPath } from "./hostedStart";
-import { NoticePlace } from "./noticePlace";
 import { SampleWaitingNotice } from "./SampleWaitingNotice";
-import { SiteNotices } from "./SiteNotices";
 import { GameReview } from "./review/GameReview";
 
 interface AppProps {
@@ -20,25 +17,18 @@ interface AppProps {
 
 function AppShell({ sampleDataLoaded = false, hosted = false }: AppProps) {
   const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
-  // A page that fills the window gives the notices a place of its own. Every other page has them in its footer.
-  const [noticePlace, setNoticePlace] = useState<HTMLElement | null>(null);
 
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
       {/* The game review puts its match in the header slot; other pages leave it empty. */}
-      <Header contextSlot={setHeaderSlot} sampleDataLoaded={sampleDataLoaded} />
+      <Header contextSlot={setHeaderSlot} sampleDataLoaded={sampleDataLoaded} hosted={hosted} />
       {hosted && <SampleWaitingNotice />}
       <main id="main-content" tabIndex={-1} className="app-main px-gutter pt-section pb-gutter">
         <HeaderSlot value={headerSlot}>
-          <NoticePlace value={hosted ? setNoticePlace : null}>
-            <Outlet />
-          </NoticePlace>
+          <Outlet />
         </HeaderSlot>
       </main>
-      {hosted && (noticePlace
-        ? createPortal(<SiteNotices />, noticePlace)
-        : <footer className="app-footer"><SiteNotices /></footer>)}
     </div>
   );
 }

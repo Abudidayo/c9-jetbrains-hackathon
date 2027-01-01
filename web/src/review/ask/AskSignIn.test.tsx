@@ -64,3 +64,26 @@ it("asks nothing when the form has gone before the sign-in is done", async () =>
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(signedIn).not.toHaveBeenCalled();
 });
+
+it("marks both fields in red after a wrong sign-in, and takes a field's red away as it is typed in", async () => {
+  const { user } = open(wrong);
+  await user.keyboard(`${judge.email}{Tab}wrong{Enter}`);
+  const alert = await screen.findByRole("alert");
+  const [email, password] = [screen.getByLabelText("Email"), screen.getByLabelText("Password")];
+  for (const field of [email, password]) {
+    expect(field).toHaveClass("field");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAttribute("aria-describedby", alert.id);
+  }
+  await user.type(password, "a");
+  expect(password).not.toHaveAttribute("aria-invalid");
+  expect(email).toHaveAttribute("aria-invalid", "true");
+});
+
+it("says what is empty itself, without asking the service", async () => {
+  const { user, service } = open(wrong);
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("alert")).toHaveTextContent("Type your email address and password.");
+  expect(screen.getByLabelText("Email")).toHaveFocus();
+  expect(service).not.toHaveBeenCalled();
+});

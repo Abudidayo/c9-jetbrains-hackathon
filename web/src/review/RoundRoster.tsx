@@ -308,7 +308,7 @@ export function RoundRoster({ round, rounds, frame, teams, colours, seconds, has
           carrier={carrier} alive={alive.get(team.id)} loading={loading} stars={stars} timers={timers} />
       ))}
       {round && !loading && !players.length && <p className="review-roster-empty">
-        {hasSamples && round.started_at ? "No player details yet." : "Player details unavailable."}
+        {hasSamples && round.started_at ? "No players yet" : "Players not recorded"}
       </p>}
     </>
   );
@@ -334,22 +334,18 @@ function RoundScore({ round, teams, colours }: { round: Round; teams: Team[]; co
 }
 
 /**
- * Who attacked and who defended, then who won the round and how, in the record's words. It says nothing about buys or
- * habits, so it never reads as the reason a round was won.
+ * Who won the round, in two words, with how on hover. Each team's side is in its own heading. It says nothing about
+ * buys or habits, so it never reads as the reason a round was won.
  */
 function RoundLine({ round, teams, colours }: { round: Round; teams: Team[]; colours: TeamColours }) {
-  const side = (word: "attack" | "defense") =>
-    teams.find(team => sideWord(round.teams.find(item => item.team_id === team.id)?.side) === word);
-  const attack = side("attack");
-  const defense = side("defense");
   const result = roundResult(round, teams);
-  const named = (team: Team) => <span className="review-roster-word" data-team={colours.get(team.id)}>{teamName(team)}</span>;
+  const how = [result.how.charAt(0).toUpperCase() + result.how.slice(1), result.title].filter(Boolean).join(". ");
   return (
-    <p className="review-roster-line">
-      {attack && defense && <>{named(attack)} attack, {named(defense)} defend. </>}
-      <span title={result.title}>
-        {result.winner ? <>{named(result.winner)} won</> : result.winnerLabel}, {result.how}.
-      </span>
+    <p className="review-roster-line" title={how}>
+      {result.winner
+        ? <><span className="review-roster-word" data-team={colours.get(result.winner.id)}>{teamName(result.winner)}</span> won</>
+        : result.winnerLabel}
+      <span className="sr-only">, {result.how}</span>
     </p>
   );
 }
