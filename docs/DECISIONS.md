@@ -131,9 +131,10 @@ The thresholds are in that file and in the `rule` object of every economy respon
 - **"Bought", as on the board (Abudi, 2026-12-15):** each team's block for the chosen round is headed "<team> bought"
   and its player rows have no heading row on screen, as on the prototype. The column names stay for screen readers. A
   row still holds saved and gifted gear, which the value's hover says, as the data doesn't say who paid.
-- **The Economy view in the new look (D-063, 2026-12-31):** every round is a square in the team's colour, filled more
-  the higher the team's value, under a line for each side. It has no row for who won, so a buy is never read beside a
-  result.
+- **The Economy view (Abudi, 2027-01-01, D-065):** a line for each team over the rounds, with the kinds of buy named
+  beside it, and under it what each team bought in the chosen round. It sits in the side panel beside the map, like
+  every other view. The squares of D-063, in a wide panel, are gone. It still says nothing about who won. Each team's
+  block is now headed by the team's name alone where the panel is narrow; screen readers still hear "bought".
 
 ## D-033 Parts of a round - Accepted
 
@@ -1154,3 +1155,23 @@ Agreed by Jessica on 2027-01-01 (C9-95).
   count. If the time runs out on a ranking, show its best players, or none if they couldn't be ranked.
 - Plain code writes both sentences and checks the wording and rounds against the row. The count cannot
   explain why a round or game was won. First kills and opening duels still get their own reply.
+
+## D-065 Fewer words, and fixes to the new look - Accepted
+
+Decided by Abudi on 2027-01-01, after using the new look (D-063).
+
+- **Fewer words:** a screen doesn't explain itself. Sentences that say what a view is, or repeat a heading, are gone. A
+  number still says what it was counted over, in a few words or on hover, and missing data is still shown as missing.
+- **No notes on the pages:** "Sample data, invented results", "Changes you make here are temporary", the "Invented game"
+  tags and the Riot Games notice are off the pages. One "About" button in the header opens all of it, on every page, as
+  the sample must still be labelled as invented and Riot's policy asks for its notice.
+- **Team logos are plain:** no ring or outline round a logo. The team's name beside it carries its colour. Players'
+  faces keep the ring, as it shows their health.
+- **Errors are red:** the words and the field at fault.
+- **One game card:** My team's card is used in the Library too.
+- **Locked in covers the card:** when an evaluation is done, its card dims under a large red "LOCKED IN", in the style
+  of VALORANT's agent select. That red is VALORANT's own and is used for nothing else, so it isn't read as the
+  opponent's.
+- **Pick rounds opens the round player's own pop-up of rounds,** where many can be chosen. The old tiles are gone, and
+  with them the glow of each round's buy (D-057). The buy card still opens on hover.
+- **Duels fits the panel** without scrolling.

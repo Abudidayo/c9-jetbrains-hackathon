@@ -155,11 +155,11 @@ on screen.
 #### Invented label
 
 Replaces Junie's "Invented sample not labelled as invented" category. `web/e2e/hosted.invented.spec.ts` checks that
-every game the hosted API lists, adds and opens says `source: "invented"`, and that the Library card, the My team card
-and the review header say "Invented game", at a phone width too. `web/e2e/local.invented.spec.ts` checks the coach's
+every game the hosted API lists, adds and opens says `source: "invented"`, and that the header's About button says so on
+every page, at a phone width too (D-065). `web/e2e/local.invented.spec.ts` checks the coach's
 own app: the sample in the collection is invented in the API and can't be added to the Library, whether it is picked
 from its own folder, from a copy of it, or as a single file. To fix a failure, carry `source` from the service to the
-screen, and show the "Invented game" chip wherever a game is shown.
+screen, and keep the About button on every page that shows a sample game.
 
 ### Web and service never drift
 

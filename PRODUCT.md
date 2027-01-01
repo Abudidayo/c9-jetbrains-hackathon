@@ -60,7 +60,7 @@ rounds it looked at, says when the data cannot answer, and offers options instea
 ## Capabilities and Constraints
 
 - Match data never enters the repository and never leaves the machine (`docs/DATA_LICENSING.md`).
-- Sample screens use real team names, maps and agents with invented results, labelled as invented.
+- Sample screens use real team names, maps and agents with invented results, labelled as invented under About.
 - A cast position is never drawn as a landing spot. A round outcome is never presented as caused by a habit.
 - Little homie suggests and shows; nothing is saved without a click from the coach.
 - The data has no continuous movement, ability landing spots, vision, comms or video.
