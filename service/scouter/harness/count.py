@@ -34,6 +34,7 @@ from .ability_count import (
 )
 from .ability_order import AbilityOrderCount, pair_rows
 from .find import TEAM_NOT_IN_GAME, FindTools, exclude, game_label, round_ref, side_label, team_name
+from .match_counts import KillKind, player_rounds, round_wins, total_rows, win_rows
 from .results import (
     CountByGame,
     CountByOpponent,
@@ -1029,6 +1030,94 @@ class CountTools:
             game_players=game_players,
             team_names=list(dict.fromkeys(labels.values())),
             unlisted=unlisted,
+        )
+
+    @validate_call
+    def rounds_won(self, name: str, round_set: RoundSet, /, *, team: str | None = None) -> CountResult:
+        if round_set.winner is not None:
+            raise ValueError("Use a round set that wasn't chosen by who won.")
+        team, refs_by_game, selected, replays, excluded, *_ = self._count_sources(round_set, team, spatial=False)
+        wins = round_wins(replays, selected, excluded, self.find.check_time)
+        sample = Sample(rounds=list(wins), game_ids=[])
+        labels = {entry.id: self.find.team_label(entry) for entry in selected.values()}
+
+        def rows_for(game_ids, scope):
+            return win_rows(wins, labels, selected, game_ids, scope)
+
+        games, by_game, by_opponent, games_without_opponent = self._team_breakdown(
+            refs_by_game, selected, sample, rows_for
+        )
+        return CountResult(
+            name=name,
+            tool="rounds_won",
+            round_set=round_set.name,
+            definition=f"Rounds won in {round_set.definition}.",
+            filters={"team": team},
+            games=games,
+            rows=rows_for(refs_by_game, sample),
+            by_game=by_game,
+            by_opponent=by_opponent,
+            games_without_opponent=games_without_opponent,
+            sample=sample,
+            excluded_rounds=excluded,
+            opens_in="Replay",
+        )
+
+    @validate_call
+    def kill_totals(
+        self, name: str, round_set: RoundSet, /, *, kind: KillKind, team: str | None = None, player: str | None = None
+    ) -> CountResult:
+        team, refs_by_game, selected, replays, excluded, unread, *_ = self._count_sources(
+            round_set, team, spatial=False
+        )
+        roster = []
+        records = {}
+        for game_id, (detail, data, refs) in replays.items():
+            self.find.check_time()
+            team_id = selected[game_id].id
+            heat = collect_heat_evidence(detail, data)
+            listed = {
+                member.player_id: member.name
+                for info in data.values()
+                for member in info.roster
+                if member.team_id == team_id
+            }
+            listed.update(
+                {pid: name or listed.get(pid) for (tid, pid), (name, _) in heat.roster.items() if tid == team_id}
+            )
+            roster.extend(
+                DuelCountPlayer(game_id=game_id, team_id=team_id, player_id=pid, player_name=label, agent=None)
+                for pid, label in listed.items()
+                if names_a_player(pid)
+            )
+            records.update(player_rounds(heat, data, refs, kind, self.find.check_time))
+        _, roster, missing_subject = self._count_player(player, roster, unread)
+        if missing_subject:
+            excluded.extend(exclude(ref, missing_subject) for ref in records)
+            records.clear()
+            roster = []
+        sample = Sample(rounds=list(records), game_ids=[])
+
+        def rows_for(game_ids, scope):
+            return total_rows(records, roster, kind, game_ids, scope, excluded, self.find.check_time)
+
+        games, by_game, by_opponent, games_without_opponent = self._team_breakdown(
+            refs_by_game, selected, sample, rows_for
+        )
+        return CountResult(
+            name=name,
+            tool="kill_totals",
+            round_set=round_set.name,
+            definition=f"{kind.capitalize()} in {round_set.definition}.",
+            filters={"kind": kind, "team": team, "player": player},
+            games=games,
+            rows=rows_for(refs_by_game, sample),
+            by_game=by_game,
+            by_opponent=by_opponent,
+            games_without_opponent=games_without_opponent,
+            sample=sample,
+            excluded_rounds=excluded,
+            opens_in="chat",
         )
 
     def _team_breakdown(self, refs_by_game, selected, sample, rows_for):

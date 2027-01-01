@@ -8,9 +8,11 @@ from typing import Self
 from ..models import Side
 from ..places import known_maps
 from ..weapons import GUNS_BY_KEY, SIDEARMS
+from .asked_count import match_question
 from .checker import BUY_LEVEL_WORDS, SIDE_WORDS
 from .count import DuelRow, EconomyRow
 from .find import side_label
+from .match_counts import KillTotalRow, RoundWinRow
 from .results import CountRow, RoundSet
 from .weapon_count import WeaponRow
 
@@ -151,6 +153,18 @@ _BEFORE_FIGHTS = frozenset(
 )
 # Before "why", these make the sentence a remark rather than a question: "I don't see why we keep losing it".
 _REMARKS = frozenset("see understand get know sure idea".split())
+
+
+def asks_who_played_better(question: str) -> bool:
+    """A count alone cannot judge who played better."""
+    return bool(
+        re.fullmatch(
+            r"(?:who|which (?:team|player)) (?:played|performed) (?:better|best|worse|worst)"
+            r"(?: (?:on|in|during|overall)\b[^?!.]*)?[?!.]?",
+            question.strip(),
+            re.IGNORECASE,
+        )
+    )
 
 
 def asks_why_won_or_lost(question: str) -> bool:
@@ -585,6 +599,9 @@ def _teams_in(question: str, teams: dict[str, str | None], coach_team_id: str) -
 
 def winner_in(question: str, teams: dict[str, str | None], coach_team_id: str) -> str | None:
     """The team that won the rounds a question names, as in "the rounds we lost"."""
+    intent = match_question(question, teams, coach_team_id)
+    if intent and intent.tool == "rounds_won":
+        return None
     named = WON_OR_LOST.search(question)
     if named is None or OTHER_ROUNDS.search(named[1]) or len(teams) != 2:
         return None
@@ -619,6 +636,7 @@ class AskedRounds:
     doer: str | None
     doer_name: str | None
     pistol_as_gun: bool = False
+    match_team: str | None = None
 
     @classmethod
     def of(cls, question: str, teams: dict[str, str | None], coach_team_id: str) -> Self:
@@ -626,6 +644,7 @@ class AskedRounds:
         names = [name for team_id, name in teams.items() if team_id in team_ids and name]
         winner = winner_in(question, teams, coach_team_id)
         doer = doer_in(question, teams, coach_team_id)
+        intent = match_question(question, teams, coach_team_id)
         return cls(
             sides_in(question),
             buys_in(question),
@@ -636,16 +655,19 @@ class AskedRounds:
             doer,
             teams.get(doer),
             bool(PISTOL_AS_GUN.search(question)),
+            intent.team_id if intent else None,
         )
 
     def by_the_doer(self, row: CountRow) -> bool:
         """Whether a row is about the team whose kills, plants or buys the question asks for, if it asks for one's."""
         # A row of fights is about both teams. A row whose team isn't known is about neither.
+        if isinstance(row, (RoundWinRow, KillTotalRow)) and self.match_team is not None:
+            return row.team_id == self.match_team
         return self.doer is None or isinstance(row, DuelRow) or getattr(row, "team_id", None) == self.doer
 
     @property
     def wrong_team(self) -> str:
-        name = self.doer_name or "one team"
+        name = self.doer_name or (self.team_names[0] if len(self.team_names) == 1 else "one team")
         return f"The question asks what {name} did, and this row is about the other team. Count {name} instead."
 
     def _fits(self, row: CountRow, rounds: RoundSet, side: Side | None, buy: str | None) -> bool:
@@ -659,7 +681,9 @@ class AskedRounds:
         if self.winner and (rounds.winner is None or (rounds.winner == "team") != (rounds.team_id == self.winner)):
             return False
         counted = getattr(row, "team_id", None) or rounds.team_id
-        if len(self.team_ids) == 1:
+        if self.match_team and isinstance(row, (RoundWinRow, KillTotalRow)):
+            teams = {self.match_team}
+        elif len(self.team_ids) == 1:
             teams = self.team_ids
         else:
             # "How do we get past them on defense?" can mean either team's side. Without a team, it's the counted one's.

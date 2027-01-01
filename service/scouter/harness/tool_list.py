@@ -19,6 +19,8 @@ from .results import GameRow
 from .runner import ToolRunner
 
 COUNTS = {
+    "rounds_won": "Rounds a team won out of those with a known winner.",
+    "kill_totals": "Total kills or deaths per player, most first.",
     "economy": "How often a team bought at each level.",
     "duels": "Who won the fights between players on opposite teams.",
     "count_kills": "Where a team or player got kills or died.",
@@ -153,7 +155,7 @@ def _argument_error(error: ValidationError, *, prefix: str = "") -> ValueError:
 
 
 class ToolList:
-    def __init__(self, game: GameRow, coach_team_id: str, teams: dict[str, str | None]):
+    def __init__(self, game: GameRow, coach_team_id: str, teams: dict[str, str | None], *, player_totals: bool = True):
         names = list(teams.values())
         # Other games in the list can hold another team with this name, so the tools get the id of the open game's team.
         self.team_ids = {name: team_id for team_id, name in teams.items() if name and names.count(name) == 1}
@@ -175,9 +177,14 @@ class ToolList:
             plant_site=_choices([place.name for place in map_places if place.region == "Site"], shared=True),
             gun=_choices(list(GUNS_BY_KEY.values())),
         )
+        counts = (
+            COUNTS
+            if player_totals
+            else {tool: description for tool, description in COUNTS.items() if tool != "kill_totals"}
+        )
         functions = {
             "find_rounds": FindTools.find_rounds,
-            **{tool: getattr(CountTools, tool) for tool in COUNTS},
+            **{tool: getattr(CountTools, tool) for tool in counts},
             "compare": ToolRunner._compare,
             "agent_abilities": agent_abilities,
             # The schemas already list the open map's places and the app names the highlight.
@@ -186,12 +193,12 @@ class ToolList:
         self.compare_filters = {}
         for tool, function in functions.items():
             fields = _fields(tool, function, enums)
-            if tool in COUNTS:
+            if tool in counts:
                 self.compare_filters[tool] = create_model(
                     f"{tool}_filters", __config__=STRICT, **{k: v for k, v in fields.items() if k != "round_set"}
                 )
             if tool == "compare":
-                fields["tool"] = (Literal[tuple(COUNTS)], Field(description=ARGUMENTS["tool"]))
+                fields["tool"] = (Literal[tuple(counts)], Field(description=ARGUMENTS["tool"]))
                 fields["first"] = (RoundSetName, Field(description=ARGUMENTS["first"]))
                 fields["second"] = (RoundSetName, Field(description=ARGUMENTS["second"]))
                 filters = reduce(or_, self.compare_filters.values())

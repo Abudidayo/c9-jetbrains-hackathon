@@ -57,6 +57,11 @@ cleared. Treat the ruling's exact scope as controlling; do not generalise it.
 - `scripts/check_no_restricted_data.py` blocks data file types, `data/` contents, generated payloads, files over
   512 KB and, when the data repo is present, any real GRID series ID in a tracked text file. It runs as a pre-commit
   hook (`git config core.hooksPath .githooks`) and in CI (`--all`).
+- `scripts/check_no_restricted_data.py --built web/dist` checks the built web app: only pages, scripts,
+  styles, fonts and pictures may be in it, and no real series ID.
+- `scripts/check_hosted_site.py` checks the live sample site: the same rules on every file it serves, and every game,
+  team and count it gives must be what the invented sample says. Run it before the submission and after any change to
+  the hosting (`docs/TESTING.md`).
 - Before every push: `git ls-files | grep -Ei '\.(zst|jsonl|parquet|sqlite|duckdb)$|stl-hackathon-2026-grid-starter'`
   must print nothing.
 - If data was ever committed, deleting it in a new commit is not enough: stop, tell the team, rewrite history before
