@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { pickRound } from "./support/roundPlayer";
 
 /**
  * Ability timers on Replay (D-061), on the invented full match and its invented patch: when a used charge comes back,
@@ -8,7 +9,7 @@ const GAME = "/library/games/showmatch.1.ascent";
 
 async function openRound(page: Page, number: number, seconds: number) {
   await page.goto(GAME);
-  await page.locator(".review-round").filter({ hasText: new RegExp(`^${number}$`) }).first().click();
+  await pickRound(page, number);
   const slider = page.getByRole("slider", { name: "Time in round" });
   await expect(slider).toBeEnabled();
   await slider.fill(String(seconds));
@@ -25,7 +26,8 @@ test("Replay shows when abilities come back, fuel left and ultimate points", asy
   const cloud = ability(page, "Marlo", "Poison Cloud");
   await expect(cloud).toHaveAttribute("title", /At least about \d+% fuel left for Poison Cloud\. It shares its fuel with Toxic Screen\./);
   await expect(cloud.locator(".review-ability-fuel > span")).toBeVisible();
-  await expect(ability(page, "Marlo", "Viper's Pit").locator(".review-ability-note")).toHaveText(/^\d+\/9$/);
+  // The ultimate's points stand in for its count, beside its icon.
+  await expect(ability(page, "Marlo", "Viper's Pit").locator(".review-ability-icon + b")).toHaveText(/^\d+\/9$/);
 
   await openRound(page, 13, 85);
   const smoke = ability(page, "Wrenna", "Dark Cover");

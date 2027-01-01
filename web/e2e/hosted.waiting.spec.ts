@@ -33,8 +33,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 800 
     const pill = await notice.boundingBox();
     expect(pill).not.toBeNull();
     for (const control of [
-      page.getByRole("region", { name: "Round selection" }),
-      page.getByRole("complementary", { name: "Tools" }),
+      page.getByRole("region", { name: "Round player" }),
+      page.getByRole("toolbar", { name: "Drawing tools" }),
     ]) {
       const bounds = await control.boundingBox();
       expect(bounds).not.toBeNull();
@@ -51,7 +51,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 800 
     expect(tab).not.toBeNull();
     expect(scrolledPill!.y + scrolledPill!.height).toBeLessThanOrEqual(tab!.y);
     releaseRound();
-    await expect(page.getByRole("list", { name: "Events in this round" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "What happened" })).toBeVisible();
     await expect(notice).toBeHidden();
   });
 }

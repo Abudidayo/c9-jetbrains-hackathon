@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { expectRound, pickRound, roundLoaded } from "./support/roundPlayer";
 import { signIn } from "./support/session";
 import { sweep } from "./support/sweep";
 
@@ -22,13 +23,11 @@ test.beforeEach(async ({ page }) => {
   await signIn(page);
   await page.request.delete(`/api/work/games/${game}`);
   await page.goto(`/library/games/${game}`);
-  await expect(page.getByRole("list", { name: "Events in this round" })).toBeVisible();
+  await roundLoaded(page);
 });
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "Ask little homie" });
-const chosenRound = (page: Page, number: number) =>
-  expect(page.getByRole("region", { name: "Round selection" }).getByRole("radio", { name: new RegExp(`^Round ${number}, `) }))
-    .toBeChecked();
+const chosenRound = expectRound;
 
 /** Keeps a picture of the screen for the person checking it, when ASK_SCREENSHOTS names a folder. */
 async function picture(page: Page, name: string) {
@@ -75,10 +74,16 @@ test("answers a question about a highlighted site with facts, rounds and options
   await ask.getByText("Options, not predictions.").scrollIntoViewIfNeeded();
   await picture(page, "2-options");
 
-  // A tick opens its round in Replay at the recorded moment, with the answer still there.
+  // A tick opens its round in Replay at the recorded moment, with the answer still there. Ask is a tab, so the Stats
+  // tab takes its place until little homie opens it again.
   await page.getByRole("tab", { name: "Stats" }).click();
+  await expect(ask).toBeHidden();
+  await page.getByRole("button", { name: "Ask little homie" }).click();
   await ask.getByRole("button", { name: "Round 4: yes" }).first().click();
-  await expect(page.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
+  // The map goes to the round while the Ask tab stays chosen beside it.
+  await expect(page.locator("#tab-Ask")).toHaveAttribute("aria-selected", "true");
+  await expect(ask).toBeVisible();
+  await expect(page.getByRole("region", { name: "Round player" })).toBeVisible();
   await chosenRound(page, 4);
   await expect(page.getByRole("slider")).toHaveValue("39");
   await expect(page.locator(".review-map .map-player").first()).toBeVisible();
@@ -136,14 +141,17 @@ test("marks each fact as it appears and draws an option as a plan, on its own la
   await expect(marks).toHaveCount(0);
 
   // On a tablet the map is above Ask, so it comes back into sight with the plan on it.
+  // The Heatmap tab closed Ask, so little homie opens it again.
   await page.setViewportSize({ width: 820, height: 1180 });
+  await page.getByRole("button", { name: "Ask little homie" }).click();
   await panel(page).getByRole("button", { name: /^Show on map/ }).first().click();
   await expect(map.locator('[data-homie-marks="plan"]')).toBeInViewport({ ratio: 0.9 });
   // A round opened from another tab brings the whole of Replay's map back.
   await page.setViewportSize({ width: 700, height: 900 });
   await page.getByRole("tab", { name: "Stats" }).click();
+  await page.getByRole("button", { name: "Ask little homie" }).click();
   await panel(page).getByRole("button", { name: "Round 4: yes" }).first().click();
-  await expect(page.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("region", { name: "Round player" })).toBeVisible();
   await expect(map).toBeInViewport({ ratio: 0.99 });
 });
 
@@ -157,12 +165,13 @@ test("gives a briefing card its title, and New question takes its marks off the 
   const fromTop = () => page.evaluate(() => [...document.querySelectorAll(".ask-question")].at(-1)!.getBoundingClientRect().top
     - document.querySelector(".ask-body")!.getBoundingClientRect().top);
   await expect.poll(fromTop).toBeLessThan(40);
-  await panel(page).getByRole("button", { name: "Close Ask" }).click();
+  // Little homie by the map closes Ask, as it opened it.
+  await page.getByRole("button", { name: "Ask little homie" }).click();
   await page.getByRole("button", { name: "Ask little homie" }).click();
   await expect.poll(fromTop).toBeLessThan(40);
   expect(await fromTop()).toBeGreaterThan(-5);
-  // On a tablet the whole panel scrolls instead of the conversation in it.
-  await page.setViewportSize({ width: 820, height: 1180 });
+  // Where the map is above Ask, as on a small tablet, the whole panel scrolls instead of the conversation in it.
+  await page.setViewportSize({ width: 700, height: 1000 });
   await ask(page, "Give me a briefing on Sentinels");
   await expect(panel(page).locator(".ask-entry")).toHaveCount(3);
   await expect(panel(page).locator(".ask-entry").last().locator(".ask-fact")).toHaveCount(5, answerTime);
@@ -205,7 +214,8 @@ test("comes back from another game to the place in the answer, at every width", 
   await page.setViewportSize({ width: 1440, height: 900 });
   await ask(page, gunQuestion);
   await expect(panel(page).locator(".ask-entry").last().locator(".ask-fact").first()).toBeVisible(answerTime);
-  await panel(page).getByRole("button", { name: "Close Ask" }).click();
+  // Little homie by the map closes Ask, as it opened it.
+  await page.getByRole("button", { name: "Ask little homie" }).click();
   await page.getByRole("link", { name: "Library" }).click();
   await expect(page.locator(".review-map")).toHaveCount(0);
   await page.goBack();
@@ -233,9 +243,9 @@ test("writes a snapshot's note the coach can edit, saves it only when told to, a
   await note.press("ControlOrMeta+End");
   await note.pressSequentially(" Edited.");
   await picture(page, "14-note");
-  await box.getByRole("button", { name: "Save to Evaluations" }).click();
+  await box.getByRole("button", { name: "Save to Evaluation" }).click();
   await expect(box).toBeHidden();
-  await page.getByRole("button", { name: "Evaluations", exact: true }).click();
+  await page.getByRole("tab", { name: "Evaluation" }).click();
   await expect(page.getByText("Written by little homie")).toBeVisible();
   await expect(page.getByText(/^Mine\.\s+Kite was recorded in .+ Edited\.$/)).toBeVisible();
   await picture(page, "15-evaluation");
@@ -291,14 +301,12 @@ test.describe("beyond the open game", () => {
   test.beforeEach(async ({ page }) => {
     await page.request.delete(`/api/work/games/${openGame}`);
     await page.goto(`/library/games/${openGame}`);
-    await expect(page.getByRole("list", { name: "Events in this round" })).toBeVisible();
+    await roundLoaded(page);
     // Before a round is picked, as the picked round's buys would cover the button.
     await page.getByRole("button", { name: "Ask little homie" }).click();
   });
 
   const games = (page: Page) => panel(page).getByRole("list", { name: "Looked at", exact: true }).getByRole("listitem");
-  const roundButton = (page: Page, number: number | string) =>
-    page.getByRole("region", { name: "Round selection" }).getByRole("radio", { name: new RegExp(`^Round ${number}, `) });
 
   async function askWider(page: Page, question: string) {
     await ask(page, question);
@@ -335,22 +343,22 @@ test.describe("beyond the open game", () => {
   });
 
   test("opens a named game at the named round, and keeps this one where it was", async ({ page }) => {
-    await roundButton(page, 3).check();
+    await pickRound(page, 3);
     await askWider(page, ecoQuestion);
     const named = panel(page).getByRole("list", { name: "Rounds counted, vs Paper Rex, 30 Oct" }).getByRole("link").first();
     await expect(named).toBeVisible({ timeout: 20_000 });
     const number = (await named.textContent())!.trim();
     await named.click();
     await expect(page).toHaveURL(new RegExp(`/library/games/ex2-paper-1\\.1\\.ascent\\?round=${number}\\b`));
-    await expect(roundButton(page, number)).toBeChecked();
+    await expectRound(page, Number(number));
     await picture(page, "23-other-game");
     await page.getByRole("link", { name: /^Back to / }).click();
-    await expect(roundButton(page, 3)).toBeChecked();
+    await expectRound(page, 3);
     await expect(games(page)).toHaveCount(5);
   });
 
   test("keeps each team apart when it answers how teams play against a setup", async ({ page }) => {
-    await roundButton(page, 5).check();
+    await pickRound(page, 5);
     await askWider(page, "How do teams get onto B against this?");
     const facts = panel(page).locator(".ask-fact-text");
     await expect(panel(page).getByText(/^A round counts as like round 5 when its defense used /)).toBeVisible({ timeout: 60_000 });

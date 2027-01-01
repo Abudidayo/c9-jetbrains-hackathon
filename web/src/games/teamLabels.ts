@@ -86,3 +86,10 @@ export function labelFor(labels: Map<string, TeamLabel>, team?: LibraryTeam | nu
   if (!team || (!team.id.trim() && !team.name?.trim())) return { name: "Opponent not recorded", unnamed: true };
   return labels.get(teamKey(team)) ?? nameLabel(team);
 }
+
+type EvaluationStatus = components["schemas"]["EvaluationStatus"];
+
+/** A review's state in the words a coach sees. The service keeps "In progress" and "Done"; not started shows nothing. */
+export function evaluationStatusWords(status: EvaluationStatus): string {
+  return status === "Done" ? "Locked in" : status === "In progress" ? "Drafting" : "";
+}

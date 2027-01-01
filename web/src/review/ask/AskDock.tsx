@@ -11,7 +11,7 @@ type Point = { x: number; y: number };
 // The map's controls, by their tag. What stands on the map itself (a player, a use of utility) is drawn inside its SVG,
 // and the open Appearance menu lies over little homie (ask.css).
 const controlTags = "button, a, input, select";
-const isControl = (element: Element) => !element.closest("svg, .ask-dock, .appearance-panel");
+const isControl = (element: Element) => !element.closest("svg, .ask-dock, .review-pop");
 
 // Store fractions of the available travel so both controls stay reachable after resizing the map.
 function dockStyle({ x, y }: Point) {

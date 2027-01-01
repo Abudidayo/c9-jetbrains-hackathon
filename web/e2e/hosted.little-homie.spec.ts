@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { drawingTools, roundLoaded } from "./support/roundPlayer";
 
 /** The test page with every state little homie can be in (docs/research/assistant-harness.md, section 10). */
 const states = ["idle", "sleeping", "hover", "held", "landing", "listening", "thinking", "talking", "drawing", "writing",
@@ -36,7 +37,7 @@ test("every state stands still with reduced motion", async ({ page }) => {
 /** Little homie in the game review: where it can rest, and what it does while the coach works. */
 async function openReview(page: Page) {
   await page.goto("/library/games/practice.1.ascent");
-  await expect(page.getByRole("list", { name: "Events in this round" })).toBeVisible();
+  await roundLoaded(page);
 }
 const homie = (page: Page) => page.getByRole("button", { name: "Ask little homie" });
 
@@ -70,26 +71,28 @@ for (const width of [390, 1024, 1440]) {
     await openReview(page);
     for (const tab of ["Replay", "Utility", "Stats", "Heatmap"]) {
       await page.getByRole("tab", { name: tab }).click();
-      const appearance = page.getByRole("button", { name: "Appearance" });
-      await expect(appearance).toBeVisible();
-      await appearance.scrollIntoViewIfNeeded();
-      const button = (await appearance.boundingBox())!;
+      const tools = drawingTools(page);
+      await expect(tools).toBeVisible();
+      await tools.scrollIntoViewIfNeeded();
+      const button = (await tools.getByRole("button").first().boundingBox())!;
       for (const [dx, dy] of [[0, 0], [17, 17], [34, 34], [-60, -40], [110, 20], [20, 60]] as const) {
         await dropOn(page, button.x + dx, button.y + dy);
         const now = await covered(page);
         expect(now.controls, tab).toBeGreaterThan(0);
-        expect(now.covered, `${tab}, dropped at ${dx}, ${dy} from Appearance`).toEqual([]);
+        expect(now.covered, `${tab}, dropped at ${dx}, ${dy} from the drawing tools`).toEqual([]);
       }
-      // The menu opens over little homie: here it stands where the menu's icon sizes will be.
-      await dropOn(page, button.x + 270, button.y + 120);
-      await appearance.click();
-      const menu = page.locator(".appearance-panel");
+      // The settings pop-up opens over little homie: here it stands over the map where the pop-up will be.
+      const gear = page.getByRole("button", { name: "Settings", exact: true });
+      const gearBox = (await gear.boundingBox())!;
+      await dropOn(page, gearBox.x - 120, gearBox.y - 160);
+      await gear.click();
+      const menu = page.locator(".settings-pop");
       await expect(menu).toBeVisible();
       const reached = await menu.locator("button, input").evaluateAll((all) => all.every((control) => {
         const box = control.getBoundingClientRect();
         if (box.bottom > innerHeight) return true;
         const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-        return Boolean(top?.closest(".appearance-panel"));
+        return Boolean(top?.closest(".settings-pop"));
       }));
       expect(reached, tab).toBe(true);
       await page.keyboard.press("Escape");
@@ -98,7 +101,7 @@ for (const width of [390, 1024, 1440]) {
     // Under the button on a tall map, little homie would be over it on a short one.
     if (width === 1440) {
       await page.getByRole("tab", { name: "Replay" }).click();
-      const button = (await page.getByRole("button", { name: "Appearance" }).boundingBox())!;
+      const button = (await drawingTools(page).getByRole("button").first().boundingBox())!;
       await dropOn(page, button.x + 20, button.y + 60);
       await page.setViewportSize({ width: 390, height: 900 });
       await expect.poll(async () => (await covered(page)).covered).toEqual([]);
@@ -109,7 +112,7 @@ for (const width of [390, 1024, 1440]) {
 test("little homie stays where it is let go beside a control", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openReview(page);
-  const button = (await page.getByRole("button", { name: "Appearance" }).boundingBox())!;
+  const button = (await drawingTools(page).boundingBox())!;
   await page.evaluate(() => {
     const counted = window as unknown as { moves: number };
     counted.moves = 0;
@@ -155,7 +158,7 @@ test("little homie shows what is going on in the review", async ({ page }) => {
   await field.fill("Where do they hold?");
   await expect(state).toHaveAttribute("data-state", "listening");
   // It stops when Ask closes on a question not sent, and goes on when Ask opens again.
-  await page.getByRole("button", { name: "Close Ask" }).click();
+  await homie(page).click();
   await expect(state).not.toHaveAttribute("data-state", "listening");
   await homie(page).click();
   await expect(state).toHaveAttribute("data-state", "listening");

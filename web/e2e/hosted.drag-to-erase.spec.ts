@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { drawingTools, roundLoaded } from "./support/roundPlayer";
 
 /**
  * A note dragged to the erase area in the map's bottom-left corner is deleted, and Undo brings it back (docs/TESTING.md,
@@ -10,8 +11,8 @@ const shots = process.env.E2E_SHOTS;
 async function openMap(page: Page) {
   await page.goto(game);
   await expect(page.getByRole("tab", { name: "Replay" })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Events in this round" })).toBeVisible();
-  const tools = page.getByRole("group", { name: "Draw on the map" });
+  await roundLoaded(page);
+  const tools = drawingTools(page);
   await expect(tools.getByRole("button", { name: "Text" })).toBeEnabled();
   return tools;
 }
@@ -55,11 +56,11 @@ for (const width of [1280, 1640]) {
     expect(zone.x).toBeLessThan(frame.x + frame.width / 4);
     expect(zone.y).toBeGreaterThan(frame.y + frame.height / 2);
     await expect(dock).toBeHidden();
-    const blocked = await page.locator(".appearance").first().boundingBox();
+    const blocked = await page.locator(".draw-rail").first().boundingBox();
     if (blocked) {
       const apart = zone.x + zone.width <= blocked.x || blocked.x + blocked.width <= zone.x
         || zone.y + zone.height <= blocked.y || blocked.y + blocked.height <= zone.y;
-      expect(apart, "Appearance is clear of the erase area").toBe(true);
+      expect(apart, "The drawing tools are clear of the erase area").toBe(true);
     }
     if (shots) await page.screenshot({ path: `${shots}/carry-${width}.png` });
 

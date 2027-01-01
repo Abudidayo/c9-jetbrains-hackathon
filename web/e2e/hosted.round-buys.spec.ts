@@ -1,44 +1,48 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+import { openRounds, roundChip } from "./support/roundPlayer";
 
 /**
- * A round's buys over its chip on the round bar (D-057), on the invented full match. The card sits above the bar, inside
- * the window, with the next chip still reachable.
+ * A round's buys over its chip in the round player's list of rounds (D-057), on the invented full match. The card sits
+ * above the chip, inside the window, with the next chip still reachable.
  */
 const GAME = "/library/games/showmatch.1.ascent";
 
-async function checkCardPlace(page: Page) {
+async function checkCardPlace(page: Page, chip: Locator) {
   const card = page.locator(".round-buy-card");
   await expect(card).toBeVisible();
   const box = (await card.boundingBox())!;
-  const rounds = (await page.locator(".review-rounds").boundingBox())!;
-  const width = page.viewportSize()!.width;
+  const below = (await chip.boundingBox())!;
+  const { width, height } = page.viewportSize()!;
   expect(box.y).toBeGreaterThanOrEqual(0);
-  expect(box.y + box.height).toBeLessThanOrEqual(rounds.y);
+  expect(box.y + box.height).toBeLessThanOrEqual(below.y);
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(width);
+  expect(box.y + box.height).toBeLessThanOrEqual(height);
 }
 
 for (const width of [1280, 1640]) {
   test(`hovering rounds shows each round's buys at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(GAME);
-    const chip = (number: number) => page.locator(".review-round").filter({ hasText: new RegExp(`^${number}$`) }).first();
     // The invented full match has Cloud9 on a full buy in round 5 and on an eco in round 8.
-    await expect(chip(5)).toHaveAttribute("data-buy", "full");
-    await expect(chip(8)).toHaveAttribute("data-buy", "eco");
-    await expect(chip(1)).not.toHaveAttribute("data-buy");
+    await expect(await roundChip(page, 5)).toHaveAttribute("data-buy", "full");
+    await expect(await roundChip(page, 8)).toHaveAttribute("data-buy", "eco");
+    await expect(await roundChip(page, 1)).not.toHaveAttribute("data-buy");
 
-    await chip(5).hover();
+    const five = await roundChip(page, 5);
+    await five.hover();
     const card = page.locator(".round-buy-card");
     await expect(card).toContainText("Round 5");
-    await expect(card.locator(".round-buy-team-block").first()).toContainText("Cloud9");
-    await expect(card).toContainText(/Ult (ready|\d+\/\d+)/);
-    await checkCardPlace(page);
-    const ultimate = card.locator(".economy-ult").first();
+    // Face to face: the coach's team on the left, one row for each pair of players.
+    await expect(card.locator(".round-buy-team").first()).toContainText("Cloud9");
+    await expect(card.locator(".round-buy-row")).toHaveCount(5);
+    await checkCardPlace(page, five);
+    const ultimate = card.locator(".round-buy-ult").first();
     await ultimate.hover();
-    await expect(ultimate).toHaveAttribute("title", /Ultimate|ultimate/);
+    await expect(ultimate).toHaveAttribute("title", /ultimate/i);
     await expect(ultimate).toBeVisible();
-    await chip(6).hover();
+    await (await roundChip(page, 6)).hover();
     await expect(card).toContainText("Round 6");
     await page.mouse.move(0, 0);
     await expect(card).toBeHidden();
@@ -50,32 +54,32 @@ test.describe("on a phone", () => {
 
   test("a tap shows the round's buys until the next tap elsewhere", async ({ page }) => {
     await page.goto(GAME);
-    const chip = page.locator(".review-round").filter({ hasText: /^5$/ }).first();
-    await chip.scrollIntoViewIfNeeded();
+    const chip = await roundChip(page, 5);
     await chip.tap();
     await expect(page.locator(".round-buy-card")).toContainText("Round 5");
-    await checkCardPlace(page);
-    await page.locator(".review-legend").tap();
+    await checkCardPlace(page, chip);
+    await page.locator(".round-player-key").tap();
     await expect(page.locator(".round-buy-card")).toBeHidden();
   });
 });
 
-test("keyboard users can inspect the player tables and return to the round", async ({ page }) => {
+test("keyboard users can read the players and return to the round", async ({ page }) => {
   await page.goto(GAME);
-  const chip = page.getByRole("radio", { name: /^Round 5,/ });
+  const chip = (await openRounds(page)).getByRole("radio", { name: /^Round 5,/ });
   await chip.focus();
   await chip.press("Enter");
   const card = page.getByRole("region", { name: "Round 5 player loadouts" });
   await expect(card).toBeFocused();
   await expect(chip).toHaveAttribute("aria-details", (await card.getAttribute("id"))!);
-  await expect(card.getByRole("table")).toHaveCount(2);
-  await expect(card.getByRole("rowheader")).toHaveCount(10);
+  await expect(card.locator(".round-buy-row")).toHaveCount(5);
   // The pointer crossing another round must leave the keyboard reader's card and return target intact.
-  await page.locator(".review-round").filter({ hasText: /^6$/ }).first().hover();
+  await (await roundChip(page, 6)).hover();
   await expect(card).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(chip).toBeFocused();
   await expect(card).toBeHidden();
+  // The list of rounds is still open.
+  await expect(page.getByRole("dialog", { name: "Rounds" })).toBeVisible();
 });
 
 test("a blocked full buy retains its glow in Pick rounds", async ({ page }) => {
@@ -94,13 +98,13 @@ test.describe("small devices", () => {
     test(`both rosters are reachable at ${width}x${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await page.goto(GAME);
-      const chip = page.locator(".review-round").filter({ hasText: /^5$/ }).first();
+      const chip = await roundChip(page, 5);
       await chip.tap();
       const card = page.locator(".round-buy-card");
-      await expect(card.locator(".economy-player")).toHaveCount(10);
-      await checkCardPlace(page);
-      await expect(card.locator(".economy-player :is(img, i)").first()).toBeVisible();
-      const last = card.locator(".economy-player").last();
+      await expect(card.locator(".round-buy-side")).toHaveCount(10);
+      await checkCardPlace(page, chip);
+      await expect(card.locator(".round-buy-face").first()).toBeVisible();
+      const last = card.locator(".round-buy-row").last();
       await expect(card).toHaveCSS("overflow-y", "auto");
       await card.evaluate(node => { node.scrollTop = node.scrollHeight; });
       await expect(last).toBeInViewport({ ratio: 1 });

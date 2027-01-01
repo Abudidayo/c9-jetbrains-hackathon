@@ -7,10 +7,11 @@ import {
 import { flushSync } from "react-dom";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { keepsWorkInTab } from "../../api/client";
+import { evaluationStatusWords } from "../../games/teamLabels";
 import { LittleHomieFace } from "./LittleHomieFace";
 import {
-  blockLimit, characters, evaluationStatuses, textLimit, tooManyBlocks,
-  type EvaluationBlock, type EvaluationEditor, type EvaluationStatus, type NewBlockKind, type RemovedBlock, type SnapshotView,
+  blockLimit, characters, textLimit, tooManyBlocks,
+  type EvaluationBlock, type EvaluationEditor, type NewBlockKind, type RemovedBlock, type SnapshotView,
 } from "./useEvaluation";
 import "./evaluation.css";
 
@@ -19,7 +20,7 @@ const undoTime = 5000;
 
 const blockNames: Record<EvaluationBlock["kind"], string> = {
   heading: "Heading",
-  text: "Body text",
+  text: "Text",
   snapshot: "Snapshot",
   little_homie: "Little homie's text",
 };
@@ -99,14 +100,16 @@ function PlusIcon() {
   );
 }
 
-function AddButtons({ add, full }: { add: (kind: NewBlockKind) => void; full: boolean }) {
+/** The three ways to add, at the end of the document. */
+function AddButtons({ add, full, take }: { add: (kind: NewBlockKind) => void; full: boolean; take?: () => void }) {
   return (
-    <>
+    <div className="evaluation-adds" role="group" aria-label="Add to the evaluation">
       <button type="button" className="evaluation-add" aria-disabled={full || undefined}
         onClick={() => !full && add("heading")}><PlusIcon />Heading</button>
       <button type="button" className="evaluation-add" aria-disabled={full || undefined}
-        onClick={() => !full && add("text")}><PlusIcon />Body text</button>
-    </>
+        onClick={() => !full && add("text")}><PlusIcon />Text</button>
+      {take && <button type="button" className="evaluation-add" onClick={take}><CameraIcon />Snapshot</button>}
+    </div>
   );
 }
 
@@ -121,7 +124,7 @@ export interface SnapshotTools {
 
 function CameraIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
+    <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true">
       <path d="M2.8 6.6h3.3l1.5-2.2h4.8l1.5 2.2h3.3v9.6H2.8z" fill="none" stroke="currentColor" strokeWidth="1.7"
         strokeLinejoin="round" />
       <circle cx="10" cy="11.2" r="2.9" fill="none" stroke="currentColor" strokeWidth="1.7" />
@@ -133,82 +136,25 @@ function LittleHomieMark() {
   return <span className="evaluation-homie"><LittleHomieFace />Written by little homie</span>;
 }
 
-function StatusIcon({ status }: { status: EvaluationStatus }) {
-  return (
-    <svg className="evaluation-status-icon" data-status={status} width="16" height="16" viewBox="0 0 16 16"
-      aria-hidden="true" fill="none">
-      <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5"
-        fill={status === "Done" ? "currentColor" : "none"} />
-      {status === "In progress" && <path d="M8 3.75a4.25 4.25 0 0 1 0 8.5z" fill="currentColor" />}
-      {status === "Done" && (
-        <path d="m5.1 8 2 2 4-4" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      )}
-    </svg>
-  );
-}
-
-function StatusControl({ editor }: { editor: EvaluationEditor }) {
+/**
+ * The state in a coach's words and the one thing to do with it: Lock in once something is written, or Edit once
+ * locked in. The service keeps the states as "In progress" and "Done".
+ */
+function LockControl({ editor, written }: { editor: EvaluationEditor; written: boolean }) {
   const { status } = editor.evaluation;
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const id = useId();
-
-  useLayoutEffect(() => {
-    if (open) menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
-  }, [open]);
-
-  function dismiss() {
-    setOpen(false);
-    trigger.current?.focus();
-  }
-
-  function keys(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const count = evaluationStatuses.length;
-    let next: number;
-    switch (event.key) {
-      case "Escape": event.preventDefault(); dismiss(); return;
-      case "ArrowUp": next = (index + count - 1) % count; break;
-      case "ArrowDown": next = (index + 1) % count; break;
-      case "Home": next = 0; break;
-      case "End": next = count - 1; break;
-      default: return;
-    }
-    event.preventDefault();
-    menu.current?.querySelectorAll("button")[next].focus();
-  }
-
+  const locked = status === "Done";
+  const words = evaluationStatusWords(status);
   return (
-    <div className="evaluation-status" onBlur={event => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-    }}>
-      <span className="evaluation-status-label" aria-hidden="true">Status</span>
-      <button type="button" ref={trigger} aria-label={`Status: ${status}`} aria-haspopup="menu" aria-expanded={open}
-        aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}
-        onKeyDown={event => {
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            setOpen(true);
-          }
-        }}>
-        <StatusIcon status={status} />
-        {status}
-        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-          <path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" />
-        </svg>
-      </button>
-      {open && (
-        <div id={id} className="evaluation-status-menu" ref={menu} role="menu" aria-label="Status">
-          {evaluationStatuses.map((name, index) => (
-            <button key={name} type="button" role="menuitemradio" aria-checked={status === name} tabIndex={-1}
-              onClick={() => { editor.setStatus(name); dismiss(); }} onKeyDown={event => keys(event, index)}>
-              <StatusIcon status={name} />
-              {name}
-            </button>
-          ))}
-        </div>
+    <>
+      {words && <span className="evaluation-state" data-locked={locked || undefined}>{words}</span>}
+      {/* One button that changes its words, so the focus stays on it. */}
+      {(locked || written) && (
+        <button type="button" className={`evaluation-button${locked ? "" : " is-primary"}`}
+          onClick={() => editor.setStatus(locked ? "In progress" : "Done")}>
+          {locked ? "Edit" : "Lock in"}
+        </button>
       )}
-    </div>
+    </>
   );
 }
 
@@ -226,14 +172,14 @@ function SaveNote({ editor }: { editor: EvaluationEditor }) {
   const text = state === "waiting" || state === "saving" ? "Saving..."
     : keepsWorkInTab() ? "Kept in this tab only. Reloading the page clears it."
       : state === "saved" ? "Saved on this machine" : "Saves on this machine as you write";
-  return <span className="evaluation-saved" role="status">{text}</span>;
+  return <span className="evaluation-saved" role="status" title={text}>{text}</span>;
 }
 
 /**
  * A snapshot's title, shown as the title and edited where it stands: Enter or leaving it saves, Esc keeps the title
  * it had, and a title cleared to nothing goes back to the one it had.
  */
-function InlineTitle({ title, onSave }: { title: string; onSave: (title: string) => void }) {
+function InlineTitle({ title, onSave, locked }: { title: string; onSave: (title: string) => void; locked: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const trimmed = title.trim();
   const shown = trimmed || "Snapshot";
@@ -270,6 +216,7 @@ function InlineTitle({ title, onSave }: { title: string; onSave: (title: string)
     setDraft(null);
   }
 
+  if (locked) return <h3 className="evaluation-snapshot-title">{shown}</h3>;
   if (draft === null) {
     return (
       <button ref={button} type="button" className="evaluation-snapshot-title is-editable"
@@ -304,14 +251,14 @@ interface BlockProps {
   count: number;
   editor: EvaluationEditor;
   register: (id: string, element: HTMLDivElement | null) => void;
-  addAt: (kind: NewBlockKind, index: number) => void;
+  locked: boolean;
   move: (id: string, step: -1 | 1, focus: HTMLElement | null) => void;
   remove: (id: string) => void;
   grab: (event: ReactPointerEvent<HTMLButtonElement>, id: string) => void;
   snapshots?: SnapshotTools;
 }
 
-function Block({ block, index, count, editor, register, addAt, move, remove, grab, snapshots }: BlockProps) {
+function Block({ block, index, count, editor, register, locked, move, remove, grab, snapshots }: BlockProps) {
   const [editingNote, setEditingNote] = useState(false);
   const snapshotBody = useRef<HTMLDivElement>(null);
   // Add note puts the note's box on screen at once and the cursor in it.
@@ -319,12 +266,9 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
     flushSync(() => setEditingNote(true));
     snapshotBody.current?.querySelector<HTMLTextAreaElement>("textarea.is-snapshot")?.focus();
   }
-  const first = index === 0;
-  const last = index === count - 1;
-
-  // Alt with an arrow key moves the block the cursor is in, the way the arrow buttons do.
+  // Alt with an arrow key moves the block the cursor is in.
   function keys(event: KeyboardEvent<HTMLDivElement>) {
-    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (locked || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
     move(block.id, event.key === "ArrowUp" ? -1 : 1, document.activeElement as HTMLElement | null);
@@ -332,9 +276,9 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
 
   const name = blockNames[block.kind];
   const text = block.kind === "snapshot" ? block.note : block.text;
-  const full = count >= blockLimit;
   const textBox = (
-    <LimitedText className={`evaluation-text is-${block.kind}`} value={text} placeholder={placeholders[block.kind]}
+    <LimitedText className={`evaluation-text is-${block.kind}`} value={text} readOnly={locked}
+      placeholder={locked ? undefined : placeholders[block.kind]}
       aria-label={block.kind === "snapshot" ? "Note" : name} data-block-text={block.id}
       onFocus={block.kind === "snapshot" ? () => setEditingNote(true) : undefined}
       onBlur={block.kind === "snapshot" ? () => setEditingNote(false) : undefined}
@@ -344,47 +288,22 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
   return (
     <div ref={element => register(block.id, element)} className="evaluation-block" data-kind={block.kind}
       data-id={block.id} role="group" aria-label={`${name}, block ${index + 1} of ${count}`} onKeyDown={keys}>
-      {!first && (
-        <div className="evaluation-insert">
-          <AddButtons add={kind => addAt(kind, index)} full={full} />
-        </div>
-      )}
-      <div className="evaluation-block-body">
+      {!locked && (
         <button type="button" className="evaluation-grip" tabIndex={-1} aria-label="Drag to reorder"
           onPointerDown={event => grab(event, block.id)}>
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-            {[3.5, 8, 12.5].flatMap(y => [5.5, 10.5].map(x => (
-              <circle key={`${x}-${y}`} cx={x} cy={y} r="1.4" fill="currentColor" />
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            {[3, 7, 11].flatMap(y => [4.5, 9.5].map(x => (
+              <circle key={`${x}-${y}`} cx={x} cy={y} r="1.25" fill="currentColor" />
             )))}
           </svg>
         </button>
-        <div className="evaluation-tools">
-          <button type="button" className="evaluation-tool" aria-label="Move up" aria-disabled={first}
-            onClick={event => !first && move(block.id, -1, event.currentTarget)}>
-            <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9" fill="none" stroke="currentColor" strokeWidth="1.8"
-                strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-          <button type="button" className="evaluation-tool" aria-label="Move down" aria-disabled={last}
-            onClick={event => !last && move(block.id, 1, event.currentTarget)}>
-            <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M10 4.5v11M5.5 11L10 15.5 14.5 11" fill="none" stroke="currentColor" strokeWidth="1.8"
-                strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-          <button type="button" className="evaluation-tool is-remove" aria-label="Remove" onClick={() => remove(block.id)}>
-            <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11" fill="none" stroke="currentColor" strokeWidth="1.7"
-                strokeLinejoin="round" />
-            </svg>
-          </button>
-        </div>
+      )}
+      <div className="evaluation-block-body">
         {block.kind === "little_homie" && <p className="evaluation-homie-head"><LittleHomieMark /></p>}
         {block.kind === "snapshot" ? (
           <div ref={snapshotBody} className="evaluation-snapshot">
             {/* The title heads the picture, as on the board. Clicking it edits it where it stands. */}
-            <InlineTitle title={block.title} onSave={title => editor.setSnapshotTitle(block.id, title)} />
+            <InlineTitle title={block.title} locked={locked} onSave={title => editor.setSnapshotTitle(block.id, title)} />
             {snapshots && block.view && snapshots.clock?.(block.view)}
             {snapshots && (
               <div className="evaluation-snapshot-picture">
@@ -395,7 +314,7 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
               </div>
             )}
             {/* A picture without a note keeps the page quiet: Add note brings the box back. */}
-            {(block.note || editingNote || !snapshots || !block.view) && textBox}
+            {(block.note || editingNote || ((!snapshots || !block.view) && !locked)) && textBox}
             {(block.note_by_little_homie || (snapshots && block.view)) && (
               <div className="evaluation-snapshot-foot"
                 // Restoring a long title on blur can move the button between press and release.
@@ -405,7 +324,7 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
                     && document.activeElement?.matches(".evaluation-snapshot-title.is-editing")) event.preventDefault();
                 }}
                 onClickCapture={event => (event.target as Element).closest("button")?.focus()}>
-                {snapshots && block.view && !block.note && !editingNote && (
+                {snapshots && block.view && !block.note && !editingNote && !locked && (
                   <button type="button" className="evaluation-edit-title" onClick={addNote}>
                     Add note
                   </button>
@@ -426,6 +345,13 @@ function Block({ block, index, count, editor, register, addAt, move, remove, gra
           </div>
         ) : textBox}
       </div>
+      {!locked && (
+        <button type="button" className="evaluation-remove" aria-label="Remove" onClick={() => remove(block.id)}>
+          <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+        </button>
+      )}
     </div>
   );
 }
@@ -436,17 +362,14 @@ interface EvaluationPageProps {
   matchTitle: string;
   /** What gives the match away, kept out of a public link. Without it only the whole match title is kept out. */
   match?: SharedMatch;
-  closing: boolean;
-  close: () => void;
   /** Snapshots' pictures and ways back into the review. Without them a snapshot shows its title and note. */
   snapshots?: SnapshotTools;
 }
 
-/** The coach's write-up of the game: a page that slides in under the review tabs, over the review. */
-export function EvaluationPage({ editor, matchTitle, match, closing, close, snapshots }: EvaluationPageProps) {
+/** The coach's write-up of the game: a plain document beside the map, edited where it stands. */
+export function EvaluationPage({ editor, matchTitle, match, snapshots }: EvaluationPageProps) {
   const { evaluation, load } = editor;
   const { blocks } = evaluation;
-  const page = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const dropLine = useRef<HTMLDivElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
@@ -467,30 +390,6 @@ export function EvaluationPage({ editor, matchTitle, match, closing, close, snap
   // Puts a block being dragged back where it was, without changing the order.
   const cancelDrag = useRef<(() => void) | null>(null);
 
-  useEffect(() => {
-    page.current?.focus({ preventScroll: true });
-  }, []);
-
-  // Esc closes the page wherever the focus is while it is open, such as on the Evaluations button. A control that
-  // uses Esc itself marks the key as handled, and the page stays.
-  const closeLatest = useRef(close);
-  useLayoutEffect(() => { closeLatest.current = close; });
-  useEffect(() => {
-    const keys = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-      event.preventDefault();
-      // During a drag, Esc cancels the drag and the page stays.
-      if (cancelDrag.current) cancelDrag.current();
-      else closeLatest.current();
-    };
-    document.addEventListener("keydown", keys);
-    return () => document.removeEventListener("keydown", keys);
-  }, []);
-
-  // Closing the page cancels a drag, so letting go after it has closed changes nothing.
-  useEffect(() => {
-    if (closing) cancelDrag.current?.();
-  }, [closing]);
   useEffect(() => () => cancelDrag.current?.(), []);
 
   // Undo stays offered for a while, and for as long as the pointer or the keyboard is on it.
@@ -538,9 +437,9 @@ export function EvaluationPage({ editor, matchTitle, match, closing, close, snap
     before.current = new Map(Array.from(elements.current, ([id, element]) => [id, element.getBoundingClientRect().top]));
   }
 
-  function addAt(kind: NewBlockKind, index: number) {
+  function add(kind: NewBlockKind) {
     rememberPositions();
-    const id = editor.add(kind, index);
+    const id = editor.add(kind, blocks.length);
     focusAfter.current = id === null ? null : { id };
   }
 
@@ -549,7 +448,7 @@ export function EvaluationPage({ editor, matchTitle, match, closing, close, snap
     const to = from + step;
     if (from < 0 || to < 0 || to >= blocks.length) return;
     rememberPositions();
-    // The focus stays where it was: on the arrow button, or in the text with the cursor where it was.
+    // The focus stays where it was: in the text with the cursor where it was, or on the block's control.
     if (focused instanceof HTMLTextAreaElement) {
       const { selectionStart, selectionEnd } = focused;
       focusAfter.current = () => {
@@ -628,6 +527,7 @@ export function EvaluationPage({ editor, matchTitle, match, closing, close, snap
       document.removeEventListener("pointermove", follow);
       document.removeEventListener("pointerup", drop);
       document.removeEventListener("pointercancel", cancel);
+      document.removeEventListener("keydown", escape, true);
       document.body.style.cursor = "";
       dropLine.current?.classList.remove("is-shown");
       // Measured before the transforms go, so each block slides from where it was shown to its new place.
@@ -641,100 +541,91 @@ export function EvaluationPage({ editor, matchTitle, match, closing, close, snap
     };
     const drop = () => end(true);
     const cancel = () => end(false);
+    // Esc puts the block back where it was.
+    const escape = (keyEvent: globalThis.KeyboardEvent) => {
+      if (keyEvent.key !== "Escape") return;
+      keyEvent.preventDefault();
+      keyEvent.stopPropagation();
+      cancel();
+    };
 
     cancelDrag.current?.();
     cancelDrag.current = cancel;
     document.addEventListener("pointermove", follow);
     document.addEventListener("pointerup", drop);
     document.addEventListener("pointercancel", cancel);
+    document.addEventListener("keydown", escape, true);
   }
 
-  const blockCount = `${blocks.length} ${blocks.length === 1 ? "block" : "blocks"}`;
+  const locked = evaluation.status === "Done";
+  // Nothing written yet: there is nothing to lock in.
+  const written = Boolean(evaluation.title.trim())
+    || blocks.some(block => block.kind === "snapshot" || block.text.trim());
 
   return (
-    <>
-      <div className={`evaluation-scrim${closing ? " is-closing" : ""}`} onClick={close} aria-hidden="true" />
-      <section ref={page} className={`evaluation-page${closing ? " is-closing" : ""}`} role="dialog"
-        aria-label="Evaluations" tabIndex={-1}>
-        {/* As on the board: the status, then Copy link and Close, at the right of the bar. */}
-        <div className="evaluation-top">
-          {load.state === "ready" && <StatusControl editor={editor} />}
-          {load.state === "ready" && <EvaluationShare evaluation={evaluation}
-            match={match ?? { ...noMatch, title: matchTitle }} />}
-          <button type="button" className="evaluation-button evaluation-close" onClick={close}>
-            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            </svg>
-            <span>Close</span>
-          </button>
-        </div>
-        <div className="evaluation-scroll">
-          <div className="evaluation-column">
-            {load.state === "loading" && <LoadingPlaceholder label="Loading your evaluation..." variant="document" />}
-            {load.state === "failed" && (
-              <div className="evaluation-message" role="alert">
-                <b>Your evaluation could not be opened</b>
-                <p>{load.message} Nothing has been changed.</p>
-                <button type="button" className="evaluation-button" onClick={editor.retryLoad}>Try again</button>
-              </div>
-            )}
-            {load.state === "ready" && (
-              <>
-                {/* Whether the document is saved, quiet beside the block count, so the bar above keeps to the board. */}
-                <div className="evaluation-meta">
-                  <span className="evaluation-eyebrow">Evaluation - {blockCount}</span>
-                  <SaveNote editor={editor} />
-                </div>
-                <LimitedText className="evaluation-text is-title" value={evaluation.title} aria-label="Title"
-                  placeholder={matchTitle} data-match-shown={matchShown || undefined}
-                  aria-description={matchShown ? "Shows the match until you type your own title." : undefined}
-                  onChange={event => {
-                    setTitleEdited(true);
-                    editor.setTitle(event.target.value);
-                  }} />
-                {blocks.length === 0 && (
-                  <div className="evaluation-empty">
-                    <b>Nothing here yet</b>
-                    {snapshots ? (
-                      <>
-                        <p>Snapshots you save from the review land here.</p>
-                        <button type="button" className="evaluation-button is-primary" onClick={snapshots.take}>
-                          <CameraIcon />Take a snapshot
-                        </button>
-                      </>
-                    ) : <p>Add a heading or body text to start your evaluation.</p>}
-                  </div>
-                )}
-                <div ref={list} className="evaluation-blocks">
-                  {blocks.map((block, index) => (
-                    <Block key={block.id} block={block} index={index} count={blocks.length} editor={editor}
-                      register={register} addAt={addAt} move={move} remove={remove} grab={grab} snapshots={snapshots} />
-                  ))}
-                  <div ref={dropLine} className="evaluation-drop" />
-                </div>
-                <div className="evaluation-end">
-                  <AddButtons add={kind => addAt(kind, blocks.length)} full={full} />
-                  {full && (
-                    <p className="evaluation-full">
-                      {blocks.length > blockLimit ? tooManyBlocks(blocks.length - blockLimit)
-                        : `An evaluation holds up to ${number.format(blockLimit)} blocks. Remove one to add another.`}
-                    </p>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-        {removed && (
-          <div className="evaluation-undo" role="status" onPointerEnter={() => setUndoHeld(true)}
-            onPointerLeave={() => setUndoHeld(false)} onFocus={() => setUndoHeld(true)}
-            onBlur={() => setUndoHeld(false)}>
-            {/* Putting the block back would go over the limit, so Undo waits until there is room. */}
-            <span>{full ? "Block removed. Remove another block to put it back." : "Block removed"}</span>
-            <button ref={undoButton} type="button" aria-disabled={full || undefined} onClick={undo}>Undo</button>
+    <section className="evaluation-page" aria-label="Evaluation" data-locked={locked || undefined}>
+      <div className="evaluation-top">
+        {load.state === "ready" && <>
+          <SaveNote editor={editor} />
+          <EvaluationShare evaluation={evaluation} match={match ?? { ...noMatch, title: matchTitle }} />
+          <LockControl editor={editor} written={written} />
+        </>}
+      </div>
+      <div className="evaluation-scroll">
+        {load.state === "loading" && <LoadingPlaceholder label="Loading your evaluation..." variant="document" />}
+        {load.state === "failed" && (
+          <div className="evaluation-message" role="alert">
+            <b>Your evaluation could not be opened</b>
+            <p>{load.message} Nothing has been changed.</p>
+            <button type="button" className="evaluation-button" onClick={editor.retryLoad}>Try again</button>
           </div>
         )}
-      </section>
-    </>
+        {load.state === "ready" && (
+          <>
+            <LimitedText className="evaluation-text is-title" value={evaluation.title} aria-label="Title"
+              readOnly={locked} placeholder={matchTitle} data-match-shown={matchShown || undefined}
+              aria-description={matchShown ? "Shows the match until you type your own title." : undefined}
+              onChange={event => {
+                setTitleEdited(true);
+                editor.setTitle(event.target.value);
+              }} />
+            {blocks.length === 0 && (
+              <p className="evaluation-empty">
+                {locked ? "Nothing was written." : snapshots
+                  ? "Nothing here yet. Add a heading or some text, or take a snapshot of the map."
+                  : "Nothing here yet. Add a heading or some text."}
+              </p>
+            )}
+            <div ref={list} className="evaluation-blocks">
+              {blocks.map((block, index) => (
+                <Block key={block.id} block={block} index={index} count={blocks.length} editor={editor}
+                  register={register} locked={locked} move={move} remove={remove} grab={grab} snapshots={snapshots} />
+              ))}
+              <div ref={dropLine} className="evaluation-drop" />
+            </div>
+            {!locked && (
+              <div className="evaluation-end">
+                <AddButtons add={add} full={full} take={snapshots?.take} />
+                {full && (
+                  <p className="evaluation-full">
+                    {blocks.length > blockLimit ? tooManyBlocks(blocks.length - blockLimit)
+                      : `An evaluation holds up to ${number.format(blockLimit)} blocks. Remove one to add another.`}
+                  </p>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      {removed && (
+        <div className="evaluation-undo" role="status" onPointerEnter={() => setUndoHeld(true)}
+          onPointerLeave={() => setUndoHeld(false)} onFocus={() => setUndoHeld(true)}
+          onBlur={() => setUndoHeld(false)}>
+          {/* Putting the block back would go over the limit, so Undo waits until there is room. */}
+          <span>{full ? "Block removed. Remove another block to put it back." : "Block removed"}</span>
+          <button ref={undoButton} type="button" aria-disabled={full || undefined} onClick={undo}>Undo</button>
+        </div>
+      )}
+    </section>
   );
 }

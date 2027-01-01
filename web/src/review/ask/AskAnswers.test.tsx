@@ -132,10 +132,10 @@ it("sends one question at a time, then opens the rounds and the panel behind the
   expect(JSON.stringify(service.saved)).not.toContain("won 1 of 1");
 
   await user.click(within(panel).getByRole("button", { name: "Round 2: yes" }));
-  expect(screen.getByRole("radio", { name: /^Round 2,/ })).toBeChecked();
+  expect(screen.getByRole("button", { name: /^Round 2 of \d+, pick a round$/ })).toBeVisible();
   expect(screen.getByRole("slider")).toHaveValue("30");
   await user.click(within(panel).getByRole("button", { name: "Round 1: no" }));
-  expect(screen.getByRole("radio", { name: /^Round 1,/ })).toBeChecked();
+  expect(screen.getByRole("button", { name: /^Round 1 of \d+, pick a round$/ })).toBeVisible();
   expect(screen.getByRole("slider")).toHaveValue("0");
   expect(panel).toBeVisible();
 
@@ -383,7 +383,7 @@ it("tells onAnswer once about each answer that arrives", () => {
     replyTo: () => ({ state: "answered", answer, request: { question: "", team_id: "north" } }),
   }) as unknown as ReturnType<typeof useQuestions>;
   const panel = (latest: Answer | null) => (
-    <AskPanel open economy={false} close={vi.fn()} work={work(latest)} field={{ current: null }} highlight={null}
+    <AskPanel open economy={false} work={work(latest)} field={{ current: null }} highlight={null}
       clearHighlight={vi.fn()} onTyping={vi.fn()} picture={() => null} about={vi.fn()} gameId={inventedGame.id} mapName={null}
       openRound={vi.fn()} openView={vi.fn()} onAnswer={onAnswer} revealed={0} />
   );

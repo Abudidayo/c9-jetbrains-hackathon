@@ -1,0 +1,85 @@
+/* The round buy card, face to face: one slim row per pair of players, faces outside, guns in the middle. It stays
+   above the chips so hovering the next one still works, and scrolls inside itself on a short screen. */
+.round-buy-card {
+  --face: 22px; --ult: 30px; --charges: 54px; --armor: 14px; --gun: 60px; --gap: 7px; --mid: 15px;
+  position: fixed;
+  z-index: 40;
+  box-sizing: border-box;
+  max-width: calc(100vw - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 10px 9px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-box);
+  background: var(--color-card);
+  box-shadow: 0 16px 40px rgb(0 0 0 / .6);
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.2;
+}
+.round-buy-card:focus-visible { outline: var(--focus-ring); }
+.round-buy-title { margin: 0; color: var(--color-muted); font: 600 13px/16px var(--font-display); white-space: nowrap; }
+.round-buy-blocked { margin: 0 0 6px; color: var(--color-ink); }
+.round-buy-note { max-width: 420px; margin: 6px 0 0; }
+
+.round-buy-head, .round-buy-row { display: grid; grid-template-columns: 1fr var(--mid) 1fr; align-items: center; }
+.round-buy-head { grid-template-columns: 1fr auto 1fr; gap: 10px; height: 26px; margin-bottom: 2px; border-bottom: 1px solid var(--color-border-strong); }
+.round-buy-team { display: flex; align-self: stretch; align-items: center; gap: 7px; min-width: 0; margin-bottom: -1px; border-bottom: 2px solid var(--team-colour, var(--color-border-hover)); }
+.round-buy-team[data-team="coach"] { --team-colour: var(--color-team-coach); }
+.round-buy-team[data-team="opponent"] { --team-colour: var(--color-team-opponent); }
+.round-buy-team[data-side="right"] { flex-direction: row-reverse; }
+.round-buy-logo {
+  display: inline-grid; flex: none; place-items: center; box-sizing: border-box; width: 18px; height: 18px; padding: 2px;
+  border: 1.5px solid var(--team-colour); border-radius: 50%; background: var(--color-header);
+  color: var(--color-ink); font: 600 7px/1 var(--font-sans);
+}
+.round-buy-logo .team-logo { width: 100%; height: 100%; object-fit: contain; }
+/* The kind of round reads first, with the chip's glow dot before it. */
+.round-buy-kind { display: inline-flex; align-items: center; gap: 6px; color: var(--color-ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.round-buy-kind::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--color-border-hover); }
+.round-buy-kind[data-buy="eco"] { --buy: var(--color-buy-eco); }
+.round-buy-kind[data-buy="half"] { --buy: var(--color-buy-half); }
+.round-buy-kind[data-buy="full"] { --buy: var(--color-buy-full); }
+.round-buy-kind[data-buy]::before { background: var(--buy); box-shadow: 0 0 6px color-mix(in srgb, var(--buy) 70%, transparent); }
+.round-buy-kind[data-unknown]::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--color-border-hover); }
+.round-buy-value { color: var(--color-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.round-buy-missing { color: var(--color-faint); font-size: 11px; white-space: nowrap; }
+
+.round-buy-row { height: 26px; border-bottom: 1px solid var(--color-border); }
+.round-buy-row:last-child { border-bottom: 0; }
+.round-buy-mid { justify-self: center; width: 1px; height: 100%; background: var(--color-border-strong); }
+.round-buy-side { display: grid; grid-template-columns: var(--face) var(--ult) var(--charges) var(--armor) var(--gun); align-items: center; gap: var(--gap); }
+.round-buy-side[data-side="right"] { grid-template-columns: var(--gun) var(--armor) var(--charges) var(--ult) var(--face); }
+.round-buy-side[data-missing] { grid-template-columns: 1fr; }
+.round-buy-side[data-side="right"] :is(.round-buy-missing, .round-buy-ult) { justify-self: end; }
+.round-buy-face { display: grid; place-items: center; width: var(--face); height: var(--face); background: var(--color-selected); object-fit: cover; color: var(--color-ink); font-size: 9px; }
+.round-buy-ult { justify-self: start; color: var(--color-muted); font-size: 11px; white-space: nowrap; }
+.round-buy-ult[data-ready] { padding: 0 3px; border: 1px solid var(--color-ink); color: var(--color-ink); font: 600 11px/13px var(--font-display); }
+/* Armor: filled heavy, half-filled light, outline none. */
+.round-buy-armor { display: inline-grid; place-items: center; width: var(--armor); height: var(--armor); color: var(--color-faint); font-size: 11px; }
+.round-buy-armor svg { width: 100%; height: 100%; fill: none; stroke: var(--color-ink); stroke-width: 1.6; stroke-linejoin: round; opacity: .85; }
+.round-buy-armor [data-fill] { fill: var(--color-ink); stroke: none; }
+.round-buy-armor[data-none] svg { opacity: .35; }
+.round-buy-charges { display: flex; gap: 3px; }
+.round-buy-side[data-side="right"] .round-buy-charges { justify-content: flex-end; }
+.round-buy-charge { display: grid; justify-items: center; gap: 2px; width: 16px; }
+.round-buy-charge :is(.utility-icon, .utility-icon-letters) { width: 16px; height: 16px; font-size: 7px; opacity: .9; }
+.round-buy-charge[data-empty] .ability-icon { opacity: .28; }
+.round-buy-dots { display: flex; gap: 2px; height: 3px; }
+.round-buy-dots i { width: 3px; height: 3px; border-radius: 50%; background: var(--color-ink); }
+.round-buy-dots b { color: var(--color-faint); font: 600 8px/3px var(--font-sans); }
+.round-buy-gun { display: block; height: 15px; overflow: hidden; color: var(--color-muted); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
+.round-buy-gun img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: right center; }
+/* The right side's guns face the middle too. */
+.round-buy-side[data-side="right"] .round-buy-gun img { transform: scaleX(-1); }
+.round-buy-side[data-side="right"] .round-buy-gun { text-align: right; }
+
+@media (max-width: 560px) {
+  .round-buy-card { --face: 20px; --ult: 24px; --charges: 48px; --armor: 12px; --gun: 38px; --gap: 4px; --mid: 9px; padding-inline: 7px; }
+  .round-buy-charge { width: 14px; }
+  .round-buy-charge :is(.utility-icon, .utility-icon-letters) { width: 14px; height: 14px; }
+  .round-buy-gun { height: 12px; }
+  .round-buy-head { gap: 6px; }
+  .round-buy-team { gap: 5px; }
+  .round-buy-logo { display: none; }
+}

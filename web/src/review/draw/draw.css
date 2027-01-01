@@ -1,88 +1,70 @@
-.draw-editor {
-  container-type: inline-size;
-  min-width: 0;
-  color: var(--color-muted);
-}
-
-.draw-editor fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.draw-editor legend { padding: 0; }
-.draw-editor button { cursor: pointer; }
-.draw-editor button:disabled { cursor: default; opacity: .5; }
-.draw-editor button:focus-visible { outline-offset: -2px; }
-
-.draw-heading { display: flex; align-items: center; gap: 8px; min-height: 40px; }
-.draw-heading h2 { flex: 1; color: var(--color-muted); }
-.draw-heading button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 32px;
-  padding: 0 5px;
-  border-radius: 6px;
-  font-size: 13px;
-}
-.draw-heading button svg { width: 16px; height: 16px; flex: none; }
-
-.draw-tools, .draw-markers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 4px; }
-.draw-markers { grid-template-columns: repeat(6, minmax(max-content, 1fr)); }
-.draw-markers .draw-tool span { overflow-wrap: normal; white-space: nowrap; }
-.draw-tool {
+/* The drawing rail floats at the left of the map, with its notes in a small box beside it. */
+.draw-editor { position: absolute; left: 12px; top: 50%; z-index: 30; display: flex; align-items: center; gap: 10px; transform: translateY(-50%); }
+.draw-rail {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 60px;
-  padding: 0 2px;
-  border-radius: 6px;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-box);
+  background: color-mix(in srgb, var(--color-control) 92%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 0 0 1px var(--color-border), 0 8px 24px rgb(0 0 0 / .45);
+}
+.draw-tool { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-control); color: var(--color-muted); transition: background-color .12s, color .12s; }
+.draw-tool svg { width: 18px; height: 18px; }
+.draw-tool:hover:not(:disabled) { background: var(--color-selected); color: var(--color-ink); }
+.draw-tool[aria-pressed="true"], .draw-tool[aria-pressed="true"]:hover:not(:disabled) { background: var(--color-accent); color: var(--color-accent-ink); }
+.draw-tool:disabled { opacity: .3; cursor: default; }
+.draw-tool:focus-visible { outline-offset: -2px; }
+.draw-rail-line { width: 16px; height: 1px; margin: 3px auto; background: var(--color-border-strong); }
+.draw-swatch { display: block; flex: none; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25); }
+.draw-size { display: block; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+.draw-size[data-size="Medium"] { width: 5px; height: 5px; }
+.draw-size[data-size="Thick"] { width: 8px; height: 8px; }
+
+.draw-box {
+  display: grid;
+  gap: 8px;
+  width: 220px;
+  padding: 10px 12px;
+  border-radius: var(--radius-box);
+  background: var(--color-control);
+  box-shadow: 0 0 0 1px var(--color-border), 0 8px 24px rgb(0 0 0 / .45);
+  color: var(--color-muted);
   font-size: 13px;
-  line-height: 1.1;
 }
-.draw-tool svg { width: 20px; height: 20px; flex: none; }
-.draw-tool span { max-width: 100%; overflow-wrap: anywhere; }
-.draw-editor button:hover:not(:disabled) { color: var(--color-ink); background-color: rgb(236 232 225 / .06); }
-.draw-editor :is(.draw-tool, .draw-sizes button):hover:not(:disabled) { background-color: rgb(236 232 225 / .05); }
-.draw-editor .draw-tool[aria-pressed="true"], .draw-editor .draw-tool[aria-pressed="true"]:hover:not(:disabled) {
-  color: var(--color-ink);
-  background-color: color-mix(in srgb, var(--color-accent) 14%, transparent);
-}
-.draw-tool[aria-pressed="true"] svg { color: var(--color-accent); }
-.draw-tool[data-tool="Spike"] svg { color: var(--color-sample); }
-
-.draw-settings { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 16px; }
-.draw-settings legend { margin-bottom: 4px; color: var(--color-faint); font-size: 12px; line-height: 16px; }
-.draw-sizes, .draw-colours { display: flex; align-items: center; height: 32px; }
-.draw-sizes { margin-left: -6px; }
-.draw-sizes button { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; }
-.draw-sizes button[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  inset: 4px;
-  border: 1.5px solid var(--color-ink);
-  border-radius: 50%;
-}
-.draw-editor .draw-sizes button[aria-pressed="true"] { color: var(--color-ink); }
-.draw-sizes i { width: 5px; height: 5px; border-radius: 50%; background-color: currentColor; }
-.draw-sizes i[data-size="Medium"] { width: 8px; height: 8px; }
-.draw-sizes i[data-size="Thick"] { width: 12px; height: 12px; }
-.draw-colours { gap: 8px; padding: 0 4px; }
-.draw-colours button { width: 24px; height: 24px; border-radius: 50%; }
-.draw-colours button:hover, .draw-colours button[aria-pressed="true"] {
-  box-shadow: 0 0 0 2px var(--color-canvas), 0 0 0 3.5px var(--color-ink);
-}
-.draw-markers-heading { margin-top: 22px; padding-top: 6px; border-top: 1px solid var(--color-border); }
-
-.draw-note { margin-top: 12px; color: var(--color-faint); font-size: 12px; line-height: 1.35; text-wrap: balance; }
-.draw-entry, .draw-message { display: grid; gap: 4px; margin-top: 10px; font-size: 13px; }
-.draw-entry input, .draw-entry button, .draw-message button {
+.draw-note { color: var(--color-faint); font-size: 12px; line-height: 1.4; text-wrap: pretty; }
+.draw-entry, .draw-message { display: grid; gap: 6px; }
+.draw-entry input, .draw-entry button, .draw-message button, .draw-label input {
   min-width: 0;
-  padding: 5px 8px;
+  height: 30px;
+  padding: 0 8px;
   border: 1px solid var(--color-border-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
   color: var(--color-ink);
+  font-size: 13px;
 }
+.draw-entry button, .draw-message button { background: none; font-weight: 500; }
+.draw-entry button[type="submit"] { border-color: transparent; background: var(--color-accent); color: var(--color-accent-ink); font-weight: 600; }
 .draw-entry > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .draw-message button { justify-self: start; }
+
+/* The marker and colour pickers, beside the rail. */
+.draw-pop { width: 168px; padding: 4px; }
+.draw-picks { display: grid; }
+.draw-pick { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: var(--radius-control); color: var(--color-muted); font-size: 13px; text-align: left; }
+.draw-pick svg { width: 16px; height: 16px; flex: none; }
+.draw-pick:hover { background: var(--color-selected); color: var(--color-ink); }
+.draw-pick[aria-pressed="true"] { color: var(--color-ink); font-weight: 600; }
+.draw-pick[aria-pressed="true"]::after { content: ""; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--color-accent); }
+.draw-label { display: grid; gap: 4px; margin: 4px 4px 4px; padding-top: 8px; border-top: 1px solid var(--color-border); color: var(--color-faint); font-size: 12px; }
+
+@media (max-width: 760px) {
+  .draw-editor { left: 6px; }
+  .draw-rail { padding: 3px; }
+  .draw-box { width: 180px; }
+}
 
 .draw-surface { pointer-events: none; }
 .draw-surface[data-active="true"] { pointer-events: all; touch-action: none; cursor: crosshair; }
@@ -111,9 +93,6 @@
   overflow-wrap: anywhere;
 }
 
-@container (max-width: 240px) {
-  .draw-markers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 
 .draw-surface:focus { outline: none; }
 .draw-surface:focus-visible { outline: 1px dashed var(--color-muted); outline-offset: -3px; }

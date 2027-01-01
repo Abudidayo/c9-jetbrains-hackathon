@@ -121,11 +121,13 @@ function openReview({ saved, load, save }: ServiceOptions = {}) {
   return { service, user: userEvent.setup() };
 }
 
+/** The evaluation, in the column beside the map once its tab is chosen. */
+const evaluationPage = () => screen.getByRole("region", { name: "Evaluation" });
+
 async function openEvaluation(options?: ServiceOptions) {
   const opened = openReview(options);
-  await opened.user.click(await screen.findByRole("button", { name: "Evaluations" }));
-  const page = screen.getByRole("dialog", { name: "Evaluations" });
-  return { ...opened, page };
+  await opened.user.click(await screen.findByRole("tab", { name: "Evaluation" }));
+  return { ...opened, page: evaluationPage() };
 }
 
 const blockTexts = () => screen.queryAllByRole("group", { name: /block \d+ of \d+/ })
@@ -133,54 +135,49 @@ const blockTexts = () => screen.queryAllByRole("group", { name: /block \d+ of \d
 
 const lastSave = (service: { saves: EvaluationDocument[] }) => service.saves.at(-1);
 
-it("opens at the right end of the tab row as a page over the review, and closes back to the button", async () => {
+it("opens from its tab in the column beside the map, leaving the map as it was, and stays open on Esc", async () => {
   const { user, page } = await openEvaluation();
-  const button = screen.getByRole("button", { name: "Evaluations" });
-  expect(button).toHaveAttribute("aria-expanded", "true");
-  expect(screen.queryByRole("tab", { name: "Evaluations" })).not.toBeInTheDocument();
-  expect(page).toHaveFocus();
-  // The review stays where it was underneath: the chosen view is still Replay.
-  expect(screen.getByRole("tab", { name: "Replay", selected: true })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Evaluation" })).toHaveAttribute("aria-selected", "true");
+  // The map keeps the view it showed, the Replay with its round player. The round's details step aside for the page.
+  expect(screen.getByRole("region", { name: "Replay map" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Round player" })).toBeVisible();
+  expect(screen.queryByRole("complementary", { name: "Round details" })).not.toBeInTheDocument();
   // The title shows the match until the coach writes one, as on the board.
   const title = await within(page).findByRole("textbox", { name: "Title" });
   expect(title).toHaveAttribute("placeholder", "North vs South - Ascent, 1 Jan 2030");
-  expect(within(page).getByText("Evaluation - 0 blocks")).toBeVisible();
-  expect(within(page).getByText("Nothing here yet")).toBeVisible();
+  expect(within(page).getByText(/^Nothing here yet\./)).toBeVisible();
+  // A plain document: no count of blocks on top of it.
+  expect(page).not.toHaveTextContent(/\d+ blocks?/);
 
+  // It is a tab like the others, so Esc leaves it open.
+  await user.click(title);
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
-  expect(button).toHaveFocus();
-  expect(button).toHaveAttribute("aria-expanded", "false");
+  expect(page).toBeInTheDocument();
 
-  await user.click(button);
-  // Close says so in words beside its X, as on the board.
-  expect(screen.getByRole("button", { name: "Close" })).toHaveTextContent("Close");
-  await user.click(screen.getByRole("button", { name: "Close" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
-
-  // Choosing a view closes the page and shows that view.
-  await user.click(button);
+  // Choosing a view closes it and shows that view, and its tab brings it back.
   await user.click(screen.getByRole("tab", { name: "Stats" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
+  expect(screen.queryByRole("region", { name: "Evaluation" })).not.toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Stats", selected: true })).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Evaluation" }));
+  expect(evaluationPage()).toBeVisible();
 });
 
-it("adds a heading and body text, saves them in place and moves the status to In progress on the first save", async () => {
+it("adds a heading and text, saves them in place and moves the state to Drafting on the first save", async () => {
   const { user, page, service } = await openEvaluation();
-  const status = await within(page).findByRole("button", { name: /^Status:/ });
-  expect(status).toHaveAccessibleName("Status: Not started");
+  await within(page).findByRole("textbox", { name: "Title" });
+  // A new evaluation has no state yet.
+  expect(within(page).queryByText("Drafting")).not.toBeInTheDocument();
   expect(within(page).getByText("Saves on this machine as you write")).toBeVisible();
-  // Only headings and body text can be added for now.
-  const end = within(page).getAllByRole("button", { name: /Heading|Body text/ });
-  expect(end.map(button => button.textContent)).toEqual(["Heading", "Body text"]);
+  const adds = within(within(page).getByRole("group", { name: "Add to the evaluation" })).getAllByRole("button");
+  expect(adds.map(button => button.textContent)).toEqual(["Heading", "Text", "Snapshot"]);
 
   await user.click(within(page).getByRole("button", { name: "Heading" }));
   const heading = within(page).getByRole("textbox", { name: "Heading" });
   expect(heading).toHaveFocus();
-  expect(status).toHaveAccessibleName("Status: In progress");
+  expect(within(page).getByText("Drafting")).toBeVisible();
   await user.type(heading, "Invented plan");
-  await user.click(within(page).getAllByRole("button", { name: "Body text" }).at(-1)!);
-  await user.type(within(page).getByRole("textbox", { name: "Body text" }), "Invented note");
+  await user.click(within(page).getByRole("button", { name: "Text" }));
+  await user.type(within(page).getByRole("textbox", { name: "Text" }), "Invented note");
 
   await waitFor(() => expect(lastSave(service)?.content.blocks).toEqual([
     { id: expect.any(String), kind: "heading", text: "Invented plan" },
@@ -190,7 +187,6 @@ it("adds a heading and body text, saves them in place and moves the status to In
   expect(service.saves.every(save => save.status === "In progress")).toBe(true);
   expect(lastSave(service)).toMatchObject({ schema_version: 1, content: { title: "" } });
   expect(await within(page).findByText("Saved on this machine")).toBeVisible();
-  expect(within(page).getByText("Evaluation - 2 blocks")).toBeVisible();
 
   // Edits in place: a heading changed later is saved as it now reads.
   await user.clear(heading);
@@ -199,41 +195,52 @@ it("adds a heading and body text, saves them in place and moves the status to In
   expect(lastSave(service)?.status).toBe("In progress");
 });
 
-it("adds a block between two blocks", async () => {
+it("adds blocks at the end, from where Alt and an arrow key move one between two others", async () => {
   const { user, page, service } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(0, 2)) });
-  const second = await within(page).findByRole("group", { name: "Body text, block 2 of 2" });
-  await user.click(within(second).getByRole("button", { name: "Heading" }));
+  const first = await within(page).findByRole("group", { name: "Heading, block 1 of 2" });
+  // Nothing to add between blocks: the buttons are at the end only.
+  expect(within(first).queryByRole("button", { name: /^(Heading|Text)$/ })).not.toBeInTheDocument();
+  await user.click(within(page).getByRole("button", { name: "Heading" }));
+  const added = within(page).getByRole("group", { name: "Heading, block 3 of 3" }).querySelector("textarea")!;
+  expect(added).toHaveFocus();
+  await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
   expect(blockTexts()).toEqual(["Invented heading", "", "Invented body text."]);
-  expect(within(page).getByRole("group", { name: "Heading, block 2 of 3" })
-    .querySelector("textarea")).toHaveFocus();
+  expect(added).toHaveFocus();
   await waitFor(() => expect(lastSave(service)?.content.blocks.map(block => block.kind))
     .toEqual(["heading", "heading", "text"]));
 });
 
-it("never moves the status by itself once the coach has chosen one", async () => {
+it("offers Lock in once something is written, and never moves the state by itself once the coach has chosen one", async () => {
   const { user, page, service } = await openEvaluation();
-  await user.click(await within(page).findByRole("button", { name: "Body text" }));
-  await user.click(await within(page).findByRole("button", { name: /^Status:/ }));
-  await user.click(within(page).getByRole("menuitemradio", { name: "Not started" }));
-  await waitFor(() => expect(lastSave(service)?.status).toBe("Not started"));
-  await user.type(within(page).getByRole("textbox", { name: "Body text" }), "Invented");
-  await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ text: "Invented" }));
-  expect(lastSave(service)?.status).toBe("Not started");
+  await within(page).findByRole("textbox", { name: "Title" });
+  // Nothing written yet: nothing to lock in.
+  expect(within(page).queryByRole("button", { name: "Lock in" })).not.toBeInTheDocument();
+  await user.click(within(page).getByRole("button", { name: "Text" }));
+  expect(within(page).getByText("Drafting")).toBeVisible();
+  // An empty block is not something written.
+  expect(within(page).queryByRole("button", { name: "Lock in" })).not.toBeInTheDocument();
+  const text = within(page).getByRole("textbox", { name: "Text" });
+  await user.type(text, "Invented");
 
-  // The dropdown only saves a new choice on confirmation.
-  const trigger = within(page).getByRole("button", { name: "Status: Not started" });
-  await user.click(trigger);
-  expect(within(page).getByRole("menuitemradio", { name: "Not started" })).toHaveFocus();
-  await user.keyboard("{ArrowDown}{ArrowDown}");
-  expect(within(page).getByRole("menuitemradio", { name: "Done" })).toHaveFocus();
-  expect(within(page).getByRole("menuitemradio", { name: "Not started" })).toBeChecked();
-  await user.keyboard("{Enter}");
-  expect(trigger).toHaveFocus();
-  expect(trigger).toHaveAccessibleName("Status: Done");
+  const lock = within(page).getByRole("button", { name: "Lock in" });
+  await user.click(lock);
   await waitFor(() => expect(lastSave(service)?.status).toBe("Done"));
-  await user.type(within(page).getByRole("textbox", { name: "Body text" }), " text");
+  expect(within(page).getByText("Locked in")).toBeVisible();
+  // Locked in, the page is read only: nothing to add, move or remove.
+  expect(text).toHaveAttribute("readonly");
+  expect(within(page).queryByRole("group", { name: "Add to the evaluation" })).not.toBeInTheDocument();
+  expect(within(page).queryByRole("button", { name: /^(Remove|Drag to reorder)$/ })).not.toBeInTheDocument();
+
+  // Edit takes it back to drafting, the focus staying on the button, and typing keeps that state.
+  const edit = within(page).getByRole("button", { name: "Edit" });
+  expect(edit).toHaveFocus();
+  await user.click(edit);
+  await waitFor(() => expect(lastSave(service)?.status).toBe("In progress"));
+  expect(within(page).getByText("Drafting")).toBeVisible();
+  expect(within(page).getByRole("button", { name: "Lock in" })).toHaveFocus();
+  await user.type(text, " text");
   await waitFor(() => expect(lastSave(service)?.content.blocks[0]).toMatchObject({ text: "Invented text" }));
-  expect(lastSave(service)?.status).toBe("Done");
+  expect(lastSave(service)?.status).toBe("In progress");
 });
 
 it("keeps the saved status of an evaluation that exists when it is edited", async () => {
@@ -243,36 +250,26 @@ it("keeps the saved status of an evaluation that exists when it is edited", asyn
   expect(lastSave(service)?.status).toBe("Not started");
 });
 
-it("reorders with the arrow buttons and with Alt and the arrow keys, keeping the focus", async () => {
+it("reorders with Alt and the arrow keys, keeping the focus and the cursor", async () => {
   const blocks = everyKind.slice(0, 2).concat({ id: "b-third", kind: "text", text: "Invented third." });
   const { user, page, service } = await openEvaluation({ saved: savedEvaluation(blocks) });
-  const first = await within(page).findByRole("group", { name: "Heading, block 1 of 3" });
-  expect(within(first).getByRole("button", { name: "Move up" })).toHaveAttribute("aria-disabled", "true");
-
-  // By mouse.
-  await user.click(within(first).getByRole("button", { name: "Move down" }));
-  expect(blockTexts()).toEqual(["Invented body text.", "Invented heading", "Invented third."]);
-  await waitFor(() => expect(lastSave(service)?.content.blocks.map(block => block.id))
-    .toEqual(["b-text", "b-heading", "b-third"]));
-
-  // By keyboard on the buttons: the focus stays on the button that was pressed.
-  const down = within(within(page).getByRole("group", { name: "Heading, block 2 of 3" }))
-    .getByRole("button", { name: "Move down" });
-  down.focus();
-  await user.keyboard("{Enter}");
+  await within(page).findByRole("group", { name: "Heading, block 1 of 3" });
+  const heading = within(page).getByRole("textbox", { name: "Heading" }) as HTMLTextAreaElement;
+  heading.focus();
+  heading.setSelectionRange(3, 3);
+  await user.keyboard("{Alt>}{ArrowDown}{ArrowDown}{/Alt}");
   expect(blockTexts()).toEqual(["Invented body text.", "Invented third.", "Invented heading"]);
-  const moved = within(page).getByRole("group", { name: "Heading, block 3 of 3" });
-  expect(within(moved).getByRole("button", { name: "Move down" })).toHaveFocus();
-  expect(within(moved).getByRole("button", { name: "Move down" })).toHaveAttribute("aria-disabled", "true");
+  expect(heading).toHaveFocus();
+  expect(heading.selectionStart).toBe(3);
+  await waitFor(() => expect(lastSave(service)?.content.blocks.map(block => block.id))
+    .toEqual(["b-text", "b-third", "b-heading"]));
+  // At the end it stays put.
+  await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+  expect(blockTexts()).toEqual(["Invented body text.", "Invented third.", "Invented heading"]);
 
-  // By keyboard while writing: Alt with an arrow key, the cursor staying in the text.
-  const third = within(page).getByRole("textbox", { name: "Heading" }) as HTMLTextAreaElement;
-  third.focus();
-  third.setSelectionRange(3, 3);
   await user.keyboard("{Alt>}{ArrowUp}{ArrowUp}{/Alt}");
   expect(blockTexts()).toEqual(["Invented heading", "Invented body text.", "Invented third."]);
-  expect(third).toHaveFocus();
-  expect(third.selectionStart).toBe(3);
+  expect(heading).toHaveFocus();
   await waitFor(() => expect(lastSave(service)?.content.blocks.map(block => block.id))
     .toEqual(["b-heading", "b-text", "b-third"]));
 });
@@ -304,7 +301,7 @@ it("reorders by dragging a block by its handle", async () => {
 
   // Let go where it started, nothing moves and nothing is saved.
   const saves = service.saves.length;
-  const handle = within(within(page).getByRole("group", { name: "Body text, block 1 of 3" }))
+  const handle = within(within(page).getByRole("group", { name: "Text, block 1 of 3" }))
     .getByRole("button", { name: "Drag to reorder" });
   fireEvent.pointerDown(handle, { button: 0, clientY: 130 });
   fireEvent.pointerMove(document, { clientY: 140 });
@@ -330,7 +327,7 @@ it("removes a block with Undo, by mouse and by keyboard", async () => {
   await waitFor(() => expect(lastSave(service)?.content.blocks).toEqual(everyKind.slice(0, 2)));
 
   // By keyboard.
-  const body = within(page).getByRole("group", { name: "Body text, block 2 of 2" });
+  const body = within(page).getByRole("group", { name: "Text, block 2 of 2" });
   within(body).getByRole("button", { name: "Remove" }).focus();
   await user.keyboard("{Enter}");
   expect(blockTexts()).toEqual(["Invented heading"]);
@@ -372,7 +369,7 @@ it.each([true, false])("saves whether little homie wrote a snapshot's note (%s),
   });
   expect(lastSave(service)?.content.blocks).toMatchObject([{ kind: "snapshot", note_by_little_homie: byLittleHomie }]);
 
-  await user.click(await screen.findByRole("button", { name: "Evaluations" }));
+  await user.click(await screen.findByRole("tab", { name: "Evaluation" }));
   const block = await screen.findByRole("group", { name: "Snapshot, block 1 of 1" });
   expect(within(block).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
   expect(within(block).queryAllByText("Written by little homie")).toHaveLength(byLittleHomie ? 1 : 0);
@@ -381,7 +378,6 @@ it.each([true, false])("saves whether little homie wrote a snapshot's note (%s),
 it("shows snapshots and little homie's text that are saved, without offering to add them", async () => {
   const { page } = await openEvaluation({ saved: savedEvaluation(everyKind) });
   expect(await within(page).findByRole("textbox", { name: "Title" })).toHaveValue("Invented title");
-  expect(within(page).getByText("Evaluation - 4 blocks")).toBeVisible();
   const snapshot = within(page).getByRole("group", { name: "Snapshot, block 3 of 4" });
   expect(within(snapshot).queryByRole("textbox", { name: "Snapshot title" })).not.toBeInTheDocument();
   // The title stands above the picture, as on the board, and becomes a text box only when it is clicked.
@@ -391,10 +387,11 @@ it("shows snapshots and little homie's text that are saved, without offering to 
   const homie = within(page).getByRole("group", { name: "Little homie's text, block 4 of 4" });
   expect(within(homie).getByText("Written by little homie")).toBeVisible();
   expect(within(homie).getByRole("textbox", { name: "Little homie's text" })).toHaveValue("Invented words from little homie.");
-  // Snapshots come from the camera and little homie's text from little homie: neither has an add button.
-  expect(within(page).queryByRole("button", { name: /^(snapshot|little homie)/i })).not.toBeInTheDocument();
+  // Little homie's text comes from little homie, so it has no add button. Snapshot opens the camera.
+  expect(within(page).queryByRole("button", { name: /little homie/i })).not.toBeInTheDocument();
+  expect(within(page).getByRole("button", { name: "Snapshot" })).toBeVisible();
   expect(within(snapshot).getByRole("button", { name: "Open in review: Invented snapshot" })).toBeVisible();
-  expect(within(page).getByRole("button", { name: "Status: In progress" })).toBeVisible();
+  expect(within(page).getByText("Drafting")).toBeVisible();
 });
 
 it("does not start an empty evaluation when the saved one can't be read", async () => {
@@ -408,7 +405,8 @@ it("does not start an empty evaluation when the saved one can't be read", async 
   expect(alert).toHaveTextContent("Your evaluation could not be opened");
   expect(alert).toHaveTextContent("The saved work could not be read. Nothing has been changed.");
   expect(within(page).queryByRole("textbox")).not.toBeInTheDocument();
-  expect(within(page).queryByRole("button", { name: /^Status:/ })).not.toBeInTheDocument();
+  expect(within(page).queryByRole("button", { name: /^(Lock in|Edit)$/ })).not.toBeInTheDocument();
+  expect(within(page).queryByText("Drafting")).not.toBeInTheDocument();
 
   fail = false;
   await user.click(within(alert).getByRole("button", { name: "Try again" }));
@@ -437,13 +435,13 @@ it("says when a save failed, keeps the change and saves it on Try again", async 
 it("sends saves one after another, the last change last", async () => {
   const held: (() => void)[] = [];
   const { user, page, service } = await openEvaluation({
+    saved: savedEvaluation([]),
     save: () => new Promise(resolve => held.push(() => resolve(new Response(null, { status: 204 })))),
   });
   await user.click(await within(page).findByRole("button", { name: "Heading" }));
   await waitFor(() => expect(held).toHaveLength(1));
-  await user.click(within(page).getAllByRole("button", { name: "Body text" }).at(-1)!);
-  await user.click(await within(page).findByRole("button", { name: /^Status:/ }));
-  await user.click(within(page).getByRole("menuitemradio", { name: "Done" }));
+  await user.click(within(page).getByRole("button", { name: "Text" }));
+  await user.click(within(page).getByRole("button", { name: "Lock in" }));
   expect(within(page).getByText("Saving...")).toBeVisible();
   // Nothing else is sent while the first save is on its way.
   expect(service.saves).toHaveLength(1);
@@ -457,9 +455,9 @@ it("sends saves one after another, the last change last", async () => {
 
 it("is the same after the review is closed and opened again", async () => {
   const first = openReview();
-  await first.user.click(await screen.findByRole("button", { name: "Evaluations" }));
-  await first.user.click(await screen.findByRole("button", { name: "Body text" }));
-  await first.user.type(screen.getByRole("textbox", { name: "Body text" }), "Invented words");
+  await first.user.click(await screen.findByRole("tab", { name: "Evaluation" }));
+  await first.user.click(await within(evaluationPage()).findByRole("button", { name: "Text" }));
+  await first.user.type(within(evaluationPage()).getByRole("textbox", { name: "Text" }), "Invented words");
   // Leaving the review straight away still sends what was typed.
   cleanup();
   await waitFor(() => expect(first.service.saved?.content.blocks).toEqual([
@@ -467,9 +465,9 @@ it("is the same after the review is closed and opened again", async () => {
   ]));
 
   const again = openReview({ saved: first.service.saved });
-  await again.user.click(await screen.findByRole("button", { name: "Evaluations" }));
-  expect(await screen.findByRole("textbox", { name: "Body text" })).toHaveValue("Invented words");
-  expect(screen.getByRole("button", { name: "Status: In progress" })).toBeVisible();
+  await again.user.click(await screen.findByRole("tab", { name: "Evaluation" }));
+  expect(await within(evaluationPage()).findByRole("textbox", { name: "Text" })).toHaveValue("Invented words");
+  expect(within(evaluationPage()).getByText("Drafting")).toBeVisible();
 });
 
 it("keeps the evaluation in the tab on the hosted sample site and says so", async () => {
@@ -483,10 +481,10 @@ it("keeps the evaluation in the tab on the hosted sample site and says so", asyn
 
 it("keeps the match out of the saved evaluation unless the coach types it as the title", async () => {
   const { user, page, service } = await openEvaluation();
-  await user.click(await within(page).findByRole("button", { name: /^Status:/ }));
-  await user.click(within(page).getByRole("menuitemradio", { name: "Done" }));
-  await waitFor(() => expect(lastSave(service)?.status).toBe("Done"));
-  expect(lastSave(service)?.content).toEqual({ title: "", blocks: [] });
+  await user.click(await within(page).findByRole("button", { name: "Heading" }));
+  await waitFor(() => expect(lastSave(service)?.content).toEqual({
+    title: "", blocks: [{ id: expect.any(String), kind: "heading", text: "" }],
+  }));
   expect(JSON.stringify(service.saves)).not.toMatch(/North|South|Ascent|2030/);
 
   const title = within(page).getByRole("textbox", { name: "Title" });
@@ -495,18 +493,20 @@ it("keeps the match out of the saved evaluation unless the coach types it as the
   await waitFor(() => expect(lastSave(service)?.content.title).toBe("Invented review"));
 });
 
-it("saves the coach's first choice of Not started, so a later edit keeps it", async () => {
+it("saves the coach's first Lock in as it is, so the evaluation opens locked in next time", async () => {
   const first = await openEvaluation();
-  await first.user.click(await within(first.page).findByRole("button", { name: /^Status:/ }));
-  await first.user.click(within(first.page).getByRole("menuitemradio", { name: "Not started" }));
-  await waitFor(() => expect(lastSave(first.service)?.status).toBe("Not started"));
+  await first.user.type(await within(first.page).findByRole("textbox", { name: "Title" }), "Invented");
+  // Locked in before the typing is saved, the first save is already locked in.
+  await first.user.click(within(first.page).getByRole("button", { name: "Lock in" }));
+  await waitFor(() => expect(lastSave(first.service)).toMatchObject({ status: "Done", content: { title: "Invented" } }));
+  expect(first.service.saves.every(save => save.status === "Done")).toBe(true);
   cleanup();
 
   const again = await openEvaluation({ saved: first.service.saved });
-  await again.user.click(await within(again.page).findByRole("button", { name: "Heading" }));
-  await waitFor(() => expect(lastSave(again.service)?.content.blocks).toHaveLength(1));
-  expect(lastSave(again.service)?.status).toBe("Not started");
-  expect(within(again.page).getByRole("button", { name: "Status: Not started" })).toBeVisible();
+  expect(await within(again.page).findByText("Locked in")).toBeVisible();
+  expect(within(again.page).getByRole("textbox", { name: "Title" })).toHaveAttribute("readonly");
+  expect(within(again.page).getByRole("button", { name: "Edit" })).toBeVisible();
+  expect(within(again.page).queryByRole("button", { name: "Heading" })).not.toBeInTheDocument();
 });
 
 it("offers changes again that could not be saved after the coach left the review", async () => {
@@ -515,17 +515,17 @@ it("offers changes again that could not be saved after the coach left the review
     ? Response.json({ detail: "The saved work could not be written." }, { status: 503 })
     : new Response(null, { status: 204 });
   const first = openReview({ saved: savedEvaluation(everyKind.slice(1, 2)), save });
-  await first.user.click(await screen.findByRole("button", { name: "Evaluations" }));
-  await first.user.type(await screen.findByRole("textbox", { name: "Body text" }), " More invented words.");
+  await first.user.click(await screen.findByRole("tab", { name: "Evaluation" }));
+  await first.user.type(await within(evaluationPage()).findByRole("textbox", { name: "Text" }), " More invented words.");
   // Leaving the review straight away sends what was typed, and that save fails.
   cleanup();
   await waitFor(() => expect(first.service.saves).toHaveLength(1));
   expect(first.service.saved?.content.blocks[0]).toMatchObject({ text: "Invented body text." });
 
   const again = openReview({ saved: first.service.saved, save });
-  await again.user.click(await screen.findByRole("button", { name: "Evaluations" }));
-  const page = screen.getByRole("dialog", { name: "Evaluations" });
-  expect(await within(page).findByRole("textbox", { name: "Body text" })).toHaveValue("Invented body text. More invented words.");
+  await again.user.click(await screen.findByRole("tab", { name: "Evaluation" }));
+  const page = evaluationPage();
+  expect(await within(page).findByRole("textbox", { name: "Text" })).toHaveValue("Invented body text. More invented words.");
   const alert = within(page).getByRole("alert");
   expect(alert).toHaveTextContent("Not saved. The saved work could not be written.");
   // The older saved evaluation was not read over the changes.
@@ -539,7 +539,7 @@ it("offers changes again that could not be saved after the coach left the review
 
 it("says when a text is too long to save, and sends nothing until it is shortened", async () => {
   const { page, service } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(1, 2)) });
-  const body = await within(page).findByRole("textbox", { name: "Body text" });
+  const body = await within(page).findByRole("textbox", { name: "Text" });
   const saves = service.saves.length;
   fireEvent.change(body, { target: { value: "x".repeat(20_001) } });
 
@@ -586,45 +586,22 @@ it("stops adding blocks at the most an evaluation can hold, and says so", async 
   const { user, page, service } = await openEvaluation({ saved: savedEvaluation(full) });
   expect(await within(page).findByText("An evaluation holds up to 500 blocks. Remove one to add another.")).toBeVisible();
   const end = page.querySelector(".evaluation-end") as HTMLElement;
-  const add = within(end).getByRole("button", { name: "Body text" });
+  const add = within(end).getByRole("button", { name: "Text" });
   expect(add).toHaveAttribute("aria-disabled", "true");
   await user.click(add);
-  expect(within(page).getByText("Evaluation - 500 blocks")).toBeVisible();
+  expect(within(page).getByRole("group", { name: "Text, block 500 of 500" })).toBeInTheDocument();
   expect(service.saves).toHaveLength(0);
 }, 20_000);
-
-it("closes with Esc wherever the focus is while it is open, unless a control used the key", async () => {
-  const { user, page } = await openEvaluation();
-  await within(page).findByRole("button", { name: /^Status:/ });
-  const button = screen.getByRole("button", { name: "Evaluations" });
-
-  // On the Evaluations button, outside the page. (A browser gets there with Shift and Tab; this test document
-  // doesn't skip the covered review on the way.)
-  act(() => button.focus());
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
-  expect(button).toHaveFocus();
-
-  // A control that handles Esc itself keeps the page open.
-  await user.click(button);
-  const reopened = screen.getByRole("dialog", { name: "Evaluations" });
-  reopened.addEventListener("keydown", event => event.preventDefault());
-  within(reopened).getByRole("button", { name: "Close" }).focus();
-  await user.keyboard("{Escape}");
-  await act(() => new Promise(resolve => setTimeout(resolve, 250)));
-  expect(reopened).toBeInTheDocument();
-  expect(reopened).not.toHaveClass("is-closing");
-});
 
 it("keeps the warning before the page closes while a change is unsent, even after the coach left the review", async () => {
   const held: (() => void)[] = [];
   const first = openReview({
     save: () => new Promise(resolve => held.push(() => resolve(new Response(null, { status: 204 })))),
   });
-  await first.user.click(await screen.findByRole("button", { name: "Evaluations" }));
-  await first.user.click(await screen.findByRole("button", { name: "Body text" }));
+  await first.user.click(await screen.findByRole("tab", { name: "Evaluation" }));
+  await first.user.click(await within(evaluationPage()).findByRole("button", { name: "Text" }));
   await waitFor(() => expect(held).toHaveLength(1));
-  await first.user.type(screen.getByRole("textbox", { name: "Body text" }), "Invented words");
+  await first.user.type(within(evaluationPage()).getByRole("textbox", { name: "Text" }), "Invented words");
   // Back to the Library while the first save is on its way and the typing waits behind it.
   cleanup();
   const leaving = () => {
@@ -653,26 +630,26 @@ it("keeps what another tab saved where this tab changed nothing", async () => {
   expect(service.saved?.status).toBe("Done");
   expect(service.saved?.content.blocks).toEqual(everyKind.slice(0, 2));
   // This tab now shows what the other one saved.
-  expect(within(page).getByRole("button", { name: "Status: Done" })).toBeVisible();
+  expect(within(page).getByText("Locked in")).toBeVisible();
   expect(blockTexts()).toEqual(["Invented heading", "Invented body text."]);
   expect(await within(page).findByText("Saved on this machine")).toBeVisible();
 
-  // A status this tab chooses wins over the other tab's.
-  service.saveElsewhere({ ...service.saved!, status: "In progress" });
-  await user.click(await within(page).findByRole("button", { name: /^Status:/ }));
-  await user.click(within(page).getByRole("menuitemradio", { name: "Not started" }));
-  await waitFor(() => expect(service.saved?.status).toBe("Not started"));
+  // A state this tab chooses wins over the other tab's, which saved again meanwhile, and keeps the rest it saved.
+  service.saveElsewhere({ ...service.saved!, content: { ...service.saved!.content, title: "Invented title from tab one" } });
+  await user.click(within(page).getByRole("button", { name: "Edit" }));
+  await waitFor(() => expect(service.saved?.status).toBe("In progress"));
+  expect(service.saved?.content.title).toBe("Invented title from tab one");
 });
 
 it("keeps the status another tab chose for a new evaluation when this tab starts writing", async () => {
   const { user, page, service } = await openEvaluation();
-  await within(page).findByRole("button", { name: /^Status:/ });
+  await within(page).findByRole("textbox", { name: "Title" });
   service.saveElsewhere({ ...savedEvaluation([], "Done"), content: { title: "", blocks: [] } });
 
   await user.click(within(page).getByRole("button", { name: "Heading" }));
   await waitFor(() => expect(service.saved?.content.blocks).toHaveLength(1));
   expect(service.saved?.status).toBe("Done");
-  expect(within(page).getByRole("button", { name: "Status: Done" })).toBeVisible();
+  expect(within(page).getByText("Locked in")).toBeVisible();
 });
 
 it("opens an evaluation over the block limit and sends nothing until it fits", async () => {
@@ -685,7 +662,7 @@ it("opens an evaluation over the block limit and sends nothing until it fits", a
   await act(() => new Promise(resolve => setTimeout(resolve, 700)));
   expect(service.saves).toHaveLength(0);
 
-  const last = within(page).getByRole("group", { name: "Body text, block 501 of 501" });
+  const last = within(page).getByRole("group", { name: "Text, block 501 of 501" });
   await user.click(within(last).getByRole("button", { name: "Remove" }));
   await waitFor(() => expect(lastSave(service)?.content.blocks).toHaveLength(500));
   expect(lastSave(service)?.content.title).toBe("Invented title!");
@@ -694,16 +671,16 @@ it("opens an evaluation over the block limit and sends nothing until it fits", a
 it("keeps the block limit when Undo would go over it, and says so", async () => {
   const full = Array.from({ length: 500 }, (_, index): EvaluationBlock => ({ id: `b-${index}`, kind: "text", text: "" }));
   const { user, page, service } = await openEvaluation({ saved: savedEvaluation(full) });
-  const first = await within(page).findByRole("group", { name: "Body text, block 1 of 500" });
+  const first = await within(page).findByRole("group", { name: "Text, block 1 of 500" });
   await user.click(within(first).getByRole("button", { name: "Remove" }));
-  await user.click(within(page.querySelector(".evaluation-end") as HTMLElement).getByRole("button", { name: "Body text" }));
-  expect(within(page).getByText("Evaluation - 500 blocks")).toBeVisible();
+  await user.click(within(page.querySelector(".evaluation-end") as HTMLElement).getByRole("button", { name: "Text" }));
+  expect(within(page).getByRole("group", { name: "Text, block 500 of 500" })).toBeInTheDocument();
 
   const undo = within(page).getByRole("button", { name: "Undo" });
   expect(undo).toHaveAttribute("aria-disabled", "true");
   expect(within(page).getByText("Block removed. Remove another block to put it back.")).toBeVisible();
   await user.click(undo);
-  expect(within(page).getByText("Evaluation - 500 blocks")).toBeVisible();
+  expect(within(page).queryByRole("group", { name: /of 501$/ })).not.toBeInTheDocument();
   await waitFor(() => expect(lastSave(service)?.content.blocks).toHaveLength(500));
   expect(service.saves.every(save => save.content.blocks.length <= 500)).toBe(true);
 }, 30_000);
@@ -729,16 +706,16 @@ it("cancels a drag with Esc, and when the page closes during one", async () => {
   expect(line).not.toHaveClass("is-shown");
   expect(page.querySelector(".is-dragging")).toBeNull();
   fireEvent.pointerUp(document, { clientY: 262 });
-  expect(screen.getByRole("dialog", { name: "Evaluations" })).not.toHaveClass("is-closing");
+  expect(page).toBeInTheDocument();
   expect(blockTexts()).toEqual(["Invented heading", "Invented body text.", "Invented third."]);
 
-  // Closing the page during a drag cancels it too.
+  // Leaving the page for another tab during a drag cancels it too.
   fireEvent.pointerDown(grip(), { button: 0, clientY: 130 });
   fireEvent.pointerMove(document, { clientY: 262 });
-  within(page).getByRole("button", { name: "Close" }).focus();
+  act(() => screen.getByRole("tab", { name: "Replay" }).focus());
   await user.keyboard("{Enter}");
   fireEvent.pointerUp(document, { clientY: 262 });
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Evaluations" })).not.toBeInTheDocument());
+  expect(screen.queryByRole("region", { name: "Evaluation" })).not.toBeInTheDocument();
   await act(() => new Promise(resolve => setTimeout(resolve, 100)));
   expect(service.saves).toHaveLength(0);
 });
@@ -756,7 +733,7 @@ it("fits each text box to its text again when the page gets narrower", async () 
     disconnect() { this.entry.elements = []; }
   });
   const { page } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(1, 2)) });
-  const body = await within(page).findByRole("textbox", { name: "Body text" });
+  const body = await within(page).findByRole("textbox", { name: "Text" });
   const watcher = observed.find(entry => entry.elements.includes(body));
   expect(watcher).toBeDefined();
 
@@ -1017,7 +994,7 @@ it("starts a public link with the coach's own title and never puts the match in 
   const publicTitle = () => within(dialog).getByRole("textbox", { name: "Public title" });
 
   // The title the page shows is the match, so the coach is asked for a public one.
-  await user.click(within(page).getByRole("button", { name: "Copy public link" }));
+  await user.click(within(page).getByRole("button", { name: "Share" }));
   expect(publicTitle()).toHaveValue("");
   expect(within(dialog).getByText("Your evaluation shows the match as its title, so type a public one.")).toBeVisible();
   await user.click(within(dialog).getByRole("button", { name: "Close" }));
@@ -1026,7 +1003,7 @@ it("starts a public link with the coach's own title and never puts the match in 
   const title = await within(page).findByRole("textbox", { name: "Title" });
   await user.click(title);
   await user.keyboard("{End} review");
-  await user.click(within(page).getByRole("button", { name: "Copy public link" }));
+  await user.click(within(page).getByRole("button", { name: "Share" }));
   expect(publicTitle()).toHaveValue("review");
   await user.click(within(dialog).getByRole("button", { name: "Copy link" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
@@ -1038,26 +1015,12 @@ it("starts a public link with the coach's own title and never puts the match in 
   await user.click(within(dialog).getByRole("button", { name: "Close" }));
   await user.clear(title);
   await user.type(title, "Recap vs South");
-  await user.click(within(page).getByRole("button", { name: "Copy public link" }));
+  await user.click(within(page).getByRole("button", { name: "Share" }));
   expect(publicTitle()).toHaveValue("");
   expect(within(dialog).getByText("Your title names the match, so type a public one.")).toBeVisible();
 });
 
-it("dismisses the status menu without closing Evaluations or changing status", async () => {
-  const { user, page, service } = await openEvaluation();
-  const trigger = await within(page).findByRole("button", { name: "Status: Not started" });
-  await user.click(trigger);
-  expect(within(page).getAllByRole("menuitemradio")).toHaveLength(3);
-  await user.keyboard("{ArrowDown}{Escape}");
-  expect(trigger).toHaveFocus();
-  expect(trigger).toHaveAttribute("aria-expanded", "false");
-  expect(service.saves).toHaveLength(0);
-  await user.click(trigger);
-  await user.click(within(page).getByRole("textbox", { name: "Title" }));
-  expect(within(page).queryByRole("menu")).not.toBeInTheDocument();
-});
-
-it.each(["Heading", "Body text"])("puts a %s immediately after a picture with no caption field", async name => {
+it.each(["Heading", "Text"])("puts a %s immediately after a picture with no caption field", async name => {
   const snapshot = everyKind[2];
   if (snapshot.kind !== "snapshot") throw new Error("Expected an invented snapshot");
   const { user, page, service } = await openEvaluation({ saved: savedEvaluation([{ ...snapshot, note: "", note_by_little_homie: false }]) });

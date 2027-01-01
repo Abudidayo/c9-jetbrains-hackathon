@@ -63,7 +63,7 @@ export function AskSignIn({ refused = "", signedIn }: {
       <input ref={passwordField} id={`${id}-password`} type="password" autoComplete="current-password" required
         readOnly={busy} value={password} onChange={event => setPassword(event.target.value)} />
       {message && <p role="alert">{message}</p>}
-      <button type="submit" className="ask-button" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</button>
+      <button type="submit" className="ask-sign-in-go" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</button>
     </form>
   );
 }

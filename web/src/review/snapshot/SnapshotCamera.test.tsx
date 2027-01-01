@@ -33,5 +33,5 @@ it("puts its live region on the page before its words, so a screen reader announ
   const status = screen.getByRole("status");
   expect(status).toHaveTextContent("");
   act(() => { vi.advanceTimersByTime(sayAfter); });
-  expect(status).toHaveTextContent("Saved to Evaluations");
+  expect(status).toHaveTextContent("Saved to Evaluation");
 });

@@ -44,11 +44,10 @@ function HighlightCard({ highlight, picture }: { highlight: Highlight; picture: 
 const scrollerOf = (body: HTMLElement) =>
   getComputedStyle(body).overflowY === "visible" ? body.parentElement ?? body : body;
 
-export function AskPanel({ open, economy, close, work, field: input, highlight, clearHighlight, picture, onTyping,
+export function AskPanel({ open, economy, work, field: input, highlight, clearHighlight, picture, onTyping,
   about, gameId, mapName, openRound, openView, revealed, onAnswer, showOnMap }: {
   open: boolean;
   economy: boolean;
-  close: () => void;
   work: ReturnType<typeof useQuestions>;
   field: RefObject<HTMLInputElement | null>;
   /** What the coach highlighted with the pencil. The next question is about it, until New question. */
@@ -203,19 +202,18 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
     <aside className="ask-panel" id={askPanelId} aria-label="Ask little homie" hidden={!open} onScroll={onScroll}
       data-state={work.homie({ revealed, asksSoon: typing })}>
       <header className="ask-header">
-        {/* Little homie's face before the title, as on the board's Ask panel. */}
-        <LittleHomieFace />
-        <b>Ask</b>
-        <span className="ask-context">{highlight?.name ?? (economy ? "Economy" : "This game")}</span>
+        <span className="ask-face"><LittleHomieFace /></span>
+        <div className="ask-title">
+          <h2>Little homie</h2>
+          <p>Answers come from counting the rounds of this game. It suggests options; you decide.</p>
+          <span className="ask-context">About: {highlight?.name ?? (economy ? "Economy" : "This game")}</span>
+        </div>
         {(hasConversation || unreadable || startOver) && (
           <button type="button" className="ask-button ask-new" onClick={reset}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" /></svg>
             New question
           </button>
         )}
-        <button type="button" className="ask-close" aria-label="Close Ask" onClick={close}>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg>
-        </button>
       </header>
       <div className="ask-body" ref={scroll} onScroll={onScroll}>
         {canAsk && !hasConversation && <p className="ask-intro">{ASK_INTRO}</p>}
@@ -265,12 +263,9 @@ export function AskPanel({ open, economy, close, work, field: input, highlight, 
           maxLength={questionLimit}
           value={draft} readOnly={!canAsk} onChange={event => setDraft(event.target.value)} />
         <button type="submit" className="ask-send" aria-label="Ask" disabled={!canAsk || asking}>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10.5 5.5L15 10l-4.5 4.5" /></svg>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9" /></svg>
         </button>
       </form>
-      <p className="ask-note">
-        Answers are built from counted rounds in this data. The assistant suggests options; the coach decides.
-      </p>
     </aside>
   );
 }

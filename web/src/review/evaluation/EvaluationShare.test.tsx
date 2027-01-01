@@ -31,7 +31,7 @@ function openShare(blocks: EvaluationBlock[], title = "Practice 🏆", shared: S
   );
   const dialog = container.querySelector("dialog")!;
   dialog.showModal = () => { dialog.open = true; };
-  fireEvent.click(screen.getByRole("button", { name: "Copy public link" }));
+  fireEvent.click(screen.getByRole("button", { name: "Share" }));
   return writeText;
 }
 
@@ -57,13 +57,13 @@ it("copies only explicitly included text in the fragment, keeping order and unic
   expect(sharedLines(write)).toEqual([["h1", "Practice 🏆"], ["h2", "Warm up"], ["p", "A & B\n#2"]]);
 });
 
-it("starts with the saved title and shares it, with no headings or body text", async () => {
+it("starts with the saved title and shares it, with no headings or text", async () => {
   // Abudi's case: an evaluation with its own title and nothing else could not be shared without retyping the title.
   const write = openShare([], "Retake drills");
   expect(publicTitle()).toHaveValue("Retake drills");
   expect(copyLink()).toBeEnabled();
   expect(screen.queryByText(/Nothing to share/)).not.toBeInTheDocument();
-  expect(screen.getByText(/The link will show only the public title\. To share notes too, add headings or body/))
+  expect(screen.getByText(/The link will show only the public title\. To share notes too, add headings or text/))
     .toBeVisible();
   fireEvent.click(copyLink());
   await screen.findByText(/^Public link copied\./);
@@ -109,7 +109,7 @@ it("says what to do when there is nothing to share", () => {
   openShare([], "", noMatch);
   expect(copyLink()).toBeDisabled();
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Nothing to share yet. Type a public title, or add headings or body text to the evaluation.");
+    "Nothing to share yet. Type a public title, or add headings or text to the evaluation.");
 
   cleanup();
   openShare([{ id: "a", kind: "text", text: "Trade faster" }], "", noMatch);
