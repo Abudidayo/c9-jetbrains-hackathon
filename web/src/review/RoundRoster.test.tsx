@@ -43,7 +43,7 @@ const uses = (counts: Record<string, number | null>) => Object.entries(counts)
 type Props = Partial<ComponentProps<typeof RoundRoster>>
   & { spike?: RoundFrame["spike"]; alive?: RoundFrame["alive"]; stars?: RoundFrame["stars"] };
 function showWith({ spike = { kind: "unknown" }, alive = new Map(), stars, ...props }: Props, ...players: Partial<Player>[]) {
-  render(<RoundRoster round={round} teams={[team]} colours={new Map([["a", "coach"]])} seconds={0} duration={10}
+  render(<RoundRoster round={round} teams={[team]} colours={new Map([["a", "coach"]])} seconds={0}
     frame={{ players: players.map((player, i) => ({ ...lark, player_id: `player-${i}`, ...player })), spike, alive, stars }}
     hasSamples loading={false} {...props} />);
 }
@@ -59,12 +59,20 @@ function said(items: HTMLElement[]) {
   expect(items.map(item => item.title)).toEqual(texts);
   return texts;
 }
-const badges = (items: HTMLElement[]) => items.map(item => item.querySelector("[aria-hidden] + b, img + b")?.textContent);
+/** The count beside each picture, only to look at: what is left, "?" when it isn't recorded, "Ready" for an ultimate. */
+const badges = (items: HTMLElement[]) => items.map(item => item.querySelector(".review-ability-icon + b")?.textContent);
+/** The count a screen reader's words stand for. */
+function badgeFor(text: string) {
+  if (text.endsWith("not recorded")) return "?";
+  if (text.endsWith("used or not bought")) return "0";
+  if (text.endsWith(", ready")) return "Ready";
+  return /, (\d+) left$/.exec(text)?.[1];
+}
 
 it("shows what is left of each ability in the order of its key", () => {
   const items = showAbilities({ blade_storm: 1, tailwind: 0, updraft: 1, cloudburst: 2 });
   expect(said(items)).toEqual(["Cloudburst, 2 left", "Updraft, 1 left", "Tailwind, used or not bought", "Blade Storm, ready"]);
-  expect(badges(items)).toEqual(["2", undefined, undefined, undefined]);
+  expect(badges(items)).toEqual(["2", "1", "0", "Ready"]);
   expect(items.map(item => item.dataset.left)).toEqual(["true", "true", "false", "true"]);
   expect(items.map(item => item.dataset.ultimate)).toEqual([undefined, undefined, undefined, "true"]);
   // The installed picture, or letters until it is installed.
@@ -100,7 +108,7 @@ it.each([
 ])("marks an ability the match data leaves out instead of showing it as used, when it has %s", (_, counts, expected) => {
   const items = showAbilities(counts);
   expect(said(items)).toEqual(expected);
-  expect(badges(items)).toEqual(expected.map(text => text.endsWith("not recorded") ? "?" : undefined));
+  expect(badges(items)).toEqual(expected.map(badgeFor));
   expect(items.map(item => item.dataset.left === "unknown")).toEqual(expected.map(text => text.endsWith("not recorded")));
 });
 
@@ -120,7 +128,7 @@ it("puts a passive ability, and unknown ones without a free place, after the fou
 it.each([null, "Nobody"])("marks the key that the match data leaves out when the agent is %s", agent => {
   const items = showAbilities({ ability2: 1, grenade: 1, ability1: 0 }, agent);
   expect(said(items)).toEqual(["C ability, 1 left", "Q ability, used or not bought", "E ability, 1 left", "Ultimate, not recorded"]);
-  expect(badges(items)).toEqual([undefined, undefined, undefined, "?"]);
+  expect(badges(items)).toEqual(["1", "0", "1", "?"]);
 });
 
 // Invented counts of what an invented Astra did with her stars, as the service gives them (`scouter/stars.py`).
@@ -252,10 +260,10 @@ it("says when there is nobody to show, but not while the round loads", () => {
 it("gives each player's agent, and says who is dead or of unknown status", () => {
   show({ name: "Fern", alive: false }, { name: "Kite", alive: null, weapon: null, agent: null });
   const [fern, kite] = screen.getAllByRole("listitem");
-  expect(fern).toHaveTextContent("Fern DeadJett");
+  expect(fern).toHaveTextContent("FernJettDead");
   expect(fern).not.toHaveTextContent("Vandal");
   expect(fern).toHaveAttribute("data-dead", "true");
-  expect(kite).toHaveTextContent("Kite Unknown agent, status unknown");
+  expect(kite).toHaveTextContent("KiteUnknown agent, status unknown");
   expect(kite).not.toHaveTextContent("weapon");
   expect(kite).toHaveAttribute("data-dead", "false");
 });
@@ -290,7 +298,7 @@ it("shows the service's count of who is alive at the end of the team's heading, 
   showWith({ alive: new Map([["a", aliveCount(3, 2)]]) }, {}, {}, { alive: false });
   const heading = screen.getByRole("heading", { level: 3, name: /South/ }).parentElement!;
   const count = heading.querySelector(".review-roster-alive")!;
-  expect(count).toHaveTextContent("2 alive");
+  expect(count).toHaveTextContent("2 of 3 alive");
   expect(count).toHaveAttribute("title", "2 of 3 players shown alive at this moment");
   expect(within(heading).getByText("2 of 3 players shown alive at this moment")).toHaveClass("sr-only");
 });
@@ -299,9 +307,9 @@ it("shows a count it doesn't know as unknown with the reason, never as a number"
   const reason = "The record doesn't say whether one of these players was alive.";
   showWith({ alive: new Map([["a", aliveCount(1, null, reason)]]) }, { alive: null });
   const count = document.querySelector(".review-roster-alive")!;
-  expect(count).toHaveTextContent("? alive");
+  expect(count).toHaveTextContent("? of 1 alive");
   expect(count).toHaveAttribute("title", `Not known how many of 1 player shown are alive at this moment. ${reason}`);
-  expect(count.querySelector("[aria-hidden]")).toHaveTextContent(/^\? alive$/);
+  expect(count.querySelector("[aria-hidden]")).toHaveTextContent(/^\? of 1 alive$/);
 });
 
 it("leaves the count out for a team with no count yet, no player shown, or while the round loads", () => {
@@ -331,7 +339,8 @@ it("shows a living player's health as last reported, unknown health as unknown, 
   // Unknown health is never shown as 0.
   expect(health[1]).toHaveTextContent("HP unknown");
   expect(health[1]).toHaveAttribute("title", "The player's health was not recorded.");
-  expect(health[2]).toBeNull();
+  // A dead player shows no health, only that they are dead, and an empty ring.
+  expect(health[2]).toHaveTextContent(/^Dead$/);
   expect(rows[2]).not.toHaveTextContent("HP");
   // A player whose status is unknown still shows the health last reported.
   expect(health[3]).toHaveTextContent("100 HP");
@@ -342,7 +351,7 @@ const rule = { patch: "12.00", name: "Invented", rule_from_patch: "12.00", rule_
 const span = { estimated: true as const, due: 0, missing: {} };
 function showTimers(abilities: components["schemas"]["AbilityStates"], seconds: number,
   counts: Record<string, number | null>, agent = "Jett") {
-  render(<RoundRoster round={round} teams={[team]} colours={new Map([["a", "coach"]])} seconds={seconds} duration={10}
+  render(<RoundRoster round={round} teams={[team]} colours={new Map([["a", "coach"]])} seconds={seconds}
     frame={{ players: [{ ...lark, agent, abilities: uses(counts) }], spike: { kind: "unknown" }, alive: new Map() }}
     hasSamples loading={false} abilities={abilities} />);
   return within(screen.getByRole("list", { name: "Abilities of Lark" })).getAllByRole("listitem");
@@ -408,6 +417,9 @@ it("shows the least fuel left as a slim bar, and fuel it can't tell as not known
   expect(items[1].title).toContain("Fuel left for Updraft isn't known. If it stayed on, the fuel ran out at 0:12");
 });
 
+// The ultimate's points stand in for its count beside the picture, not under it.
+const ultimateCount = (items: HTMLElement[]) => badges(items).at(-1);
+
 it("shows ultimate points of the points the patch needs, ready as recorded, and unknown points as unknown", () => {
   const ultimate = (points: number | null, ready: boolean | null, needed: number | null,
     from: "this game" | "rules" | null = needed ? "rules" : null) => states({ ultimates: [{
@@ -416,18 +428,18 @@ it("shows ultimate points of the points the patch needs, ready as recorded, and 
     spans: [{ from_at: "2030-01-01T12:00:00Z", time_recorded: true, points, ready, missing: {} }],
   }] });
   let items = showTimers(ultimate(5, false, 8), 1, { blade_storm: 0 });
-  expect(notes(items).at(-1)).toBe("5/8");
+  expect(ultimateCount(items)).toBe("5/8");
   expect(items.at(-1)!.title).toBe("Blade Storm, not ready. Ultimate points: 5, as recorded. "
     + "It needs 8 points on patch 12.00.");
   cleanup();
   items = showTimers(ultimate(7, false, 7, "this game"), 1, { blade_storm: 0 });
-  expect(notes(items).at(-1)).toBe("7/7");
+  expect(ultimateCount(items)).toBe("7/7");
   expect(items.at(-1)!.title).toContain("It needs 7 points, as it was ready at that many in this game.");
   cleanup();
-  expect(notes(showTimers(ultimate(8, true, 8), 1, { blade_storm: 1 })).at(-1)).toBe("Ready");
+  expect(ultimateCount(showTimers(ultimate(8, true, 8), 1, { blade_storm: 1 }))).toBe("Ready");
   cleanup();
   items = showTimers(ultimate(null, false, null), 1, { blade_storm: 0 });
-  expect(notes(items).at(-1)).toBe("?");
+  expect(ultimateCount(items)).toBe("?");
   expect(items.at(-1)!.title).toBe("Blade Storm, not ready. The records don't give the ultimate points. "
     + "The points it needs aren't known for this game's patch.");
   // Never "0" for points that weren't recorded.

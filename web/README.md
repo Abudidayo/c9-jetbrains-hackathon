@@ -65,17 +65,21 @@ stay in place when switching views. The Replay map slot is in `src/review/GameRe
 The review reads the coach's saved team from `GET /work/my-team` and gives it the coach's teal when it plays.
 Otherwise, the first listed team uses teal. The other team keeps the opponent's red throughout the game (D-027).
 The match (teams, score, map, date and rounds) sits in the app's top bar, in the slot `Header` leaves after the logo.
-Stats shows the map with the coach's drawings, as Replay does, with its numbers in the side panel. The round bar groups
-the rounds by half, names the side the coach's team played when every round of that half recorded it, and shows the
-score after the chosen round as the service counted it (`score_after`), or "Score unknown". The Economy view leaves the
-score and the round's winner out.
+Stats shows the map with the coach's drawings, as Replay does, with its numbers in the side panel. Evaluation and Ask
+little homie take the side panel and leave the map as it was.
+
+The round player under the map (`src/review/RoundPlayer.tsx`) works as a video player does. Its round button opens every
+round, grouped by half, with the side the coach's team played when every round of that half recorded it. The round's
+details beside the map show the score after it as the service counted it (`score_after`), or "Score unknown". The Economy
+view leaves the score and the round's winner out. The gear opens the settings (`src/review/SettingsMenu.tsx`): how the map
+looks, and what the player shows. Both are kept in the browser.
 
 Heatmap (`src/review/heatmap/`) draws the service's counted squares from `getGameHeatmap` or, with other games on the
 same map added, `getHeatmap`. Each square's centre goes through the same projection as Replay, and the web app only
 smooths it into heat: it never counts. One answer holds every team, player and layer, so only a new side, part of the
 round, set of rounds or set of games asks the service again, and answers already given are kept for the visit. Every
 label is built from the filters the answer drawn was counted for. When a picture is thin, and why heat is drawn only
-on the map picture, is DECISIONS D-035. With Pick rounds on, the round bar picks rounds instead of choosing one to replay.
+on the map picture, is DECISIONS D-035. With Pick rounds on, the round player shows every round and picks them for the heat.
 
 ## API
 

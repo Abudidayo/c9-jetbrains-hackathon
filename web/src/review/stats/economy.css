@@ -1,4 +1,4 @@
-.economy-view { min-width: 0; }
+.economy-view { min-width: 0; container-type: inline-size; }
 
 /* D-027: the coach's team is teal, the opponent is red, for the whole game. */
 .economy-view [data-team="coach"] { --team-colour: var(--color-team-coach); }
@@ -16,7 +16,8 @@ p.economy-counted { margin-top: 10px; }
 /* The grid, as on the prototype's Economy board: the names on the left, then a column per round, in halves. Only the
    rounds scroll sideways; the names stay put. */
 .economy-scroll {
-  --cell-w: 50px;
+  /* A regulation game's 24 rounds fit a wide panel; a narrow one scrolls. */
+  --cell-w: clamp(38px, (100cqw - 180px) / 24, 58px);
   --number-h: 22px;
   --cell-h: 46px;
   --title-h: 34px;
@@ -30,7 +31,7 @@ p.economy-counted { margin-top: 10px; }
   grid-template-rows: var(--number-h) repeat(2, var(--cell-h));
   gap: 3px;
   padding: var(--title-h) 10px 0 0;
-  background: var(--color-canvas);
+  background: var(--color-raised);
   color: var(--color-muted);
   font-size: 12.5px;
 }
@@ -56,7 +57,7 @@ p.economy-counted { margin-top: 10px; }
 .economy-swap span {
   position: relative;
   padding: 6px 0;
-  background: var(--color-canvas);
+  background: var(--color-raised);
   color: var(--color-faint);
   font-size: 11px;
   white-space: nowrap;
@@ -108,7 +109,7 @@ p.economy-counted { margin-top: 10px; }
   outline: 1px dashed color-mix(in srgb, var(--team-colour) 60%, transparent);
   outline-offset: -1px;
 }
-.economy-cell[data-missing] small { padding: 0 3px; line-height: 1.15; }
+.economy-cell[data-missing] small { font-family: var(--font-number); line-height: 1.15; }
 
 .economy-round-title { margin: 22px 0 0; }
 .economy-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0 28px; }

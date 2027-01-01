@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { mainAreas } from "./callouts";
+import type { Callouts } from "./appearance";
+import { mainAreas, namedAreas } from "./callouts";
 import { getMapByName } from "./catalog";
 
 const names = (map: string) => mainAreas(getMapByName(map)!).map(area => area.name);
@@ -20,4 +21,14 @@ it("puts Mid on the Mid callout nearest the middle of them all", () => {
   const ascent = getMapByName("Ascent")!;
   const mid = mainAreas(ascent).find(area => area.name === "Mid")!;
   expect(ascent.callouts.find(c => c.superRegion === "Mid" && c.region === "Courtyard")).toBe(mid.point);
+});
+
+it("names the sites, the main areas or every callout, as the coach chose", () => {
+  const map = getMapByName("Ascent")!;
+  const names = (callouts: Callouts) => namedAreas(map, callouts).map(area => area.name);
+  expect(names("off")).toEqual([]);
+  expect(names("sites").sort()).toEqual(["A Site", "B Site"]);
+  expect(names("main")).toEqual(mainAreas(map).map(area => area.name));
+  expect(names("all").slice(0, names("main").length)).toEqual(names("main"));
+  expect(names("all")).toHaveLength(map.callouts.length);
 });

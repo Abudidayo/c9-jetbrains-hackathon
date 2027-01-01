@@ -216,10 +216,13 @@ it("opens the invented game list with both notices in the page footer on the hos
     /Team Scouter was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games\. Riot Games does not endorse or sponsor this project\./,
   )).toBeVisible();
 
-  // The review fills the window, so the notices move to the foot of its tools column, under the drawing tools.
+  // The review fills the window, so the notices move inside it, under the round player.
   await user.click(screen.getByRole("link", { name: /Practice Red/ }));
-  const tools = within(await screen.findByRole("complementary", { name: "Tools" }));
-  expect(tools.getByRole("note", { name: "Demo notices" })).toHaveTextContent(/temporary\..*Riot Games does not endorse/);
+  const player = await screen.findByRole("region", { name: "Round player" });
+  const notice = screen.getByRole("note", { name: "Demo notices" });
+  expect(notice).toHaveTextContent(/temporary\..*Riot Games does not endorse/);
+  expect(screen.getByRole("main")).toContainElement(notice);
+  expect(player.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
   expect(screen.getAllByRole("note", { name: "Demo notices" })).toHaveLength(1);
 
@@ -695,13 +698,17 @@ it("shows only the My team card whose saved evaluation can't be read as unavaila
 it.each([
   ["Library", "Library"],
   ["My team", /Long Practice Team/],
-])("shows the status on the %s card as soon as it is changed on the Evaluations page", async (page, heading) => {
+])("shows the status on the %s card as soon as it is changed on the Evaluation page", async (page, heading) => {
   const game = { ...inventedGame, source: "local" as const };
   respondWithGames([game]);
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red], "local");
   respondWithTeam(teamOverview(blue, [{ ...blueGame, game }]), "local");
-  respond(`/work${reviewPath}/evaluation`, { detail: "No saved work here yet." }, 404);
+  // An evaluation in progress, with something written, so it can be locked in.
+  replies.set(`/api/work${reviewPath}/evaluation`, () => Response.json({
+    schema_version: 1, updated_at: "2030-01-02T12:00:00Z", status: "In progress",
+    content: { title: "", blocks: [{ id: "b-text", kind: "text", text: "Invented notes." }] },
+  } satisfies components["schemas"]["EvaluationDocument"], { headers: { ETag: '"invented-0"' } }));
   let saved: components["schemas"]["EvaluationDocument"] | undefined;
   let finishSave = () => {};
   const order: string[] = [];
@@ -726,9 +733,9 @@ it.each([
   });
   const user = await openApp(`/library${reviewPath}`);
 
-  await user.click(await screen.findByRole("button", { name: "Evaluations" }));
-  await user.click(await screen.findByRole("button", { name: /^Status:/ }));
-  await user.click(screen.getByRole("menuitemradio", { name: "Done" }));
+  await user.click(await screen.findByRole("tab", { name: "Evaluation" }));
+  const evaluation = within(await screen.findByRole("region", { name: "Evaluation" }));
+  await user.click(await evaluation.findByRole("button", { name: "Lock in" }));
   await user.click(screen.getByRole("link", { name: page }));
   expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeVisible();
   // The status badges wait for the save, so they never show the status from before it.

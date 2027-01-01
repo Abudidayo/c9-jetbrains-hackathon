@@ -34,7 +34,7 @@ export function SnapshotCamera({ on, off = false, toggle, ref }: {
   );
 }
 
-// How long "Saved to Evaluations" stays, unless the pointer or the keyboard is on it.
+// How long "Saved to Evaluation" stays, unless the pointer or the keyboard is on it.
 export const toastTime = 4200;
 // The toast's live region is on the page this long before its words, so a screen reader hears them as a change.
 export const sayAfter = 100;
@@ -49,7 +49,7 @@ function CheckIcon() {
 }
 
 /**
- * Says the snapshot is saved, with a way to the evaluation. It sits in the tab row just before the Evaluations tab, so
+ * Says the snapshot is saved, with a way to the evaluation. It sits in the tab row just before the Evaluation tab, so
  * it covers neither that tab nor the review. It goes after a while however often the review is drawn again meanwhile,
  * as it is while a round plays.
  */
@@ -80,7 +80,7 @@ export function SnapshotToast({ open, done, beside }: {
     <div className="snapshot-toast" style={place} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
       <CheckIcon />
-      <span role="status">{said ? "Saved to Evaluations" : ""}</span>
+      <span role="status">{said ? "Saved to Evaluation" : ""}</span>
       <button type="button" onClick={open}>Open</button>
     </div>
   );

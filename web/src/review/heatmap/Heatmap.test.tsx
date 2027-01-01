@@ -8,6 +8,7 @@ import type { components } from "../../api/schema";
 import { MAP_SIZE } from "../../map/projection";
 import { useMapImage, type MapImageState } from "../../map/useMapImage";
 import { GameReview } from "../GameReview";
+import { openRounds } from "../roundPlayer.testing";
 
 // The map picture, loaded unless a test says otherwise. jsdom loads no pictures, so the hook is replaced.
 vi.mock(import("../../map/useMapImage"), () => ({ useMapImage: vi.fn() }));
@@ -256,7 +257,7 @@ it("redraws a team, player or layer change from the answer it has, and asks agai
   expect(asked).toHaveLength(3);
 });
 
-it("picks rounds in the round bar, only on the side shown", async () => {
+it("picks rounds in the round player, only on the side shown", async () => {
   const { user, asked } = openHeatmap();
   const panel = await heatmapTab(user);
   await screen.findByText(/14 moments/, { selector: ".heat-key" });
@@ -266,7 +267,8 @@ it("picks rounds in the round bar, only on the side shown", async () => {
   expect(asked).toHaveLength(1);
 
   const bar = within(screen.getByRole("region", { name: "Pick rounds for the heat map" }));
-  expect(bar.getByRole("slider", { name: "Time in round" })).toBeDisabled();
+  // The rounds take the timeline's place, so the time cannot be moved while picking.
+  expect(screen.queryByRole("slider", { name: "Time in round" })).not.toBeInTheDocument();
   // North attacks in round 13, so only round 12 can be picked for North on defense.
   expect(bar.getByRole("checkbox", { name: "Round 13: not on the side shown" })).toHaveAttribute("aria-disabled", "true");
   await user.click(bar.getByRole("checkbox", { name: "Round 12, North" }));
@@ -277,7 +279,7 @@ it("picks rounds in the round bar, only on the side shown", async () => {
   await user.click(bar.getByRole("button", { name: "Clear" }));
   expect(await screen.findByText("Pick rounds in the round bar below.", { selector: ".heat-empty" })).toBeVisible();
   await user.click(panel.getByRole("button", { name: "All rounds" }));
-  expect(screen.getByRole("region", { name: "Round selection" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Round player" })).toBeVisible();
   // Off the Replay the time slider stays still, with or without Pick rounds.
   expect(screen.getByRole("slider", { name: "Time in round" })).toBeDisabled();
 });
@@ -796,7 +798,7 @@ it("turns the heat, the small maps and the square pointed at with the map", asyn
   expect(within(main).getByText(/^9 moments in this square/)).toBeInTheDocument();
 
   // Turned from the keyboard, so the pointer is still over the map.
-  screen.getByRole("button", { name: "Appearance" }).focus();
+  screen.getByRole("button", { name: "Settings" }).focus();
   await user.keyboard("{Enter}");
   screen.getByRole("button", { name: "Defender side" }).focus();
   await user.keyboard("{Enter}");
@@ -814,14 +816,14 @@ it("turns the heat, the small maps and the square pointed at with the map", asyn
   expect(within(main).getByText(/^9 moments in this square/)).toBeInTheDocument();
 });
 
-it("shows a team's logo in the round bar's key and on Heatmap's team and whole-team buttons", async () => {
+it("shows a team's logo in the round player's key and on Heatmap's team and whole-team buttons", async () => {
   const [north, south] = detail.game.teams;
   const game = { ...detail, game: { ...detail.game, teams: [{ ...north, name: "Cloud9" }, south] } };
   const { user } = openHeatmap(undefined, game);
   const panel = await heatmapTab(user);
   const logo = (element: Element | null) => element?.querySelector("img.team-logo")?.getAttribute("src");
 
-  const key = screen.getByRole("list", { name: "Team colours" });
+  const key = (await openRounds(user)).getByRole("list", { name: "Team colours" });
   expect(logo(within(key).getByText("Cloud9"))).toBe("/logos/cloud9.png");
   expect(within(key).getByText("South").querySelector(".review-monogram")).toHaveTextContent("S");
   expect(logo(panel.getByRole("button", { name: "Cloud9" }))).toBe("/logos/cloud9.png");

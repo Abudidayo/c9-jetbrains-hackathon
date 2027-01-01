@@ -118,7 +118,7 @@
   background: var(--color-selected);
   color: var(--color-ink);
   cursor: help;
-  font: 600 18px var(--font-display);
+  font: 600 18px var(--font-number);
 }
 
 .map-player img { width: 100%; height: 100%; border-radius: 50%; }

@@ -8,6 +8,7 @@ import type { components } from "../../api/schema";
 import { getMapByName } from "../../map";
 import { mapProjection } from "../../map/projection";
 import { GameReview } from "../GameReview";
+import { expectRound, openRounds, pickRound, roundButton } from "../roundPlayer.testing";
 
 // Invented, partial practice game: two rounds, two players a side.
 const detail: components["schemas"]["GameDetail"] = {
@@ -331,12 +332,12 @@ it("opens the Replay 3 seconds before the kill, never before the start or after 
   await user.click(await screen.findByRole("button", { name: /Ana against Cy/ }));
   await user.click(screen.getByRole("button", { name: "Watch round 13, 0:30" }));
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expectRound(13);
   expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("27");
 
   await user.click(screen.getByRole("tab", { name: "Stats" }));
   await user.click(screen.getByRole("button", { name: "Watch round 12, 0:02" }));
-  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expectRound(12);
   expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("0");
 
   await user.click(screen.getByRole("tab", { name: "Stats" }));
@@ -414,7 +415,7 @@ it("opens the start of the round when a fight has no time", async () => {
   expect(within(second).getByRole("button")).toHaveAccessibleName(/^Watch round 13, /);
   await user.click(within(open).getByRole("button", { name: "Watch round 12 from the start" }));
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expectRound(12);
 });
 
 it("says so when a player is listed on both teams, and leaves them out of the grid", async () => {
@@ -545,7 +546,7 @@ it("switches between Duels and Economy inside Stats, with the arrow, Home and En
 
 it("leaves keys pressed in the Stats panel to the panel, and keeps the drawing shortcuts on the map", async () => {
   const { user } = await openStatsTab();
-  const tools = within(screen.getByRole("complementary", { name: "Tools" }));
+  const tools = within(screen.getByRole("toolbar", { name: "Drawing tools" }));
   const move = tools.getByRole("button", { name: "Move" });
   expect(move).toHaveAttribute("aria-pressed", "true");
 
@@ -566,7 +567,7 @@ it("explains a failed request", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("The match feed could not be read.");
 });
 
-it("chooses a round on the round bar from the Economy chart, and follows the round bar", async () => {
+it("chooses a round on the round player from the Economy chart, and follows the round player", async () => {
   const { user, economyRequests } = await openStatsTab();
   await screen.findByRole("table");
   // The buys are read once when the game opens, for the round bar's glow and hover card (D-057).
@@ -575,19 +576,19 @@ it("chooses a round on the round bar from the Economy chart, and follows the rou
   const chart = await screen.findByRole("group", { name: "Every round's buys: choose a round" });
   expect(economyRequests()).toBe(1);
 
-  // The round bar starts on the first round, which the chart marks as chosen.
-  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  // The round player starts on the first round, which the chart marks as chosen.
+  expectRound(12);
   expect(within(chart).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("region", { name: "North bought, round 12" })).toBeVisible();
 
   await user.click(within(chart).getByRole("button", { name: /^Round 13\./ }));
-  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expectRound(13);
   expect(within(chart).getByRole("button", { name: /^Round 13\./ })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("region", { name: "North bought, round 13" })).toBeVisible();
   expect(screen.getByRole("tab", { name: "Economy", selected: true })).toBeVisible();
 
-  // Choosing on the round bar moves the chart too, and a trip to the Replay does not ask the service again.
-  await user.click(screen.getByRole("radio", { name: "Round 12, North" }));
+  // Choosing on the round player moves the chart too, and a trip to the Replay does not ask the service again.
+  await pickRound(user, "Round 12, North");
   expect(within(chart).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   await user.click(screen.getByRole("tab", { name: "Stats" }));
@@ -611,34 +612,47 @@ it("rewinds when the coach picks the current Economy column again", async () => 
 
 it("keeps the round's winner and the score out of the Economy view, and shows them on the other views", async () => {
   const { user } = await openStatsTab();
-  const roundBar = within(screen.getByRole("region", { name: "Round selection" }));
-  // The bar sets the round's number smaller than the word, as in the prototype, so the two are separate pieces of text.
-  const roundName = (name: string) => roundBar.getByText((_, element) => element?.tagName === "B" && element.textContent === name);
-  expect(roundBar.getByText("North won")).toBeVisible();
-  expect(roundBar.getByText("after round 12")).toBeVisible();
+  const closeRounds = () => user.click(roundButton());
+  // Where the result may be seen, the pop-up of rounds says which colour is whose win, the score after the round, and each
+  // round's ending to a screen reader.
+  let rounds = await openRounds(user);
+  expect(rounds.getByRole("list", { name: "Team colours" })).toHaveTextContent("North won");
+  expect(rounds.getByText("after round 12")).toBeVisible();
+  expect(rounds.getByRole("radio", { name: "Round 12, North" })).toHaveAccessibleDescription(/how it ended unavailable/);
+  await closeRounds();
 
   await user.click(screen.getByRole("tab", { name: "Economy" }));
   await screen.findByRole("group", { name: "Every round's buys: choose a round" });
-  expect(roundName("Round 12")).toBeVisible();
-  expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
-  expect(roundBar.queryByText(/^after round/)).not.toBeInTheDocument();
+  expectRound(12);
+  rounds = await openRounds(user);
+  expect(rounds.queryByRole("list", { name: "Team colours" })).not.toBeInTheDocument();
+  expect(rounds.queryByText(/^after round/)).not.toBeInTheDocument();
+  expect(rounds.getByRole("radio", { name: "Round 12, North" })).not.toHaveAccessibleDescription(/how it ended/);
   expect(screen.queryByText("Winner")).not.toBeInTheDocument();
   expect(screen.queryByText(/how it ended unavailable/)).not.toBeInTheDocument();
-  await user.click(screen.getByRole("radio", { name: "Round 13, North" }));
-  expect(roundName("Round 13")).toBeVisible();
-  expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
+  await pickRound(user, "Round 13, North");
+  expectRound(13);
+  rounds = await openRounds(user);
+  expect(rounds.queryByRole("list", { name: "Team colours" })).not.toBeInTheDocument();
+  expect(rounds.queryByText(/^after round/)).not.toBeInTheDocument();
+  await closeRounds();
 
   await user.click(screen.getByRole("tab", { name: "Duels" }));
-  expect(roundBar.getByText("North won")).toBeVisible();
-  expect(roundBar.getByText("North won")).toHaveTextContent(/^North won, how it ended unavailable$/);
+  rounds = await openRounds(user);
+  expect(rounds.getByRole("list", { name: "Team colours" })).toHaveTextContent("North won");
+  expect(rounds.getByRole("radio", { name: "Round 13, North" })).toHaveAccessibleDescription(/how it ended unavailable/);
+  await closeRounds();
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
+  rounds = await openRounds(user);
+  expect(rounds.queryByRole("list", { name: "Team colours" })).not.toBeInTheDocument();
   expect(screen.queryByText("Winner")).not.toBeInTheDocument();
   expect(screen.queryByText(/how it ended unavailable/)).not.toBeInTheDocument();
+  await closeRounds();
   await user.click(screen.getByRole("tab", { name: "Replay" }));
-  expect(roundBar.getByText("North won")).toBeVisible();
-  expect(roundBar.getByText("after round 13")).toBeVisible();
-  expect(roundBar.getByText("North won")).toHaveTextContent(/^North won, how it ended unavailable$/);
+  rounds = await openRounds(user);
+  expect(rounds.getByRole("list", { name: "Team colours" })).toHaveTextContent("North won");
+  expect(rounds.getByText("after round 13")).toBeVisible();
+  expect(rounds.getByRole("radio", { name: "Round 13, North" })).toHaveAccessibleDescription(/how it ended unavailable/);
 });
 
 // Invented places for the four players, the same in every round the tests read.
@@ -741,36 +755,37 @@ it("shows both teams' buys over a hovered round, coach's team first, and never t
     detail: { ...detail, rounds: detail.rounds?.map(round => ({ ...round, end_reason: "explosion" })) ?? null },
   });
   const card = () => document.querySelector<HTMLElement>(".round-buy-card");
-  const chip = (number: number) => screen.getByRole("radio", { name: `Round ${number}, North` });
+  const rounds = await openRounds(user);
+  const chip = (number: number) => rounds.getByRole("radio", { name: `Round ${number}, North` });
   // Each chip glows in the coach's team's kind: North's full buy in round 12. A pistol round has no glow.
   await waitFor(() => expect(chip(12).parentElement).toHaveAttribute("data-buy", "full"));
   expect(chip(13).parentElement).not.toHaveAttribute("data-buy");
   expect(chip(12)).toHaveAccessibleDescription("spike exploded. North full buy, South eco");
 
   await user.hover(chip(12).parentElement!);
-  expect(card()).toHaveTextContent(/^Round 12/);
-  const teams = [...card()!.querySelectorAll(".round-buy-team-block")];
+  expect(card()).toHaveAccessibleName("Round 12 player loadouts");
+  const teams = [...card()!.querySelectorAll(".round-buy-team")];
   expect(teams.map((team) => team.getAttribute("data-team"))).toEqual(["coach", "opponent"]);
-  expect(teams[0]).toHaveTextContent("NorthAttackFull buy21,000");
-  expect(teams[1]).toHaveTextContent("SouthDefenseEco9,000");
+  expect(teams[0]).toHaveTextContent("North, Attack: Full buy21,000");
+  expect(teams[1]).toHaveTextContent("South, Defense: Eco9,000");
   expect(teams[0].querySelector(".round-buy-kind")).toHaveAttribute("data-buy", "full");
-  expect(card()).toHaveTextContent("The round's glow is North's buy.");
   expect(card()).not.toHaveTextContent(/won|exploded/);
   await user.hover(chip(13).parentElement!);
-  expect(card()).toHaveTextContent(/^Round 13/);
-  expect(card()!.querySelector(".round-buy-team-block")).toHaveTextContent("Pistol round");
+  expect(card()).toHaveAccessibleName("Round 13 player loadouts");
+  expect(card()!.querySelector(".round-buy-team")).toHaveTextContent("Pistol round");
   await user.unhover(chip(13).parentElement!);
   await waitFor(() => expect(card()).toBeNull());
   // From the keyboard too. Hovering any number of rounds asks the service nothing more.
   act(() => chip(12).focus());
-  expect(card()).toHaveTextContent(/^Round 12/);
+  expect(card()).toHaveAccessibleName("Round 12 player loadouts");
   expect(economyRequests()).toBe(1);
 });
 
 it("keeps the focused buy card and its return chip when the pointer crosses another round", async () => {
   const { user } = await openStatsTab();
-  const chip = screen.getByRole("radio", { name: "Round 12, North" });
-  const other = screen.getByRole("radio", { name: "Round 13, North" });
+  const rounds = await openRounds(user);
+  const chip = rounds.getByRole("radio", { name: "Round 12, North" });
+  const other = rounds.getByRole("radio", { name: "Round 13, North" });
   act(() => chip.focus());
   await user.keyboard("{Enter}");
   const card = screen.getByRole("region", { name: "Round 12 player loadouts" });
@@ -783,9 +798,9 @@ it("keeps the focused buy card and its return chip when the pointer crosses anot
   expect(document.querySelector(".round-buy-card")).toBeNull();
 });
 
-it("does not open a buy card when swiping the round bar", async () => {
-  await openStatsTab();
-  const chip = screen.getByRole("radio", { name: "Round 12, North" }).parentElement!;
+it("does not open a buy card when swiping the list of rounds", async () => {
+  const { user } = await openStatsTab();
+  const chip = (await openRounds(user)).getByRole("radio", { name: "Round 12, North" }).parentElement!;
   fireEvent.pointerEnter(chip, { pointerType: "touch" });
   fireEvent.pointerDown(chip, { pointerType: "touch", clientX: 180 });
   expect(document.querySelector(".round-buy-card")).toBeNull();
@@ -796,15 +811,16 @@ it("does not open a buy card when swiping the round bar", async () => {
 });
 
 it("keeps a tapped round's buy card until the next tap elsewhere", async () => {
-  await openStatsTab();
-  const chip = () => screen.getByRole("radio", { name: "Round 12, North" }).parentElement!;
+  const { user } = await openStatsTab();
+  const rounds = await openRounds(user);
+  const chip = () => rounds.getByRole("radio", { name: "Round 12, North" }).parentElement!;
   const card = () => document.querySelector(".round-buy-card");
   fireEvent.pointerEnter(chip(), { pointerType: "touch" });
   fireEvent.pointerDown(chip(), { pointerType: "touch" });
   fireEvent.pointerUp(chip(), { pointerType: "touch" });
   fireEvent.pointerLeave(chip(), { pointerType: "touch" });
   fireEvent.click(chip().querySelector("input")!, { detail: 1 });
-  expect(card()).toHaveTextContent(/^Round 12/);
+  expect(card()).toHaveAccessibleName("Round 12 player loadouts");
   fireEvent.pointerDown(document.body, { pointerType: "touch" });
   expect(card()).toBeNull();
 });
@@ -813,7 +829,7 @@ it("says in the card when the buys could not be loaded, and never guesses a glow
   const { user } = await openStatsTab({
     economyResponse: () => Response.json({ detail: "The buys could not be read." }, { status: 503 }),
   });
-  const chip = screen.getByRole("radio", { name: "Round 12, North" });
+  const chip = (await openRounds(user)).getByRole("radio", { name: "Round 12, North" });
   await user.hover(chip.parentElement!);
   await waitFor(() => expect(document.querySelector(".round-buy-card")).toHaveTextContent("The buys could not be loaded. The buys could not be read."));
   expect(chip.parentElement).not.toHaveAttribute("data-buy");

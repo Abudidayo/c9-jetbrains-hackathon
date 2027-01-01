@@ -27,8 +27,6 @@
   --color-buy-eco: #e9c46a;
   --color-buy-half: #8d989f;
   --color-buy-full: #5bd69a;
-  --color-sample: #e9c46a;
-  --color-sample-text: var(--color-faint);
   --font-sans: Barlow, system-ui, sans-serif;
   --font-display: "Barlow Condensed", system-ui, sans-serif;
   /* Scores and big numbers, as the prototype draws them: semi condensed, a little narrower than the text. */

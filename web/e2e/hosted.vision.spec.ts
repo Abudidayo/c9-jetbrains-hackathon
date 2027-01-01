@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { chooseMarker, drawingTools, roundLoaded } from "./support/roundPlayer";
 
 test("dragging a Vision handle left near the top edge turns the cone left throughout", async ({ page }) => {
   await page.goto("/library/games/practice.1.ascent");
-  await expect(page.getByRole("list", { name: "Events in this round" })).toBeVisible();
-  const tools = page.getByRole("group", { name: "Draw on the map" });
-  await tools.getByRole("button", { name: "Vision" }).click();
+  await roundLoaded(page);
+  const tools = drawingTools(page);
+  await chooseMarker(page, "Vision");
   const board = (await page.getByRole("group", { name: "Drawing area" }).boundingBox())!;
   const x = board.x + board.width / 3;
   await page.mouse.click(x, board.y + 20);

@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AppearanceContext, iconScale } from "./appearance";
 import { areaLabels, nameplate, playerMarkers, PORTRAIT_SIZE } from "./layout";
-import { mainAreas } from "./callouts";
+import { namedAreas } from "./callouts";
 import { readFloor, travelCone } from "./floor";
 import type { Floor } from "./floor";
 import { keyList, keySamples } from "./keySamples";
@@ -287,7 +287,7 @@ function MotionTip({ movement, player, motion }: { movement: Movement; player: P
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, showPlayers = true,
   glide = false, underlay, belowPlayers, children, notices, explanations: drawn = [], region, keySlot,
   keyEntries = [], missing: notDrawn = [] }: MapViewProps) {
-  const { icons, iconBackground, nameplates, areaNames, viewFrom, travelCones, movement: chosen } =
+  const { icons, iconBackground, nameplates, callouts, viewFrom, travelCones, movement: chosen } =
     useContext(AppearanceContext);
   const size = PORTRAIT_SIZE * iconScale[icons];
   const map = getMapByName(mapName);
@@ -318,14 +318,14 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   // A site is named by its letter alone, as on the board: "A", not "A Site".
   const labels = useMemo(() => {
     if (!map || !view) return null;
-    const areas = mainAreas(map);
+    const areas = namedAreas(map, callouts);
     const sites = new Set(areas.filter(area => area.name.endsWith(" Site")).map(area => area.name.slice(0, -5)));
     return <g className="map-areas" style={{ "--map-label-size": `${labelSize}px` } as CSSProperties}>
       {areaLabels(areas.map(area => ({ ...area, name: area.name.replace(/ Site$/, "") })), view.project, labelSize)
         .map(({ name, x, y }) => <text key={name} x={x} y={y} className={sites.has(name) ? "map-site-letter" : undefined}
           fontSize={sites.has(name) ? labelSize * SITE_LETTER_SCALE : undefined}>{name}</text>)}
     </g>;
-  }, [map, view, labelSize]);
+  }, [map, view, labelSize, callouts]);
   const nameSize = Math.max(NAME_SIZE, TEXT_MIN_PIXELS * unit);
   const frameAt = useMemo(() => timeline && indexRound(timeline), [timeline]);
   const { players, spike, motion } = frame ?? (at && frameAt ? frameAt(at, chosen) : emptyFrame);
@@ -438,7 +438,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
       && { id: "travel", sample: keySamples.travel, label: "Way of travel",
       title: "Cones show the way of travel, not aim" },
     showPlayers && spikeKey !== undefined && { id: "spike", label: spikeKey,
-      sample: <g color={spike.kind === "planted" ? "var(--color-sample)" : "var(--color-ink)"}>
+      sample: <g color="var(--color-ink)">
         <SpikeGlyph planted={spike.kind === "planted"} />
       </g> },
   ]);
@@ -462,7 +462,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
           return <PlayerMovement key={player.player_id} movement={movement} motion={look} player={player} team={team}
             x={x} y={y} size={size} view={view} floor={floor} />;
         })}
-        {areaNames && labels}
+        {labels}
         {belowPlayers?.(view, shown)}
         {[...shown, ...shown.filter(({ player }) => player.player_id === selected?.player_id)].map(({ player, x, y }, index) =>
           <Portrait key={index < shown.length ? player.player_id : "top"} top={index >= shown.length}

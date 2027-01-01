@@ -9,6 +9,7 @@ import { getMapByName } from "../../map";
 import { abilityColour } from "../../map/mapTheme";
 import { MAP_SIZE, mapProjection } from "../../map/projection";
 import { GameReview } from "../GameReview";
+import { expectRound, openSettings } from "../roundPlayer.testing";
 import { MARK_SIZE } from "./UtilityMap";
 
 // No game art installed, as in CI: the abilities come from the tracked catalog and have no icons.
@@ -257,7 +258,7 @@ it("shows only one place's uses while pointing at it, and keeps it on a click wi
 
   await user.click(screen.getByRole("button", { name: "Watch round 13 in the Replay" }));
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expectRound(13);
   expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("37");
 
   // Back in Utility, the kept place is still kept.
@@ -268,7 +269,7 @@ it("shows only one place's uses while pointing at it, and keeps it on a click wi
 it("keeps the drawing shortcuts for the map: a key pressed in the Utility panel does not pick a drawing tool", async () => {
   const { user } = await openUtilityTab();
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
-  const tools = within(screen.getByRole("group", { name: "Draw on the map" }));
+  const tools = within(screen.getByRole("toolbar", { name: "Drawing tools" }));
   const pen = () => tools.getByRole("button", { name: "Pen" });
   expect(pen()).toHaveAttribute("aria-pressed", "false");
 
@@ -291,7 +292,7 @@ it("opens the Replay 3 seconds before a use when its mark is clicked", async () 
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
   await user.click(marks()[0]);
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveFocus();
-  expect(screen.getByRole("radio", { name: "Round 12, North" })).toBeChecked();
+  expectRound(12);
   expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("17");
 });
 
@@ -546,7 +547,7 @@ it("gathers uses at the same spot into one mark that lists each of them, by mous
   expect(within(screen.getByRole("group", { name: "Dark Cover, 3 uses here" })).getAllByRole("button")[1]).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByRole("radio", { name: "Round 13, North" })).toBeChecked();
+  expectRound(13);
   expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("37");
 });
 
@@ -771,8 +772,7 @@ it("draws the marks in the icon size the coach picks, and gathers the uses that 
     [x - size / 2, 500 - size / 2, size, size].map((number) => expect.closeTo(number, 5));
   expect(marks().map(placeOf)).toEqual([around(500, MARK_SIZE), around(516, MARK_SIZE)]);
 
-  await user.click(screen.getByRole("button", { name: "Appearance" }));
-  const appearance = within(screen.getByRole("dialog", { name: "Appearance" }));
+  const appearance = await openSettings(user);
   await user.click(appearance.getByRole("button", { name: "Small" }));
   expect(marks().map(placeOf)).toEqual([around(500, MARK_SIZE * 22 / 30), around(516, MARK_SIZE * 22 / 30)]);
 
@@ -786,8 +786,7 @@ it("draws the marks in the icon size the coach picks, and gathers the uses that 
   expect(listBounds(screen.getByRole("group", { name: "Dark Cover, 2 uses here" })).left).toBeGreaterThan(500 + large / 2);
 
   // A smaller size takes the mark and its list away. When they come back, the focus stays on the setting.
-  await user.click(screen.getByRole("button", { name: "Appearance" }));
-  const sizes = within(screen.getByRole("group", { name: "Agent icons" }));
+  const sizes = within((await openSettings(user)).getByRole("group", { name: "Agent icons" }));
   await user.click(sizes.getByRole("button", { name: "Medium" }));
   expect(screen.queryByRole("group", { name: "Dark Cover, 2 uses here" })).toBeNull();
   await user.click(sizes.getByRole("button", { name: "Large" }));
@@ -802,8 +801,8 @@ it("has no view of combinations or set throws anywhere in the review", async () 
     await user.click(screen.getByRole("tab", { name: tab }));
     expect(document.body.textContent).not.toMatch(/lineup|line-up|combo/i);
   }
-  await user.click(screen.getByRole("button", { name: "Evaluations" }));
-  expect(screen.getByRole("dialog", { name: "Evaluations" })).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Evaluation" }));
+  expect(await screen.findByRole("region", { name: "Evaluation" })).toBeVisible();
   expect(document.body.textContent).not.toMatch(/lineup|line-up|combo/i);
 });
 

@@ -20,3 +20,10 @@ it("uses the default look when the browser's storage can't be read", () => {
   vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("Blocked."); });
   expect(storedAppearance()).toEqual(defaultAppearance);
 });
+
+it("keeps the map's names off for a coach who turned them off before there were four choices", () => {
+  localStorage.setItem("scouter.appearance", JSON.stringify({ areaNames: false }));
+  expect(storedAppearance()).toEqual({ ...defaultAppearance, callouts: "off" });
+  localStorage.setItem("scouter.appearance", JSON.stringify({ areaNames: true }));
+  expect(storedAppearance()).toEqual(defaultAppearance);
+});

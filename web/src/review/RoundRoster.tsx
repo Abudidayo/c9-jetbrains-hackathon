@@ -9,7 +9,7 @@ import { agentPortraitUrl } from "../map/mapImages";
 import { playerName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
 import { abilityKey, abilityTimerView, indexAbilityStates, type AbilityNow, type AbilityTimerView } from "./abilityTimers";
-import { clockLabel } from "./roundClock";
+import { roundResult } from "./roundResult";
 import { PartCamera } from "./snapshot/PartCamera";
 import { snapshotPart } from "./snapshot/snapshotParts";
 import { sideWord } from "./roundHalves";
@@ -77,19 +77,34 @@ function leftText({ info, left }: RosterAbility) {
 }
 
 /**
- * A living player's health at this moment: the last value the match data reported at or before it. The data reports
- * health only when it changes, so between two reports it stays at the last one and is never estimated. Unknown health
- * says so, never 0. A dead player shows none.
+ * A player's health at this moment: the last value the match data reported at or before it. The data reports health
+ * only when it changes, so between two reports it stays at the last one and is never estimated. Unknown health says so,
+ * never 0. The ring round the agent's head fills with it. A dead player says so instead.
  */
 function Health({ health, alive, missing }: { health: Player["health"]; alive: Player["alive"]; missing: Player["missing"] }) {
-  if (alive === false) return null;
+  if (alive === false) return <span className="review-roster-health" data-dead>Dead</span>;
   const known = typeof health === "number";
   const title = known
     ? `${health} health, the last value reported at or before this moment. Health between two reports is not estimated.`
     : missing.health ?? "The player's health was not recorded.";
-  return <> · <span className="review-roster-health" data-unknown={known ? undefined : true} title={title}>
-    {known ? `${health} HP` : "HP unknown"}
-  </span></>;
+  return (
+    <span className="review-roster-health" data-unknown={known ? undefined : true} title={title}>
+      {known ? <><b>{health}</b> HP</> : "HP unknown"}
+    </span>
+  );
+}
+
+const ringLength = 2 * Math.PI * 17;
+
+/** The health ring round the agent's head, in the team's colour. Unknown health leaves only the faint track. */
+function HealthRing({ health, alive }: { health: Player["health"]; alive: Player["alive"] }) {
+  const shown = alive !== false && typeof health === "number" ? Math.max(0, Math.min(100, health)) / 100 : 0;
+  return (
+    <svg className="review-roster-ring" viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="20" cy="20" r="17" />
+      {shown > 0 && <circle cx="20" cy="20" r="17" data-health strokeDasharray={`${ringLength * shown} ${ringLength}`} />}
+    </svg>
+  );
 }
 
 /** A ring that fills as a used charge comes back, and a slim bar of fuel left, around and under the icon. */
@@ -112,7 +127,7 @@ function TimerMarks({ view }: { view: AbilityTimerView }) {
   );
 }
 
-// As on the prototype, the row names the agent only; the weapon is not shown.
+// The row names the agent; the match data's samples carry no weapon, shields or money to show here.
 const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, abilities, missing, carrier, stars, timers }: {
   name: Player["name"]; agent: Player["agent"]; alive: Player["alive"]; health: Player["health"];
   abilities: Player["abilities"]; missing: Player["missing"]; carrier: boolean; stars?: StarUses; timers?: PlayerTimers;
@@ -127,47 +142,56 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, ab
     shown.push({ id: "stars", info: abilityInfo("Astra", "stars"), left: null });
   }
   return (
-    <li className="review-roster-player" data-dead={alive === false} data-carrier={carrier || undefined}>
+    <li className="review-roster-player" data-dead={alive === false} data-carrier={carrier || undefined}
+      data-low={alive !== false && typeof health === "number" && health <= 30 ? "" : undefined}>
       <span className="review-roster-portrait" aria-hidden="true">
+        <HealthRing health={health} alive={alive} />
         {portrait && portrait !== failedPortrait
           ? <img src={portrait} alt="" referrerPolicy="no-referrer" onError={() => setFailedPortrait(portrait)} />
-          : (displayAgent || "?").slice(0, 2)}
+          : <span>{(displayAgent || "?").slice(0, 2)}</span>}
       </span>
       <div className="review-roster-identity">
-        <strong title={missing.name}>{playerName(name)}</strong>{" "}
+        <strong title={missing.name}>{playerName(name)}</strong>
+        {alive === true && <span className="sr-only">Alive</span>}
         {carrier && <span className="review-spike-carrier" role="img" aria-label="Has the spike" title="Has the spike"><SpikeIcon /></span>}
-        {alive !== null && <span className="sr-only">{alive ? "Alive" : "Dead"}</span>}
         <small>
           <span title={missing.agent}>{displayAgent || "Unknown agent"}</span>
           {alive === null && <>, <span title={missing.alive}>status unknown</span></>}
-          <Health health={health} alive={alive} missing={missing} />
         </small>
       </div>
+      <Health health={health} alive={alive} missing={missing} />
       {shown.length ? (
         <ul className="review-abilities" aria-label={`Abilities of ${playerName(name)}`}>
           {shown.map(ability => {
             const { id, info, left } = ability;
             // Astra's stars show every count left, and beside them how many she placed this round.
             const starItem = isStars(id);
-            const badge = left === null ? "?" : starItem || left > 1 ? left : undefined;
+            const ultimate = info.slot === "Ultimate";
             const timer = !starItem && timers ? abilityTimerView(info.name, timers.abilities.get(abilityKey(id)),
               timers.time, timers.start, other => recordedAbility(agent, other).name) : null;
+            // The ultimate's points or "Ready" from its timer stand in for its count, beside the icon.
+            const count = ultimate && timer?.note ? timer.note
+              : left === null ? "?" : ultimate ? (left ? "Ready" : undefined) : left;
             const base = starItem ? starsText(left, stars) : `${info.name}, ${leftText(ability)}`;
             const text = timer ? `${base}. ${timer.text}` : base;
             return (
               <li key={id} title={text} data-left={left === null ? "unknown" : left > 0}
-                data-ultimate={info.slot === "Ultimate" || undefined} data-stars={starItem || undefined}
+                data-ultimate={ultimate || undefined} data-stars={starItem || undefined}
                 data-timer={timer ? "" : undefined}>
-                <AbilityIcon info={info} letters />
-                {badge !== undefined && <b aria-hidden="true">{badge}</b>}
+                <span className="review-ability-icon">
+                  <AbilityIcon info={info} letters />
+                  {timer && <TimerMarks view={ultimate ? { ...timer, note: undefined } : timer} />}
+                </span>
+                {count !== undefined && <b aria-hidden="true">{count}</b>}
                 {starItem && <small aria-hidden="true">{placedNote(stars)}</small>}
-                {timer && <TimerMarks view={timer} />}
                 <span className="sr-only">{text}</span>
               </li>
             );
           })}
         </ul>
-      ) : <small title={missing.abilities}>{abilities === null ? "Abilities unavailable" : "No abilities recorded"}</small>}
+      ) : <small className="review-abilities-missing" title={missing.abilities}>
+        {abilities === null ? "Abilities unavailable" : "No abilities recorded"}
+      </small>}
     </li>
   );
 });
@@ -187,7 +211,7 @@ function AliveCount({ count }: { count?: TeamAlive }) {
     : `${count.alive} of ${shown} alive at this moment`;
   return (
     <span className="review-roster-alive" title={text}>
-      <span aria-hidden="true">{count.alive ?? "?"} alive</span>
+      <span aria-hidden="true">{count.alive ?? "?"} of {count.players} alive</span>
       <span className="sr-only">{text}</span>
     </span>
   );
@@ -227,7 +251,7 @@ export function RosterTeam({ team, round, roster, colours, carrier, alive, loadi
         <PartCamera target={part} label={`${name} players`} className="review-roster-camera" />
       </div>
       {loading && <LoadingPlaceholder label={`Loading players for ${team.name?.trim() || "unknown team"}...`} variant="players" />}
-      <ul aria-label={`${name} players`}>
+      <ul className="review-roster-players" aria-label={`${name} players`}>
         {roster.map(({ player_id, name, agent, alive, health, abilities, missing }) => (
           <RosterPlayer key={player_id} name={name} agent={agent} alive={alive} health={health} abilities={abilities}
             missing={missing} carrier={carrier === player_id && alive !== false} stars={stars?.get(player_id)}
@@ -254,9 +278,9 @@ function useAbilityTimers(states: AbilityStates | null | undefined, round: Round
   };
 }
 
-export function RoundRoster({ round, frame, teams, colours, seconds, duration, hasSamples, loading, abilities }: {
-  round?: Round; frame: RoundFrame; teams: Team[]; colours: TeamColours;
-  seconds: number; duration: number | null; hasSamples: boolean; loading: boolean; abilities?: AbilityStates | null;
+export function RoundRoster({ round, rounds, frame, teams, colours, seconds, hasSamples, loading, abilities }: {
+  round?: Round; rounds?: number; frame: RoundFrame; teams: Team[]; colours: TeamColours;
+  seconds: number; hasSamples: boolean; loading: boolean; abilities?: AbilityStates | null;
 }) {
   const timers = useAbilityTimers(abilities, round, seconds);
   const orderedTeams = useMemo(() => {
@@ -269,12 +293,15 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
 
   return (
     <>
-      <div className="review-side-head review-roster-heading">
-        <h2>{round ? `Round ${round.number}` : "Round details"}</h2>
-        {duration !== null && <span>{clockLabel(seconds)} of {clockLabel(duration)}</span>}
-        {spike.kind === "planted" && <span className="review-roster-plant" title={spike.site ? undefined : spike.siteReason ?? "The plant site could not be named."}>
-          <SpikeIcon planted />{spike.site ? `Planted, ${spike.site}` : "Planted, site unknown"}
-        </span>}
+      <div className="review-roster-round">
+        <div className="review-roster-round-top">
+          <h2>{round ? <>Round {round.number}{rounds !== undefined && <>{" "}<small>of {rounds}</small></>}</> : "Round details"}</h2>
+          {round && <RoundScore round={round} teams={orderedTeams} colours={colours} />}
+        </div>
+        {round && <RoundLine round={round} teams={orderedTeams} colours={colours} />}
+        {spike.kind === "planted" && <p className="review-roster-plant" title={spike.site ? undefined : spike.siteReason ?? "The plant site could not be named."}>
+          <SpikeIcon planted />{spike.site ? `Spike planted on ${spike.site}` : "Spike planted, site unknown"}
+        </p>}
       </div>
       {round && orderedTeams.map(team => (
         <RosterTeam key={team.id} team={team} round={round} roster={byTeam.get(team.id) ?? []} colours={colours}
@@ -284,5 +311,45 @@ export function RoundRoster({ round, frame, teams, colours, seconds, duration, h
         {hasSamples && round.started_at ? "No player details yet." : "Player details unavailable."}
       </p>}
     </>
+  );
+}
+
+/** The score after the round, the coach's team first, as the service counted it. */
+function RoundScore({ round, teams, colours }: { round: Round; teams: Team[]; colours: TeamColours }) {
+  const score = teams.map(team => ({
+    team, won: round.score_after?.find(item => item.team_id === team.id)?.rounds_won,
+  }));
+  if (score.length !== 2 || score.some(({ won }) => won === undefined)) {
+    return <span className="review-roster-score" title={round.missing.score_after}>Score unknown</span>;
+  }
+  return (
+    <span className="review-roster-score">
+      <small>Score after</small>
+      {score.map(({ team, won }, at) => <b key={team.id} data-team={colours.get(team.id)} aria-hidden="true">
+        {at ? <i /> : null}{won}
+      </b>)}
+      <span className="sr-only">Score after round {round.number}: {score.map(({ team, won }) => `${teamName(team)} ${won}`).join(", ")}</span>
+    </span>
+  );
+}
+
+/**
+ * Who attacked and who defended, then who won the round and how, in the record's words. It says nothing about buys or
+ * habits, so it never reads as the reason a round was won.
+ */
+function RoundLine({ round, teams, colours }: { round: Round; teams: Team[]; colours: TeamColours }) {
+  const side = (word: "attack" | "defense") =>
+    teams.find(team => sideWord(round.teams.find(item => item.team_id === team.id)?.side) === word);
+  const attack = side("attack");
+  const defense = side("defense");
+  const result = roundResult(round, teams);
+  const named = (team: Team) => <span className="review-roster-word" data-team={colours.get(team.id)}>{teamName(team)}</span>;
+  return (
+    <p className="review-roster-line">
+      {attack && defense && <>{named(attack)} attack, {named(defense)} defend. </>}
+      <span title={result.title}>
+        {result.winner ? <>{named(result.winner)} won</> : result.winnerLabel}, {result.how}.
+      </span>
+    </p>
   );
 }

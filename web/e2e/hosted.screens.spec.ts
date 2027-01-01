@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { useFullGame } from "./support/fullGame";
 import { serviceRequest, useLongNames } from "./support/longNames";
+import { openRounds, openSettings, roundLoaded } from "./support/roundPlayer";
 import { expectPlainWords, sweep } from "./support/sweep";
 
 /**
@@ -17,8 +18,8 @@ test.afterEach(async ({ page }) => {
 async function openReview(page: Page) {
   await page.goto(game);
   await expect(page.getByRole("tab", { name: "Replay" })).toBeVisible();
-  // The round's timeline has arrived when its events are listed.
-  await expect(page.getByRole("list", { name: "Events in this round" })).toBeVisible();
+  // The round's timeline has arrived when its events are marked on the round player.
+  await roundLoaded(page);
 }
 
 async function openTab(page: Page, tab: "Utility" | "Stats" | "Heatmap") {
@@ -66,20 +67,28 @@ const screens: [string, (page: Page) => Promise<void>][] = [
     await page.getByRole("button", { name: "Ask little homie" }).click();
     await expect(page.getByRole("complementary", { name: "Ask little homie" })).toBeVisible();
   }],
-  ["Evaluations", async (page) => {
+  ["Evaluation", async (page) => {
     await openReview(page);
-    await page.getByRole("button", { name: "Evaluations" }).click();
-    await expect(page.getByRole("dialog", { name: "Evaluations" })).toBeVisible();
+    await page.getByRole("tab", { name: "Evaluation" }).click();
+    await expect(page.getByRole("region", { name: "Evaluation" })).toBeVisible();
+  }],
+  ["Rounds pop-up", async (page) => {
+    await openReview(page);
+    await openRounds(page);
+  }],
+  ["Settings pop-up", async (page) => {
+    await openReview(page);
+    await openSettings(page);
   }],
   ["Snapshot dialog", async (page) => {
     await openReview(page);
     await page.getByRole("button", { name: /^Snapshot: .* players$/ }).first().click();
-    await expect(page.getByRole("dialog").getByRole("button", { name: "Save to Evaluations" })).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Save to Evaluation" })).toBeVisible();
   }],
   ["Share dialog", async (page) => {
     await openReview(page);
-    await page.getByRole("button", { name: "Evaluations" }).click();
-    await page.getByRole("button", { name: "Copy public link" }).click();
+    await page.getByRole("tab", { name: "Evaluation" }).click();
+    await page.getByRole("button", { name: "Share", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Share evaluation" })).toBeVisible();
   }],
 ];
@@ -170,8 +179,9 @@ test.describe("touch Map key", () => {
       await route.fulfill({ response, json: timeline });
     });
     await openReview(page);
-    await page.getByRole("button", { name: "Appearance" }).tap();
+    await page.getByRole("button", { name: "Settings", exact: true }).tap();
     const key = page.getByRole("region", { name: "Map key" });
+    await key.locator("summary").tap();
     const entry = key.getByText("Screen 60 m max, endpoint unknown");
     await expect(entry).toBeVisible();
     await entry.scrollIntoViewIfNeeded();

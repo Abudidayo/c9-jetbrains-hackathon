@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getRound } from "../api/client";
 import type { components } from "../api/schema";
 import { timestampMicros } from "../api/timestamps";
@@ -9,8 +9,28 @@ import { roundDuration } from "./roundClock";
 
 type Round = components["schemas"]["Round"];
 
-const speeds = [1, 2, 4, 8] as const;
+// Half speed is the settings' slow motion; the player's fast forward steps through 2x and 4x and back to normal.
+export type Speed = 0.5 | 1 | 2 | 4;
+const fastForward: Record<Speed, Speed> = { 0.5: 2, 1: 2, 2: 4, 4: 1 };
 const maxElapsedSeconds = 0.25;
+
+/** What the player settings change about playing: where a round opens and whether the next one follows. */
+export interface PlayOptions {
+  skipBuy: boolean;
+  autoNext: boolean;
+}
+
+/**
+ * Where a round opens: at its barrier drop when the coach skips the buy phase and the record has the drop, else at its
+ * start. A drop the record doesn't have is never guessed.
+ */
+function openingSeconds(round: Round | undefined, skipBuy: boolean) {
+  const drop = round?.clock?.barriers_drop;
+  const duration = round ? roundDuration(round.started_at, round.ended_at) : null;
+  // zero-ok: the round's start, not a count.
+  if (!skipBuy || typeof drop !== "number" || drop < 0 || (duration !== null && drop > duration)) return 0;
+  return drop;
+}
 
 /** The address of a game's review at a round, and at a moment in it when one is given. */
 export function roundAddress(gameId: string, roundNumber: number, seconds: number | null) {
@@ -19,21 +39,26 @@ export function roundAddress(gameId: string, roundNumber: number, seconds: numbe
 }
 
 /** Where the review's address says to open. The first round when it names none, or not one in the record. */
-function openingPosition(rounds: Round[] | null, address: URLSearchParams) {
+function openingPosition(rounds: Round[] | null, address: URLSearchParams, skipBuy: boolean) {
   const index = rounds?.findIndex(({ number }) => String(number) === address.get("round")) ?? -1;
   const round = rounds?.[index];
-  // zero-ok: the round's start, not a count. An address without a moment opens there.
-  const seconds = Number(address.get("seconds") ?? 0);
-  if (!round || !Number.isFinite(seconds) || seconds < 0) return { index: 0, seconds: 0 };
+  const named = address.get("seconds");
+  // An address without a moment opens where any round opens.
+  const seconds = named === null ? openingSeconds(round, skipBuy) : Number(named);
+  if (!round || !Number.isFinite(seconds) || seconds < 0) return { index: 0, seconds: openingSeconds(rounds?.[0], skipBuy) };
   return { index, seconds: Math.min(seconds, roundDuration(round.started_at, round.ended_at) ?? seconds) };
 }
 
 /** The clock over a game's rounds. It opens where `address` says; later changes to the address don't move it. */
-export function useRoundPlayback(gameId: string, rounds: Round[] | null, address: URLSearchParams) {
+export function useRoundPlayback(gameId: string, rounds: Round[] | null, address: URLSearchParams,
+  options: PlayOptions = { skipBuy: false, autoNext: true }) {
+  // Read when a round opens, so changing a setting never moves the clock by itself.
+  const play = useRef(options);
+  useLayoutEffect(() => { play.current = options; });
   // `jumped` stays true until the clock next moves on by itself, so crowded portraits snap into place wherever the
   // coach goes, at the start of a round and on Play.
-  const [position, setPosition] = useState(() => ({ ...openingPosition(rounds, address), playing: false, jumped: false }));
-  const [speed, setSpeed] = useState<(typeof speeds)[number]>(4);
+  const [position, setPosition] = useState(() => ({ ...openingPosition(rounds, address, options.skipBuy), playing: false, jumped: false }));
+  const [speed, setSpeed] = useState<Speed>(1);
   const [scrubbing, setScrubbing] = useState(false);
   const { index, seconds, playing, jumped } = position;
   const round = rounds?.[index];
@@ -70,16 +95,18 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
     if (!duration || failed || document.hidden) return;
     setPosition(current => current.playing
       ? { ...current, playing: false }
-      : { ...current, playing: true, seconds: current.seconds >= duration ? 0 : current.seconds, jumped: true });
+      : { ...current, playing: true, jumped: true,
+        seconds: current.seconds >= duration ? openingSeconds(rounds?.[current.index], play.current.skipBuy) : current.seconds });
   }
 
   const selectRound = useCallback((next: number) => {
     if (!clocks[next]) return;
     setScrubbing(false);
     setPosition(current => ({
-      index: next, seconds: 0, playing: current.playing && Boolean(clocks[next].duration), jumped: true,
+      index: next, seconds: openingSeconds(rounds?.[next], play.current.skipBuy),
+      playing: current.playing && Boolean(clocks[next].duration), jumped: true,
     }));
-  }, [clocks]);
+  }, [clocks, rounds]);
 
   function seek(next: number) {
     if (duration === null || !Number.isFinite(next)) return;
@@ -125,10 +152,11 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
         const step = Math.min((now - previous) / 1000, maxElapsedSeconds) * speed;
         setPosition(current => {
           if (!current.playing || current.index !== index) return current;
-          const next = clocks[index + 1];
-          // Keep the round's last frame before starting the next at 0:00.
+          const next = play.current.autoNext ? clocks[index + 1] : undefined;
+          // Keep the round's last frame before opening the next.
           if (current.seconds >= end && next) {
-            return { index: index + 1, seconds: 0, playing: Boolean(next.duration), jumped: true };
+            return { index: index + 1, seconds: openingSeconds(rounds?.[index + 1], play.current.skipBuy),
+              playing: Boolean(next.duration), jumped: true };
           }
           const seconds = Math.min(Math.round((current.seconds + step) * 1_000_000) / 1_000_000, end);
           return { index, seconds, playing: Boolean(next) || seconds < end, jumped: false };
@@ -139,13 +167,16 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
     }
     animation = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animation);
-  }, [clocks, duration, index, loaded, playing, scrubbing, speed]);
+  }, [clocks, duration, index, loaded, playing, rounds, scrubbing, speed]);
 
   return {
     index, round, start, duration, seconds, playing, speed, scrubbing, frame, frameAt, request,
     // Crowded portraits ease into place only while the clock runs on by itself.
     glide: playing && !scrubbing && !jumped,
     pause, toggle, selectRound, seek, jumpTo, setScrubbing,
-    cycleSpeed: () => setSpeed(current => speeds[(speeds.indexOf(current) + 1) % speeds.length]),
+    /** Slow motion on or off. */
+    setSlow: (slow: boolean) => setSpeed(slow ? 0.5 : 1),
+    /** Faster, 2x then 4x, then normal speed again. */
+    fastForward: () => setSpeed(current => fastForward[current]),
   };
 }

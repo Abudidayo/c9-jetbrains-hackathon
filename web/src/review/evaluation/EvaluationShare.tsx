@@ -7,7 +7,7 @@ import "./share.css";
 const reader = import.meta.env.VITE_EVALUATION_READER_URL || "https://team-scouter-notes.vercel.app/";
 
 /**
- * The notes that can be shared: headings and body text the coach wrote. Snapshots and little homie's text never go.
+ * The notes that can be shared: headings and text the coach wrote. Snapshots and little homie's text never go.
  * A note that names the match is left out.
  */
 function publicNotes(evaluation: Evaluation, match: SharedMatch) {
@@ -78,7 +78,7 @@ export function EvaluationShare({ evaluation, match = noMatch }: { evaluation: E
   let status: ReactNode = null;
   if (empty && !titleHint) {
     status = lines.length ? "Nothing to share yet. Type a public title or check some text."
-      : "Nothing to share yet. Type a public title, or add headings or body text to the evaluation.";
+      : "Nothing to share yet. Type a public title, or add headings or text to the evaluation.";
   } else if (tooLong) status = "This link is too long. Uncheck some text to make it shorter.";
   else if (result === "copied") status = "Public link copied. Paste it wherever you want to share your notes.";
   else if (result === "manual") {
@@ -92,7 +92,7 @@ export function EvaluationShare({ evaluation, match = noMatch }: { evaluation: E
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
         <path d="M10 13a5 5 0 0 0 7 .5l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-4 4a5 5 0 0 0 7 7l2-2"/>
       </svg>
-      Copy public link
+      Share
     </button>
     <dialog className="share-evaluation" ref={dialog} aria-label="Share evaluation"
       onKeyDown={event => {
@@ -103,7 +103,7 @@ export function EvaluationShare({ evaluation, match = noMatch }: { evaluation: E
       }}>
       <h2>Share evaluation</h2>
       <p>Anyone with the link can read the public title and the checked text. Leave out private details and match
-        data. Snapshots, captions and assistant replies stay local.</p>
+        data. Snapshots, their notes and little homie's answers stay here.</p>
       <p>This copy cannot be revoked or updated.</p>
       <label className="share-title">Public title
         <input type="text" value={title} placeholder="Evaluation" maxLength={200}
@@ -125,7 +125,7 @@ export function EvaluationShare({ evaluation, match = noMatch }: { evaluation: E
             <span data-kind={kind}>{text}</span>
           </label>
         ))}
-      </div> : title.trim() && <p>The link will show only the public title. To share notes too, add headings or body
+      </div> : title.trim() && <p>The link will show only the public title. To share notes too, add headings or
         text to the evaluation.</p>}
       {leftOut && <p>Text that names the match (the other team, the date or the score) is left out, so the match stays
         on this machine.</p>}

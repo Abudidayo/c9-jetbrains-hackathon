@@ -1,12 +1,16 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEventHandler } from "react";
 import type { components } from "../api/schema";
 import type { ApiResult } from "../api/useApi";
-import { Loadouts } from "./stats/EconomyView";
+import { abilityInfo, abilityKeyOrder } from "../map/abilities";
+import { agentDisplayName } from "../map/catalog";
+import { agentPortraitUrl, gunPictureUrl } from "../map/mapImages";
+import { playerName } from "../map/playerDisplay";
+import { TeamLogo } from "../teams/TeamLogo";
 import { roundBuys } from "./roundBuys";
 import { formatValue, kindGlow, kindNames, sideName, type TeamBuy } from "./stats/economy";
-import { TeamName } from "./TeamName";
 import type { TeamColours } from "./useCoachTeam";
-import "./stats/economy.css";
+import { AbilityIcon } from "./utility/AbilityIcon";
+import "./round-buy-card.css";
 
 type Economy = components["schemas"]["Economy"];
 type Team = components["schemas"]["Team"];
@@ -25,35 +29,154 @@ export interface CardAnchor {
 const GAP = 8;
 const EDGE = 16;
 
-function TeamBuyHead({ team, buy, colours }: { team: Team; buy: TeamBuy | undefined; colours: TeamColours }) {
-  const side = buy && sideName(buy.side);
+type PlayerLoadout = components["schemas"]["PlayerLoadout"];
+type Side = "left" | "right";
+type TeamColumn = { team: Team; buy: TeamBuy | undefined };
+
+/** The team's logo, the kind of round with its glow, and the team's value. The kind's words come from the service. */
+function TeamHead({ column: { team, buy }, colours, side }: { column: TeamColumn; colours: TeamColours; side: Side }) {
+  const name = team.name?.trim() || "Team unknown";
+  const sideWords = buy ? sideName(buy.side) ?? "Side unknown" : undefined;
   return (
-    <div className="round-buy-head">
-      <b className="round-buy-team"><TeamName team={team} colours={colours} /></b>
-      {buy && <span className="economy-team-side">{side ?? "Side unknown"}</span>}
-      {buy && (
-        <span className="round-buy-facts">
-          {/* The same words as the Economy view, from the service's kind. The web app never names a kind itself. */}
-          <span className="round-buy-kind" data-buy={buy.kind ? kindGlow[buy.kind] : undefined}>
-            {buy.kind ? kindNames[buy.kind] : "Kind unknown"}
-          </span>
-          <b>{buy.loadout_value === null ? "Value not recorded" : formatValue(buy.loadout_value)}</b>
+    <div className="round-buy-team" data-side={side} data-team={colours.get(team.id)} title={sideWords ? `${name}, ${sideWords}` : name}>
+      <TeamLogo name={team.name} className="round-buy-logo" />
+      <span className="sr-only">{name}{sideWords && `, ${sideWords}`}: </span>
+      {!buy ? <span className="round-buy-missing">Not recorded</span> : <>
+        <span className="round-buy-kind" data-buy={buy.kind ? kindGlow[buy.kind] : undefined} data-unknown={buy.kind ? undefined : true}
+          title={buy.kind ? undefined : buy.missing.kind ?? "The kind of round could not be named."}>
+          {buy.kind ? kindNames[buy.kind] : "Kind unknown"}
         </span>
-      )}
+        {buy.loadout_value === null
+          ? <span className="round-buy-missing" title={buy.missing.loadout_value ?? "Value not recorded"}>Value not recorded</span>
+          : <span className="round-buy-value" title="Team loadout value at barrier drop">{formatValue(buy.loadout_value)}</span>}
+      </>}
     </div>
   );
 }
 
-function TeamBuyBlock({ team, buy, round, colours }: { team: Team; buy: TeamBuy | undefined; round: number; colours: TeamColours }) {
+function armorWords(armor: number | null) {
+  return armor === null ? "armor not recorded" : armor >= 50 ? `heavy armor (${armor})` : armor > 0 ? `light armor (${armor})` : "no armor";
+}
+
+function ultimateWords({ ultimate_points: points, ultimate_points_needed: needed, ultimate_ready: ready }: PlayerLoadout) {
+  if (ready) return "Ultimate ready at barrier drop";
+  if (points === null) return "Ultimate points not recorded";
+  return needed === null ? `Ultimate: ${points} ${points === 1 ? "point" : "points"}` : `Ultimate: ${points} of ${needed} points`;
+}
+
+/** A player's loadout in words, for the hover and screen readers. */
+function loadoutWords(player: PlayerLoadout) {
+  const who = `${playerName(player.name)}, ${agentDisplayName(player.agent) || "agent unknown"}`;
+  const guns = player.guns?.length ? player.guns.join(" and ") : "gun not recorded";
+  return `${who}. ${guns}, ${armorWords(player.armor)}. ${ultimateWords(player)}`;
+}
+
+const shield = "M10 2.6l6 2.3v4.6c0 3.7-2.5 6.6-6 7.9-3.5-1.3-6-4.2-6-7.9V4.9z";
+
+/** Armor as one mark: filled heavy, half-filled light, outline none, a dash when not recorded. */
+function ArmorMark({ armor, missing }: { armor: number | null; missing?: string }) {
+  if (armor === null) return <span className="round-buy-armor" title={missing ?? "Armor not recorded"}>-</span>;
+  const fill = armor >= 50 ? shield : armor > 0 ? "M10 2.6 4 4.9v4.6c0 3.7 2.5 6.6 6 7.9z" : undefined;
   return (
-    <section className="round-buy-team-block" data-team={colours.get(team.id)}>
-      <TeamBuyHead team={team} buy={buy} colours={colours} />
-      {!buy ? <p className="round-buy-note">Nothing was recorded for this team in round {round}.</p> : <>
-        {buy.kind === null && <p className="round-buy-note">{buy.missing.kind ?? "The kind of round could not be named."}</p>}
-        {buy.players?.length ? <Loadouts team={team} round={round} players={buy.players} summary />
-          : <p className="round-buy-note">{buy.players ? "No player loadouts were recorded." : buy.missing.players ?? "Player loadouts not recorded."}</p>}
-      </>}
-    </section>
+    <span className="round-buy-armor" data-none={fill ? undefined : true} title={armorWords(armor)}>
+      <svg viewBox="0 0 20 20" aria-hidden="true">{fill && <path data-fill d={fill} />}<path d={shield} /></svg>
+    </span>
+  );
+}
+
+/** The ultimate in a few characters: a boxed "Ult" when ready, the points as "5/7", or a dash when not recorded. */
+function UltimateMark({ player }: { player: PlayerLoadout }) {
+  const { ultimate_points: points, ultimate_points_needed: needed, ultimate_ready: ready, missing } = player;
+  const title = ultimateWords(player);
+  if (ready) return <span className="round-buy-ult" data-ready title={title}>Ult</span>;
+  if (points === null) return <span className="round-buy-ult" title={missing.ultimate_points ?? title}>-</span>;
+  return <span className="round-buy-ult" title={title}>{needed === null ? points : `${points}/${needed}`}</span>;
+}
+
+/** Abilities held: each icon with a dot per charge held. An ability with none left is dimmed; unknown charges show "?". */
+function Charges({ player }: { player: PlayerLoadout }) {
+  if (!player.abilities) return <span className="round-buy-missing" title={player.missing.abilities ?? "Abilities not recorded"}>-</span>;
+  const abilities = player.abilities.map(({ id, charges }) => ({ id, info: abilityInfo(player.agent, id), charges }))
+    .filter(({ info }) => info.slot !== "Ultimate")
+    .sort((a, b) => abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
+  return (
+    <span className="round-buy-charges">
+      {abilities.map(({ id, info, charges }) => (
+        <span key={id} className="round-buy-charge" data-empty={charges === 0 || undefined}
+          title={`${info.name}: ${charges === null ? "charges not recorded" : `${charges} held`}`}>
+          <AbilityIcon info={info} letters />
+          <span className="round-buy-dots" aria-hidden="true">
+            {charges === null ? <b>?</b> : Array.from({ length: charges }, (_, dot) => <i key={dot} />)}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function Face({ player }: { player: PlayerLoadout }) {
+  const portrait = agentPortraitUrl(player.agent);
+  const agent = agentDisplayName(player.agent);
+  return portrait ? <img className="round-buy-face" src={portrait} alt="" />
+    : <span className="round-buy-face" aria-hidden="true">{(agent || "?").slice(0, 2)}</span>;
+}
+
+/** One player's half of a row, mirrored on the right so both faces sit outside and the guns meet in the middle. */
+function PlayerSide({ player, side, why }: { player: PlayerLoadout | undefined; side: Side; why?: string }) {
+  if (!player) {
+    return (
+      <div className="round-buy-side" data-side={side} data-missing>
+        <span className="round-buy-missing" title={why}>{why ? "Loadout not recorded" : ""}</span>
+      </div>
+    );
+  }
+  const gun = player.guns?.[0];
+  const picture = gun && gunPictureUrl(gun);
+  const cells = [
+    <UltimateMark key="ult" player={player} />,
+    <Charges key="charges" player={player} />,
+    <ArmorMark key="armor" armor={player.armor} missing={player.missing.armor} />,
+    <span key="gun" className="round-buy-gun" title={gun ?? player.missing.guns ?? "Gun not recorded"}>
+      {!gun ? "-" : picture ? <img src={picture} alt="" /> : gun}
+    </span>,
+  ];
+  const words = loadoutWords(player);
+  return (
+    <div className="round-buy-side" data-side={side} title={words}>
+      {side === "left" ? <><Face player={player} />{cells}</> : <>{cells.reverse()}<Face player={player} /></>}
+      <span className="sr-only">{words}</span>
+    </div>
+  );
+}
+
+/** Why a team's rows are empty, in the record's words. */
+function noPlayers({ buy }: TeamColumn, round: number) {
+  if (!buy) return `Nothing was recorded for this team in round ${round}.`;
+  if (!buy.players) return buy.missing.players ?? "Player loadouts not recorded.";
+  return buy.players.length ? undefined : "No player loadouts were recorded.";
+}
+
+/** Both teams face to face, one slim row per pair of players. */
+function FaceToFace({ columns, round, colours }: { columns: TeamColumn[]; round: number; colours: TeamColours }) {
+  const [left, right] = columns;
+  // zero-ok: a team without players adds no rows, and the note below says why
+  const rows = Math.max(left?.buy?.players?.length ?? 0, right?.buy?.players?.length ?? 0);
+  const why = columns.map(column => noPlayers(column, round));
+  return (
+    <>
+      <div className="round-buy-head">
+        {left && <TeamHead column={left} colours={colours} side="left" />}
+        <p className="round-buy-title">Round {round}<small>At barrier drop</small></p>
+        {right && <TeamHead column={right} colours={colours} side="right" />}
+      </div>
+      {rows ? Array.from({ length: rows }, (_, row) => (
+        <div key={row} className="round-buy-row">
+          <PlayerSide player={left?.buy?.players?.[row]} side="left" why={why[0] ?? "Loadout not recorded"} />
+          <i className="round-buy-mid" />
+          <PlayerSide player={right?.buy?.players?.[row]} side="right" why={why[1] ?? "Loadout not recorded"} />
+        </div>
+      )) : <p className="round-buy-note">{why.filter(Boolean).join(" ") || "No player loadouts were recorded."}</p>}
+    </>
   );
 }
 
@@ -82,7 +205,6 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
   }, [anchor, economy]);
 
   const { data, error } = economy;
-  const coach = teams.find((team) => colours.get(team.id) === "coach");
   return (
     <div ref={card} id={id} className="round-buy-card" style={place} role="region"
       aria-label={`Round ${anchor.round} player loadouts`} tabIndex={-1}
@@ -94,24 +216,14 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
           returnToChip();
         }
       }}>
-      <p className="round-buy-title">
-        <b>Round {anchor.round}</b>
-        <span>What each team took in at barrier drop</span>
-      </p>
       {anchor.note && <p className="round-buy-blocked">{anchor.note}</p>}
-      {error ? <p className="round-buy-note">The buys could not be loaded. {error.message}</p>
-        : !data ? <p className="round-buy-note">Loading the buys...</p>
-          : data.buys === null ? <p className="round-buy-note">{data.missing.buys ?? "No buys were recorded for this game."}</p>
-            : (
-              <div className="round-buy-teams">
-                {roundBuys(data, anchor.round, teams, colours).map(({ team, buy }) => (
-                  <TeamBuyBlock key={team.id} team={team} buy={buy} round={anchor.round} colours={colours} />
-                ))}
-              </div>
-            )}
-      {coach && data?.buys && (
-        <p className="round-buy-key">The round's glow is {coach.name?.trim() || "your team"}'s buy.</p>
-      )}
+      {data?.buys ? <FaceToFace columns={roundBuys(data, anchor.round, teams, colours)} round={anchor.round} colours={colours} /> : <>
+        <p className="round-buy-title">Round {anchor.round}</p>
+        <p className="round-buy-note">
+          {error ? `The buys could not be loaded. ${error.message}` : !data ? "Loading the buys..."
+            : data.missing.buys ?? "No buys were recorded for this game."}
+        </p>
+      </>}
     </div>
   );
 }

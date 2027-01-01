@@ -2,7 +2,8 @@ import type { GamePoint } from "../../map/types";
 
 export const drawTools = { Move: "v", Pen: "p", Arrow: "a", Text: "t", Erase: "e" } as const;
 export const markerTools = ["Spike", "Vision", "Danger", "Unsure", "Star", "Flag"] as const;
-export const colours = { White: "#ece8e1", Red: "#ff4655", Teal: "#2fd9b6", Yellow: "#e9c46a" } as const;
+// The names are saved with each drawing. Red and Teal are the team colours; Yellow is a soft sand, so it never shouts.
+export const colours = { White: "#ece8e1", Red: "#f4686c", Teal: "#33d2b4", Yellow: "#d8c48e" } as const;
 export const sizes = { Thin: 3, Medium: 5, Thick: 9 } as const;
 
 export type DrawTool = keyof typeof drawTools;

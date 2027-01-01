@@ -65,7 +65,7 @@ function CloseIcon() {
 
 /**
  * The note for a snapshot: its title, its picture, a note, and Cancel, Let little homie write it, and Save to
- * Evaluations, in that order. It opens beside what was picked. Escape cancels; Ctrl or Cmd with Enter saves. The
+ * Evaluation, in that order. It opens beside what was picked. Escape cancels; Ctrl or Cmd with Enter saves. The
  * keyboard stays in the note until it closes. While it is saving it can't be cancelled, and says so. While little homie
  * writes, the coach can go on typing, save or cancel, and closing the note drops what little homie was writing.
  */
@@ -236,7 +236,7 @@ export function SnapshotNote({
           <button type="button" className="snapshot-button is-primary" aria-disabled={!ready || undefined}
             title={ready ? "Ctrl or Cmd + Enter" : saving ? undefined : problem ? undefined : "Opening your evaluation..."}
             onClick={() => ready && saveNow()}>
-            {saving ? "Saving..." : "Save to Evaluations"}
+            {saving ? "Saving..." : "Save to Evaluation"}
           </button>
         </div>
       </div>

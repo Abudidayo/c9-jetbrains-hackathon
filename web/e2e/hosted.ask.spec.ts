@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { roundLoaded } from "./support/roundPlayer";
 import { coach as judge } from "./support/session";
 import { sweep } from "./support/sweep";
 
@@ -14,7 +15,7 @@ test("a judge signs in where the question is and gets its answer", async ({ page
   };
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/library/games/showmatch.1.ascent");
-  await expect(page.getByRole("list", { name: "Events in this round" })).toBeVisible();
+  await roundLoaded(page);
   await page.getByRole("button", { name: "Ask little homie" }).click();
   const panel = page.getByRole("complementary", { name: "Ask little homie" });
   await panel.getByRole("textbox", { name: "Ask a question" }).fill("Who won more fights between Kite and Juno in this game?");

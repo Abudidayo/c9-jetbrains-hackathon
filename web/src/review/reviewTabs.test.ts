@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { expect, it } from "vitest";
 
 // jsdom does no layout, so these guard the stylesheet rules the browser check relies on: on a screen too narrow for
-// all five tabs (320px), the row scrolls sideways, so a coach can still reach Evaluations.
+// all six tabs (320px), the row scrolls sideways, so a coach can still reach Evaluation and Ask.
 const css = readFileSync(resolve(process.cwd(), "src/review/review.css"), "utf8");
 
 /** Every rule in the stylesheet, media queries included, whose selector list names `selector` exactly. */
@@ -26,7 +26,7 @@ it("lets the review tab row scroll sideways at every width", () => {
 });
 
 it("never lets a tab shrink or wrap its name to squeeze into a narrow row", () => {
-  for (const rule of declarationsFor(".review-tabs button")) {
+  for (const rule of declarationsFor(".review-tab")) {
     expect(rule).not.toMatch(/min-width:\s*0/);
     expect(rule).not.toMatch(/white-space:\s*normal/);
     expect(rule).not.toMatch(/flex-shrink:\s*[1-9]/);

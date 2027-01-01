@@ -9,14 +9,14 @@
 .homie-name { display: grid; place-items: center; height: 100%; }
 .homie-name span {
   padding: 1px 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   background: var(--color-homie);
   color: var(--color-canvas);
   font: 600 11.5px/1.35 var(--font-sans);
   white-space: nowrap;
 }
 
-/* Under the Appearance button and as wide, clear of the notes the Heatmap and Stats keep along the map's top. */
+/* At the map's top left, above the drawing rail and clear of the notes the Heatmap keeps along the map's top. */
 .homie-clear {
   position: absolute;
   top: 52px;
@@ -27,9 +27,14 @@
   width: 34px;
   height: 34px;
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
   background: var(--color-canvas);
   color: var(--color-homie);
   cursor: pointer;
 }
 .homie-clear svg { width: 18px; height: 18px; }
 .homie-clear:hover { border-color: var(--color-border-strong); background: var(--color-selected); }
+/* On a phone the rail runs most of the map's height, so the button sits beside it instead of above it. */
+@media (max-width: 760px) {
+  .homie-clear { top: 8px; left: 52px; }
+}

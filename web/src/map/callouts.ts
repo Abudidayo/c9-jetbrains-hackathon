@@ -1,3 +1,4 @@
+import type { Callouts } from "./appearance";
 import type { Callout, GamePoint, MapInfo } from "./types";
 
 /** "A Main", "Mid Top", "Attacker Side Spawn": the super region and the region, without repeating a shared name. */
@@ -57,4 +58,15 @@ export function mainAreas(map: Pick<MapInfo, "name" | "callouts">): MainArea[] {
     return callout ? [{ name, point: callout }] : [];
   });
   return [...sites, ...spawns, ...(centre ? [{ name: "Mid", point: centre }] : []), ...parts, ...own];
+}
+
+/** The places named on the map for the coach's choice: the sites, the main areas, or every callout after those. */
+export function namedAreas(map: Pick<MapInfo, "name" | "callouts">, callouts: Callouts): MainArea[] {
+  if (callouts === "off") return [];
+  const main = mainAreas(map);
+  if (callouts === "sites") return main.filter(area => area.name.endsWith(" Site"));
+  if (callouts === "main") return main;
+  const placed = new Set(main.map(({ point }) => `${point.x},${point.y}`));
+  return [...main, ...map.callouts.filter(({ x, y }) => !placed.has(`${x},${y}`))
+    .map(callout => ({ name: calloutDisplayName(callout), point: callout }))];
 }

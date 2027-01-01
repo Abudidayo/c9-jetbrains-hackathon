@@ -295,7 +295,7 @@ it("shows the area names and the icon background the coach chose", () => {
   const map = screen.getByRole("figure", { name: "Ascent round map" });
   expect(screen.getByText("A Main")).toBeInTheDocument();
   expect(map).toHaveAttribute("data-icon-background", "light");
-  rerender(looking({ areaNames: false, iconBackground: "none" }, <MapView {...props} />));
+  rerender(looking({ callouts: "off", iconBackground: "none" }, <MapView {...props} />));
   expect(screen.queryByText("A Main")).not.toBeInTheDocument();
   expect(map).toHaveAttribute("data-icon-background", "none");
   expect(screen.getByRole("button", { name: /^Wren/ })).toBeVisible();
