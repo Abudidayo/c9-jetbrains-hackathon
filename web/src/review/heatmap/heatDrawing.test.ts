@@ -52,13 +52,13 @@ describe("brightness", () => {
 describe("thinPicture", () => {
   it("says plainly when a picture is built from too few rounds", () => {
     expect(thinPicture(2, 120, "moments")).toBe(
-      "Built from 2 rounds and 120 moments - too few to read much into. A clear picture needs at least 5 rounds and 30 moments.",
+      "Too few to read much into: needs 5 rounds and 30 moments",
     );
   });
 
   it("says so when there are enough rounds but few moments, kills or deaths", () => {
     expect(thinPicture(12, 1, "kills")).toBe(
-      "Built from 12 rounds and 1 kill - too few to read much into. A clear picture needs at least 5 rounds and 10 kills.",
+      "Too few to read much into: needs 5 rounds and 10 kills",
     );
   });
 

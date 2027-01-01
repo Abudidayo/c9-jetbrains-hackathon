@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { memo, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { components } from "../api/schema";
 import type { ApiResult } from "../api/useApi";
@@ -32,14 +32,14 @@ interface RoundChoicesProps {
   selectRound: (number: number) => void;
   /** Picking rounds for the Heatmap: each round is a check box instead of a choice of one. */
   pick?: RoundPicks;
-  /** Each team's buy in every round, read once for the game: the chips' glow and the hover card (D-057). */
+  /** Each team's buy in every round, read once for the game, for the hover card (D-057). */
   economy: ApiResult<Economy>;
 }
 
 /** Where a round's buy card goes: over its chip. A tap on a touch screen keeps it until the next tap elsewhere. */
 type OpenCard = CardAnchor & { chip: Element; touch: boolean };
 
-/** Over the chip's round bar, so the halves' names stay in view, and centred on the chip. */
+/** Over the rounds, so the halves' names stay in view, and centred on the chip. */
 function cardAt(chip: Element, round: number, note: string | undefined, touch = false): OpenCard {
   const box = chip.getBoundingClientRect();
   const top = chip.closest(".review-rounds")?.getBoundingClientRect().top ?? box.top;
@@ -101,9 +101,8 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
     return () => window.clearTimeout(timer);
   }, [leaving, cardId]);
 
-  // The card is placed on the page, outside the bar that scrolls its rounds, so it is never clipped. When anything
-  // scrolls or the window changes size, it moves with its chip: choosing a round scrolls the bar to it. One opened by a
-  // tap stays open while scrolling the card itself.
+  // The card is placed on the page, outside the pop-up, so it is never clipped. When anything scrolls or the window
+  // changes size, it moves with its chip. One opened by a tap stays open while scrolling the card itself.
   const cardOpen = card !== null;
   useEffect(() => {
     if (!cardOpen) return;
@@ -125,32 +124,20 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
     };
   }, [cardOpen, cardId]);
 
-  // A narrow bar scrolls its rounds sideways. A round chosen elsewhere (the Economy chart) is brought into view by
-  // moving the list alone: scrollIntoView would also scroll the page, and any scrolling ancestor, toward the bar.
+  // Playback and the [ and ] keys change the round too. Focus on a round button goes along, so the next key starts from
+  // the round that is shown.
   useEffect(() => {
-    const bar = list.current;
-    const input = bar?.querySelector<HTMLInputElement>("input:checked");
-    const chosen = input?.parentElement;
-    if (!bar || !input || !chosen) return;
-    // Playback and the [ and ] keys change the round too. Focus on a round button goes along, so the next key starts from
-    // the round that is shown.
-    if (input.type === "radio" && bar.contains(document.activeElement)) input.focus({ preventScroll: true });
-    const within = bar.getBoundingClientRect();
-    const chip = chosen.getBoundingClientRect();
-    // The bar's padding keeps the chosen round's pointer and focus ring clear of the edge.
-    const margin = 4;
-    if (chip.left < within.left + margin) bar.scrollLeft += chip.left - within.left - margin;
-    else if (chip.right > within.right - margin) bar.scrollLeft += chip.right - within.right + margin;
+    const input = list.current?.querySelector<HTMLInputElement>("input[type=radio]:checked");
+    if (input && list.current?.contains(document.activeElement)) input.focus({ preventScroll: true });
   }, [selected]);
 
   return (
     <>
       {rounds?.length ? (
-        <fieldset ref={list} className="review-rounds" data-scrolls-sideways>
+        <fieldset ref={list} className="review-rounds">
           <legend className="sr-only">{pick ? "Pick rounds for the heat map" : "Choose a round"}</legend>
           {roundHalves(rounds, coachTeam).map((half, index) => (
-            <div key={half.key} role="group" aria-labelledby={`${id}-${index}`} className="review-half"
-              style={{ "--rounds": half.rounds.length } as CSSProperties}>
+            <div key={half.key} role="group" aria-labelledby={`${id}-${index}`} className="review-half">
               <span id={`${id}-${index}`} className="review-half-label">{half.label}</span>
               <div className="review-half-rounds">
                 {half.rounds.map((item) => {
@@ -159,7 +146,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                   const winnerName = winner?.name?.trim() || "winner unknown";
                   const label = `Round ${item.number}, ${winnerName}`;
                   const checked = selected === item.number;
-                  // The kind of round of each team, coach's first. The chip glows in the coach's team's kind (D-057).
+                  // The kind of round of each team, coach's first (D-057). `data-buy` names the coach's team's kind.
                   const teamBuys = buys?.buys ? roundBuys(buys, item.number, game.teams, colours) : undefined;
                   const coachKind = teamBuys?.find(({ team }) => colours.get(team.id) === "coach")?.buy?.kind;
                   const buyText = teamBuys?.map(({ team, buy }) => buyWords(team, buy)).join(", ");
@@ -194,14 +181,14 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                   });
                   const details = card?.round === item.number ? cardId : undefined;
                   const describe = (words?: string) => [words, details && "Press Enter to read player loadouts."].filter(Boolean).join(". ") || undefined;
-                  const glow = coachKind ? kindGlow[coachKind] : undefined;
+                  const buy = coachKind ? kindGlow[coachKind] : undefined;
                   if (pick) {
                     const allowed = pick.canPick(item);
                     const whyNot = allowed ? undefined : pick.whyNot(item) ?? "not on the side shown";
                     const why = whyNot ? `Round ${item.number}: ${whyNot}` : label;
                     return (
-                      <label key={item.number} className="review-round review-pick" {...cardEvents(whyNot && `Can't be picked: ${whyNot}`)}
-                        data-team={winner && colours.get(winner.id)} data-blocked={!allowed || undefined} data-buy={glow}>
+                      <label key={item.number} className="review-round" {...cardEvents(whyNot && `Can't be picked: ${whyNot}`)}
+                        data-team={winner && colours.get(winner.id)} data-blocked={!allowed || undefined} data-buy={buy}>
                         <input type="checkbox" aria-label={why} aria-description={describe(buyText)} aria-details={details}
                           aria-disabled={!allowed || undefined} checked={allowed && pick.picked.includes(item.number)}
                           onChange={() => { if (allowed) pick.togglePick(item.number); }} />
@@ -212,7 +199,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                   const description = [showScore ? result.how : undefined, buyText].filter(Boolean).join(". ");
                   return (
                     <label key={item.number} className="review-round" {...cardEvents()}
-                      data-team={winner && colours.get(winner.id)} data-buy={glow}>
+                      data-team={winner && colours.get(winner.id)} data-buy={buy}>
                       <input type="radio" name="review-round" aria-label={label}
                         aria-description={describe(description)} aria-details={details}
                         checked={checked} onChange={() => selectRound(item.number)}

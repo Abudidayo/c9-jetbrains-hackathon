@@ -125,16 +125,15 @@ const characterCount = new Intl.NumberFormat("en-GB").format(textLimit);
 function notSavedWords(result: Exclude<SnapshotSave, { saved: true }>) {
   switch (result.reason) {
     case "failed":
-      return `Not saved. ${result.words ?? "The snapshot could not be saved."} Your note is kept here, so you can try again.`;
+      return result.words ? `Not saved: ${result.words}` : "Not saved. Try again.";
     case "refused":
-      return "Not saved. The local match service would not take this snapshot, so it was left out of your evaluation.";
+      return "Not saved: the match service refused it";
     case "too_long":
-      return `Not saved. A text is over ${characterCount} characters. Shorten it, then save again.`;
+      return `Not saved: a text is over ${characterCount} characters`;
     case "full":
-      return `Not saved. Your evaluation already has ${blockLimit} blocks. Remove one, then save again.`;
+      return `Not saved: the evaluation is full (${blockLimit} blocks)`;
     case "too_much_drawing":
-      return "Not saved. This snapshot holds more drawing than one snapshot can keep. Drag a smaller box, or clear some "
-        + "drawings, then take it again.";
+      return "Not saved: too much drawing. Drag a smaller box.";
   }
 }
 
@@ -725,7 +724,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           <RoundPlayer detail={detail} colours={colours} playback={playback} settings={settings}
             selectRoundNumber={selectRound} tab={tab} showResult={showWinner} pick={pickingRounds ? heat : undefined}
             economy={stats.economy} settingsMenu={settingsMenu} />
-          {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
+          {teamError && <p className="review-team-error" role="alert">Team colours didn't load. {teamError.message}</p>}
         </div>
         <div className="review-side-column">
           <div className="review-view-panel" hidden={covered} inert={covered}>

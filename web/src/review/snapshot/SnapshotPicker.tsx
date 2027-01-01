@@ -46,8 +46,8 @@ function mapOutline(area: HTMLElement | null): Rect | null {
   const box = area?.getBoundingClientRect();
   return box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom } : null;
 }
-export const PICK_HINT = "Click a part or the map to save it, or drag a box on the map. Esc to cancel.";
-export const HIGHLIGHT_HINT = "Drag a box on the map, or click a block on the right";
+export const PICK_HINT = "Click a part, or drag a box on the map";
+export const HIGHLIGHT_HINT = "Drag a box on the map, or click a block";
 /** The map's name while highlighting. Only the keyboard outlines the map, and Enter highlights all of it. */
 export const HIGHLIGHT_MAP_LABEL = "Whole map";
 const KEYS_HINT = {

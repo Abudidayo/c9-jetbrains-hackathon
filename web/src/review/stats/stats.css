@@ -200,7 +200,7 @@ thead .duels-player > span { max-width: 100%; }
   font-weight: 600;
   line-height: 16px;
   white-space: normal;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 .duels-team-head .review-monogram { flex: none; width: 18px; height: 18px; font-size: 8px; }
 .duels-grid td { padding: 0; }

@@ -139,7 +139,7 @@ it("waits with the options and notes until every fact is shown", () => {
   cleanup();
   show(answer);
   expect(screen.getByText("Small sample: 2 rounds.")).toBeVisible();
-  expect(screen.getByText("Part of the answer didn't match the counted rounds, so it was left out.")).toBeVisible();
+  expect(screen.getByText("Part left out: didn't match the rounds")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Options to try" })).toBeVisible();
 });
 

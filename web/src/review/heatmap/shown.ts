@@ -43,7 +43,7 @@ export function heatMapWords({ data, shown, teamId, kind, side: askedSide }: {
   const roundCount = layer?.counted_over.round_count;
   const builtFrom = roundCount === undefined ? null
     : pickedRounds ? plural(roundCount, "picked round")
-      : `${plural(roundCount, "round")} of ${several ? "these games" : "this game"}`;
+      : several ? `${plural(roundCount, "round")} of these games` : plural(roundCount, "round");
   // What the count shown was counted for, from the answer's own filters: the side, the part and the rounds.
   const counted = (count: number, unit: HeatUnit) => `${unitWord(count, unit)} on ${side}${part}`;
   const total = layer?.total;
@@ -68,7 +68,7 @@ export function heatMapWords({ data, shown, teamId, kind, side: askedSide }: {
       leftOutHolds && "Rounds left out (below) may hold some.",
     ].filter(Boolean).join(" ");
   } else if (total === 0) empty = `${who} ${shown.player ? "has" : "have"} no ${layer.unit}${part} on ${side} over ${builtFrom}.`;
-  const key = layer && total ? `${counted(total, layer.unit)} over ${builtFrom}.` : null;
+  const key = layer && total ? `${counted(total, layer.unit)} over ${builtFrom}` : null;
   const notes = [
     data && leftOutNote(data.excluded_rounds, teamId ?? "", kind, several),
     layer?.unplaced && total

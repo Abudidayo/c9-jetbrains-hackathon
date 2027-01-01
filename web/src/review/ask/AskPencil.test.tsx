@@ -129,7 +129,7 @@ it("says to use the pencil in Ask's intro, as the board does", async () => {
   const panel = screen.getByRole("complementary", { name: "Ask little homie" });
   expect(within(panel).getByText(ASK_INTRO)).toBeVisible();
   expect(ASK_INTRO).toBe(
-    "Use the pencil next to little homie to highlight an area of the map or a block on the right. Or pick a question below.",
+    "Pick a question, or highlight something with the pencil.",
   );
 });
 

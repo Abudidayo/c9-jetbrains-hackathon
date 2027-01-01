@@ -214,30 +214,35 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
     );
   }
 
-  // The key explains the marks, so it shows only when there are marks to explain. It sits in the map's notices row.
-  const directionNote = ability && isToxicScreen(ability.row.ability_id)
-    ? deployments.length
-      ? " Green arrows show possible reach at deployment (up to 60 m), cut off at the map edge."
-        + " The screen may be shorter and where the wall ended is not in the data."
-      : " No deployment with recorded aim here."
-    : "";
-  const where = afar
-    ? `Each mark is where ${playerName} stood when using ${ability!.info.name}. It is placed from afar, so where it acted is not in the data.`
-    : `Each mark is where ${playerName} stood when using ${ability?.info.name}, not where it landed.`;
-  const scope = stats && !still ? ` Marks for ${filtersText(stats.filters.side, stats.filters.part)}.` : "";
+  // The key explains the marks, so it shows only when there are marks to explain. It sits in the map's notices row, in
+  // a few words: the marks are where the player stood, never where the ability landed. The rest is on hover.
+  const toxic = ability && isToxicScreen(ability.row.ability_id);
+  const short = afar ? `Where ${playerName} stood. Where it acted is unknown` : `Where ${playerName} stood, not where it landed`;
+  const long = [
+    afar ? `Each mark is where ${playerName} stood when using ${ability?.info.name}. It is placed from afar, so where it acted is not in the data.`
+      : `Each mark is where ${playerName} stood when using ${ability?.info.name}, not where it landed.`,
+    stats && !still && `Marks for ${filtersText(stats.filters.side, stats.filters.part)}.`,
+    toxic && (deployments.length
+      ? "Green arrows show possible reach at deployment (up to 60 m), cut off at the map edge. The screen may be shorter and where the wall ended is not in the data."
+      : "No deployment with recorded aim here."),
+    !still && "Click one to watch it.",
+  ].filter(Boolean).join(" ");
   const key = ability && placed.length
-    ? `${where}${scope}${directionNote}${still ? "" : " Click one to watch it."}`
+    ? <span className="utility-key" title={long}>
+      <span aria-hidden="true">{short}{toxic && deployments.length ? ". Arrows: longest possible reach" : ""}</span>
+      <span className="sr-only">{long}</span>
+    </span>
     : undefined;
   return (
     <div className="review-map-content">
       {getMapByName(game.map)
         ? (
           <MapView mapName={game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId="" showPlayers={false}
-            region={region} notices={key && <span className="utility-key">{key}</span>}>
+            region={region} notices={key}>
             {(projection) => <>{marks(projection)}{children?.(projection)}</>}
           </MapView>
         )
-        : <div className="review-map-notices"><p>{game.map ? `Map unavailable for ${game.map}.` : "Map name unavailable."}</p></div>}
+        : <div className="review-map-notices"><p>{game.map ? `No map of ${game.map}` : "Map not recorded"}</p></div>}
     </div>
   );
 }

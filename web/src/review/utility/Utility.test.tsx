@@ -217,8 +217,7 @@ it("draws each use where the player stood, with its icon or name, and never a us
   // Omen places his smoke from afar, so the key and the panel say the marks are only where he stood.
   const key = screen.getByText(/where Cy stood when using Dark Cover\. It is placed from afar, so where it acted is not in the data\./);
   expect(document.querySelector(".utility-marks")).toHaveAttribute("data-afar", "true");
-  expect(screen.getByText(/Dark Cover is placed from afar and where is not in the data\. These are the places Cy stood/))
-    .toBeVisible();
+  expect(screen.getByText("Where Cy stood to cast it")).toBeVisible();
   expect(key).toBeVisible();
   // The key is in the map's own notices row above the map, so it never covers a notice.
   expect(key.closest("figcaption")).toHaveClass("map-notices");
@@ -233,9 +232,10 @@ it("shows what every count is over and what is missing from it", async () => {
   expect(where[0]).toHaveAccessibleName("A Site: cast from here in 2 of 2 rounds, 2 uses");
   expect(screen.getByText(/Inventory not recorded in 1 round \(13\), so an ability not used there is unknown/)).toBeVisible();
   expect(screen.getByText("Round 14 left out: no recording of what happened.")).toBeVisible();
-  expect(screen.getByText(/nearest named place within 15 metres/)).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Where" })).toHaveAttribute("title", expect.stringMatching(/nearest named place within 15 metres/));
   // Omen's other abilities have no row in the rounds counted: unknown, never shown as unused.
-  expect(screen.getByText(/Shrouded Step, From the Shadows: no record in the rounds counted/)).toBeVisible();
+  expect(screen.getByText("Shrouded Step, From the Shadows: not recorded"))
+    .toHaveAttribute("title", expect.stringMatching(/^No record in the rounds counted/));
 });
 
 it("shows only one place's uses while pointing at it, and keeps it on a click with its rounds", async () => {
@@ -435,7 +435,7 @@ it("lets go of a kept place that the next filter has no use at", async () => {
   await screen.findByText(/Cy used it in 1 of 1 defense round,/);
   expect(screen.queryByRole("button", { name: /^Place unknown/ })).toBeNull();
   expect(marks()).toHaveLength(1);
-  expect(screen.getByText(/Point at a place/)).toBeVisible();
+  expect(screen.queryByText(/Point at a place/)).toBeNull();
 });
 
 it("says how many uses were left out because the player's team could not be confirmed, on every team", async () => {
@@ -586,8 +586,8 @@ it.each([
     excluded_rounds: excluded ? [{ ...ref(14), team_id: null, reason: "times_unusable" }] : [],
   })));
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
-  expect(screen.getByText(/^Shrouded Step, From the Shadows: no record/))
-    .toHaveTextContent(`Shrouded Step, From the Shadows: no record in ${scope}, so not known whether they were used.`);
+  expect(screen.getByText("Shrouded Step, From the Shadows: not recorded"))
+    .toHaveAttribute("title", `No record in ${scope}, so not known whether they were used`);
   await user.click(within(panel()).getByRole("button", { name: "Dee, Raze" }));
   expect(screen.getByText(/^No ability of Dee was recorded/)).toHaveTextContent(`No ability of Dee was recorded in ${scope}.`);
 });
@@ -685,7 +685,7 @@ it("says so when the ability picked has no record for the player in the next ans
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
   await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Defense" }));
   expect(await screen.findByRole("heading", { name: "Omen Paranoia" })).toBeVisible();
-  expect(screen.getByText("Dark Cover has no record for Cy here, so Paranoia is shown.")).toBeVisible();
+  expect(screen.getByText("Dark Cover not here: Paranoia shown")).toBeVisible();
 });
 
 it("names an agent the feed gives only by its ID, and never shows the ID", async () => {

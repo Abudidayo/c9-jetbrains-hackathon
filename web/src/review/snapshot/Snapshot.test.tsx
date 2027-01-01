@@ -380,7 +380,7 @@ it("takes a box of the Replay's map by dragging, and saves it with a note to the
 it("takes the whole map with a click on it, with no Whole map button", async () => {
   const { service, user } = openReview();
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
-  expect(screen.getByText("Click a part or the map to save it, or drag a box on the map. Esc to cancel.")).toBeVisible();
+  expect(screen.getByText("Click a part, or drag a box on the map")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Whole map" })).not.toBeInTheDocument();
   // A click is a drag that does not move.
   dragOnMap([500, 400], [500, 400]);
@@ -541,7 +541,7 @@ it("shows a saved snapshot as a block with its picture, and opens the review whe
   const mapBlock = await within(screen.getByRole("region", { name: "Evaluation" }))
     .findByRole("group", { name: "Snapshot, block 2 of 2" });
   // The picture keeps its key under it, though the live replay keeps it in the settings pop-up.
-  expect(await within(mapBlock).findByText("Teal: North. Red: South. X marks a death.")).toBeVisible();
+  expect(await within(mapBlock).findByText("Teal: North. Red: South. X: death.")).toBeVisible();
   await user.click(within(mapBlock).getByRole("button", { name: /^Open in review/ }));
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
   await waitFor(() => expect(screen.getByRole("slider", { name: "Time in round" })).toHaveAttribute("aria-valuetext", "0:30 of 1:30"));
@@ -581,16 +581,16 @@ it("says what a snapshot can no longer draw, never an empty picture", async () =
   await user.click(await screen.findByRole("tab", { name: "Evaluation" }));
   const page = screen.getByRole("region", { name: "Evaluation" });
   expect(await within(page).findByText("These two players are not in this game's fights any more.")).toBeVisible();
-  expect(within(page).getByText("Round 40 is not in this game's record.")).toBeVisible();
+  expect(within(page).getByText("Round 40 not recorded")).toBeVisible();
 });
 
 it("starts picking from an empty evaluation", async () => {
   const { user } = openReview();
   await user.click(await screen.findByRole("tab", { name: "Evaluation" }));
   const page = screen.getByRole("region", { name: "Evaluation" });
-  expect(await within(page).findByText("Nothing here yet. Add a heading or some text, or take a snapshot of the map.")).toBeVisible();
+  expect(await within(page).findByText("Nothing here yet")).toBeVisible();
   await user.click(within(within(page).getByRole("group", { name: "Add to the evaluation" })).getByRole("button", { name: "Snapshot" }));
-  expect(await screen.findByText(/Esc to cancel/)).toBeVisible();
+  expect(await screen.findByText("Click a part, or drag a box on the map")).toBeVisible();
   await act(async () => {});
   await waitFor(() => expect(screen.queryByRole("region", { name: "Evaluation" })).not.toBeInTheDocument());
 });
@@ -605,7 +605,7 @@ it("keeps snapshots in the tab on the hosted sample site", async () => {
   await user.click(await screen.findByRole("button", { name: "Open" }));
   const page = screen.getByRole("region", { name: "Evaluation" });
   expect(await within(page).findByRole("button", { name: "Open in review: Map - Whole map, round 12" })).toBeVisible();
-  expect(within(page).getByText("Kept in this tab only. Reloading the page clears it.")).toBeVisible();
+  expect(within(page).getByText("Clears on reload")).toHaveClass("sr-only");
   expect(service.saves).toEqual([]);
 });
 
@@ -638,7 +638,7 @@ it("says Saved to Evaluation only once the save worked, and keeps the note and i
   await user.click(saveButton());
 
   const problem = await within(note()).findByRole("alert");
-  expect(problem).toHaveTextContent(/^Not saved\. .*Your note is kept here, so you can try again\.$/);
+  expect(problem).toHaveTextContent(/^Not saved(: .+|\. Try again\.)$/);
   expect(problem).not.toHaveTextContent(/\d{3}|error/i);
   expect(within(note()).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
   expect(screen.queryByText("Saved to Evaluation")).not.toBeInTheDocument();
@@ -659,7 +659,7 @@ it("leaves a snapshot the service refuses out of the evaluation, so later saves 
   await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
   await user.click(saveButton());
   expect(await within(note()).findByRole("alert")).toHaveTextContent(
-    "Not saved. The local match service would not take this snapshot, so it was left out of your evaluation.");
+    "Not saved: the match service refused it");
   await user.keyboard("{Escape}");
 
   // The next snapshot saves, without the refused one.
@@ -716,7 +716,7 @@ it("does not say Saved to Evaluation, and keeps the note, when the evaluation ch
   await user.click(saveButton());
 
   const problem = await within(note()).findByRole("alert");
-  expect(problem).toHaveTextContent(/^Not saved\. .*Your note is kept here, so you can try again\.$/);
+  expect(problem).toHaveTextContent(/^Not saved(: .+|\. Try again\.)$/);
   expect(within(note()).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
   expect(screen.queryByText("Saved to Evaluation")).not.toBeInTheDocument();
   expect(service.saves).toEqual([]);
@@ -895,7 +895,7 @@ it("says when some of a saved heat map's kills had no recorded position, as the 
   service.northKills = { ...layer("kills", [[0, 0, 2], [1, 0, 1]]), unplaced: 1 };
   await user.click(await screen.findByRole("tab", { name: "Evaluation" }));
   const page = screen.getByRole("region", { name: "Evaluation" });
-  expect(await within(page).findByText("1 more kill on attack over 2 rounds of this game had no recorded position, so it is not drawn."))
+  expect(await within(page).findByText("1 more kill on attack over 2 rounds had no recorded position, so it is not drawn."))
     .toBeVisible();
 });
 
@@ -903,7 +903,7 @@ it("shows a snapshot saved before the camera kept its view with its note, and no
   const { service, user } = openReview(savedWith(snapshotBlock("s-earlier", "Invented earlier snapshot", null)));
   await user.click(await screen.findByRole("tab", { name: "Evaluation" }));
   const block = await within(screen.getByRole("region", { name: "Evaluation" })).findByRole("group", { name: "Snapshot, block 1 of 1" });
-  expect(within(block).getByText("The picture was not kept with this snapshot.")).toBeVisible();
+  expect(within(block).getByText("Picture not kept")).toBeVisible();
   expect(within(block).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
   expect(within(block).queryByRole("button", { name: /^Open in review/ })).not.toBeInTheDocument();
   // Editing its note saves it as it is, still with no picture.
@@ -1036,29 +1036,29 @@ async function evaluationPage(user: ReturnType<typeof userEvent.setup>) {
 it("says what a saved heat map was counted over, as the Heatmap tab's key does", async () => {
   const { user } = openReview(savedWith(heatSnapshot({})));
   const page = await evaluationPage(user);
-  expect(await within(page).findByText("9 moments on attack over 2 rounds of this game.")).toBeVisible();
+  expect(await within(page).findByText("9 moments on attack over 2 rounds")).toBeVisible();
   // A thin picture says so in plain words under it, with no badge over the picture (D-035).
   expect(within(page).getByText(
-    "Built from 2 rounds and 9 moments - too few to read much into. A clear picture needs at least 5 rounds and 30 moments.",
+    "Too few to read much into: needs 5 rounds and 30 moments",
   )).toBeVisible();
   expect(within(page).queryByText("Too few to read much into")).not.toBeInTheDocument();
 });
 
 it("says a heat map of picked rounds was counted over the picked rounds, never the whole game", async () => {
   const { user } = openReview(savedWith(heatSnapshot({ rounds: [13], part: "before_plant" })));
-  expect(await within(await evaluationPage(user)).findByText("9 moments on attack before the plant over 1 picked round."))
+  expect(await within(await evaluationPage(user)).findByText("9 moments on attack before the plant over 1 picked round"))
     .toBeVisible();
 });
 
 it("says a heat map with games added was counted over those games", async () => {
   const { user } = openReview(savedWith(heatSnapshot({ other_games: ["invented-other-game"] })));
-  expect(await within(await evaluationPage(user)).findByText("9 moments on attack over 4 rounds of these games.")).toBeVisible();
+  expect(await within(await evaluationPage(user)).findByText("9 moments on attack over 4 rounds of these games")).toBeVisible();
 });
 
 it("says what an empty heat layer was counted over, never a bare none", async () => {
   const { user } = openReview(savedWith(heatSnapshot({ kind: "kills" })));
   const page = await evaluationPage(user);
-  expect(await within(page).findByText("North have no kills on attack over 2 rounds of this game.")).toBeVisible();
+  expect(await within(page).findByText("North have no kills on attack over 2 rounds.")).toBeVisible();
   expect(within(page).queryByText("None.")).not.toBeInTheDocument();
 });
 
@@ -1268,7 +1268,7 @@ it("says a snapshot with more drawing than one can keep is too big, before it is
   await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
   await user.click(saveButton());
   expect(await within(note()).findByRole("alert")).toHaveTextContent(
-    /^Not saved\. This snapshot holds more drawing than one snapshot can keep\./);
+    /^Not saved: too much drawing\./);
   expect(service.saves).toEqual([]);
 });
 
@@ -1405,7 +1405,7 @@ it("takes the whole Duels table, outlining only the smallest part under the poin
   const { service, user } = openReview();
   await user.click(await screen.findByRole("tab", { name: "Stats" }));
   const cell = (await screen.findByRole("button", { name: /Ana against Cy/ })).closest("td")!;
-  const sub = screen.getByText(/^Fights won - lost, over /);
+  const sub = screen.getByText(/^Fights won - lost, \d+ rounds?$/);
   await user.click(camera());
   fireEvent.pointerMove(cell, pointer(1120, 330));
   expect(outlineLabel()).toBe("Duels: Ana vs Cy");
@@ -1440,7 +1440,7 @@ it("takes the whole Economy chart and one player's loadout, and opens the Econom
   };
   await user.click(await screen.findByRole("tab", { name: "Stats" }));
   await user.click(await screen.findByRole("tab", { name: "Economy" }));
-  const chart = await screen.findByRole("group", { name: "Every round's buys: choose a round" });
+  const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });
   const row = (await screen.findByText("Ana")).closest("tr")!;
   const team = screen.getByRole("region", { name: "North bought, round 12" });
   await user.click(camera());
@@ -1454,7 +1454,7 @@ it("takes the whole Economy chart and one player's loadout, and opens the Econom
   clickPart(chart);
   let dialog = await waitFor(note);
   expect(within(dialog).getByText("Economy - North and South loadouts by round")).toBeVisible();
-  const drawn = await within(dialog).findByRole("group", { name: "Every round's buys: choose a round" });
+  const drawn = await within(dialog).findByRole("group", { name: "Choose a round on the chart" });
   expect(within(drawn).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
   // The picture says what the chart was counted over, on the page as the Economy view does.
   const counted = within(dialog).getByText(/^Counted over: each team's total at the end of the buy phase/);
@@ -1495,7 +1495,7 @@ it("says what each player was counted over when some players have no record of t
   const counted = dialog.querySelector(".snapshot-counted-over")!;
   expect([...counted.querySelectorAll("p")].map((line) => line.textContent)).toEqual([
     "Each player's positions on defense, counted over each player's own rounds:",
-    "Ana: over 2 rounds of this game.",
+    "Ana: over 2 rounds.",
     "Bo: not recorded.",
   ]);
 });
@@ -1519,7 +1519,7 @@ it("takes the Heatmap's Each player list and its key and notes, and opens the He
   let dialog = await waitFor(note);
   expect(within(dialog).getByText("Heatmap - each North player, positions on defense")).toBeVisible();
   expect(await within(dialog).findByRole("button", { name: /^Ana, / })).toBeInTheDocument();
-  expect(within(dialog).getByText("Each player's positions on defense, over 2 rounds of this game.")).toBeVisible();
+  expect(within(dialog).getByText("Each player's positions on defense, over 2 rounds.")).toBeVisible();
   const heatmap = { team_id: "a", player_id: null, side: "defender", part: null, kind: "positions", rounds: null, other_games: [] };
   expect((await saveNote(user, service, 1)).view).toEqual({ kind: "heat_players", heatmap, moment: moment12 });
 
@@ -1629,10 +1629,10 @@ it("says in words what a panel snapshot can no longer draw", async () => {
     }),
   ));
   const page = await evaluationPage(user);
-  expect(await within(page).findByText("This player's loadout was not recorded in round 13.")).toBeVisible();
-  expect(within(page).getByText("Round 40 is not in this game's record.")).toBeVisible();
-  expect(await within(page).findByText("This player is not in the record of these games any more.")).toBeVisible();
-  expect(await within(page).findByText("This player's ability is not in the record of this game any more.")).toBeVisible();
+  expect(await within(page).findByText("Loadout not recorded")).toBeVisible();
+  expect(within(page).getByText("Round 40 not recorded")).toBeVisible();
+  expect(await within(page).findByText("Player not recorded")).toBeVisible();
+  expect(await within(page).findByText("Ability no longer recorded")).toBeVisible();
 });
 
 type Written = components["schemas"]["SnapshotNote"];

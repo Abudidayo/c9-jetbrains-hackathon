@@ -82,14 +82,25 @@ test("keyboard users can read the players and return to the round", async ({ pag
   await expect(page.getByRole("dialog", { name: "Rounds" })).toBeVisible();
 });
 
-test("a blocked full buy retains its glow in Pick rounds", async ({ page }) => {
+test("Pick rounds opens the rounds pop-up, where a round that can't be picked is plainly off and still shows its buys", async ({ page }) => {
   await page.goto(GAME);
   await page.getByRole("tab", { name: "Heatmap" }).click();
   await page.getByRole("button", { name: "Pick rounds" }).click();
-  const chip = page.locator('.review-pick[data-blocked][data-buy="full"]').first();
-  await expect(chip.locator("span")).not.toHaveCSS("box-shadow", "none");
-  await chip.hover();
+  const pop = page.getByRole("dialog", { name: "Pick rounds" });
+  await expect(pop).toBeVisible();
+  // No glow and no dashed box: an off round has no fill and a faint number.
+  const blocked = pop.locator(".review-round[data-blocked]").first();
+  await expect(blocked.locator("span")).toHaveCSS("box-shadow", "none");
+  await expect(blocked.locator("span")).toHaveCSS("outline-style", "none");
+  await expect(blocked.locator("span")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await blocked.hover();
   await expect(page.locator(".round-buy-blocked")).toContainText("Can't be picked");
+  // A picked round is filled in bone, as the chosen round is, and the pop-up stays open.
+  const open = pop.locator(".review-round:not([data-blocked])").first();
+  await open.click();
+  await expect(open.locator("span")).toHaveCSS("background-color", "rgb(236, 232, 225)");
+  await expect(pop).toBeVisible();
+  await expect(page.getByRole("region", { name: "Round player" }).getByRole("button", { name: "1 round picked" })).toBeVisible();
 });
 
 test.describe("small devices", () => {

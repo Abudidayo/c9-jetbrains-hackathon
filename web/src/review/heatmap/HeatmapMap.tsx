@@ -54,14 +54,19 @@ interface HeatmapMapProps {
   children?: MapLayer;
 }
 
+/** What the heat is built from, in a few words, with the whole of it on hover. */
 const footnotes = {
-  positions: (lead: number) => [
-    "Positions are known only when something happened (an ability, damage, a spike plant), so this shows where players were at those moments.",
-    // Where each living player stands when counting starts is their first moment (service/scouter/heatmap.py).
-    `Counts from ${plural(lead, "second")} before the barriers drop, starting where each player stood then.`,
-  ],
-  kills: () => ["Each kill is drawn where the killer was last recorded, at or before the kill."],
-  deaths: () => ["Each death is drawn where the player who died was last recorded, at or before the death. Teamkills and self-kills count as deaths."],
+  positions: (lead: number) => ({
+    short: "Recorded moments only",
+    long: "Positions are known only when something happened (an ability, damage, a spike plant), so this shows where "
+      // Where each living player stands when counting starts is their first moment (service/scouter/heatmap.py).
+      + `players were at those moments. Counts from ${plural(lead, "second")} before the barriers drop, starting where each player stood then.`,
+  }),
+  kills: () => ({ short: "Where the killer was last recorded", long: "Each kill is drawn where the killer was last recorded, at or before the kill." }),
+  deaths: () => ({
+    short: "Where they were last recorded",
+    long: "Each death is drawn where the player who died was last recorded, at or before the death. Teamkills and self-kills count as deaths.",
+  }),
 };
 
 /**
@@ -81,10 +86,14 @@ export function HeatFoot({ data, kind, tone, drawHeat, places, notes }: {
         </p>
       )}
       {places && <p className="heat-places" aria-hidden="true">{`Busiest places: ${places}.`}</p>}
-      {data && footnotes[kind](data.rule.lead_seconds).map((line) => <p key={line}>{line}</p>)}
+      {data && <Footnote {...footnotes[kind](data.rule.lead_seconds)} />}
       {notes.map((note) => <p key={note} className="heat-note">{note}</p>)}
     </>
   );
+}
+
+function Footnote({ short, long }: { short: string; long: string }) {
+  return <p title={long}><span aria-hidden="true">{short}</span><span className="sr-only">{long}</span></p>;
 }
 
 /** The Heatmap's map: the heat of the team or player picked in the side panel, what it is built from, and its limits. */
@@ -220,14 +229,14 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
 
   const total = layer?.total;
   const message = error ? null
-    : state.answer.waitingForPicks ? "Pick rounds in the round bar below."
+    : state.answer.waitingForPicks ? "No rounds picked"
       : data ? words.empty : null;
   const showHeat = Boolean(layer?.total);
   const drawHeat = showHeat && Boolean(art.image);
 
   const notes = [
     ...words.notes,
-    state.droppedPlayer && `${state.droppedPlayer} is not in ${words.several ? "these games" : "this game"}, so the whole team is shown.`,
+    state.droppedPlayer && `${state.droppedPlayer} not in ${words.several ? "these games" : "this game"}: whole team shown`,
   ].filter((note): note is string => Boolean(note));
   const placesText = cellSize === null ? "" : busiestText(layer, map ?? null, cellSize);
   // Games that cannot be counted together are refused. Asking again gives the same answer, so the way out is back.
@@ -246,7 +255,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
       <p className="heat-key" role="status" {...notesPart}>
         {showHeat && layer && total
           // The board adds "click it for the rounds": here a click opens nothing more, so that clause is left out.
-          ? <>{words.key}{drawHeat && " Point at a bright area to see how many."}</>
+          ? words.key
           : <span aria-hidden="true">&nbsp;</span>}
         {stale && loading && <span className="heat-updating"> Updating...</span>}
       </p>
@@ -291,13 +300,13 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
             )}>
             {children}
           </MapView>
-        ) : <p className="heat-missing">{game.map ? `Map unavailable for ${game.map}.` : "Map name unavailable."}</p>}
+        ) : <p className="heat-missing">{game.map ? `No map of ${game.map}` : "Map not recorded"}</p>}
         {!data && loading && <LoadingPlaceholder variant="line" className="heat-empty heat-counting" label="Counting where players were..." />}
         {message && <p className="heat-empty">{message}</p>}
-        {!message && !error && showHeat && pictureMissing && <p className="heat-empty">Heat needs the map picture.</p>}
+        {!message && !error && showHeat && pictureMissing && <p className="heat-empty">Heat needs the map picture</p>}
         {error && (
           <div className="heat-empty" role="alert">
-            <p>Could not count where players were. {error.message}</p>
+            <p>Heat map didn't load. {error.message}</p>
             {refused
               ? state.otherGames.length > 0 && (
                 <button type="button" className="heat-retry" onClick={() => state.setOtherGames([])}>Back to this game</button>
@@ -312,7 +321,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
             {hoveredName && <b>Near {hoveredName}</b>}
             <span>{unitWord(hovered, layer.unit)}{part} in this square, over {builtFrom}</span>
             {deaths.slice(0, 3).map(({ death }, i) => <DeathRow key={i} death={death} game={deathGame(death)} />)}
-            {deaths.length > 3 && <span>Showing the 3 nearest to {pinned === "key" ? "the middle of the square" : "the pointer"}</span>}
+            {deaths.length > 3 && <span>3 nearest shown</span>}
           </div>
         )}
       </div>
@@ -322,7 +331,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
       </div>
       {showHeat && layer && total ? (
         <p className="sr-only">
-          {`Heat map of ${who}: ${words.key} `}
+          {`Heat map of ${who}: ${words.key}. `}
           {`Busiest places: ${placesText}.`}
         </p>
       ) : null}

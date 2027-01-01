@@ -178,7 +178,7 @@ const params = (url: URL) => Object.fromEntries([...new Set(url.searchParams.key
 it("shows where the coach's team was on defense, with what it was counted over", async () => {
   const { user, asked } = openHeatmap();
   const panel = await heatmapTab(user);
-  expect(await screen.findByText(/14 moments on defense over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(await screen.findByText(/14 moments on defense over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
   expect(asked.map((url) => url.pathname)).toEqual([`/api${path}/stats/heatmap`]);
   expect(params(asked[0])).toEqual({ side: "defender" });
 
@@ -189,11 +189,13 @@ it("shows where the coach's team was on defense, with what it was counted over",
   expect(panel.getByRole("button", { name: "Whole round" })).toHaveAttribute("aria-pressed", "true");
   expect(panel.getByRole("button", { name: "Positions" })).toHaveAttribute("aria-pressed", "true");
   // The unit is a moment, never time, and the screen says how positions are known.
-  expect(screen.getByText(/Positions are known only when something happened/)).toBeVisible();
-  expect(screen.getByText("Counts from 2 seconds before the barriers drop, starting where each player stood then.")).toBeVisible();
+  // In a few words on screen, the whole of it on hover and for a screen reader.
+  const howKnown = screen.getByText("Recorded moments only").parentElement!;
+  expect(howKnown).toHaveAttribute("title", expect.stringMatching(/^Positions are known only when something happened/));
+  expect(howKnown.title).toContain("Counts from 2 seconds before the barriers drop, starting where each player stood then.");
   expect(document.body).not.toHaveTextContent(/time spent/i);
   // A text alternative for the heat names the busiest places.
-  expect(screen.getByText(/Heat map of North: 14 moments on defense over 2 rounds of this game\. Busiest places: near .+, 9 moments;/))
+  expect(screen.getByText(/Heat map of North: 14 moments on defense over 2 rounds\. Busiest places: near .+, 9 moments;/))
     .toBeInTheDocument();
 });
 
@@ -201,7 +203,7 @@ it("says plainly when the picture is built from too few rounds, and not when it 
   const { user } = openHeatmap();
   await heatmapTab(user);
   expect(await screen.findByText(
-    "Built from 2 rounds and 14 moments - too few to read much into. A clear picture needs at least 5 rounds and 30 moments.",
+    "Too few to read much into: needs 5 rounds and 30 moments",
   )).toBeVisible();
   cleanup();
 
@@ -210,7 +212,7 @@ it("says plainly when the picture is built from too few rounds, and not when it 
   full.teams[0].positions = layer("moments", [[0, 0, 30], [1, 1, 12]], { counted_over: scope(...rounds) });
   const second = openHeatmap(() => Response.json(full));
   await heatmapTab(second.user);
-  expect(await screen.findByText(/42 moments on defense over 6 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(await screen.findByText(/42 moments on defense over 6 rounds/, { selector: ".heat-key" })).toBeVisible();
   expect(screen.queryByText(/too few to read much into/)).not.toBeInTheDocument();
 });
 
@@ -226,7 +228,7 @@ it("shows a player with no counted round as not recorded, never as zero, and an 
   expect(screen.getByText("Not recorded: Ben played no counted rounds on defense in this game.")).toBeVisible();
 
   await user.click(panel.getByRole("button", { name: "South" }));
-  expect(screen.getByText("South have no moments on defense over 2 rounds of this game.")).toBeVisible();
+  expect(screen.getByText("South have no moments on defense over 2 rounds.")).toBeVisible();
 });
 
 it("redraws a team, player or layer change from the answer it has, and asks again only for a new side or part", async () => {
@@ -237,7 +239,7 @@ it("redraws a team, player or layer change from the answer it has, and asks agai
   await screen.findByText(/14 moments on defense over 2 rounds/, { selector: ".heat-key" });
 
   await user.click(panel.getByRole("button", { name: "Kills" }));
-  expect(screen.getByText(/2 kills on defense over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(screen.getByText(/2 kills on defense over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
   expect(screen.getByText("Each kill is drawn where the killer was last recorded, at or before the kill.")).toBeVisible();
   await user.click(panel.getAllByRole("button", { name: "Ana" })[0]);
   await user.click(panel.getByRole("button", { name: "South" }));
@@ -257,29 +259,47 @@ it("redraws a team, player or layer change from the answer it has, and asks agai
   expect(asked).toHaveLength(3);
 });
 
-it("picks rounds in the round player, only on the side shown", async () => {
+it("picks rounds in the player's rounds pop-up, only on the side shown", async () => {
   const { user, asked } = openHeatmap();
   const panel = await heatmapTab(user);
   await screen.findByText(/14 moments/, { selector: ".heat-key" });
+  const player = within(screen.getByRole("region", { name: "Round player" }));
+  // Off the Replay the time and playing change nothing, so they are left out and keep their room.
+  expect(screen.getByRole("region", { name: "Round player" })).toHaveAttribute("data-idle");
   await user.click(panel.getByRole("button", { name: "Pick rounds" }));
   expect(panel.getByRole("button", { name: "Pick rounds" })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByText("Pick rounds in the round bar below.", { selector: ".heat-empty" })).toBeVisible();
+  expect(screen.getByText("No rounds picked", { selector: ".heat-empty" })).toBeVisible();
   expect(asked).toHaveLength(1);
 
-  const bar = within(screen.getByRole("region", { name: "Pick rounds for the heat map" }));
-  // The rounds take the timeline's place, so the time cannot be moved while picking.
-  expect(screen.queryByRole("slider", { name: "Time in round" })).not.toBeInTheDocument();
+  // Pick rounds opens the rounds pop-up of the player. Its round button says how many are picked, and stepping through
+  // rounds has no use while picking.
+  const pop = within(screen.getByRole("dialog", { name: "Pick rounds" }));
+  const roundButton = player.getByRole("button", { name: "0 rounds picked" });
+  expect(roundButton).toHaveAttribute("aria-expanded", "true");
+  expect(player.queryByRole("button", { name: "Previous round" })).not.toBeInTheDocument();
+  expect(player.queryByRole("button", { name: "Next round" })).not.toBeInTheDocument();
   // North attacks in round 13, so only round 12 can be picked for North on defense.
-  expect(bar.getByRole("checkbox", { name: "Round 13: not on the side shown" })).toHaveAttribute("aria-disabled", "true");
-  await user.click(bar.getByRole("checkbox", { name: "Round 12, North" }));
+  expect(pop.getByRole("checkbox", { name: "Round 13: not on the side shown" })).toHaveAttribute("aria-disabled", "true");
+  await user.click(pop.getByRole("checkbox", { name: "Round 12, North" }));
   await waitFor(() => expect(asked).toHaveLength(2));
   expect(params(asked[1])).toEqual({ side: "defender", round: "12" });
-  expect(bar.getByText("of 1 picked")).toBeVisible();
+  // Picking leaves the pop-up open.
+  expect(screen.getByRole("dialog", { name: "Pick rounds" })).toBeVisible();
+  expect(pop.getByRole("checkbox", { name: "Round 12, North" })).toBeChecked();
+  expect(pop.getByText("1 of 1 picked")).toBeInTheDocument();
+  expect(player.getByRole("button", { name: "1 round picked" })).toBeVisible();
 
-  await user.click(bar.getByRole("button", { name: "Clear" }));
-  expect(await screen.findByText("Pick rounds in the round bar below.", { selector: ".heat-empty" })).toBeVisible();
+  await user.click(pop.getByRole("button", { name: "Clear" }));
+  expect(await screen.findByText("No rounds picked", { selector: ".heat-empty" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Pick rounds" })).not.toBeInTheDocument();
+  expect(player.getByRole("button", { name: "0 rounds picked" })).toHaveFocus();
+  await user.click(player.getByRole("button", { name: "0 rounds picked" }));
+  expect(screen.getByRole("dialog", { name: "Pick rounds" })).toBeVisible();
+
   await user.click(panel.getByRole("button", { name: "All rounds" }));
-  expect(screen.getByRole("region", { name: "Round player" })).toBeVisible();
+  expect(screen.queryByRole("dialog", { name: "Pick rounds" })).not.toBeInTheDocument();
+  expect(player.getByRole("button", { name: /^Round 12 of \d+, pick a round$/ })).toBeVisible();
   // Off the Replay the time slider stays still, with or without Pick rounds.
   expect(screen.getByRole("slider", { name: "Time in round" })).toBeDisabled();
 });
@@ -330,7 +350,7 @@ it("adds other games on this map only, and turns Pick rounds off for them", asyn
 
   await waitFor(() => expect(asked.at(-1)?.pathname).toBe("/api/stats/heatmap"));
   expect(params(asked.at(-1)!)).toEqual({ game_id: `${gameId},invented:ascent-two`, side: "defender" });
-  expect(await screen.findByText(/14 moments on defense over 2 rounds of these games\./, { selector: ".heat-key" })).toBeVisible();
+  expect(await screen.findByText(/14 moments on defense over 2 rounds of these games/, { selector: ".heat-key" })).toBeVisible();
   expect(panel.getByRole("button", { name: /Pick rounds/ })).toHaveAttribute("aria-disabled", "true");
   expect(panel.getByRole("button", { name: "All rounds" })).toHaveAttribute("aria-pressed", "true");
   expect(panel.getByRole("button", { name: "2 games" })).toHaveAttribute("aria-pressed", "true");
@@ -342,14 +362,14 @@ it("mentions moments with no recorded position and kills with no team, each on i
   const { user } = openHeatmap(() => Response.json(answer));
   const panel = await heatmapTab(user);
   expect(await screen.findByText(
-    "2 more moments on defense over 2 rounds of this game had no recorded position, so they are not drawn.",
+    "2 more moments on defense over 2 rounds had no recorded position, so they are not drawn.",
   )).toBeVisible();
   await user.click(panel.getByRole("button", { name: "Kills" }));
   expect(screen.getByText("3 kills in rounds 12 and 13 have no recorded team, so they are on neither team's map."))
     .toBeVisible();
   // The kills with no team are not deaths, so the deaths are a real zero over the rounds counted.
   await user.click(panel.getByRole("button", { name: "Deaths" }));
-  expect(screen.getByText("North have no deaths on defense over 2 rounds of this game.")).toBeVisible();
+  expect(screen.getByText("North have no deaths on defense over 2 rounds.")).toBeVisible();
   expect(screen.queryByText(/no recorded team/)).not.toBeInTheDocument();
 });
 
@@ -366,7 +386,7 @@ it("never says a team had no deaths when a death has no recorded team, on the ma
   await user.click(panel.getByRole("button", { name: "Deaths" }));
 
   expect(screen.getByText(
-    "No deaths on defense were placed for North over 2 rounds of this game. 1 death in round 3 has no recorded team.",
+    "No deaths on defense were placed for North over 2 rounds. 1 death in round 3 has no recorded team.",
     { selector: ".heat-empty" },
   )).toBeVisible();
   expect(document.body).not.toHaveTextContent(/have no deaths/);
@@ -384,7 +404,7 @@ it("never says a team had none when a round left out of its count could hold som
   await screen.findByText(/14 moments on defense/, { selector: ".heat-key" });
   await user.click(panel.getByRole("button", { name: "Deaths" }));
   expect(screen.getByText(
-    "No deaths on defense were placed for North over 2 rounds of this game. Rounds left out (below) may hold some.",
+    "No deaths on defense were placed for North over 2 rounds. Rounds left out (below) may hold some.",
     { selector: ".heat-empty" },
   )).toBeVisible();
   expect(screen.getByText("Left out: round 14 (side not recorded).")).toBeVisible();
@@ -400,7 +420,7 @@ it("never says a team had none when a round left out of its count could hold som
   await screen.findByText(/14 moments on defense/, { selector: ".heat-key" });
   await second.user.click(again.getByRole("button", { name: "After the plant" }));
   await second.user.click(again.getByRole("button", { name: "Deaths" }));
-  expect(await screen.findByText("North have no deaths after the plant on defense over 2 rounds of this game.")).toBeVisible();
+  expect(await screen.findByText("North have no deaths after the plant on defense over 2 rounds.")).toBeVisible();
 });
 
 it("says when the heat could not be counted, and asks again on request", async () => {
@@ -410,7 +430,7 @@ it("says when the heat could not be counted, and asks again on request", async (
     : answerFor(url));
   await heatmapTab(user);
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("Could not count where players were. The match feed could not be read.");
+  expect(alert).toHaveTextContent("Heat map didn't load. The match feed could not be read.");
   fail = false;
   await user.click(within(alert).getByRole("button", { name: "Try again" }));
   expect(await screen.findByText(/14 moments on defense over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
@@ -436,8 +456,8 @@ it("shows nothing on the small maps while Pick rounds waits for a pick, never th
   await user.click(panel.getByRole("button", { name: "Pick rounds" }));
   await user.click(panel.getByRole("button", { name: "Attack" }));
 
-  expect(screen.getByText("Pick rounds in the round bar below.", { selector: ".heat-empty" })).toBeVisible();
-  expect(panel.getByText("Pick rounds in the round bar below.")).toBeVisible();
+  expect(screen.getByText("No rounds picked", { selector: ".heat-empty" })).toBeVisible();
+  expect(panel.getByText("No rounds picked")).toBeVisible();
   expect(panel.queryByRole("button", { name: /^Ana, / })).not.toBeInTheDocument();
   expect(screen.queryByText(/moments over/)).not.toBeInTheDocument();
   // The players can still be chosen.
@@ -452,20 +472,20 @@ it("labels the picture shown with its own filters while a new one is counted, an
     return new Promise((resolve) => { release = () => resolve(answerFor(url)); });
   });
   const panel = await heatmapTab(user);
-  await screen.findByText(/14 moments on defense over 2 rounds of this game\./, { selector: ".heat-key" });
+  await screen.findByText(/14 moments on defense over 2 rounds/, { selector: ".heat-key" });
   await user.click(panel.getByRole("button", { name: "Attack" }));
 
   // The defense picture stays, dimmed, and says what it is: defense, not the attack the filters now ask for.
   await waitFor(() => expect(release).toBeDefined());
   expect(screen.getByText("Updating...")).toBeVisible();
   expect(document.querySelector(".heat-board")).toHaveAttribute("data-stale");
-  expect(screen.getByText(/14 moments on defense over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(screen.getByText(/14 moments on defense over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
   expect(screen.getByText(/Heat map of North: 14 moments on defense/)).toBeInTheDocument();
   expect(panel.getByRole("button", { name: "Ana, updating" })).toBeVisible();
 
   release!();
   expect(await screen.findByText(/Heat map of North: 14 moments on attack/)).toBeInTheDocument();
-  expect(screen.getByText(/14 moments on attack over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(screen.getByText(/14 moments on attack over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
   expect(screen.queryByText("Updating...")).not.toBeInTheDocument();
   expect(document.querySelector(".heat-board")).not.toHaveAttribute("data-stale");
   expect(panel.getByRole("button", { name: "Ana, 13 moments over 2 rounds, too few to read much into" })).toBeVisible();
@@ -478,12 +498,12 @@ it("names the picked rounds and the part of the round from the answer itself", a
   const panel = await heatmapTab(user);
   await screen.findByText(/14 moments on defense over 2 rounds/, { selector: ".heat-key" });
   await user.click(panel.getByRole("button", { name: "Before the plant" }));
-  expect(await screen.findByText(/14 moments on defense before the plant over 2 rounds of this game\./, { selector: ".heat-key" }))
+  expect(await screen.findByText(/14 moments on defense before the plant over 2 rounds/, { selector: ".heat-key" }))
     .toBeVisible();
   await user.click(panel.getByRole("button", { name: "Pick rounds" }));
-  const bar = within(screen.getByRole("region", { name: "Pick rounds for the heat map" }));
+  const bar = within(screen.getByRole("dialog", { name: "Pick rounds" }));
   await user.click(bar.getByRole("checkbox", { name: "Round 12, North" }));
-  expect(await screen.findByText(/14 moments on defense before the plant over 1 picked round\./, { selector: ".heat-key" }))
+  expect(await screen.findByText(/14 moments on defense before the plant over 1 picked round/, { selector: ".heat-key" }))
     .toBeVisible();
 });
 
@@ -498,12 +518,12 @@ it("offers only rounds whose side is recorded in the service's words", async () 
   const panel = await heatmapTab(user);
   await screen.findByText(/14 moments/, { selector: ".heat-key" });
   await user.click(panel.getByRole("button", { name: "Pick rounds" }));
-  const bar = within(screen.getByRole("region", { name: "Pick rounds for the heat map" }));
+  const bar = within(screen.getByRole("dialog", { name: "Pick rounds" }));
   expect(bar.getByRole("checkbox", { name: "Round 12, North" })).toBeEnabled();
   expect(bar.getByRole("checkbox", { name: "Round 14: side not recorded" })).toHaveAttribute("aria-disabled", "true");
   expect(bar.getByRole("checkbox", { name: "Round 15: side not recorded" })).toHaveAttribute("aria-disabled", "true");
   await user.click(bar.getByRole("button", { name: "All" }));
-  expect(bar.getByText("of 1 picked")).toBeVisible();
+  expect(bar.getByText("1 of 1 picked")).toBeInTheDocument();
 });
 
 it("matches the same five agents regardless of order and highlights the changed agent", async () => {
@@ -608,7 +628,7 @@ it("offers to go back to this game when the games cannot be combined", async () 
   expect(alert).toHaveTextContent("Selected games are on different maps");
   expect(within(alert).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   await user.click(within(alert).getByRole("button", { name: "Back to this game" }));
-  expect(await screen.findByText(/14 moments on defense over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(await screen.findByText(/14 moments on defense over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
   expect(panel.getByRole("button", { name: "This game" })).toHaveAttribute("aria-pressed", "true");
   expect(asked).toHaveLength(2);
 });
@@ -644,13 +664,13 @@ it("counts each layer over its own rounds, so positions can be built from fewer 
   north.players[0] = { ...north.players[0], positions: { ...north.players[0].positions!, counted_over: scope(12) } };
   const { user } = openHeatmap(() => Response.json(answer));
   const panel = await heatmapTab(user);
-  expect(await screen.findByText(/14 moments on defense over 1 round of this game\./, { selector: ".heat-key" })).toBeVisible();
-  expect(screen.getByText(/Built from 1 round and 14 moments/)).toBeVisible();
+  expect(await screen.findByText(/14 moments on defense over 1 round/, { selector: ".heat-key" })).toBeVisible();
+  expect(screen.getByText("Too few to read much into: needs 5 rounds and 30 moments")).toBeVisible();
   expect(panel.getByRole("button", { name: "Ana, 13 moments over 1 round, too few to read much into" })).toBeVisible();
   expect(screen.getByText("Left out: round 13 (the barrier drop was not recorded).")).toBeVisible();
 
   await user.click(panel.getByRole("button", { name: "Kills" }));
-  expect(screen.getByText(/2 kills on defense over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(screen.getByText(/2 kills on defense over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
   expect(panel.getByRole("button", { name: "Ana, 2 kills over 2 rounds, too few to read much into" })).toBeVisible();
   expect(screen.queryByText(/Left out/)).not.toBeInTheDocument();
 });
@@ -673,7 +693,7 @@ it("says a kill whose place was not recorded happened, on the main map and the s
   await screen.findByText(/14 moments on defense/, { selector: ".heat-key" });
   await user.click(panel.getByRole("button", { name: "Kills" }));
 
-  expect(screen.getByText("North have 1 kill on defense over 2 rounds of this game, but its place was not recorded.", { selector: ".heat-empty" }))
+  expect(screen.getByText("North have 1 kill on defense over 2 rounds, but its place was not recorded.", { selector: ".heat-empty" }))
     .toBeVisible();
   expect(document.body).not.toHaveTextContent(/no kills/);
   const ana = panel.getByRole("button", { name: "Ana, 1 kill over 2 rounds, but its place was not recorded" });
@@ -697,12 +717,12 @@ it("shows the whole team, and says so, only while the player picked is not in th
   await user.click((await dialog.findAllByRole("checkbox"))[1]);
   await user.click(dialog.getByRole("button", { name: "Done" }));
   await user.click((await panel.findAllByRole("button", { name: "Dee" }))[0]);
-  expect(await screen.findByText(/5 moments on defense over 1 round of these games\./, { selector: ".heat-key" })).toBeVisible();
+  expect(await screen.findByText(/5 moments on defense over 1 round of these games/, { selector: ".heat-key" })).toBeVisible();
 
   await user.click(panel.getByRole("button", { name: "This game" }));
-  expect(await screen.findByText(/14 moments on defense over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(await screen.findByText(/14 moments on defense over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
   expect(panel.getByRole("button", { name: "Whole team" })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByText("Dee is not in this game, so the whole team is shown.")).toBeVisible();
+  expect(screen.getByText("Dee not in this game: whole team shown")).toBeVisible();
   expect(screen.getByText(/Heat map of North: 14 moments on defense/)).toBeInTheDocument();
 
   // With the substitute's game added again, the note is gone and the coach's pick is shown again.
@@ -710,13 +730,13 @@ it("shows the whole team, and says so, only while the player picked is not in th
   const again = within(await screen.findByRole("dialog", { name: "Games in the heat map, North on Ascent" }));
   await user.click((await again.findAllByRole("checkbox"))[1]);
   await user.click(again.getByRole("button", { name: "Done" }));
-  expect(await screen.findByText(/5 moments on defense over 1 round of these games\./, { selector: ".heat-key" })).toBeVisible();
+  expect(await screen.findByText(/5 moments on defense over 1 round of these games/, { selector: ".heat-key" })).toBeVisible();
   expect(screen.queryByText(/is not in/)).not.toBeInTheDocument();
   expect(panel.getAllByRole("button", { name: "Dee" })[0]).toHaveAttribute("aria-pressed", "true");
 
   // Picking someone else clears the note for good.
   await user.click(panel.getByRole("button", { name: "This game" }));
-  expect(await screen.findByText("Dee is not in this game, so the whole team is shown.")).toBeVisible();
+  expect(await screen.findByText("Dee not in this game: whole team shown")).toBeVisible();
   await user.click(panel.getAllByRole("button", { name: "Ana" })[0]);
   expect(screen.queryByText(/is not in this game/)).not.toBeInTheDocument();
 });
@@ -725,8 +745,8 @@ it("draws no heat without the map picture, and keeps the counts and the busiest 
   vi.mocked(useMapImage).mockImplementation(() => ({ image: null, status: "failed" }));
   const { user } = openHeatmap();
   const panel = await heatmapTab(user);
-  expect(await screen.findByText(/14 moments on defense over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
-  expect(screen.getByText("Heat needs the map picture.")).toBeVisible();
+  expect(await screen.findByText(/14 moments on defense over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
+  expect(screen.getByText("Heat needs the map picture")).toBeVisible();
   expect(document.querySelector(".heat-spots")).toBeNull();
   expect(screen.queryByText("Less")).not.toBeInTheDocument();
   expect(screen.queryByText(/Point at a bright area/)).not.toBeInTheDocument();
@@ -741,9 +761,9 @@ it("draws no heat while the map picture loads, and does not say it is missing", 
   vi.mocked(useMapImage).mockImplementation(() => ({ image: null, status: "loading" }));
   const { user } = openHeatmap();
   await heatmapTab(user);
-  expect(await screen.findByText(/14 moments on defense over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(await screen.findByText(/14 moments on defense over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
   expect(document.querySelector(".heat-spots")).toBeNull();
-  expect(screen.queryByText("Heat needs the map picture.")).not.toBeInTheDocument();
+  expect(screen.queryByText("Heat needs the map picture")).not.toBeInTheDocument();
 });
 
 it("dims the picture last shown, not the last one fetched, while a new one is counted", async () => {
@@ -763,7 +783,7 @@ it("dims the picture last shown, not the last one fetched, while a new one is co
 
   await waitFor(() => expect(release).toBeDefined());
   expect(screen.getByText("Updating...")).toBeVisible();
-  expect(screen.getByText(/14 moments on defense over 2 rounds of this game\./, { selector: ".heat-key" })).toBeVisible();
+  expect(screen.getByText(/14 moments on defense over 2 rounds/, { selector: ".heat-key" })).toBeVisible();
   expect(screen.getByText(/Heat map of North: 14 moments on defense/)).toBeInTheDocument();
   expect(screen.queryByText(/moments on attack/)).not.toBeInTheDocument();
 
@@ -781,7 +801,7 @@ it("turns the heat, the small maps and the square pointed at with the map", asyn
   });
   const { user } = openHeatmap();
   const panel = await heatmapTab(user);
-  await screen.findByText(/14 moments on defense over 2 rounds of this game\./, { selector: ".heat-key" });
+  await screen.findByText(/14 moments on defense over 2 rounds/, { selector: ".heat-key" });
   const main = screen.getByRole("region", { name: "Heat map" });
   const ana = panel.getByRole("button", { name: /^Ana, 13 moments/ });
   const board = Object.assign(main.querySelector(".map-board")!, { getScreenCTM: () => ({ inverse: () => null }) });

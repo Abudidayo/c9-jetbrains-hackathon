@@ -170,7 +170,9 @@ export function HomieAnswer({ answer, gameId, mapName, revealed, busy, openRound
         <>
           {notes.map(note => <p key={note} className="ask-counted">{note}</p>)}
           {answer.left_out && (
-            <p className="ask-counted">Part of the answer didn't match the counted rounds, so it was left out.</p>
+            <p className="ask-counted" title="Part of the answer didn't match the counted rounds, so it was left out.">
+              Part left out: didn't match the rounds
+            </p>
           )}
           {options.length > 0 && (
             <section className="ask-options" aria-label="Options to try">
@@ -194,7 +196,7 @@ export function HomieAnswer({ answer, gameId, mapName, revealed, busy, openRound
           <NotLookedAt {...look} />
           {instead && (
             <div className="ask-instead">
-              <p>You could ask this instead:</p>
+              <p>Try asking:</p>
               <button type="button" className="ask-button" disabled={busy} onClick={() => ask(instead)}>{instead}</button>
             </div>
           )}

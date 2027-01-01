@@ -55,14 +55,14 @@ export function AskSignIn({ refused = "", signedIn }: {
 
   return (
     <form ref={form} className="ask-sign-in" aria-labelledby={`${id}-title`} onSubmit={submit}>
-      <p id={`${id}-title`}>Sign in to ask little homie.</p>
+      <p id={`${id}-title`}>Sign in to ask little homie</p>
       <label htmlFor={`${id}-email`}>Email</label>
       <input ref={emailField} id={`${id}-email`} type="email" autoComplete="email" required maxLength={254}
         readOnly={busy} value={email} onChange={event => setEmail(event.target.value)} />
       <label htmlFor={`${id}-password`}>Password</label>
       <input ref={passwordField} id={`${id}-password`} type="password" autoComplete="current-password" required
         readOnly={busy} value={password} onChange={event => setPassword(event.target.value)} />
-      {message && <p role="alert">{message}</p>}
+      {message && <p role="alert" className="form-notice form-error">{message}</p>}
       <button type="submit" className="ask-sign-in-go" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</button>
     </form>
   );

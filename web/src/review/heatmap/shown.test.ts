@@ -84,13 +84,13 @@ describe("heatMapWords", () => {
   it("never says a team had none when how many had no recorded position is itself not recorded", () => {
     // None placed, and the count of kills with no position is missing: some may have had no position.
     const words = wordsFor(kills(0, null));
-    expect(words.empty).toBe("No kills on attack were placed for North over 6 rounds of this game.");
+    expect(words.empty).toBe("No kills on attack were placed for North over 6 rounds.");
     expect(words.empty).not.toMatch(/have no kills/);
   });
 
   it("says a team had none only when nothing was counted, placed or not", () => {
-    expect(wordsFor(kills(0, 0)).empty).toBe("North have no kills on attack over 6 rounds of this game.");
-    expect(wordsFor(kills(0, 2)).empty).toMatch(/^North have 2 kills on attack over 6 rounds of this game, /);
+    expect(wordsFor(kills(0, 0)).empty).toBe("North have no kills on attack over 6 rounds.");
+    expect(wordsFor(kills(0, 2)).empty).toMatch(/^North have 2 kills on attack over 6 rounds, /);
   });
 
   it("says nothing was built from any rounds when there is no layer", () => {

@@ -161,12 +161,12 @@ export const unitWord = (count: number, unit: HeatUnit) => plural(count, singula
 export const placeNotRecorded = (count: number) =>
   count === 1 ? "but its place was not recorded" : "but their places were not recorded";
 
-/** A plain sentence when the picture is built from too little, or null. Missing and empty layers say so elsewhere. */
+/** A short line when the picture is built from too little, or null. The key above it says what it was counted over;
+ * missing and empty layers say so elsewhere. */
 export function thinPicture(roundCount: number, total: number | null, unit: HeatUnit): string | null {
   if (total === null || total === 0) return null;
   if (roundCount >= THIN.rounds && total >= THIN[unit]) return null;
-  return `Built from ${plural(roundCount, "round")} and ${unitWord(total, unit)} - too few to read much into. `
-    + `A clear picture needs at least ${THIN.rounds} rounds and ${THIN[unit]} ${unit}.`;
+  return `Too few to read much into: needs ${THIN.rounds} rounds and ${THIN[unit]} ${unit}`;
 }
 
 /** The busiest squares, busiest first, each named by the nearest place on the map when the map has named places. */

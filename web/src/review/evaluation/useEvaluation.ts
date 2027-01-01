@@ -64,7 +64,7 @@ function overLimit(evaluation: Evaluation) {
 }
 
 export const tooManyBlocks = (over: number) =>
-  `An evaluation holds up to ${blockLimit} blocks. Remove ${over} to save it.`;
+  `Over ${blockLimit} blocks: remove ${over} to save`;
 
 // The service's own plain words, or that it could not be reached. Anything else gets the plain fallback.
 function plainMessage(error: unknown, fallback: string) {

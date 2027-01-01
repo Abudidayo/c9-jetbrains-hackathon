@@ -54,7 +54,7 @@ function present(notes: ReactNode[]): ReactNode[] {
 }
 
 const movementNotices: Record<Movement, string> = {
-  smooth: "Movement between recorded spots is estimated",
+  smooth: "Movement estimated between recorded spots",
   recorded: "Players shown at their last recorded spot",
   routes: "Rings grow while a player's last recorded spot gets older",
 };
@@ -280,7 +280,7 @@ function MotionTip({ movement, player, motion }: { movement: Movement; player: P
     return <small>Last recorded spot: {since} ago</small>;
   }
   return motion.uncertain
-    ? <small>Way to the next recorded spot unknown: too far for a run, or its time is not exact.</small>
+    ? <small title="Too far for a run, or its time is not exact">Way to next spot unknown</small>
     : null;
 }
 
@@ -364,7 +364,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   useEffect(() => {
     if (artMissing) console.info("To install game art, run npm run fetch:assets from the web folder.");
   }, [artMissing]);
-  if (!map || !view) return <p className="map-missing">{mapName ? `Map unavailable for ${mapName}.` : "Map name unavailable."}</p>;
+  if (!map || !view) return <p className="map-missing">{mapName ? `No map of ${mapName}` : "Map not recorded"}</p>;
 
   const missing = players.filter(player => !player.position).map(player => playerName(player.name));
   // The feed records no facing, so the arrow shows the way the player moves, which Smooth estimates between recorded
@@ -409,10 +409,10 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
     {spike.kind === "planted" && <SpikeIcon planted />}{spikeLabel}
   </span>;
   const missingNotes = present([
-    mapMissing && "Map picture not installed yet.",
-    portraitMissing && "Agent portraits not installed yet.",
+    mapMissing && "Map picture missing",
+    portraitMissing && "Agent pictures missing",
     showPlayers && players.length === 0 && ((hasSamples ?? Boolean(timeline?.players?.length))
-      ? "No player positions yet." : "No player positions for this round."),
+      ? "No positions yet" : "No positions recorded"),
     showPlayers && missing.length > 0 && `No position for ${missing.join(", ")}`,
     ...notDrawn,
   ]);
@@ -497,7 +497,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
         {selected.alive === true && <small>{healthText(selected)}</small>}
         <MotionTip movement={movement} player={selected} motion={motion?.get(selected.player_id)} />
         {selected.alive === false && <small>Dead</small>}
-        {selected.alive === null && <small>Unknown whether this player was alive</small>}
+        {selected.alive === null && <small>Alive or dead unknown</small>}
         {carrier && carrier.player_id === selected.player_id && <small>Carrying the spike</small>}
       </div>}
       <figcaption className="map-notices">

@@ -207,7 +207,7 @@ export function SnapshotNote({
           aria-label="Note" rows={3} onChange={(event) => setNote(event.target.value)} onKeyDown={keys} />
         {problem && (
           <p className="snapshot-note-problem" role="alert">
-            <span>Your evaluation could not be opened, so the snapshot can't be saved yet. {problem.message}</span>
+            <span title={problem.message}>Evaluation didn't open</span>
             <button type="button" className="snapshot-button" onClick={problem.retry}>Try again</button>
           </p>
         )}

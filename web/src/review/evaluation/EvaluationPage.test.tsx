@@ -145,7 +145,7 @@ it("opens from its tab in the column beside the map, leaving the map as it was, 
   // The title shows the match until the coach writes one, as on the board.
   const title = await within(page).findByRole("textbox", { name: "Title" });
   expect(title).toHaveAttribute("placeholder", "North vs South - Ascent, 1 Jan 2030");
-  expect(within(page).getByText(/^Nothing here yet\./)).toBeVisible();
+  expect(within(page).getByText("Nothing here yet")).toBeVisible();
   // A plain document: no count of blocks on top of it.
   expect(page).not.toHaveTextContent(/\d+ blocks?/);
 
@@ -167,7 +167,7 @@ it("adds a heading and text, saves them in place and moves the state to Drafting
   await within(page).findByRole("textbox", { name: "Title" });
   // A new evaluation has no state yet.
   expect(within(page).queryByText("Drafting")).not.toBeInTheDocument();
-  expect(within(page).getByText("Saves on this machine as you write")).toBeVisible();
+  expect(within(page).getByText("Saves as you write")).toBeVisible();
   const adds = within(within(page).getByRole("group", { name: "Add to the evaluation" })).getAllByRole("button");
   expect(adds.map(button => button.textContent)).toEqual(["Heading", "Text", "Snapshot"]);
 
@@ -186,7 +186,7 @@ it("adds a heading and text, saves them in place and moves the state to Drafting
   expect(service.saves[0].status).toBe("In progress");
   expect(service.saves.every(save => save.status === "In progress")).toBe(true);
   expect(lastSave(service)).toMatchObject({ schema_version: 1, content: { title: "" } });
-  expect(await within(page).findByText("Saved on this machine")).toBeVisible();
+  expect(await within(page).findByText("Saved")).toBeVisible();
 
   // Edits in place: a heading changed later is saved as it now reads.
   await user.clear(heading);
@@ -434,8 +434,8 @@ it("does not start an empty evaluation when the saved one can't be read", async 
       : Response.json(savedEvaluation(everyKind.slice(0, 1))),
   });
   const alert = await within(page).findByRole("alert");
-  expect(alert).toHaveTextContent("Your evaluation could not be opened");
-  expect(alert).toHaveTextContent("The saved work could not be read. Nothing has been changed.");
+  expect(alert).toHaveTextContent("Your evaluation didn't open");
+  expect(alert).toHaveTextContent("The saved work could not be read.");
   expect(within(page).queryByRole("textbox")).not.toBeInTheDocument();
   expect(within(page).queryByRole("button", { name: /^(Lock in|Edit)$/ })).not.toBeInTheDocument();
   expect(within(page).queryByText("Drafting")).not.toBeInTheDocument();
@@ -460,7 +460,7 @@ it("says when a save failed, keeps the change and saves it on Try again", async 
 
   fail = false;
   await user.click(within(alert).getByRole("button", { name: "Try again" }));
-  expect(await within(page).findByText("Saved on this machine")).toBeVisible();
+  expect(await within(page).findByText("Saved")).toBeVisible();
   expect(service.saved?.content.blocks).toHaveLength(1);
 });
 
@@ -481,7 +481,7 @@ it("sends saves one after another, the last change last", async () => {
   await waitFor(() => expect(held).toHaveLength(2));
   expect(service.saves[1]).toMatchObject({ status: "Done", content: { blocks: [{ kind: "heading" }, { kind: "text" }] } });
   held[1]();
-  expect(await within(page).findByText("Saved on this machine")).toBeVisible();
+  expect(await within(page).findByText("Saved")).toBeVisible();
   expect(service.saves).toHaveLength(2);
 });
 
@@ -507,7 +507,7 @@ it("keeps the evaluation in the tab on the hosted sample site and says so", asyn
   const { user, page, service } = await openEvaluation();
   await user.click(await within(page).findByRole("button", { name: "Heading" }));
   await user.type(within(page).getByRole("textbox", { name: "Heading" }), "Invented");
-  expect(await within(page).findByText("Kept in this tab only. Reloading the page clears it.")).toBeVisible();
+  expect(await within(page).findByText("Clears on reload")).toHaveClass("sr-only");
   expect(service.requests.filter(request => request.includes("/evaluation"))).toEqual([]);
 });
 
@@ -565,7 +565,7 @@ it("offers changes again that could not be saved after the coach left the review
 
   fail = false;
   await again.user.click(within(alert).getByRole("button", { name: "Try again" }));
-  expect(await within(page).findByText("Saved on this machine")).toBeVisible();
+  expect(await within(page).findByText("Saved")).toBeVisible();
   expect(again.service.saved?.content.blocks[0]).toMatchObject({ text: "Invented body text. More invented words." });
 });
 
@@ -587,7 +587,7 @@ it("says when a text is too long to save, and sends nothing until it is shortene
   expect(page).not.toHaveTextContent(/HTTP|422/);
 
   fireEvent.change(body, { target: { value: "x".repeat(20_000) } });
-  expect(await within(page).findByText("Saved on this machine")).toBeVisible();
+  expect(await within(page).findByText("Saved")).toBeVisible();
   expect(body).not.toHaveAccessibleDescription();
   expect(lastSave(service)?.content.blocks[0]).toMatchObject({ text: "x".repeat(20_000) });
 });
@@ -609,14 +609,14 @@ it("says in plain words when the service refuses a save, without its code", asyn
 
   refuse = false;
   await user.type(within(page).getByRole("textbox", { name: "Heading" }), "Invented");
-  expect(await within(page).findByText("Saved on this machine")).toBeVisible();
+  expect(await within(page).findByText("Saved")).toBeVisible();
   expect(service.saved?.content.blocks[0]).toMatchObject({ kind: "heading", text: "Invented" });
 });
 
 it("stops adding blocks at the most an evaluation can hold, and says so", async () => {
   const full = Array.from({ length: 500 }, (_, index): EvaluationBlock => ({ id: `b-${index}`, kind: "text", text: "" }));
   const { user, page, service } = await openEvaluation({ saved: savedEvaluation(full) });
-  expect(await within(page).findByText("An evaluation holds up to 500 blocks. Remove one to add another.")).toBeVisible();
+  expect(await within(page).findByText("Full: 500 blocks")).toBeVisible();
   const end = page.querySelector(".evaluation-end") as HTMLElement;
   const add = within(end).getByRole("button", { name: "Text" });
   expect(add).toHaveAttribute("aria-disabled", "true");
@@ -664,7 +664,7 @@ it("keeps what another tab saved where this tab changed nothing", async () => {
   // This tab now shows what the other one saved.
   expect(within(page).getByText("Locked in")).toBeVisible();
   expect(blockTexts()).toEqual(["Invented heading", "Invented body text."]);
-  expect(await within(page).findByText("Saved on this machine")).toBeVisible();
+  expect(await within(page).findByText("Saved")).toBeVisible();
 
   // A state this tab chooses wins over the other tab's, which saved again meanwhile, and keeps the rest it saved.
   service.saveElsewhere({ ...service.saved!, content: { ...service.saved!.content, title: "Invented title from tab one" } });
@@ -687,10 +687,10 @@ it("keeps the status another tab chose for a new evaluation when this tab starts
 it("opens an evaluation over the block limit and sends nothing until it fits", async () => {
   const over = Array.from({ length: 501 }, (_, index): EvaluationBlock => ({ id: `b-${index}`, kind: "text", text: "" }));
   const { user, page, service } = await openEvaluation({ saved: savedEvaluation(over) });
-  expect(await within(page).findByText("An evaluation holds up to 500 blocks. Remove 1 to save it.")).toBeVisible();
+  expect(await within(page).findByText("Over 500 blocks: remove 1 to save")).toBeVisible();
   await user.type(within(page).getByRole("textbox", { name: "Title" }), "!");
   const alert = await within(page).findByRole("alert");
-  expect(alert).toHaveTextContent("Not saved. An evaluation holds up to 500 blocks. Remove 1 to save it.");
+  expect(alert).toHaveTextContent("Not saved. Over 500 blocks: remove 1 to save");
   await act(() => new Promise(resolve => setTimeout(resolve, 700)));
   expect(service.saves).toHaveLength(0);
 
@@ -710,7 +710,7 @@ it("keeps the block limit when Undo would go over it, and says so", async () => 
 
   const undo = within(page).getByRole("button", { name: "Undo" });
   expect(undo).toHaveAttribute("aria-disabled", "true");
-  expect(within(page).getByText("Block removed. Remove another block to put it back.")).toBeVisible();
+  expect(within(page).getByText("Block removed")).toBeVisible();
   await user.click(undo);
   expect(within(page).queryByRole("group", { name: /of 501$/ })).not.toBeInTheDocument();
   await waitFor(() => expect(lastSave(service)?.content.blocks).toHaveLength(500));
@@ -1028,7 +1028,7 @@ it("starts a public link with the coach's own title and never puts the match in 
   // The title the page shows is the match, so the coach is asked for a public one.
   await user.click(within(page).getByRole("button", { name: "Share" }));
   expect(publicTitle()).toHaveValue("");
-  expect(within(dialog).getByText("Your evaluation shows the match as its title, so type a public one.")).toBeVisible();
+  expect(within(dialog).getByText("Type a public title")).toBeVisible();
   await user.click(within(dialog).getByRole("button", { name: "Close" }));
 
   // A title the coach writes, even after the match shown, is theirs and starts the public title.
@@ -1049,7 +1049,7 @@ it("starts a public link with the coach's own title and never puts the match in 
   await user.type(title, "Recap vs South");
   await user.click(within(page).getByRole("button", { name: "Share" }));
   expect(publicTitle()).toHaveValue("");
-  expect(within(dialog).getByText("Your title names the match, so type a public one.")).toBeVisible();
+  expect(within(dialog).getByText("Your title names the match: type a public one")).toBeVisible();
 });
 
 it.each(["Heading", "Text"])("puts a %s immediately after a picture with no caption field", async name => {
