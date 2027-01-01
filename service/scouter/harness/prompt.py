@@ -32,6 +32,8 @@ use in that place, and add two or three options. For a highlighted place those r
 and our agents' abilities are under "Our agents' abilities": send the rows and options, without counting again. For \
 another place, count {they} on R1 with the same two counts and run agent_abilities for our agents.
 - What does a team or player do on one side or buy level? position_heat and ability_use on that team's round set.
+- Round wins or record? rounds_won on the team's rounds, without a winner filter.
+- Total kills or deaths? kill_totals. For most or least, count every player on the requested teams. The app shows ties.
 - How often does a team save, force or full buy? economy on that team's round set.
 - Which of two abilities came first? ability_order with both.
 - Where does a team plant? spike with action plant and split_by area, on that team's attack rounds.
