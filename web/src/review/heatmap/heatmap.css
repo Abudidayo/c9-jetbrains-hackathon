@@ -130,7 +130,7 @@
 /* ---- The side panel ---- */
 .review-heat-side {
   min-width: 0;
-  padding: 16px 22px 24px;
+  padding: 16px 16px 24px;
   border-left: 1px solid var(--color-border);
   overflow-y: auto;
   scrollbar-color: var(--color-border-strong) transparent;
@@ -226,6 +226,9 @@
   overflow-wrap: break-word;
   transition: color .15s ease-out, background-color .15s ease-out;
 }
+/* Three choices fill the panel's width, so each keeps to one line. */
+.heat-seg:has(> :nth-child(3)) { justify-self: stretch; }
+.heat-seg:has(> :nth-child(3)) button { flex: 1 1 auto; padding-inline: 5px; font-size: 12.5px; }
 .heat-seg button:hover { color: var(--color-ink); }
 .heat-seg button[aria-pressed="true"] { background: var(--color-accent); color: var(--color-accent-ink); font-weight: 600; }
 .heat-seg button:focus-visible { outline-offset: 1px; }
@@ -307,6 +310,8 @@
   line-height: 1.1;
   white-space: nowrap;
 }
+/* The faces are at the top of the panel; three to a row, the name needs the room. */
+.heat-minis .heat-portrait-small { display: none; }
 .heat-mini-name > span:not(.heat-portrait) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .heat-mini-name i { margin-left: auto; color: var(--color-ink); font-style: normal; font-variant-numeric: tabular-nums; }
 .heat-mini[aria-pressed="true"] .heat-mini-name { color: var(--color-ink); }

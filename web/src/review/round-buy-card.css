@@ -24,7 +24,7 @@
 .round-buy-note { max-width: 420px; margin: 6px 0 0; }
 
 .round-buy-head, .round-buy-row { display: grid; grid-template-columns: 1fr var(--mid) 1fr; align-items: center; }
-.round-buy-head { grid-template-columns: 1fr auto 1fr; gap: 10px; height: 26px; margin-bottom: 2px; border-bottom: 1px solid var(--color-border-strong); }
+.round-buy-head { grid-template-columns: 1fr auto 1fr; gap: 10px; height: 34px; margin-bottom: 4px; border-bottom: 1px solid var(--color-border-strong); }
 .round-buy-team { display: flex; align-self: stretch; align-items: center; gap: 7px; min-width: 0; margin-bottom: -1px; border-bottom: 2px solid var(--team-colour, var(--color-border-hover)); }
 .round-buy-team[data-team="coach"] { --team-colour: var(--color-team-coach); }
 .round-buy-team[data-team="opponent"] { --team-colour: var(--color-team-opponent); }

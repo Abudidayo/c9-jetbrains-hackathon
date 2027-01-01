@@ -131,6 +131,9 @@ The thresholds are in that file and in the `rule` object of every economy respon
 - **"Bought", as on the board (Abudi, 2026-12-15):** each team's block for the chosen round is headed "<team> bought"
   and its player rows have no heading row on screen, as on the prototype. The column names stay for screen readers. A
   row still holds saved and gifted gear, which the value's hover says, as the data doesn't say who paid.
+- **The Economy view in the new look (D-063, 2026-12-31):** every round is a square in the team's colour, filled more
+  the higher the team's value, under a line for each side. It has no row for who won, so a buy is never read beside a
+  result.
 
 ## D-033 Parts of a round - Accepted
 
@@ -418,6 +421,10 @@ board: "Defender and attacker spawn should always be bottom and up ... never lef
   known way, and fades with the speed. Standing, on an unknown way, dead, or in Recorded spots and Routes, there is
   no arrow. The Map key says "Moving this way", and its hover title "The way the player is moving, not where they look". This brings back
   an arrow removed on 2026-12-15 to match the prototype.
+
+Changed by Abudi on 2026-12-31 with the new look (D-063): the Appearance menu and its Map key moved into the round
+player's settings, behind the gear, and nothing sits at the map's top right. Area names became four choices, called
+Callouts as the players do: None, Sites, Main (the names above) and All (every place on the map).
 
 ## D-044 Fights in an area are counted by count_kills - Accepted
 
@@ -845,6 +852,17 @@ with a slight glow in colors to represent that".
 - **Asking the service:** the buys of every round are read once when the game opens, for the glow, and kept for the
   card and the Economy view, so hovering many rounds asks for nothing more.
 
+Changed by Abudi on 2026-12-31 with the new look (D-063), who found the card "way too big and clunky":
+
+- **The card is compact:** the two teams face each other, one slim row per pair of players, with the face, ultimate,
+  abilities, armor and main gun. It says "At barrier drop" under the round's number, as that is when everything on it
+  was counted. A player's name, agent and sidearm, and the team's side, are on hover and read out to screen readers.
+  The ultimate reads "Ult" in a box when ready and "5/7" otherwise.
+- **Where it shows:** over a round in the round player's pop-up of rounds, and over the Heatmap's Pick rounds. Hover,
+  focus and tap work as before, and it still never says who won.
+- **The glow is on the card only:** a dot in the buy's colour beside its name. The pop-up's rounds are coloured by who
+  won and nothing else, so one colour means one thing. The Heatmap's Pick rounds keep the glow.
+
 ## D-058 Little homie's model runs in llama.cpp on the coach's Mac - Accepted
 
 Proposed by Jessica on 2026-12-21 (C9-46) and agreed by Abdullah on 2026-12-22. It fills in two points of C9-71:
@@ -1098,3 +1116,23 @@ prototype is the source of truth for it, as for the rest.
   defined once in `theme.css` and used by every page, the sign-in page included.
 - **Fonts:** Barlow for text, Barlow Condensed for display words, and Barlow Semi Condensed for scores and big
   numbers, as in the prototype.
+
+The game review, from Abudi's words on the prototype ("It should be as simple as possible", "like a video player",
+"Evaluations is basically a document"):
+
+- **One round player:** it replaces the round bar. One line for the round's time, with the kills above it and the
+  spike, the barrier drop and the abilities on it, and under it the previous and next round, back 5 seconds, play, fast
+  forward and the time. The rounds open from "Round 7 of 22". It plays at normal speed; fast forward goes to 2x, then
+  4x, then back. Half speed is "Slow motion" in the settings, and 8x is gone.
+- **What opens first:** a round opens at its barrier drop and the next round follows by itself. Both can be turned off in
+  the settings. A round whose drop was not recorded opens at its start.
+- **The abilities' dots don't catch the mouse:** a busy round has many, so a click on the line always goes to the moment
+  clicked. Pointing at a dot, or reaching it with the keyboard, says what it was.
+- **The settings are behind the gear:** Callouts, Player names and View from, and what the player shows. What is rarely
+  changed, and the Map key, open from there.
+- **Evaluation and Ask little homie are tabs on the right:** they take the side panel, and the map and the player stay.
+  The evaluation is a plain document with no count of the rounds it covers.
+- **Health is a ring round the face,** and the number beside the player's name ("72 HP", or "Health not recorded").
+- **Marks on the map:** an ability is a dark disc with its icon in white and a ring in its key's colour (C, Q, E or X),
+  never a team's. Heat is in the colour of the team it counts. All map colours are in `web/src/map/mapTheme.ts`, which
+  also repaints the installed map pictures in the page's greys.

@@ -52,6 +52,9 @@
   overflow-wrap: break-word;
   transition: color .15s ease-out, background-color .15s ease-out;
 }
+/* Three choices fill the panel's width, so each keeps to one line. */
+.utility-seg:has(> :nth-child(3)) { justify-self: stretch; }
+.utility-seg:has(> :nth-child(3)) button { flex: 1 1 auto; padding-inline: 5px; font-size: 12.5px; }
 .utility-seg button:hover { color: var(--color-ink); }
 .utility-seg button[aria-pressed="true"] { background: var(--color-accent); color: var(--color-accent-ink); font-weight: 600; }
 .utility-seg button:focus-visible { outline-offset: 1px; }
