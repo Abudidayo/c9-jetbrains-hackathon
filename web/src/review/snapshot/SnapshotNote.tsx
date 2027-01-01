@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
 import type { components } from "../../api/schema";
+import { useConfirmLeave } from "../evaluation/useEvaluation";
 import { NOTE_WIDTH, placeNote, type NotePlace, type Rect } from "./snapshotView";
 import { useFocusTrap } from "./useFocusTrap";
 
@@ -73,6 +74,7 @@ export function SnapshotNote({
   title, clock, picture, pick, prefer, bounds, canSave, problem, saving, failure, save, cancel, write,
 }: SnapshotNoteProps) {
   const [note, setNote] = useState("");
+  useConfirmLeave(note !== "");
   // What little homie put in the box, the last one first. The note is little homie's while the box holds some of it.
   const [written, setWritten] = useState<string[]>([]);
   const byLittleHomie = written.some((text) => holdsNote(note, text));
@@ -117,8 +119,8 @@ export function SnapshotNote({
   // The note takes the focus once it is in its place: a note still out of sight can't take it.
   const placed = place !== null;
   useEffect(() => {
-    if (placed) text.current?.focus({ preventScroll: true });
-  }, [placed]);
+    if (placed && !saving) text.current?.focus({ preventScroll: true });
+  }, [placed, saving]);
 
   // Escape cancels wherever the focus is, before anything under the note sees the key.
   useEffect(() => {
@@ -204,7 +206,8 @@ export function SnapshotNote({
         {/* With little room the picture is left out: what was picked shows through beside the note. */}
         <div className="snapshot-preview">{picture}</div>
         <textarea ref={text} className="snapshot-note-text" value={note} placeholder="Add a note (optional)"
-          aria-label="Note" rows={3} onChange={(event) => setNote(event.target.value)} onKeyDown={keys} />
+          aria-label="Note" rows={3} readOnly={saving}
+          onChange={(event) => setNote(event.target.value)} onKeyDown={keys} />
         {problem && (
           <p className="snapshot-note-problem" role="alert">
             <span title={problem.message}>Evaluation didn't open</span>

@@ -10,7 +10,7 @@ import { keepsWorkInTab } from "../../api/client";
 import { evaluationStatusWords } from "../../games/teamLabels";
 import { LittleHomieFace } from "./LittleHomieFace";
 import {
-  blockLimit, characters, textLimit, tooManyBlocks,
+  blockLimit, characters, textLimit, tooManyBlocks, useConfirmLeave,
   type EvaluationBlock, type EvaluationEditor, type NewBlockKind, type RemovedBlock, type SnapshotView,
 } from "./useEvaluation";
 import "./evaluation.css";
@@ -205,12 +205,7 @@ function InlineTitle({ title, onSave, locked }: { title: string; onSave: (title:
   }, [draft]);
 
   const changed = draft !== null && draft !== trimmed;
-  useEffect(() => {
-    if (!changed) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [changed]);
+  useConfirmLeave(changed);
 
   // Validate exactly what would be saved, counting Unicode code points like the service.
   // Trimming alone can repair a legacy title. Preserve internal spacing on an untouched edit.

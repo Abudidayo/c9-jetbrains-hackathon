@@ -99,6 +99,16 @@ const unsaved = new Map<string, Kept>();
 const unconfirmed = new Set<string>();
 const confirmLeave = (event: BeforeUnloadEvent) => event.preventDefault();
 
+export function useConfirmLeave(unsavedText: boolean) {
+  useEffect(() => {
+    if (!unsavedText) return;
+    // Each editor owns its listener so closing it leaves other unsaved work protected.
+    const warn = (event: BeforeUnloadEvent) => confirmLeave(event);
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsavedText]);
+}
+
 function changedUnsaved(gameId: string) {
   unconfirmed.add(gameId);
   window.addEventListener("beforeunload", confirmLeave);
