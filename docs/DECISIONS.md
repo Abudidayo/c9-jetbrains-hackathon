@@ -1080,5 +1080,7 @@ section 12 of `docs/research/assistant-harness.md`.
   results on the other team's buy is left out on purpose. Against the other team means the teams in the open game.
 - A different count, a missing ready slice, or a lower-ranked row can prompt one retry. Checked picks stand after
   that. Say which slices are missing and how many tied rows the claim limit leaves out.
+- Attack and defense counted apart answer a whole-game question together. A question about rounds won takes no other
+  count. If the time runs out on a ranking, show its best players, or none if they couldn't be ranked.
 - Plain code writes both sentences and checks the wording and rounds against the row. The count cannot
   explain why a round or game was won. First kills and opening duels still get their own reply.

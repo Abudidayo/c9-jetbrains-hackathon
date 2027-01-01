@@ -12,6 +12,7 @@ from test_harness_spike import drill
 from test_harness_weapon import kill
 
 from scouter.catalog import sample_catalog
+from scouter.harness.asked_count import match_question
 from scouter.harness.checker import check_draft
 from scouter.harness.draft import Claim, Draft
 from scouter.harness.model import ModelTimeout
@@ -510,3 +511,129 @@ def test_ranking_against_us_refuses_our_own_player_row():
     answer = ask(model, question="Who got the most kills against us?")
     assert "Choose a row for the team and rounds" in model.turns[2].messages[-1]["content"]
     assert [fact.text for fact in answer.claims] == ["Juno got 18 kills over 22 rounds."]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        f"How many rounds did {team} win against {whose} {buy}?"
+        for team, whose in (("we", "their"), ("we", "Sentinels"), ("we", "Sentinels'"), ("they", "our"))
+        for buy in ("ecos", "eco rounds", "full buys", "force buys", "pistols")
+    ]
+    + [
+        "Who got the most kills against their ecos?",
+        "Who on our team got the most kills against their full buys?",
+        "How many kills did Quill get against their ecos?",
+    ],
+)
+def test_the_other_teams_buys_are_not_read_as_our_own(question):
+    teams = {"blue": "Cloud9", "sentinels": "Sentinels"}
+    assert match_question(question, teams, "blue", {"Quill": "blue"}) is None
+
+
+@pytest.mark.parametrize(
+    "words", ["on attacking", "on defending", "on defensive", "on offensive", "on the defensive", "in attacking"]
+)
+def test_a_side_the_harness_cannot_read_is_not_answered_for_the_whole_game(words):
+    model = ScriptedModel([call("rounds_won", round_set="R6"), *[call("write_answer", rows=["C1.1"])] * 3])
+    assert not ask(model, question=f"How many rounds did we win {words}?").claims
+
+
+@pytest.mark.parametrize(
+    "words,round_set",
+    [
+        ("on attacking rounds", "R5"),
+        ("on defending rounds", "R4"),
+        ("on defensive rounds", "R4"),
+        ("on offensive rounds", "R5"),
+        ("on offense", "R5"),
+        ("on defence", "R4"),
+    ],
+)
+def test_named_side_rounds_are_answered_from_that_side(words, round_set):
+    model = ScriptedModel([call("rounds_won", round_set=round_set), call("write_answer", rows=["C1.1"])])
+    answer = ask(model, question=f"How many rounds did we win {words}?")
+    assert answer.status == "answered" and len(model.turns) == 2 and not answer.notes
+
+
+def test_both_sides_together_are_the_whole_game():
+    model = ScriptedModel(
+        [
+            call("rounds_won", round_set="R4"),
+            call("rounds_won", round_set="R5"),
+            call("write_answer", rows=["C1.1", "C2.1"]),
+        ]
+    )
+    answer = ask(model, question="How many rounds did we win?")
+    assert answer.status == "answered" and len(model.turns) == 3
+    assert len(answer.claims) == 2 and not answer.notes
+
+
+def test_one_side_of_a_whole_game_question_names_the_other_side():
+    model = ScriptedModel([call("rounds_won", round_set="R4"), *[call("write_answer", rows=["C1.1"])] * 2])
+    answer = ask(model, question="How many rounds did we win?")
+    assert "This leaves out our attack rounds." in answer.notes
+    assert "This leaves out our rounds." not in answer.notes
+
+
+def test_kills_without_the_deaths_asked_for_names_the_deaths():
+    model = ScriptedModel(
+        [
+            call("kill_totals", round_set="R6", kind="kills", player="Quill"),
+            *[call("write_answer", rows=["C1.1"])] * 2,
+        ]
+    )
+    answer = ask(model, question="How many kills and deaths did Quill have?")
+    assert answer.claims and "This leaves out the deaths." in answer.notes
+    assert not any("rounds" in note for note in answer.notes)
+
+
+def test_a_ranking_from_one_players_count_does_not_say_rounds_are_missing():
+    model = ScriptedModel(
+        [
+            call("kill_totals", round_set="R6", kind="kills", player="Quill"),
+            *[call("write_answer", rows=["C1.1"])] * 2,
+        ]
+    )
+    answer = ask(model, question="Who on our team got the most kills?")
+    assert answer.claims
+    assert "This doesn't compare every player over all these rounds." in answer.notes
+    assert not any("leaves out" in note for note in answer.notes)
+
+
+@pytest.mark.parametrize(
+    "question,kind,least",
+    [
+        ("Who got the fewest kills?", "kills", True),
+        ("Who died the least?", "deaths", True),
+        ("Who got the most kills?", "kills", False),
+    ],
+)
+def test_a_ranking_that_ran_out_of_time_shows_the_right_end(full_match, question, kind, least):
+    counts = [call("kill_totals", round_set=name, kind=kind) for name in ("R3", "R6")]
+    answer = ask(ScriptedModel([*counts, ModelTimeout()]), question=question)
+    runner, _ = full_match
+    games = runner.run("find_games", game_id=GAME)
+    rows = []
+    for team in ("sentinels", "blue"):
+        rounds = runner.run("find_rounds", game_set=games.name, team=team)
+        rows += runner.run("kill_totals", round_set=rounds.name, kind=kind).rows
+    best = (min if least else max)(row.total for row in rows)
+    assert answer.status == "ran_out" and answer.claims
+    assert {fact.text.split()[0] for fact in answer.claims} == {row.names[0] for row in rows if row.total == best}
+
+
+def test_a_ranking_that_cannot_be_checked_shows_no_player_after_a_timeout():
+    model = ScriptedModel([call("kill_totals", round_set="R6", kind="kills", player="Quill"), ModelTimeout()])
+    answer = ask(model, question="Who got the fewest kills?")
+    assert answer.status == "ran_out" and not answer.claims
+
+
+@pytest.mark.parametrize(
+    "tool,args", [("count_kills", {"kind": "kills"}), ("economy", {}), ("weapon_use", {"action": "had"})]
+)
+def test_other_counts_do_not_answer_how_many_rounds_were_won(tool, args):
+    model = ScriptedModel([call(tool, round_set="R6", **args), *[call("write_answer", rows=["C1.1"])] * 3])
+    answer = ask(model, question="How many rounds did we win?")
+    assert not answer.claims
+    assert "Use rounds_won." in model.turns[-1].messages[-1]["content"]

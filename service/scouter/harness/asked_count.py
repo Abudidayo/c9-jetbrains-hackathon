@@ -130,6 +130,7 @@ def _named_abilities(question: str) -> list[str]:
     )
 
 
+SIDE_NAME = r"(?:attack|defen[cs]e|offen[cs]e)"
 SIDE = r"(?:attack(?:ing)?|defen[cs](?:e|ive)|defending|offen[cs](?:e|ive))"
 BUY = r"(?:non[ -]?pistol|pistols?|ecos?|sav(?:e|ing) rounds?|(?:half|force|full)[ -]?buys?|force rounds?)"
 KIND = r"(?:kills|frags|deaths)"
@@ -177,7 +178,7 @@ def match_question(
             rf"(?P<subject>{team}) {FREQUENCY}(?:win|won|lose|lost)",
         ),
         ("rounds_won", rf"what(?: is| was|'s) (?P<subject>{owner}) record"),
-        ("rounds_won", rf"did (?P<subject>{team}) {FREQUENCY}win more rounds on {SIDE} or {SIDE}"),
+        ("rounds_won", rf"did (?P<subject>{team}) {FREQUENCY}win more rounds on {SIDE_NAME} or {SIDE_NAME}"),
         (
             "rank",
             rf"{who} {FREQUENCY}(?:got|had|has|gets|ended with) "
@@ -209,11 +210,13 @@ def match_question(
     if subject and team_id is None:
         return None
     buy_owners = [team_of(fields["owner"])] if fields.get("owner") else []
+    # "Against their ecos" is about whose buy it was, so "our" and "their" don't name the team here.
+    whom = "|".join(re.escape(name) for name in sorted(aliases.keys() - {"our", "their"}, key=len, reverse=True))
     slots = re.compile(
-        rf"(?:on|in) (?:the )?{SIDE}(?: (?:and|or) {SIDE})?(?: rounds?)?"
+        rf"(?:on|in) (?:the )?(?:{SIDE_NAME} (?:and|or) {SIDE_NAME}(?: rounds?)?|{SIDE} rounds?|{SIDE_NAME})"
         rf"|as (?:the )?(?:attackers|defenders)"
         rf"|(?:(?:on|in) )?(?:(?P<owner>{owner}) )?(?:the )?{BUY}(?: rounds?)?"
-        rf"|(?:on (?P<on>{TOPIC})|for (?P<for>{team})|against (?P<against>{team}))"
+        rf"|(?:on (?P<on>{TOPIC})|for (?P<for>{whom})|against (?P<against>{whom})(?! {BUY}\b))"
         r"|(?:in )?this game|overall"
     )
     remaining = fields["tail"].strip()
