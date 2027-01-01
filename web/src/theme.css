@@ -58,6 +58,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Everything that can be clicked says so with the hand. Each control's own rule still wins. */
+:where(a[href], button, summary, select, label:has(input[type="checkbox"], input[type="radio"]), input[type="checkbox"],
+  input[type="radio"], input[type="range"], [role="button"], [role="tab"], [role="option"], [role="switch"],
+  [role="menuitem"]):where(:not(:disabled, [aria-disabled="true"])) {
+  cursor: pointer;
+}
+
 :focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
@@ -333,13 +340,6 @@ body {
   justify-self: end;
 }
 
-.app-sample-note {
-  justify-self: end;
-  color: var(--color-faint);
-  font-size: 13px;
-  white-space: nowrap;
-}
-
 /* The page fills the window and the game review fits in it, like the prototype board. */
 .app-shell {
   display: flex;
@@ -362,23 +362,20 @@ body {
   min-height: 0;
 }
 
-/* The hosted site's notices: a quiet footer at the end of the page, or the foot of the review's tools column. */
-.app-footer {
-  padding: 14px var(--shell-gutter) 16px;
-  box-shadow: inset 0 1px 0 var(--color-border);
+/* The sample's About pop-up, under its button in the header. */
+.app-about {
+  display: grid;
+  gap: 8px;
+  width: min(320px, calc(100vw - 16px));
+  padding: 14px 16px;
+  color: var(--color-muted);
+  font-size: 13.5px;
+  line-height: 1.45;
 }
 
-.site-notices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
+.app-about-legal {
   color: var(--color-faint);
   font-size: 12px;
-  line-height: 1.4;
-}
-
-.site-notices-temporary {
-  color: var(--color-muted);
 }
 
 /* In the page's flow under the header, so it pushes the page down and scrolls with it, never covering a control. */
@@ -499,14 +496,6 @@ body {
     width: 1px;
     height: 1px;
     clip-path: inset(50%);
-  }
-
-  /* The sample label keeps its words on a phone, on a line of its own under the bar. */
-  .app-account:has(.app-sample-note) {
-    grid-column: 1 / -1;
-    justify-content: center;
-    min-height: 28px;
-    margin-top: -6px;
   }
 }
 

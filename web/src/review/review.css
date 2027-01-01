@@ -62,7 +62,6 @@
   font: 600 17px/1 var(--font-number);
   letter-spacing: .04em;
 }
-.review-match > .review-sample { color: var(--color-faint); font-size: 12px; }
 /* The way back to the game whose answer brought the coach here. */
 .review-back { color: var(--color-accent); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .review-back:hover { color: var(--color-ink); }
@@ -76,9 +75,8 @@
   place-items: center;
   width: 20px;
   height: 20px;
-  border: 1.5px solid var(--team-colour, var(--color-border-strong));
   border-radius: 50%;
-  background: var(--color-header);
+  background: var(--color-control);
   color: var(--color-ink);
   font: 600 10px/1 var(--font-number);
   text-transform: uppercase;
@@ -141,10 +139,6 @@
 .review-grid:focus-visible { outline-offset: -3px; }
 /* The evaluation is a page to write on, so its column widens and the map gives way. */
 .review-grid[data-side="Evaluation"] { grid-template-columns: minmax(0, 1fr) clamp(440px, 38vw, 560px); }
-/* The economy has a column for every round, so its panel takes most of the width and the round's kills stay beside it. */
-@media (min-width: 1101px) {
-  .review-grid[data-wide-panel]:not([data-side]) { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-}
 .review-mapcol { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .review-map {
   position: relative;
@@ -168,10 +162,6 @@
 .review-kills { pointer-events: none; }
 .review-kill-line { fill: none; stroke: var(--team-colour); stroke-width: 3; stroke-linecap: round; }
 .review-kill-head { fill: var(--team-colour); }
-/* The hosted site's notices, quiet at the foot of the map column under the player. */
-.review-notices { flex: none; padding: 6px 16px 8px; font-size: 12px; }
-.review-notices:empty { display: none; }
-.review-notices .site-notices { gap: 6px 16px; }
 
 /* The right column: one panel at a time, scrolling on its own. */
 .review-side-column {

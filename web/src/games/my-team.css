@@ -50,15 +50,6 @@
   font-size: 20px;
 }
 
-/* The ring in the team's colour (D-027) says whether the page is the coach's team, even with two white logos. */
-.my-team-view[data-side="coach"] .my-team-crest > .my-team-initials {
-  --team-colour: var(--color-team-coach);
-}
-
-.my-team-view[data-side="opponent"] .my-team-crest > .my-team-initials {
-  --team-colour: var(--color-team-opponent);
-}
-
 .my-team-sub {
   margin-top: 4px;
   color: var(--color-muted);

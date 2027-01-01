@@ -7,7 +7,6 @@ import { getGame, isHosted, writeSnapshotNote, type Answer } from "../api/client
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { HeaderSlot } from "../headerSlot";
-import { NoticePlace } from "../noticePlace";
 import { getMapByName } from "../map";
 import type { MapLayer } from "../map";
 import { AppearanceContext, useStoredAppearance } from "../map/appearance";
@@ -178,7 +177,6 @@ const MatchHeader = memo(function MatchHeader({ detail, colours, back }: {
         </span>{" "}
         <TeamName team={second} colours={colours} logoAfter />
       </h1>
-      {game.source === "invented" && <span className="review-sample">Invented game</span>}
       {back && <BackLink back={back} />}
     </div>
   );
@@ -194,8 +192,6 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 }) {
   const { colours, blueTeamId, error: teamError } = team;
   const { viewFrom } = useContext(AppearanceContext);
-  // The hosted site's notices go at the foot of the tools column, as the review fills the window.
-  const placeNotices = useContext(NoticePlace);
   const active = tab === "Replay";
   const navigate = useNavigate();
   const location = useLocation();
@@ -692,7 +688,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       <div ref={reviewBody} className="review-body">
       <SnapshotContext.Provider value={controls}>
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${side ?? tab}`} tabIndex={0} className="review-grid"
-        data-side={sideShown ?? undefined} data-wide-panel={tab === "Stats" && stats.view === "Economy" || undefined}>
+        data-side={sideShown ?? undefined}>
         <div className="review-mapcol">
           <section ref={mapArea} className="review-map" aria-label={tab === "Heatmap" ? "Heat map" : `${tab} map`}>
             <div className="review-map-stage">
@@ -730,7 +726,6 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             selectRoundNumber={selectRound} tab={tab} showResult={showWinner} pick={pickingRounds ? heat : undefined}
             economy={stats.economy} settingsMenu={settingsMenu} />
           {teamError && <p className="review-team-error" role="alert">Could not load your team colours. {teamError.message}</p>}
-          {placeNotices && <div className="review-notices" ref={placeNotices} />}
         </div>
         <div className="review-side-column">
           <div className="review-view-panel" hidden={covered} inert={covered}>
