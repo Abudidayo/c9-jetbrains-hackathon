@@ -132,7 +132,7 @@ function TeamHeader({ team, label, labels, overview, loading, heading, children 
                         data-result={outcome ?? "unknown"}
                         aria-label={description}
                       >
-                        <span aria-hidden="true">{mark}</span>
+                        <span className="my-team-result-mark" aria-hidden="true">{mark}</span>
                         <span className="my-team-result-tip" aria-hidden="true">{description}</span>
                       </Link>
                     </li>
