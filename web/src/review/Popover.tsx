@@ -6,11 +6,15 @@ import { createPortal } from "react-dom";
 const EDGE = 8;
 const GAP = 8;
 
-const tabbable = "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex='-1'])";
+const tabbable = "summary, button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex='-1'])";
 
 /** A group of radio buttons is one Tab stop, as the browser treats it. */
 const tabStop = (element: Element | null) =>
   element instanceof HTMLInputElement && element.type === "radio" && element.name ? `radio:${element.name}` : element;
+
+/** In a section that is closed, where Tab never goes. The line that opens the section is outside it. */
+const folded = (element: Element) =>
+  Boolean((element.matches("summary") ? element.parentElement?.parentElement : element)?.closest("details:not([open])"));
 
 /**
  * A pop-up next to the button that opened it: above it by default, below when there is no room. A click outside or
@@ -94,7 +98,7 @@ export function Popover({ anchor, close, label, align = "end", side = "up", clas
   function keys(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
     const stops = [...new Set(Array.from(box.current?.querySelectorAll<HTMLElement>(tabbable) ?? [])
-      .filter(element => !element.closest("[hidden], [inert]")).map(tabStop))];
+      .filter(element => !element.closest("[hidden], [inert]") && !folded(element)).map(tabStop))];
     const at = stops.indexOf(tabStop(document.activeElement));
     if (event.shiftKey && at <= 0) {
       event.preventDefault();

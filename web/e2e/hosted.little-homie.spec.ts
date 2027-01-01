@@ -90,7 +90,7 @@ for (const width of [390, 1024, 1440]) {
       await expect(menu).toBeVisible();
       const reached = await menu.locator("button, input").evaluateAll((all) => all.every((control) => {
         const box = control.getBoundingClientRect();
-        if (box.bottom > innerHeight) return true;
+        if (box.bottom > innerHeight || control.closest("details:not([open])")) return true;
         const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
         return Boolean(top?.closest(".settings-pop"));
       }));

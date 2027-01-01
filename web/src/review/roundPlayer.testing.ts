@@ -34,7 +34,9 @@ export async function openSettings(user: User) {
 /** The settings pop-up's Map key, opened without a user, for tests that only read it. */
 export function openMapKey() {
   fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-  return within(screen.getByRole("region", { name: "Map key" }));
+  const key = screen.getByRole("region", { name: "Map key" });
+  key.querySelector("details")!.open = true;
+  return within(key);
 }
 
 /** Chooses a drawing tool, marker, colour or line size on the drawing rail, through its pop-up where it has one. */

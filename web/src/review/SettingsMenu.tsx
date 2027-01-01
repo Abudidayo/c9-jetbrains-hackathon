@@ -51,9 +51,9 @@ function Switch({ label, on, turn, note }: { label: string; on: boolean; turn: (
 }
 
 /**
- * The gear's pop-up. Map: how the map looks, saved as the map's look in this browser, and the Map key. Playing: what the
- * timeline shows and how rounds play, saved as the player's settings. Skip the buy phase needs the round's barrier
- * drop, so it says so on a round that doesn't have one.
+ * The gear's pop-up. Map: how the map looks, saved as the map's look in this browser. Playing: what the timeline shows
+ * and how rounds play, saved as the player's settings. Skip the buy phase needs the round's barrier drop, so it says so
+ * on a round that doesn't have one. What a coach rarely changes, and the Map key, open from a line each.
  */
 export function SettingsMenu({ change, keyList, settings, setSettings, slow, setSlow, dropKnown }: {
   /** Saves the map's look. Left out when the map is unknown, so there is no map to set up. */
@@ -75,13 +75,6 @@ export function SettingsMenu({ change, keyList, settings, setSettings, slow, set
         <h3 id={`${keyId}-map`}>Map</h3>
         <Choice label="Callouts" options={callouts} value={value.callouts} pick={callouts => set({ callouts })} />
         <Switch label="Player names" on={value.nameplates} turn={nameplates => set({ nameplates })} />
-        <Choice label="Agent icons" options={icons} value={value.icons} pick={icons => set({ icons })} />
-        <Choice label="Icon background" options={iconBackgrounds} value={value.iconBackground}
-          pick={iconBackground => set({ iconBackground })} />
-        <Choice label="Player movement" options={movement} value={value.movement} wide pick={movement => set({ movement })} />
-        {/* Only Smooth estimates a way of travel to point a cone along. */}
-        {value.movement === "smooth"
-          && <Switch label="Travel cones" on={!!value.travelCones} turn={travelCones => set({ travelCones })} />}
         <Choice label="View from" options={viewFrom} value={value.viewFrom} wide pick={viewFrom => set({ viewFrom })} />
       </section>}
       <section className="settings-group" aria-labelledby={`${keyId}-play`}>
@@ -93,10 +86,24 @@ export function SettingsMenu({ change, keyList, settings, setSettings, slow, set
           note={dropKnown ? undefined : "This round's barrier drop was not recorded, so its buy phase can't be skipped."} />
         <Switch label="Play the next round by itself" on={settings.autoNext} turn={autoNext => play({ autoNext })} />
       </section>
+      {change && (
+        <details className="settings-group">
+          <summary>More map settings</summary>
+          <Choice label="Agent icons" options={icons} value={value.icons} pick={icons => set({ icons })} />
+          <Choice label="Icon background" options={iconBackgrounds} value={value.iconBackground}
+            pick={iconBackground => set({ iconBackground })} />
+          <Choice label="Player movement" options={movement} value={value.movement} wide pick={movement => set({ movement })} />
+          {/* Only Smooth estimates a way of travel to point a cone along. */}
+          {value.movement === "smooth"
+            && <Switch label="Travel cones" on={!!value.travelCones} turn={travelCones => set({ travelCones })} />}
+        </details>
+      )}
       {keyList && (
         <section className="settings-group settings-key" aria-labelledby={`${keyId}-key`}>
-          <h3 id={`${keyId}-key`}>Map key</h3>
-          <ul ref={keyList} />
+          <details>
+            <summary id={`${keyId}-key`}>Map key</summary>
+            <ul ref={keyList} />
+          </details>
         </section>
       )}
     </div>

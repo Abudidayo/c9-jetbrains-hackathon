@@ -181,6 +181,7 @@ test.describe("touch Map key", () => {
     await openReview(page);
     await page.getByRole("button", { name: "Settings", exact: true }).tap();
     const key = page.getByRole("region", { name: "Map key" });
+    await key.locator("summary").tap();
     const entry = key.getByText("Screen 60 m max, endpoint unknown");
     await expect(entry).toBeVisible();
     await entry.scrollIntoViewIfNeeded();

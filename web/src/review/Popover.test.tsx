@@ -45,6 +45,21 @@ it("takes the focus when it opens, and gives it back to its button on Esc", asyn
   expect(screen.getByRole("button", { name: "Open" })).toHaveFocus();
 });
 
+it("leaves out what is in a closed section, and stops at the line that opens it", async () => {
+  const user = userEvent.setup();
+  render(<Page><button type="button">First</button><details><summary>More</summary><button type="button">Inside</button></details></Page>);
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  screen.getByText("More").focus();
+  fireEvent.keyDown(screen.getByText("More"), { key: "Tab" });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  screen.getByRole("group").setAttribute("open", "");
+  screen.getByText("More").focus();
+  fireEvent.keyDown(screen.getByText("More"), { key: "Tab" });
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+
 it("goes on from its button after its last stop, counting a group of radio buttons once", async () => {
   const user = userEvent.setup();
   render(<Page>{choices}</Page>);

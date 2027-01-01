@@ -248,7 +248,8 @@
   list-style: none;
 }
 .round-player-key li { display: inline-flex; align-items: center; gap: 6px; }
-.round-player-key b { color: inherit; font-weight: 500; }
+.round-player-key b { display: inline-flex; align-items: center; gap: 6px; color: inherit; font-weight: 500; }
+.round-player-key .review-monogram { width: 18px; height: 18px; font-size: 9px; }
 .round-player-key i { width: 10px; height: 10px; border-radius: 2px; background: var(--team-colour); opacity: .8; }
 
 /* Phones: the same two rows, with bigger targets. */

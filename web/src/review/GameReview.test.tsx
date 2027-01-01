@@ -1285,7 +1285,8 @@ it("leaves the timeline out of a round without a recorded end, as nothing on it 
       { shows: "round", starts: 30, zero_at: 130, unknown: null }],
   } };
   openReview(Response.json({ ...detail, rounds: [round] }));
-  expect(await screen.findByText("Round time unavailable")).toBeVisible();
+  // The recorded barrier drop is said in words instead.
+  expect(await screen.findByText("Round time unavailable. Barriers dropped at 0:30")).toBeVisible();
   expect(screen.queryByRole("slider")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^Barriers drop/ })).not.toBeInTheDocument();
 });
@@ -1776,13 +1777,15 @@ it("changes how the map looks from the settings, the same on every tab with a ma
   expect(player.closest("g")).toHaveAttribute("transform", placeFrom("defender"));
   await press("switch", "Player names");
   expect(map().querySelector(".map-names")).toHaveTextContent("Lark");
+  expect(map().querySelector(".map-areas text")).not.toBeNull();
   await press("button", "None", "Callouts");
-  expect(map().querySelector(".map-areas")).toBeNull();
+  // No place is named on the map.
+  expect(map().querySelector(".map-areas text")).toBeNull();
 
   for (const name of ["Utility", "Stats", "Heatmap", "Replay"]) {
     await user.click(screen.getByRole("tab", { name }));
     expect(map()).toHaveAttribute("data-icon-background", "solid");
-    expect(map().querySelector(".map-areas")).toBeNull();
+    expect(map().querySelector(".map-areas text")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(chosenAppearance()).toEqual(["Large", "Solid", true, "None", "Defender side"]);
   }
@@ -1868,7 +1871,8 @@ it("closes the settings with the gear, Escape, or a click or the keyboard focus 
   expect(appearancePanel()).toBeNull();
   expect(button).toHaveFocus();
   await user.click(button);
-  act(() => within(appearancePanel()!).getByRole("switch", { name: "Play the next round by itself" }).focus());
+  // The Map key is closed, so the line that opens it is the last stop.
+  act(() => within(appearancePanel()!).getByText("Map key").focus());
   expect(appearancePanel()).toBeVisible();
   await user.tab();
   expect(appearancePanel()).toBeNull();

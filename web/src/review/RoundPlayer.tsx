@@ -6,6 +6,7 @@ import { clockLabel } from "./roundClock";
 import { markText, roundMarks, spreadOut, type RoundMark } from "./roundMarks";
 import { RoundChoices, type RoundPicks } from "./RoundChoices";
 import type { PlayerSettings } from "./playerSettings";
+import { TeamLogo } from "../teams/TeamLogo";
 import type { TeamColours } from "./useCoachTeam";
 import type { useRoundPlayback } from "./useRoundPlayback";
 import "./player.css";
@@ -399,7 +400,7 @@ function RoundKey({ detail, colours }: { detail: GameDetail; colours: TeamColour
     <ul className="round-player-key" aria-label="Team colours">
       {detail.game.teams.map(team => (
         <li key={team.id} data-team={colours.get(team.id)}>
-          <i /><b data-team={colours.get(team.id)}>{team.name?.trim() || "Team unknown"}</b> won
+          <i /><b data-team={colours.get(team.id)}><TeamLogo name={team.name} className="review-monogram" />{team.name?.trim() || "Team unknown"}</b> won
         </li>
       ))}
     </ul>
