@@ -3,14 +3,15 @@ import { AppMark } from "../Header";
 import { ApiError, createAccount, forgotPassword, signIn } from "../api/client";
 import { KineticType } from "./KineticType";
 import { useSession } from "./session";
+import { signInFaults, type SignInField as Field } from "./signInFaults";
 import "./sign-in.css";
 
 const offlineMessage = "No internet connection. Signing in needs the internet. Connect and try again.";
 
-type Field = "team" | "email" | "password";
 // What the page says under the form. A problem is red, and so are the fields it is about, until the coach types in
 // them. A plain note, such as that a reset link is on its way, is not.
 type Notice = { text: string; error: boolean; fields: Field[] };
+const fieldIds: Record<Field, string> = { team: "lg-team", email: "lg-email", password: "lg-pw" };
 const noNotice: Notice = { text: "", error: false, fields: [] };
 
 function problem(text: string, ...fields: Field[]): Notice {
@@ -58,6 +59,12 @@ export function SignInPage({ serviceError }: { serviceError: string }) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || !online) return;
+    const faults = signInFaults({ email, password, team: creating ? team : undefined });
+    if (faults) {
+      setNotice(problem(faults.text, ...faults.fields));
+      document.getElementById(fieldIds[faults.fields[0]])?.focus();
+      return;
+    }
     setNotice(noNotice);
     setBusy("submit");
     try {
@@ -111,7 +118,7 @@ export function SignInPage({ serviceError }: { serviceError: string }) {
           ))}
           <span className={`lg-bar${creating ? " up" : ""}`} aria-hidden="true" />
         </div>
-        <form className="lg-form" onSubmit={submit}>
+        <form className="lg-form" noValidate onSubmit={submit}>
           <div className={`lg-team${creating ? " on" : ""}`} inert={!creating} aria-hidden={!creating}>
             <div><div className="lg-f">
               <div className="lg-lr"><label htmlFor="lg-team">Team name</label></div>

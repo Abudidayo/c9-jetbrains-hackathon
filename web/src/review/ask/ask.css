@@ -52,7 +52,7 @@
   padding: 0;
   border: 0;
   background: none;
-  cursor: grab;
+  cursor: pointer; /* A click opens it; it can also be carried. */
   touch-action: none;
   user-select: none;
 }

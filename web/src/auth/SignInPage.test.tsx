@@ -242,3 +242,39 @@ it("gives the offline message in red, with no field marked", async () => {
   expect(screen.getByLabelText("Email")).not.toHaveAttribute("aria-invalid");
   expect(screen.getByLabelText("Password")).not.toHaveAttribute("aria-invalid");
 });
+
+it("marks what is empty or badly typed in red before anything is sent", async () => {
+  const user = openApp("/sign-in");
+  const email = await screen.findByLabelText("Email");
+  const password = screen.getByLabelText("Password");
+  const sent = () => fetchApi.mock.calls.filter(([url]) => url !== "/api/auth/session");
+
+  await user.click(screen.getAllByRole("button", { name: "Sign in" }).find((button) => button.getAttribute("type") === "submit")!);
+  expect(screen.getByRole("alert")).toHaveTextContent("Type your email address and password.");
+  expect(screen.getByRole("alert")).toHaveClass("form-error");
+  expect(email).toBeInvalid();
+  expect(password).toBeInvalid();
+  expect(email).toHaveFocus();
+
+  await user.type(email, "nobody");
+  expect(email).not.toHaveAttribute("aria-invalid");
+  await user.type(password, "x{Enter}");
+  expect(screen.getByRole("alert")).toHaveTextContent("Check the email address.");
+  expect(email).toHaveAttribute("aria-invalid", "true");
+  expect(password).not.toHaveAttribute("aria-invalid");
+  expect(sent()).toEqual([]);
+});
+
+it("holds a new account to its team name and an 8-character password, in red", async () => {
+  const user = openApp("/sign-in");
+  await user.click(await screen.findByRole("button", { name: "Create account", pressed: false }));
+  await user.type(screen.getByLabelText("Email"), coach.email);
+  await user.type(screen.getByLabelText("Password"), "short{Enter}");
+  const team = screen.getByRole("textbox", { name: "Team name" });
+  expect(screen.getByRole("alert")).toHaveTextContent("Type your team name.");
+  expect(team).toHaveAttribute("aria-invalid", "true");
+  await user.type(team, "Practice Blue{Enter}");
+  expect(screen.getByRole("alert")).toHaveTextContent("The password needs 8 or more characters.");
+  expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true");
+  expect(fetchApi).not.toHaveBeenCalledWith("/api/auth/create-account", expect.anything());
+});

@@ -293,9 +293,13 @@ it("picks rounds in the player's rounds pop-up, only on the side shown", async (
   expect(await screen.findByText("No rounds picked", { selector: ".heat-empty" })).toBeVisible();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog", { name: "Pick rounds" })).not.toBeInTheDocument();
-  expect(player.getByRole("button", { name: "0 rounds picked" })).toHaveFocus();
+  // Esc goes back to what opened the pop-up: Pick rounds first, and the round button the next time.
+  expect(panel.getByRole("button", { name: "Pick rounds" })).toHaveFocus();
   await user.click(player.getByRole("button", { name: "0 rounds picked" }));
   expect(screen.getByRole("dialog", { name: "Pick rounds" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(player.getByRole("button", { name: "0 rounds picked" })).toHaveFocus();
+  await user.click(player.getByRole("button", { name: "0 rounds picked" }));
 
   await user.click(panel.getByRole("button", { name: "All rounds" }));
   expect(screen.queryByRole("dialog", { name: "Pick rounds" })).not.toBeInTheDocument();

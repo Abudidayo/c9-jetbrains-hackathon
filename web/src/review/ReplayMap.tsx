@@ -10,6 +10,7 @@ import type { RoundFrame, Timeline } from "../map/frame";
 import { isPlacedAway, screenDeploys } from "../map/abilities";
 import { RecentCasts } from "./RecentCasts";
 import { KillLines } from "./KillLines";
+import { teamsGap } from "./teamsGap";
 import { TurretMarks } from "./turret/TurretMarks";
 import { isTurret, TURRET_NOTE, turretPlacements, turretsAt } from "./turret/turrets";
 
@@ -141,7 +142,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
         {round && loading && <LoadingPlaceholder variant="line" label={`Loading round ${number}...`} />}
         {error && <p role="alert">Round {number} didn't load. {error.message}</p>}
         {round && !loading && !hasStart && <p>Round start not recorded</p>}
-        {round && !loading && !blueTeamId && <p>Teams not recorded</p>}
+        {round && !loading && !blueTeamId && <p>{teamsGap(game.teams)}</p>}
         {!map && <p>{game.map ? `No map of ${game.map}` : "Map not recorded"}</p>}
         {noPositions && <p>No positions recorded</p>}
       </div>}

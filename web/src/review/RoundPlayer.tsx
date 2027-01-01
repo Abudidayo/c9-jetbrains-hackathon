@@ -282,6 +282,11 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
     if (pick && asked !== seen.asked && asked) setOpen("rounds");
     else if (seen.picking && !pick && open === "rounds") setOpen(null);
   }
+  // Esc in a pop-up that Pick rounds opened goes back to Pick rounds.
+  const askedFrom = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    askedFrom.current = asked && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, [asked]);
   const pickedBy = useRef<string | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
   const count = rounds?.length;
@@ -294,7 +299,8 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
   }, [active, duration, request.error, index]);
 
   function closePop(refocus: boolean) {
-    const from = open === "rounds" ? roundButton.current : gear.current;
+    const from = open === "settings" ? gear.current : askedFrom.current?.isConnected ? askedFrom.current : roundButton.current;
+    askedFrom.current = null;
     setOpen(null);
     if (refocus) from?.focus();
   }
@@ -331,7 +337,7 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
           <button ref={roundButton} type="button" className="round-player-round" aria-haspopup="dialog"
             aria-expanded={open === "rounds"} disabled={!count}
             aria-label={pick ? undefined : round ? `Round ${round.number} of ${count}, pick a round` : "Pick a round"}
-            onClick={() => setOpen(open === "rounds" ? null : "rounds")}>
+            onClick={() => { askedFrom.current = null; setOpen(open === "rounds" ? null : "rounds"); }}>
             {pick ? <span><b>{pick.picked.length}</b> {pick.picked.length === 1 ? "round" : "rounds"} picked</span>
               : round ? <span>Round <b>{round.number}</b><span className="round-player-of"> of {count}</span></span> : <span>Rounds</span>}
             <Glyph name="down" size={12} />

@@ -29,6 +29,7 @@ import { EconomyChart, EconomyCounted, EconomySub, Loadouts, TeamBlock } from ".
 import { shownPair, type StatsMapState } from "../stats/shownPair";
 import { StatsMap, type ReadRound } from "../stats/StatsMap";
 import type { StatsState } from "../stats/useStatsState";
+import { teamsGap } from "../teamsGap";
 import type { TeamColours } from "../useCoachTeam";
 import { UtilityMap } from "../utility/UtilityMap";
 import { UtilityChoice as UtilityChoicePanel, UtilityPlaces } from "../utility/UtilityPanel";
@@ -155,7 +156,7 @@ function StatsPicture({ view, game }: { view: Extract<SnapshotView, { kind: "sta
   }
   if (!economy) {
     if (!duels.data) return <Waiting error={duels.error} what="the fights" />;
-    if (!coachTeamId || !opponentTeamId) return <Missing>Teams not recorded</Missing>;
+    if (!coachTeamId || !opponentTeamId) return <Missing>{teamsGap(detail.game.teams)}</Missing>;
     if (!shownPair(state, detail.game, detail.rounds, coachTeamId, opponentTeamId)) {
       return <Missing>Players not in the fights</Missing>;
     }
@@ -362,7 +363,7 @@ function DuelPicture({ view, game }: { view: Extract<SnapshotView, { kind: "duel
   const answer = usePictureData(game.cache, `duels|${gameId}`, (signal) => getGameDuels(gameId, signal));
   const opponent = detail.game.teams.find((team) => team.id !== coachTeamId);
   if (!answer.data) return <Waiting error={answer.error} what="the fights" />;
-  if (!coachTeamId || !opponent) return <Missing>Teams not recorded</Missing>;
+  if (!coachTeamId || !opponent) return <Missing>{teamsGap(detail.game.teams)}</Missing>;
   const grid = buildDuelsGrid(answer.data, detail.rounds, gameId, coachTeamId, opponent.id);
   return <DuelCard grid={grid} rowId={view.row_player_id} colId={view.col_player_id} />;
 }
