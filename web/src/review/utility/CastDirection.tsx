@@ -1,5 +1,6 @@
 import { isToxicScreen, TOXIC_SCREEN_MAX_REACH } from "../../map/abilities";
 import type { components } from "../../api/schema";
+import { toxicColours } from "../../map/mapTheme";
 import { MAP_SIZE, type MapProjection } from "../../map/projection";
 
 type Cast = Pick<components["schemas"]["Cast"], "ability_id" | "cast_position" | "cast_direction">;
@@ -36,9 +37,9 @@ export function CastDirection({ cast, view }: { cast: Cast; view: MapProjection 
   return (
     <g className="cast-direction" role="img" aria-label={label}
       pointerEvents="none" transform={`translate(${origin.x} ${origin.y}) rotate(${angle})`}>
-      <path d={`M0 0H${reach}`} stroke="#123a22" strokeWidth="12" opacity=".75" />
-      <path d={`M0 0H${reach}`} stroke="#64f974" strokeWidth="5" />
-      <path d={chevrons} stroke="#d4ffae" strokeWidth="4" fill="none" />
+      <path d={`M0 0H${reach}`} stroke={toxicColours.edge} strokeWidth="12" opacity=".75" />
+      <path d={`M0 0H${reach}`} stroke={toxicColours.line} strokeWidth="5" />
+      <path d={chevrons} stroke={toxicColours.chevron} strokeWidth="4" fill="none" />
     </g>
   );
 }

@@ -46,7 +46,7 @@ async function ask(page: Page, question: string) {
 async function askAboutBSite(page: Page, { question = siteQuestion, wait = true } = {}) {
   // The map moves a little until the round's players are on it.
   await expect(page.locator(".review-map .map-player").first()).toBeVisible();
-  const spot = (await page.locator(".review-map .map-areas text", { hasText: /^B Site$/ }).boundingBox())!;
+  const spot = (await page.locator(".review-map .map-site-letter", { hasText: /^B$/ }).boundingBox())!;
   const middle = { x: spot.x + spot.width / 2, y: spot.y + spot.height / 2 };
   await page.getByRole("button", { name: "Highlight something to ask about" }).click();
   await expect(page.locator(".ask-opener .little-homie")).toHaveAttribute("data-state", "listening");

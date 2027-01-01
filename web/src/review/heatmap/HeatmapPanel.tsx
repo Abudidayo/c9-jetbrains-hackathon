@@ -6,12 +6,13 @@ import { AppearanceContext } from "../../map/appearance";
 import type { Rotation } from "../../map/orientation";
 import { MAP_SIZE, mapProjection, type MapProjection } from "../../map/projection";
 import { TeamLogo } from "../../teams/TeamLogo";
+import { paintedMap } from "../../map/mapTheme";
 import { useMapImage } from "../../map/useMapImage";
 import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import type { TeamColours } from "../useCoachTeam";
 import { GamesPicker } from "./GamesPicker";
-import { leftOutMayHold, noTeamNote, plural, type HeatKind } from "./heatDrawing";
+import { heatTone, leftOutMayHold, noTeamNote, plural, type HeatKind, type HeatTone } from "./heatDrawing";
 import { HeatSpots } from "./HeatSpots";
 import type { DrawnSpot } from "./HeatSpots";
 import { kindNames, miniFacts, miniPictures, miniSummary, pictureKey, playerName, shownOf } from "./shown";
@@ -137,7 +138,8 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
       <div className="heat-each" {...(shown.team?.players.length
         ? snapshotPart({ part: "heat_players", name: teamNameOf(game, state.teamId) }, "Heatmap: each player")
         : {})}>
-        <EachPlayerList game={game} state={state} players={shown.team?.players ?? []} unit={unit} />
+        <EachPlayerList game={game} state={state} players={shown.team?.players ?? []} unit={unit}
+          tone={heatTone(state.teamId ? colours.get(state.teamId) : undefined)} />
       </div>
     </section>
   );
@@ -162,6 +164,7 @@ export interface HeatMiniProps {
   art: HTMLImageElement | null;
   view: MapProjection | null;
   layerKey: string;
+  tone: HeatTone;
 }
 
 type MiniFacts = Pick<HeatMiniProps, "player" | "kind" | "thin" | "stale" | "unsure">;
@@ -179,16 +182,18 @@ function miniWords(mini: MiniFacts, noTeamText: string | null) {
 }
 
 /** A player's small map and name, as the Each player list draws it, and as a snapshot of it is drawn. */
-export function HeatMini({ player, kind, spots, stale, unsure, art, view, layerKey }: HeatMiniProps) {
+export function HeatMini({ player, kind, spots, stale, unsure, art, view, layerKey, tone }: HeatMiniProps) {
   const { missing, placeless, total, unsure: noneSure } = miniFacts(player[kind], unsure);
+  const picture = art && paintedMap(art);
   return (
     <>
       <span className="heat-mini-art">
         {/* zero-ok: before the map's frame loads, the small map is framed unturned; nothing is drawn on it yet. */}
         <svg viewBox={smallMapFrame[view?.rotation ?? 0]} aria-hidden="true">
-          {art && view && <image href={art.src} width={MAP_SIZE} height={MAP_SIZE} opacity=".3"
+          {art && view && <image href={picture ?? art.src} width={MAP_SIZE} height={MAP_SIZE} opacity={picture ? 1 : .3}
             transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
-          {view && art && <HeatSpots key={view.rotation} layerKey={layerKey} spots={spots} mask={{ href: art.src, rotation: view.rotation }} />}
+          {view && art && <HeatSpots key={view.rotation} layerKey={layerKey} spots={spots} tone={tone}
+            mask={{ href: art.src, rotation: view.rotation }} />}
         </svg>
         {missing && <span className="heat-mini-missing">Not recorded</span>}
         {placeless && !stale && <span className="heat-mini-missing">Place not recorded</span>}
@@ -210,13 +215,13 @@ const teamNameOf = (game: Game, teamId: string | undefined) =>
 export type EachPlayerState = Pick<HeatmapState, "answer" | "kind" | "teamId" | "playerId" | "setPlayerId">;
 
 /** The Each player heading and a small map for each player. A snapshot of the list is drawn by the same code. */
-export function EachPlayerList({ game, state, players, unit }: {
-  game: Game; state: EachPlayerState; players: HeatPlayer[]; unit: string;
+export function EachPlayerList({ game, state, players, unit, tone }: {
+  game: Game; state: EachPlayerState; players: HeatPlayer[]; unit: string; tone: HeatTone;
 }) {
   return (
     <>
       <div className="heat-each-head"><h3>Each player</h3><em>{unit}</em></div>
-      <EachPlayer game={game} state={state} players={players} />
+      <EachPlayer game={game} state={state} players={players} tone={tone} />
     </>
   );
 }
@@ -225,7 +230,7 @@ export function EachPlayerList({ game, state, players, unit }: {
  * A small map for each player, drawn on one scale so they can be compared. Click one to show that player. Only the
  * answer drawn on the main map gives numbers here, so the small maps never show an answer the main map does not.
  */
-function EachPlayer({ game, state, players }: { game: Game; state: EachPlayerState; players: HeatPlayer[] }) {
+function EachPlayer({ game, state, players, tone }: { game: Game; state: EachPlayerState; players: HeatPlayer[]; tone: HeatTone }) {
   const map = getMapByName(game.map);
   const { viewFrom } = useContext(AppearanceContext);
   const view = useMemo(() => map && mapProjection(map, viewFrom), [map, viewFrom]);
@@ -255,7 +260,7 @@ function EachPlayer({ game, state, players }: { game: Game; state: EachPlayerSta
       {minis.map(({ player, spots, thin }) => {
         const mini = {
           player, kind: state.kind, spots, thin, stale, unsure: Boolean(noTeam || leftOutHolds),
-          art: art.image ?? null, view: view ?? null, layerKey: pictureKey(data, { ...state, playerId: player.player_id }),
+          art: art.image ?? null, view: view ?? null, layerKey: pictureKey(data, { ...state, playerId: player.player_id }), tone,
         };
         const { label, title } = miniWords(mini, noTeam?.text ?? null);
         const name = playerName(player);

@@ -58,6 +58,46 @@ export const heatStyle: Record<HeatKind, { radius: number; gamma: number }> = {
   deaths: { radius: 1.2, gamma: 0.75 },
 };
 
+/**
+ * Whose heat it is: the coach's team in teal, the other team in red (D-027), and bone when the team is not known.
+ * Never yellow or orange, so heat never reads as anything but the team it counts.
+ */
+export type HeatTone = "coach" | "opponent" | "neutral";
+export const heatTone = (colour: "coach" | "opponent" | undefined): HeatTone => colour ?? "neutral";
+
+/**
+ * Each tone's colours, from faint to busy: a deep shade, the team's own colour from the theme, then near white. The
+ * filter needs numbers, so the team colours are written out here.
+ */
+const heatRamps: Record<HeatTone, readonly (readonly [number, number, number])[]> = {
+  coach: [[18, 84, 74], [51, 210, 180], [196, 250, 236]],
+  opponent: [[104, 34, 40], [244, 104, 108], [255, 204, 200]],
+  neutral: [[78, 76, 72], [166, 161, 153], [250, 247, 240]],
+};
+/** How opaque the heat is from faint to busy, at the same six steps as the colour tables. */
+export const HEAT_ALPHA = [0, 0.46, 0.66, 0.8, 0.89, 0.95] as const;
+const STEPS = HEAT_ALPHA.map((_, index) => index / (HEAT_ALPHA.length - 1));
+
+function rampAt(tone: HeatTone, share: number) {
+  const ramp = heatRamps[tone];
+  const low = share < 0.5 ? 0 : 1;
+  const part = share < 0.5 ? share * 2 : (share - 0.5) * 2;
+  return ramp[low].map((value, index) => Math.round(value + (ramp[low + 1][index] - value) * part));
+}
+
+/** The tables the heat's colour filter maps the added-up spots through, one per colour channel, 0 to 1. */
+export function heatTables(tone: HeatTone) {
+  const colours = STEPS.map((share) => rampAt(tone, share));
+  const table = (channel: number) => colours.map((colour) => (colour[channel] / 255).toFixed(3)).join(" ");
+  return { r: table(0), g: table(1), b: table(2), a: HEAT_ALPHA.join(" ") };
+}
+
+/** The legend's gradient, the same colours at the same steps. */
+export function heatGradient(tone: HeatTone) {
+  const stops = STEPS.map((share, index) => `rgb(${rampAt(tone, share).join(" ")} / ${HEAT_ALPHA[index]}) ${share * 100}%`);
+  return `linear-gradient(90deg, ${stops.join(", ")})`;
+}
+
 /** The brightest spot reaches this level, or the thin level when the picture is built from too little. */
 export const PEAK = 0.9;
 export const THIN_PEAK = 0.55;
