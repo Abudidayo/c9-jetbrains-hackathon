@@ -50,12 +50,6 @@
   font-size: 20px;
 }
 
-.my-team-sub {
-  margin-top: 4px;
-  color: var(--color-muted);
-  font-size: 14px;
-}
-
 .my-team-caption {
   margin-top: 6px;
   color: var(--color-faint);

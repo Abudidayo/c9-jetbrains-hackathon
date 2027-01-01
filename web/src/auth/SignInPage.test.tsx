@@ -182,3 +182,63 @@ it("asks for the email before submitting a password reset", async () => {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: coach.email }),
   });
 });
+
+it("shows a wrong sign-in in red on both fields, and typing in a field takes its red away", async () => {
+  const user = openApp("/sign-in");
+  const email = await screen.findByLabelText("Email");
+  const password = screen.getByLabelText("Password");
+  await user.type(email, coach.email);
+  fetchApi.mockResolvedValueOnce(Response.json({ detail: "Wrong email or password." }, { status: 401 }));
+  await user.type(password, "practice password{Enter}");
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Wrong email or password.");
+  expect(alert).toHaveClass("form-notice", "form-error");
+  for (const field of [email, password]) {
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAccessibleDescription("Wrong email or password.");
+  }
+  await user.type(email, "x");
+  expect(email).not.toHaveAttribute("aria-invalid");
+  expect(password).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByRole("alert")).toHaveTextContent("Wrong email or password.");
+});
+
+it("marks only the field the service names when an account can't be created", async () => {
+  const user = openApp("/sign-in");
+  await user.click(await screen.findByRole("button", { name: "Create account", pressed: false }));
+  await user.type(screen.getByRole("textbox", { name: "Team name" }), "Practice Blue");
+  await user.type(screen.getByLabelText("Email"), coach.email);
+  fetchApi.mockResolvedValueOnce(Response.json({ detail: "Choose a stronger password and try again." }, { status: 400 }));
+  await user.type(screen.getByLabelText("Password"), "password{Enter}");
+
+  expect(await screen.findByRole("alert")).toHaveClass("form-error");
+  expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByLabelText("Password")).toHaveAccessibleDescription(
+    "8 or more characters Choose a stronger password and try again.",
+  );
+  expect(screen.getByLabelText("Email")).not.toHaveAttribute("aria-invalid");
+  expect(screen.getByRole("textbox", { name: "Team name" })).not.toHaveAttribute("aria-invalid");
+});
+
+it("marks the email when a reset needs it, and gives the reset note without red", async () => {
+  const user = openApp("/sign-in");
+  const reset = await screen.findByRole("button", { name: "Forgot password?" });
+  await user.click(reset);
+  expect(screen.getByRole("alert")).toHaveClass("form-error");
+  expect(screen.getByLabelText("Email")).toHaveAttribute("aria-invalid", "true");
+  await user.type(screen.getByLabelText("Email"), coach.email);
+  await user.click(reset);
+  const note = await screen.findByText(resetMessage);
+  expect(note).toHaveClass("form-notice");
+  expect(note).not.toHaveClass("form-error");
+  expect(screen.getByLabelText("Email")).not.toHaveAttribute("aria-invalid");
+});
+
+it("gives the offline message in red, with no field marked", async () => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  openApp("/sign-in");
+  expect(await screen.findByRole("alert")).toHaveClass("form-error");
+  expect(screen.getByLabelText("Email")).not.toHaveAttribute("aria-invalid");
+  expect(screen.getByLabelText("Password")).not.toHaveAttribute("aria-invalid");
+});

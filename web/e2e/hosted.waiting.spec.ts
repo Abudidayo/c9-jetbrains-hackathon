@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { hostedStartPath } from "../src/hostedStart";
 
-const message = "Getting the sample game ready. This can take up to a minute when the site has been quiet.";
+const message = "Getting the sample game ready. This can take up to a minute.";
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 800 }]) {
   const size = `${viewport.width}x${viewport.height}`;

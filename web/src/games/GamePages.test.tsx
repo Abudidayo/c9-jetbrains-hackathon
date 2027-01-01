@@ -220,6 +220,9 @@ it("sends the tab's evaluation statuses with every page on the hosted site", asy
   await waitFor(() => expect(cards()).toHaveLength(48));
   const [done, notStarted] = [cards()[30], cards()[31]];
   expect(done).toHaveTextContent("Invented Cup 30");
+  expect(done).toHaveAttribute("data-locked");
   expect(done).toHaveTextContent("Locked in");
-  expect(notStarted).toHaveTextContent("Not started");
+  // A game not started has no tag at all.
+  expect(notStarted).not.toHaveAttribute("data-locked");
+  expect(notStarted).not.toHaveTextContent(/Locked in|Drafting|Not started/);
 });

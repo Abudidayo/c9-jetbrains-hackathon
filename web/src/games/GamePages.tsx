@@ -28,7 +28,6 @@ function AddGameTile() {
       <Link to="add" className="add-game-link">
         <span className="add-game-icon"><Icon name="plus" size={20} /></span>
         <span className="add-game-word">Add a game</span>
-        <span className="add-game-hint">Pick a team, a map and a year</span>
       </Link>
     </li>
   );
@@ -230,7 +229,6 @@ function GameList({ source, canAddGames }: {
           </strong>
           {canAddGames && (
             <>
-              <p>Add a game from a file or folder and it will show up here.</p>
               <Link to="add" className="my-team-button library-add-button">Add a game</Link>
             </>
           )}

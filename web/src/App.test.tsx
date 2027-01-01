@@ -191,10 +191,19 @@ it("opens the invented full match on the hosted site", async () => {
 
   await waitFor(() => expect(fetchApi.mock.calls.map(([path]) => path)).toContain(`/api/games/${hostedStartGame}`));
   expect(screen.queryByRole("heading", { name: "Library" })).not.toBeInTheDocument();
-  expect(await screen.findByRole("note", { name: "Demo notices" })).toBeVisible();
+  // The review's header has About too.
+  expect(within(screen.getByRole("banner")).getByRole("button", { name: "About" })).toBeVisible();
 });
 
-it("opens the invented game list with both notices in the page footer on the hosted site", async () => {
+const riotNotice =
+  /^Team Scouter was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games\. Riot Games does not endorse or sponsor this project\.$/;
+
+async function openAbout(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(within(screen.getByRole("banner")).getByRole("button", { name: "About" }));
+  return within(await screen.findByRole("dialog", { name: "About Team Scouter" }));
+}
+
+it("keeps the sample's notes behind About on every page of the hosted site, the Riot notice in full", async () => {
   respondWithGames([inventedGame]);
   respond(`/games/${encodeURIComponent(inventedGame.id)}`, {
     game: inventedGame, rounds: null, missing: { rounds: "Round records unavailable." },
@@ -202,41 +211,41 @@ it("opens the invented game list with both notices in the page footer on the hos
   const user = await openApp("/library", true, true);
 
   expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
-  expect(await screen.findByRole("link", { name: /Practice Red/ })).toBeVisible();
-  expect(screen.getByText("Sample data, invented results")).toBeVisible();
+  const card = await screen.findByRole("link", { name: /Practice Red/ });
   expect(screen.queryByRole("link", { name: /Add a game/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
-
-  // Not a band under the header, as the board has none: a quiet footer after the page.
-  const footer = screen.getByRole("contentinfo");
-  expect(screen.getByRole("main").compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const notices = within(within(footer).getByRole("note", { name: "Demo notices" }));
-  expect(notices.getByText("Changes you make here are temporary.")).toBeVisible();
-  expect(notices.getByText(
-    /Team Scouter was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games\. Riot Games does not endorse or sponsor this project\./,
-  )).toBeVisible();
-
-  // The review fills the window, so the notices move inside it, under the round player.
-  await user.click(screen.getByRole("link", { name: /Practice Red/ }));
-  const player = await screen.findByRole("region", { name: "Round player" });
-  const notice = screen.getByRole("note", { name: "Demo notices" });
-  expect(notice).toHaveTextContent(/temporary\..*Riot Games does not endorse/);
-  expect(screen.getByRole("main")).toContainElement(notice);
-  expect(player.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // The page itself carries no notes: no label, no footer, no tag on the card.
+  expect(screen.queryByText(/Sample data|invented results/)).not.toBeInTheDocument();
   expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
-  expect(screen.getAllByRole("note", { name: "Demo notices" })).toHaveLength(1);
+  expect(card).not.toHaveTextContent("Invented game");
 
-  // Back in the Library, the footer has them again.
-  await user.click(screen.getByRole("link", { name: "Library" }));
-  expect(await screen.findByRole("contentinfo")).toHaveTextContent("Changes you make here are temporary.");
+  const about = await openAbout(user);
+  expect(about.getByText("These are sample games. The players and results are invented.")).toBeVisible();
+  expect(about.getByText("Changes you make here are temporary.")).toBeVisible();
+  expect(about.getByText(riotNotice)).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+  // The review's header has the same button.
+  await user.click(card);
+  await screen.findByRole("region", { name: "Round player" });
+  expect((await openAbout(user)).getByText(riotNotice)).toBeVisible();
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("link", { name: "My team" }));
+  expect((await openAbout(user)).getByText("Changes you make here are temporary.")).toBeVisible();
 });
 
 it("keeps the hosted notices out of the local invented demo", async () => {
   respondWithGames([inventedGame]);
   await openApp("/library", true);
 
+  const user = userEvent.setup();
   expect(await screen.findByRole("link", { name: /Practice Red/ })).toBeVisible();
-  expect(screen.queryByRole("note", { name: "Demo notices" })).not.toBeInTheDocument();
+  const about = await openAbout(user);
+  expect(about.getByText("These are sample games. The players and results are invented.")).toBeVisible();
+  expect(about.queryByText("Changes you make here are temporary.")).not.toBeInTheDocument();
+  expect(about.queryByText(/Riot Games/)).not.toBeInTheDocument();
+  await user.keyboard("{Escape}");
   expect(screen.queryByRole("link", { name: /Add a game/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Add a game/ })).not.toBeInTheDocument();
   expect(screen.queryByText(/Every game/)).not.toBeInTheDocument();
@@ -260,7 +269,7 @@ it("shows the hosted tab's work while moving between Library and My team without
   expectLibraryQuery({ source: "invented", search: "", order: "newest", statuses: { [inventedGame.id]: "Done" } });
   await user.click(screen.getByRole("button", { name: "Sort and filter" }));
   await user.click(within(screen.getByRole("group", { name: "Evaluation" })).getByRole("button", { name: "Locked in" }));
-  expect(await screen.findByRole("link", { name: /Locked in.*Practice Red/ })).toBeVisible();
+  expect(await screen.findByRole("link", { name: /Practice Red.*Locked in/ })).toBeVisible();
   expectLibraryQuery({
     source: "invented", search: "", order: "newest", evaluation: "Done", statuses: { [inventedGame.id]: "Done" },
   });
@@ -400,15 +409,18 @@ it("loads a game card and opens its review with Enter", async () => {
   const content = within(card);
   expect(card).toHaveAttribute("href", `/library${reviewPath}`);
   expect(content.getByText("10 Sept 2026")).toBeVisible();
-  expect(content.getByText("Quarterfinals")).toBeVisible();
-  expect(content.getByText("Rounds won", { exact: true })).toBeVisible();
-  expect(content.getByText("Rounds won in this game: 13 to 0")).toBeInTheDocument();
+  expect(card).not.toHaveTextContent(/Quarterfinals|Not started|Invented game/);
+  expect(card).toHaveAccessibleName(/Invented Cup, Upper Bracket Quarter-finals/);
+  expect(content.queryByText("Rounds won", { exact: true })).not.toBeInTheDocument();
+  expect(content.getByText(
+    "Rounds won in this game: The Extremely Long Practice Team Name 13, Practice Red 0",
+  )).toBeInTheDocument();
   expect(content.getByText("No map picture")).toBeVisible();
   expect(card.querySelector("img")).toBeNull();
-  expect(content.getByText("Not started")).toBeVisible();
   expect(content.queryByRole("button")).not.toBeInTheDocument();
 
-  for (let step = 0; step < 8; step += 1) {
+  // The mark, My team, Library, About, the search, Sort and filter, then the card.
+  for (let step = 0; step < 9; step += 1) {
     await user.tab();
   }
   expect(card).toHaveFocus();
@@ -567,34 +579,26 @@ it("shows missing information as missing", async () => {
   const card = await screen.findByRole("link", { name: /Unknown team/ });
   const content = within(card);
   expect(content.getByText("Date unavailable")).toBeVisible();
-  expect(content.getByText("Stage unavailable")).toBeVisible();
-  expect(content.getByText("Rounds won in this game: unknown to unknown")).toBeInTheDocument();
+  expect(card).toHaveAccessibleName(/Tournament unavailable/);
+  expect(content.getByText("Rounds won in this game: Unknown team unknown, Unknown team unknown")).toBeInTheDocument();
+  expect(card.querySelector(".game-score-value")).toHaveTextContent("?-?");
 });
 
-// Library cards name the stage and every evaluation status, as on the LibA board (Abudi, 2026-12-15).
+// The stage is off the card's face (Abudi, 2027-01-01): pointing at the date shows it, and a screen reader hears it.
 it.each([
-  ["Upper Bracket Quarter-finals", "Quarterfinals"],
-  ["Lower Bracket Semi-finals", "Semifinals"],
-])("shows the short label and exposes the full stage for %s", async (recorded, short) => {
+  ["Upper Bracket Quarter-finals"],
+  ["Final"],
+])("keeps the recorded stage %s on hover over the date and in the card's name", async (recorded) => {
   respondWithGames([{ ...inventedGame, stage: recorded }]);
   await openApp("/library", true);
 
   const card = await screen.findByRole("link", { name: /Long Practice Team/ });
-  const stage = within(card).getByRole("group", { name: `Stage: ${recorded}` });
-  expect(stage).toHaveAttribute("title", recorded);
-  expect(within(stage).getByText(short)).toBeVisible();
-  expect(card).toHaveAccessibleName(new RegExp(`Stage: ${recorded}`));
+  expect(card.querySelector(".game-meta")).toHaveAttribute("title", `Invented Cup, ${recorded}`);
+  expect(card).toHaveAccessibleName(new RegExp(`Invented Cup, ${recorded}`));
+  expect(within(card).queryByText(recorded)).not.toBeInTheDocument();
 });
 
-it("preserves a recorded stage outside the usual labels", async () => {
-  respondWithGames([{ ...inventedGame, stage: "Final" }]);
-  await openApp("/library", true);
-
-  expect(await screen.findByText("Final")).toBeVisible();
-  expect(screen.queryByText("Stage unavailable")).not.toBeInTheDocument();
-});
-
-it("keeps the stage off a team's cards on My team, as on the My team board", async () => {
+it("keeps the stage off a team's cards on My team, as in the Library", async () => {
   respondWithTeams([blue, red]);
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeam(teamOverview(blue, [blueGame]));
@@ -602,7 +606,6 @@ it("keeps the stage off a team's cards on My team, as on the My team board", asy
 
   const card = within(await screen.findByRole("list", { name: "Games" })).getByRole("link");
   expect(card).not.toHaveTextContent("Quarterfinals");
-  expect(card).not.toHaveAccessibleName(/Stage:/);
   expect(within(card).queryByText("Not started")).not.toBeInTheDocument();
 });
 
@@ -614,12 +617,11 @@ it("leaves the normal Library empty when the API only returns an invented game",
   expect(screen.queryByText("Ascent")).not.toBeInTheDocument();
 });
 
-it("labels the demo and shows only invented games in it", async () => {
+it("shows only invented games in the demo", async () => {
   respondWithGames([inventedGame, { ...inventedGame, id: "invented-local-test", source: "local", map: "Haven" }]);
   await openApp("/library", true);
 
   expect(await screen.findByText("Ascent")).toBeVisible();
-  expect(screen.getByText("Sample data, invented results")).toBeVisible();
   expect(screen.queryByText("Haven")).not.toBeInTheDocument();
 });
 
@@ -646,23 +648,18 @@ it("uses the same card and saved status on each page, filtering My team by team 
   await user.click(screen.getByRole("link", { name: "Library" }));
   expect(await screen.findByRole("link", { name: /Drafting.*Practice Green/ })).toBeVisible();
   const libraryCard = screen.getByRole("link", { name: /The Extremely Long Practice Team Name/ });
-  // The picture part is the same card. My team adds the result, as a tag and the picture's colour, and leaves out
-  // the stage, and below it names the opponent from the team's side, as on the My team board; the Library names both
-  // teams and the stage, as on LibA.
-  const teamArtWithoutOutcome = myTeamCard.querySelector(".game-art")!.cloneNode(true) as HTMLElement;
-  teamArtWithoutOutcome.querySelector(".game-outcome")?.remove();
-  expect(teamArtWithoutOutcome).toHaveAttribute("data-result", "win");
-  teamArtWithoutOutcome.removeAttribute("data-result");
-  expect(myTeamCard.querySelector(".game-stage")).toBeNull();
-  expect(libraryCard.querySelector(".game-stage")).toHaveTextContent("Quarterfinals");
-
-  await waitFor(() => {
-    const libraryArt = libraryCard.querySelector(".game-art")!.cloneNode(true) as HTMLElement;
-    libraryArt.querySelector(".game-stage")?.remove();
-    expect(libraryArt.outerHTML).toBe(teamArtWithoutOutcome.outerHTML);
-  });
-  expect(myTeamCard.querySelector(".game-versus")).toHaveTextContent(/^vsPRPractice Red.*13-0Rounds won$/);
-  expect(libraryCard.querySelector(".game-versus")).toBeNull();
+  // One card on both pages. This Library has no coach's team, so its card names both teams with no side taken; My team
+  // reads it from the team's side, with the result.
+  expect(myTeamCard.querySelector(".game-versus")).toHaveTextContent(/^vsPRPractice Red.*13-0$/);
+  expect(myTeamCard.querySelector(".game-art")).toHaveAttribute("data-result", "win");
+  expect(libraryCard.querySelector(".game-versus")).toHaveAttribute("data-neutral");
+  expect(libraryCard.querySelector(".game-versus")).toHaveTextContent(/^TEThe Extremely Long Practice Team NamevsPRPractice Red.*13-0$/);
+  expect(libraryCard.querySelector(".game-outcome")).toBeNull();
+  for (const card of [myTeamCard, libraryCard]) {
+    expect(card).toHaveAttribute("data-locked");
+    expect(card.querySelector(".game-map-name")).toHaveTextContent("Ascent");
+    expect(card.querySelector(".game-meta")).toHaveTextContent("10 Sept 2026");
+  }
   expect(libraryCard).toHaveAttribute("href", myTeamCard.getAttribute("href"));
 
   await user.click(libraryCard);
@@ -1033,7 +1030,6 @@ it("opens Add a game from Library and keeps Library selected", async () => {
   const user = await openApp("/library");
 
   expect(await screen.findByText("No games on this computer yet.")).toBeVisible();
-  expect(screen.getByText("Add a game from a file or folder and it will show up here.")).toBeVisible();
   await user.click(screen.getByRole("link", { name: /Add a game/ }));
 
   expect(screen.getByRole("heading", { name: "Add a game" })).toBeInTheDocument();
@@ -1047,19 +1043,20 @@ it("opens a game card's review URL on Replay and keeps Library selected", async 
   expect(fetchApi).toHaveBeenCalledWith(`/api${reviewPath}`, {
     signal: expect.any(AbortSignal),
   });
-  expect(screen.getByText("Round records unavailable.")).toBeVisible();
+  expect(screen.getByText("No rounds")).toHaveAttribute("title", "Round records unavailable.");
   expect(screen.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "location");
 });
 
-it.each([false, true])("shows the sample data note when sampleDataLoaded is %s", async (loaded) => {
+it.each([false, true])("offers About, and no note on the page, when sampleDataLoaded is %s", async (loaded) => {
   await openApp("/my-team", loaded);
   await screen.findByText("No teams in your Library yet.");
-  const note = screen.queryByText("Sample data, invented results");
+  expect(screen.queryByText(/Sample data|invented results/)).not.toBeInTheDocument();
+  const about = within(screen.getByRole("banner")).queryByRole("button", { name: "About" });
 
   if (loaded) {
-    expect(note).toBeVisible();
+    expect(about).toBeVisible();
   } else {
-    expect(note).not.toBeInTheDocument();
+    expect(about).not.toBeInTheDocument();
   }
 });
 
@@ -1713,7 +1710,7 @@ it("says every game is left out of the last 10 when none has a date", async () =
   respondWithTeam(overview);
 
   await openApp("/", true);
-  expect(await screen.findByText("3 games, none with a date, so all 3 are left out")).toBeVisible();
+  expect(await screen.findByText("No game has a date")).toBeVisible();
 });
 
 it("points to Add a game with an empty Library, including when a saved team has no games", async () => {
@@ -1892,7 +1889,7 @@ it("gives opponents that would otherwise read the same their number from the lis
     "Won against Practice Red on Ascent, 2 Jan 2030",
   ]);
   // What the strip was counted over sits in its label, so the header keeps the board's height.
-  expect(screen.getByText("Last 3 of 3 games, newest on the right")).toBeVisible();
+  expect(screen.getByText("Last 3 of 3 games")).toBeVisible();
   expect(await cardOpponents()).toEqual(["Unknown team (2)", "Unknown team (3)", "Practice Red"]);
   await user.click(screen.getByRole("button", { name: "Other teams" }));
   expect(screen.getByRole("button", { name: /^Unknown team\s*\(2\)$/ })).toBeVisible();
@@ -1964,7 +1961,7 @@ it("names each kind of opponent on a My team card, and says when a game recorded
   expect(lastScore).toHaveTextContent("Rounds won in this game: The Extremely Long Practice Team Name 13, Opponent not recorded unknown13-?");
 });
 
-it("says on the My team card what the score counts, in words that stay on screen", async () => {
+it("says on the My team card what the score counts, on hover and to a screen reader", async () => {
   respond("/work/my-team", { team_id: blue.id });
   respondWithTeams([blue, red]);
   respondWithTeam(teamOverview(blue, [blueGame]));
@@ -1972,9 +1969,11 @@ it("says on the My team card what the score counts, in words that stay on screen
   await openApp("/", true);
   await cardOpponents();
   const score = document.querySelector(".game-versus .game-score")!;
-  // A touchscreen has no hover title, so the words sit beside the numbers.
-  expect(within(score as HTMLElement).getByText("Rounds won", { exact: true })).toBeVisible();
-  expect(score).toHaveTextContent("13-0Rounds won");
+  // The score speaks for itself on the card's face (Abudi, 2027-01-01).
+  expect(within(score as HTMLElement).queryByText("Rounds won", { exact: true })).not.toBeInTheDocument();
+  expect(score).toHaveAttribute("title", `Rounds won in this game: ${blue.name} 13, Practice Red 0`);
+  expect(score.querySelector(".sr-only")).toHaveTextContent(`Rounds won in this game: ${blue.name} 13, Practice Red 0`);
+  expect(score.querySelector(".game-score-value")).toHaveTextContent("13-0");
 });
 
 it("shows the opponent and the score as missing when both recorded teams have the team's ID", async () => {
@@ -2131,14 +2130,16 @@ it("keeps tied scores out of the record and dates recent results like the cards 
     `/library/games/${encodeURIComponent(inventedGame.id)}`,
     `/library/games/${encodeURIComponent(lateGame.id)}`,
   ]);
-  expect(screen.getByText("2 of 4 games, the latest of the 3 with a date; 1 without a date is left out")).toBeVisible();
+  expect(screen.getByText("1 game without a date left out")).toBeVisible();
   const lateCard = within(await screen.findByRole("list", { name: "Games" })).getAllByRole("link")[0];
   expect(within(lateCard).getByText("2 Jan 2030")).toBeVisible();
-  expect(within(lateCard).getByText("Result unavailable")).toBeVisible();
+  // The score already shows a draw, so the words are for a screen reader only.
+  expect(within(lateCard).getByText("Result unavailable")).toHaveClass("sr-only");
+  expect(lateCard.querySelector(".game-outcome")).toBeNull();
   expect(screen.getByText("1 won, 0 lost")).toBeVisible();
-  expect(screen.getByText("Record over 1 decided game")).toBeVisible();
-  // With a game left out for having no date, the strip keeps the board's label and says what it was drawn from.
-  expect(screen.getByText("Last 10 games, newest on the right")).toBeVisible();
+  expect(screen.getByText("1 decided game")).toBeVisible();
+  // With a game left out for having no date, the strip says what it was drawn from.
+  expect(screen.getByText("Last 2 games with a date")).toBeVisible();
 
   await user.click(screen.getByRole("button", { name: "Sort and filter" }));
   expect(screen.queryByRole("button", { name: "Draws" })).not.toBeInTheDocument();

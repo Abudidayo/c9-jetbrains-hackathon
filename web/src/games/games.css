@@ -143,6 +143,7 @@
   border-radius: var(--radius-box);
   background: var(--color-card);
   overflow: hidden;
+  container-type: inline-size;
 }
 
 a.game-card:hover {
@@ -230,7 +231,7 @@ a.game-card:focus-visible {
   white-space: nowrap;
 }
 
-/* The result and the invented label at the top left, the evaluation at the top right. */
+/* The result at the top left, a draft evaluation at the top right. */
 .game-tags {
   position: absolute;
   z-index: 1;
@@ -257,14 +258,10 @@ a.game-card:focus-visible {
   margin-left: auto;
 }
 
-.game-evaluation[data-status="In progress"] {
+/* Drafting, in bone with a hairline, quiet beside the result. */
+.game-evaluation {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 45%, transparent);
   color: var(--color-accent);
-}
-
-.game-evaluation[data-status="Done"] {
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
 }
 
 .game-outcome[data-result="win"] {
@@ -297,18 +294,11 @@ a.game-card:focus-visible {
 
 .game-meta {
   display: flex;
-  justify-content: space-between;
   gap: 12px;
   min-width: 0;
   color: var(--color-faint);
   font-size: 13px;
   white-space: nowrap;
-}
-
-.game-stage {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* A team's logo, or its initials in a small square. */
@@ -353,68 +343,7 @@ a.game-card:focus-visible {
   white-space: pre;
 }
 
-/* "Rounds won" says what the numbers count, in words that stay on screen for a touchscreen. */
-.game-score-label {
-  color: var(--color-faint);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-/* Library: a two-row scoreboard, the winner's row stronger. The coach's team, first, keeps teal and its opponent red. */
-.game-matchup {
-  display: grid;
-  gap: 6px;
-}
-
-.game-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  color: var(--color-muted);
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.game-row .game-team {
-  flex: 1;
-  gap: 10px;
-}
-
-.game-row[data-leading="true"] {
-  color: var(--color-ink);
-  font-weight: 600;
-}
-
-.game-row-score {
-  min-width: 24px;
-  color: var(--color-faint);
-  font: 600 20px/1 var(--font-number);
-  text-align: right;
-}
-
-.game-row[data-leading="true"] .game-row-score {
-  color: var(--color-ink);
-}
-
-.game-matchup[data-ours] .game-row:nth-child(1) .game-row-score {
-  color: var(--color-team-coach);
-}
-
-.game-matchup[data-ours] .game-row:nth-child(2) .game-row-score {
-  color: var(--color-team-opponent);
-}
-
-.game-matchup[data-ours] .game-row[data-leading="false"] .game-row-score {
-  opacity: .62;
-}
-
-.game-matchup .game-score-label {
-  justify-self: end;
-  margin-top: -2px;
-}
-
-/* A team's own page: "vs Opponent" on the left and that team's score first on the right. */
+/* "vs Opponent" on the left and the score on the right, that team's first. */
 .game-versus {
   display: flex;
   align-items: center;
@@ -441,6 +370,19 @@ a.game-card:focus-visible {
   font-weight: 600;
 }
 
+/* A game without the coach's team: "Team vs Team". When both don't fit, each name gets an even share of the room and
+   a short one gives what it doesn't use to the other, so neither is cut to a letter. */
+.game-versus[data-neutral] .game-versus-team {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, max-content) auto minmax(0, max-content);
+}
+
+.game-versus[data-neutral] .game-team {
+  gap: 6px;
+  font-size: 14px;
+}
+
 .game-score {
   display: grid;
   flex: none;
@@ -464,6 +406,102 @@ a.game-card:focus-visible {
 .game-score-divider {
   color: var(--color-faint);
   font-weight: 500;
+}
+
+/* ---------- Locked in ----------
+   A finished evaluation takes the whole card, as agent select does once a pick is final: the card goes dark and
+   "LOCKED IN" lies across it in VALORANT's red and heavy condensed capitals. The map, the teams and the score still
+   show through, enough to tell one game from another; pointing at the card or tabbing to it lifts the dark a little. */
+.game-card[data-locked] .game-art-image {
+  filter: grayscale(.75) brightness(.62);
+}
+
+.game-locked {
+  --lock-middle: 28.125cqi; /* The middle of the picture, which is 16:9. */
+  --lock-size: clamp(40px, 21cqi, 92px);
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  /* The word sits across the middle of the picture; the teams and the score are left clear below it. */
+  display: grid;
+  grid-template: calc(2 * var(--lock-middle)) 1fr / 1fr;
+  align-items: center;
+  justify-items: center;
+  background:
+    linear-gradient(rgb(255 70 85 / 7%), rgb(255 70 85 / 11%)),
+    linear-gradient(rgb(10 11 13 / 58%) calc(2 * var(--lock-middle)), rgb(10 11 13 / 12%) 0);
+  pointer-events: none;
+}
+
+/* A band of red runs across the whole card behind the word and fades out before the card's edges. */
+.game-locked::before {
+  content: "";
+  grid-area: 1 / 1;
+  justify-self: stretch;
+  height: calc(var(--lock-size) * 1.3);
+  background: linear-gradient(to right, transparent, rgb(255 70 85 / 16%) 22%, rgb(255 70 85 / 16%) 78%, transparent);
+}
+
+/* Sharp corner marks and a faint frame round the whole card, like the lock-in button of agent select. */
+.game-locked::after {
+  --tick: max(12px, 5cqi);
+  content: "";
+  position: absolute;
+  inset: 6px;
+  background:
+    linear-gradient(var(--color-lock), var(--color-lock)) top left / var(--tick) 2px no-repeat,
+    linear-gradient(var(--color-lock), var(--color-lock)) top left / 2px var(--tick) no-repeat,
+    linear-gradient(var(--color-lock), var(--color-lock)) top right / var(--tick) 2px no-repeat,
+    linear-gradient(var(--color-lock), var(--color-lock)) top right / 2px var(--tick) no-repeat,
+    linear-gradient(var(--color-lock), var(--color-lock)) bottom left / var(--tick) 2px no-repeat,
+    linear-gradient(var(--color-lock), var(--color-lock)) bottom left / 2px var(--tick) no-repeat,
+    linear-gradient(var(--color-lock), var(--color-lock)) bottom right / var(--tick) 2px no-repeat,
+    linear-gradient(var(--color-lock), var(--color-lock)) bottom right / 2px var(--tick) no-repeat;
+  box-shadow: inset 0 0 0 1px rgb(255 70 85 / 38%);
+}
+
+.game-locked-word {
+  grid-area: 1 / 1;
+  padding-top: .06em;
+  color: var(--color-lock);
+  font: 800 var(--lock-size) / .86 var(--font-display);
+  letter-spacing: .03em;
+  text-shadow: 0 0 22px rgb(255 70 85 / 50%), 0 2px 0 rgb(0 0 0 / 40%);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* The result keeps its tag; its line under the picture would cut the card in two. */
+.game-card[data-locked] .game-art {
+  --result: transparent;
+}
+
+.game-card[data-locked] .game-tags {
+  inset: 14px 14px auto;
+}
+
+/* Under the dark, the map name, the teams and the score keep some contrast. */
+.game-card[data-locked] .game-map-name {
+  text-shadow: 0 1px 6px rgb(0 0 0 / 70%);
+}
+
+a.game-card[data-locked]:is(:hover, :focus-visible) .game-locked {
+  background:
+    linear-gradient(rgb(255 70 85 / 7%), rgb(255 70 85 / 11%)),
+    linear-gradient(rgb(10 11 13 / 42%) calc(2 * var(--lock-middle)), transparent 0);
+}
+
+a.game-card[data-locked]:is(:hover, :focus-visible) .game-art-image {
+  filter: grayscale(.45) brightness(.78);
+}
+
+@keyframes game-lock-in {
+  from { opacity: 0; transform: scale(1.35); letter-spacing: .14em; }
+  60% { opacity: 1; }
+}
+
+@keyframes game-lock-band {
+  from { opacity: 0; transform: scaleX(.3); }
 }
 
 @keyframes game-enter {
@@ -493,7 +531,18 @@ a.game-card:focus-visible {
     filter: none;
     transform: scale(1.03);
   }
+
+  /* The word drops in and the lines run out from it, just after the card arrives. */
+  .game-locked-word {
+    animation: game-lock-in .34s cubic-bezier(.2, .9, .25, 1) .18s backwards;
+  }
+
+  .game-locked::before {
+    animation: game-lock-band .34s ease-out .3s backwards;
+  }
 }
+
+
 
 @media (max-width: 40rem) {
   .game-grid,

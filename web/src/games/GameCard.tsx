@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import "@fontsource/barlow-condensed/latin-800.css";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { mapImageUrl } from "../map";
 import { TeamLogo } from "../teams/TeamLogo";
-import { evaluationStatusWords, labelText, nameLabel, teamKey, type TeamLabel as PageLabel } from "./teamLabels";
+import { labelText, nameLabel, teamKey, type TeamLabel as PageLabel } from "./teamLabels";
 import "./games.css";
 
 interface GameCardProps {
@@ -16,11 +17,12 @@ interface GameCardProps {
   linked?: boolean;
   // On a team's page the card names the opponent and gives the score from that team's side, as "vs Opponent 13 - 9".
   team?: { id: string; name: string | null };
-  // On a Library card, the coach's team comes first and carries its teal, its opponent red (D-063).
+  // In the Library the card reads from the coach's team's side, as on My team (D-063).
   coachTeam?: { id: string; name?: string | null };
 }
 
 type Team = components["schemas"]["Team"];
+type Outcome = "win" | "loss" | null;
 
 const formatDate = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -28,18 +30,6 @@ const formatDate = new Intl.DateTimeFormat("en-GB", {
   year: "numeric",
   timeZone: "UTC",
 });
-
-// C9-37 shows the stage word on the card, with the full recorded name in the tooltip.
-function stageLabel(name: string | null) {
-  if (!name) return "Stage unavailable";
-  const label = name.toLowerCase().replace(/[-\s]+/g, " ");
-  if (/\bgrand finals?\b/.test(label)) return "Grand Finals";
-  if (/\bsemi ?finals?\b/.test(label)) return "Semifinals";
-  if (/\bquarter ?finals?\b/.test(label)) return "Quarterfinals";
-  if (/\bplay ?offs?\b/.test(label)) return "Playoffs";
-  if (/\bgroups?\b/.test(label)) return "Groups";
-  return name;
-}
 
 function CardPicture({ src }: { src: string | undefined }) {
   const [failed, setFailed] = useState(false);
@@ -62,32 +52,30 @@ function TeamLabel({ team, labelOf }: { team?: Team } & Pick<GameCardProps, "lab
   );
 }
 
-// The opponent and the score from one team's side, that team's score first, as on the prototype's My team board.
-// A game with two teams of the team's own ID has no opponent and no result, as the service reports it (`scored` is
-// false). Its score is missing, as neither slot can be taken as the team's own.
-function Versus({ own, opponent, scored, labelOf }: {
-  own: Team; opponent?: Team; scored: boolean;
+// "vs Opponent" and the score. From one team's side, that team's score comes first and the card names only its
+// opponent. A game without the coach's team names both, first team first, with no side taken.
+function Versus({ first, second, firstScore, secondScore, own, labelOf }: {
+  first?: Team; second?: Team; firstScore: number | null; secondScore: number | null; own: boolean;
 } & Pick<GameCardProps, "labelOf">) {
-  const ownScore = scored ? own.rounds_won ?? null : null;
-  const opponentScore = scored ? opponent?.rounds_won ?? null : null;
-  const hasScore = ownScore !== null && opponentScore !== null;
+  const hasScore = firstScore !== null && secondScore !== null;
   const name = (team?: Team) => labelText(labelOf?.(team) ?? nameLabel(team));
-  const scoreLabel = `Rounds won in this game: ${name(own)} ${ownScore ?? "unknown"}, ${name(opponent)} ${
-    opponentScore ?? "unknown"}`;
+  // What the numbers count goes to hover and to a screen reader; on the card the score speaks for itself.
+  const scoreLabel = `Rounds won in this game: ${name(first)} ${firstScore ?? "unknown"}, ${name(second)} ${
+    secondScore ?? "unknown"}`;
   return (
-    <span className="game-matchup game-versus">
+    <span className="game-versus" data-neutral={!own || undefined}>
       <span className="game-versus-team">
+        {!own && <TeamLabel team={first} labelOf={labelOf} />}
         <span className="game-versus-word">vs</span>
-        <TeamLabel team={opponent} labelOf={labelOf} />
+        <TeamLabel team={second} labelOf={labelOf} />
       </span>
       <span className="game-score" title={scoreLabel}>
         <span className="sr-only">{scoreLabel}</span>
         <span className="game-score-value" aria-hidden="true">
-          <span data-leading={hasScore && ownScore > opponentScore}>{ownScore ?? "?"}</span>
+          <span data-leading={hasScore && firstScore > secondScore}>{firstScore ?? "?"}</span>
           <span className="game-score-divider">-</span>
-          <span data-leading={hasScore && opponentScore > ownScore}>{opponentScore ?? "?"}</span>
+          <span data-leading={hasScore && secondScore > firstScore}>{secondScore ?? "?"}</span>
         </span>
-        <span className="game-score-label" aria-hidden="true">Rounds won</span>
       </span>
     </span>
   );
@@ -95,105 +83,85 @@ function Versus({ own, opponent, scored, labelOf }: {
 
 const outcomeLabels = { win: "Won", loss: "Lost" };
 
-function cardMapName(name: string | null): string | null {
-  return name?.trim() || null;
+// A game two teams of one ID played has no opponent and no result, as the service reports it (`scored` is false).
+function sideOf(teams: Team[], side: { id: string; name?: string | null }) {
+  const own = teams.find((recorded) => teamKey(recorded) === teamKey(side));
+  if (!own) return null;
+  // The service takes the other team to be the one with a different ID. With none, the game has no opponent.
+  const opponent = teams.find((recorded) => teamKey(recorded) !== teamKey(own));
+  const scored = !teams.some((recorded) => recorded !== own && teamKey(recorded) === teamKey(own));
+  return { own, opponent, scored };
 }
 
-// Both teams as a two-row scoreboard, the winner's row stronger. With the coach's team in the game it comes first.
-function Matchup({ teams, labelOf, coachTeam }: { teams: Team[] } & Pick<GameCardProps, "labelOf" | "coachTeam">) {
-  const ours = coachTeam && teams.findIndex((team) => teamKey(team) === teamKey(coachTeam));
-  const [first, second] = ours === 1 ? [teams[1], teams[0]] : teams;
-  const firstScore = first?.rounds_won ?? null;
-  const secondScore = second?.rounds_won ?? null;
-  const hasScore = firstScore !== null && secondScore !== null;
-  const scoreLabel = `Rounds won in this game: ${firstScore ?? "unknown"} to ${secondScore ?? "unknown"}`;
-  const row = (team: Team | undefined, score: number | null, other: number | null) => (
-    <span className="game-row" data-leading={hasScore && score! > other!}>
-      <TeamLabel team={team} labelOf={labelOf} />
-      <span className="game-row-score" aria-hidden="true">{score ?? "?"}</span>
-    </span>
-  );
-  return (
-    <span className="game-matchup" data-ours={ours === 0 || ours === 1 || undefined}>
-      {row(first, firstScore, secondScore)}
-      {row(second, secondScore, firstScore)}
-      <span className="game-score-label" aria-hidden="true">Rounds won</span>
-      <span className="sr-only">{scoreLabel}</span>
-    </span>
-  );
+function resultOf(own: number | null, opponent: number | null): Outcome {
+  return own === null || opponent === null || own === opponent ? null : own > opponent ? "win" : "loss";
 }
 
 export function GameCard({ game, status, outcome, labelOf, linked = true, team, coachTeam }: GameCardProps) {
   const date = game.started_at ? apiDate(game.started_at) : null;
-  const recordedStage = game.stage?.trim() || null;
-  const stage = stageLabel(recordedStage);
-  const event = game.event?.trim() || "Tournament unavailable";
-  // A Library card names every evaluation status, "Not started" included, as on LibA (Abudi, 2026-12-15). A team's card
-  // on My team keeps its result and shows only a status the coach has set.
-  const library = !team;
-  const mapName = cardMapName(game.map);
+  const mapName = game.map?.trim() || null;
   const picture = mapImageUrl(mapName, "card");
-  const own = team && game.teams.find((recorded) => teamKey(recorded) === teamKey(team));
-  // The service takes the other team to be the one with a different ID. With none, the game has no opponent.
-  const opponent = own && game.teams.find((recorded) => teamKey(recorded) !== teamKey(own));
-  const twin = own && game.teams.some((recorded) => recorded !== own && teamKey(recorded) === teamKey(own));
-  const ours = coachTeam && game.teams.find((recorded) => teamKey(recorded) === teamKey(coachTeam));
-  const other = ours && game.teams.find((recorded) => recorded !== ours);
-  const oursWon = ours?.rounds_won != null && other?.rounds_won != null && ours.rounds_won !== other.rounds_won
-    ? ours.rounds_won > other.rounds_won : undefined;
-  // The thin line under the picture says who won: the team's result on My team, or the coach's team's in the Library.
-  const result = outcome !== undefined ? outcome ?? undefined
-    : oursWon === undefined ? undefined : oursWon ? "win" : "loss";
+  // My team reads the card from the page's team; the Library from the coach's team, when it played.
+  const side = team ? sideOf(game.teams, team) : coachTeam ? sideOf(game.teams, coachTeam) : null;
+  const firstScore = side ? (side.scored ? side.own.rounds_won ?? null : null) : game.teams[0]?.rounds_won ?? null;
+  const secondScore = side
+    ? (side.scored ? side.opponent?.rounds_won ?? null : null)
+    : game.teams[1]?.rounds_won ?? null;
+  // My team has the service's result; the Library works it out from the score. A game without the coach's team has
+  // no side, so no result.
+  const result: Outcome | undefined = outcome !== undefined ? outcome
+    : side ? resultOf(firstScore, secondScore) : undefined;
+  const locked = status === "Done";
+  const stage = game.stage?.trim();
+  const played = `${game.event?.trim() || "Tournament unavailable"}${stage ? `, ${stage}` : ""}`;
 
   const content = (
     <>
-      <span className="game-art" data-result={result}>
+      <span className="game-art" data-result={result ?? undefined}>
         <CardPicture key={picture} src={picture} />
         <span className="game-tags">
-          {outcome !== undefined && (
-            <span className="game-outcome game-tag" data-result={outcome ?? "unknown"}>
-              {outcome ? outcomeLabels[outcome] : "Result unavailable"}
-            </span>
+          {/* A drawn or unscored game has no result to show; the score already says so, and a screen reader hears it. */}
+          {result === null && <span className="sr-only">Result unavailable</span>}
+          {result && <span className="game-outcome game-tag" data-result={result}>{outcomeLabels[result]}</span>}
+          {status === "In progress" && (
+            <span className="game-evaluation game-tag"><span className="sr-only">Evaluation </span>Drafting</span>
           )}
-          {/* An invented game says so on every card it appears on (AGENTS.md: samples are labelled as invented). */}
-          {game.source === "invented" && <span className="game-invented game-tag">Invented game</span>}
-          {(library || status !== "Not started") && (
-            <span className="game-evaluation game-tag" data-status={status ?? undefined}>
-              <span className="sr-only">Evaluation</span>
-              {status ? evaluationStatusWords(status) : "Status unavailable"}
+          {status === null && (
+            <span className="game-evaluation game-tag" title="The saved evaluation could not be read">
+              <span className="sr-only">Evaluation </span>Status unavailable
             </span>
           )}
         </span>
         <span className="game-map-name">{mapName ?? "Unknown map"}</span>
       </span>
       <span className="game-body">
-        {own
-          ? <Versus own={own} opponent={opponent} scored={!twin} labelOf={labelOf} />
-          : <Matchup teams={game.teams} labelOf={labelOf} coachTeam={coachTeam} />}
-        <span className="game-meta">
+        <Versus
+          first={side ? side.own : game.teams[0]}
+          second={side ? side.opponent : game.teams[1]}
+          firstScore={firstScore}
+          secondScore={secondScore}
+          own={Boolean(side)}
+          labelOf={labelOf}
+        />
+        {/* The tournament and stage are off the card's face; pointing at the date shows them, and a screen reader hears them. */}
+        <span className="game-meta" title={played}>
           {date && Number.isFinite(date.getTime())
             ? <time dateTime={game.started_at ?? undefined}>{formatDate.format(date)}</time>
             : <span>Date unavailable</span>}
-          {library && (
-            // C9-37 shows the stage word on the card, with the full recorded name in the tooltip.
-            <span className="game-stage" title={event}>
-              <span className="sr-only">{event}</span>
-              <span
-                className="game-stage-name"
-                role="group"
-                title={recordedStage ?? stage}
-                aria-label={recordedStage ? `Stage: ${recordedStage}` : stage}
-              >
-                <span aria-hidden="true">{stage}</span>
-              </span>
-            </span>
-          )}
+          <span className="sr-only">, {played}</span>
         </span>
       </span>
+      {/* A finished evaluation takes the whole card, as agent select says it once a pick is final. */}
+      {locked && (
+        <span className="game-locked">
+          <span className="sr-only">Evaluation </span>
+          <span className="game-locked-word">Locked in</span>
+        </span>
+      )}
     </>
   );
 
   return linked
-    ? <Link className="game-card" to={`/library/games/${encodeURIComponent(game.id)}`}>{content}</Link>
-    : <div className="game-card">{content}</div>;
+    ? <Link className="game-card" data-locked={locked || undefined} to={`/library/games/${encodeURIComponent(game.id)}`}>{content}</Link>
+    : <div className="game-card" data-locked={locked || undefined}>{content}</div>;
 }

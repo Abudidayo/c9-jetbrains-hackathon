@@ -25,6 +25,28 @@ test("Sign in, wrong password", async ({ page }) => {
   });
 });
 
+test("Sign in, wrong password, in red on the words and both fields until the coach types", async ({ page }) => {
+  await page.goto("/sign-in");
+  const email = page.getByLabel("Email");
+  const password = page.getByLabel("Password");
+  await email.fill(coach.email);
+  await password.fill("not the password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).last().click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveText("Wrong email or password.");
+  const red = "rgb(255, 107, 107)";
+  await expect(alert).toHaveCSS("color", red);
+  // A small warning sign sits before the words.
+  expect(await alert.evaluate((element) => getComputedStyle(element, "::before").backgroundColor)).toBe(red);
+  for (const field of [email, password]) {
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveCSS("box-shadow", `${red} 0px 0px 0px 1px inset`);
+  }
+  await password.fill("again");
+  await expect(password).not.toHaveAttribute("aria-invalid");
+  await expect(email).toHaveAttribute("aria-invalid", "true");
+});
+
 test("Sign in, service down", async ({ page }) => {
   await page.route(serviceRequest, (route) => route.abort("connectionrefused"));
   await sweep(page, "Sign in, service down", async () => {

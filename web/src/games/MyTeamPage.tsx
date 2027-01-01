@@ -92,9 +92,6 @@ function TeamHeader({ team, label, labels, overview, loading, heading, children 
           <h1 ref={heading} tabIndex={-1} className="page-title">
             {labelText(label)}
           </h1>
-          <p className="my-team-sub">
-            {overview ? `${gameCount(overview.game_list.total_games)} in your Library` : "Games in your Library"}
-          </p>
         </div>
       </div>
       {loading && <PendingRecord />}
@@ -110,7 +107,7 @@ function TeamHeader({ team, label, labels, overview, loading, heading, children 
                   <span className="my-team-wins" aria-hidden="true">{record.wins}</span><small aria-hidden="true">won</small>
                   <span className="my-team-losses" aria-hidden="true">{record.losses}</span><small aria-hidden="true">lost</small>
                 </p>
-                <p className="my-team-caption">Record over {countOf(record.scored_games, "decided game")}</p>
+                <p className="my-team-caption">{countOf(record.scored_games, "decided game")}</p>
               </>
             ) : (
               <>
@@ -143,21 +140,17 @@ function TeamHeader({ team, label, labels, overview, loading, heading, children 
                 })}
               </ul>
             ) : null}
-            <p className="my-team-caption">
-              {recent?.games && recent.undated_games === 0
-                ? `Last ${recent.shown_games} of ${gameCount(recent.total_games)}, newest on the right`
-                : "Last 10 games, newest on the right"}
+            <p className="my-team-caption" title="Newest on the right">
+              {!recent?.games ? "Last 10 games" : recent.undated_games === 0
+                ? `Last ${recent.shown_games} of ${gameCount(recent.total_games)}`
+                : `Last ${gameCount(recent.shown_games)} with a date`}
             </p>
             {/* Games without a date can't be placed in the strip, so it says which games it was drawn from. */}
             {recent && recent.undated_games > 0 && (
               <p className="my-team-caption">
                 {recent.games
-                  ? `${recent.shown_games} of ${gameCount(recent.total_games)}, ${
-                    recent.shown_games === recent.dated_games ? "every game" : `the latest of the ${recent.dated_games}`
-                  } with a date; ${recent.undated_games} without a date ${recent.undated_games === 1 ? "is" : "are"} left out`
-                  : recent.undated_games === 1
-                    ? "1 game, without a date, so it is left out"
-                    : `${recent.undated_games} games, none with a date, so all ${recent.undated_games} are left out`}
+                  ? `${countOf(recent.undated_games, "game")} without a date left out`
+                  : recent.undated_games === 1 ? "The game has no date" : "No game has a date"}
               </p>
             )}
             {recent && !recent.games && recent.undated_games === 0 && recent.missing.games && (
@@ -354,7 +347,7 @@ function TeamRoster({ teamId, source, totalGames }: { teamId: string; source: So
               />
             ))}
           </ul>
-          <p className="my-team-roster-note">Main agent, and games played on each agent. {coverage}</p>
+          <p className="my-team-roster-note">{coverage}</p>
         </div>
       ) : reading ? (
         <>
@@ -497,7 +490,6 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
             : teams.length > 0 ? (
               <section className="my-team-picker" aria-labelledby="choose-team">
                 <h2 id="choose-team">Choose your team</h2>
-                <p className="text-muted">Pick your team from the teams in your Library.</p>
                 <ul role="list">
                   {teams.map((team) => (
                     <li key={team.id}>
