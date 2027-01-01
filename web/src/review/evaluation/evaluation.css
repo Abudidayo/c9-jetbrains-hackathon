@@ -118,7 +118,6 @@
 
 /* A snapshot: its title, the map, a note, and the way back to that moment. */
 .evaluation-snapshot-title { display: block; width: 100%; color: var(--color-ink); font: 600 15px/1.4 var(--font-sans); text-align: left; overflow-wrap: anywhere; }
-.evaluation-snapshot-title.is-editable { cursor: text; }
 .evaluation-snapshot-title.is-editable svg { display: inline-block; margin-left: 8px; color: var(--color-faint); opacity: 0; vertical-align: -1px; transition: opacity .15s; }
 .evaluation-snapshot-title.is-editable:is(:hover, :focus-visible) svg { opacity: .8; }
 @media (hover: none) {

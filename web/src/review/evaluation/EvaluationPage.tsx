@@ -157,7 +157,10 @@ function LockControl({ editor, written }: { editor: EvaluationEditor; written: b
       {/* One button that changes its words, so the focus stays on it. */}
       {(locked || written) && (
         <button type="button" className={`evaluation-button${locked ? "" : " is-primary"}`}
-          onClick={() => editor.setStatus(locked ? "In progress" : "Done")}>
+          onClick={(event) => {
+            // Keyboard clicks have detail 0. Ignore the second and subsequent clicks in a pointer sequence.
+            if (event.detail <= 1) editor.setStatus(locked ? "In progress" : "Done");
+          }}>
           {locked ? "Edit" : "Lock in"}
         </button>
       )}
