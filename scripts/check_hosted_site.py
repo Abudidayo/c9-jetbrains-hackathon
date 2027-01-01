@@ -119,16 +119,21 @@ def questions(sample: Ask) -> Iterator[tuple[str, dict | None]]:
             yield f"{path}/rounds/{info['number']}", None
 
 
-def different_answers(site: Ask, sample: Ask) -> tuple[int, list[str]]:
+def different_answers(site: Ask, sample: Ask, waits: tuple[float, ...] = (5, 15)) -> tuple[int, list[str]]:
     asked = list(questions(sample))
     # Four at a time: the free service is slow, and a judge may be using it.
     with ThreadPoolExecutor(4) as pool:
         answers = list(pool.map(lambda question: site(*question), asked))
-    return len(asked), [
-        f"{path}: not what the invented sample says"
-        for (path, body), answer in zip(asked, answers, strict=True)
-        if answer != sample(path, body)
+    different = [
+        question for question, answer in zip(asked, answers, strict=True) if answer != sample(*question)
     ]
+    # Just after it starts, the service can run out of time and leave a game out, saying so. Data from somewhere else
+    # would still be there when asked again.
+    for wait in waits:
+        if different:
+            time.sleep(wait)
+            different = [question for question in different if site(*question) != sample(*question)]
+    return len(asked), [f"{path}: not what the invented sample says" for path, _ in different]
 
 
 def sample_service() -> Ask:

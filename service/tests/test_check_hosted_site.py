@@ -35,8 +35,23 @@ def test_an_answer_that_is_not_from_the_sample_is_found(sample, path, change):
             change(answer)
         return answer
 
-    _, problems = check.different_answers(site, sample)
+    _, problems = check.different_answers(site, sample, waits=(0, 0))
     assert problems == [f"{path}: not what the invented sample says"]
+
+
+def test_an_answer_the_service_had_no_time_to_finish_is_asked_again(sample):
+    path = "/teams/overview?source=invented&team_id=blue"
+    tries = []
+
+    def site(asked, body):
+        if asked == path:
+            tries.append(asked)
+            if len(tries) == 1:
+                return {}
+        return sample(asked, body)
+
+    assert check.different_answers(site, sample, waits=(0, 0))[1] == []
+    assert len(tries) == 2
 
 
 def test_every_named_file_is_downloaded_and_a_data_file_is_found(monkeypatch, tmp_path):
