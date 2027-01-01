@@ -9,6 +9,15 @@ python3 scripts/check_no_restricted_data.py --all
 CI (`.github/workflows/ci.yml`) runs it on every push to `main` and every pull request. With the GRID data repo
 present locally (`STL_DATA_DIR`), the same command also scans for real series IDs.
 
+Two more commands check what gets published. Run both by hand. The first needs a finished web build. The second reads
+the live sample site, so run it from the version of `main` that is live. It takes about a minute, or more when the
+site is asleep.
+
+```sh
+python3 scripts/check_no_restricted_data.py --built web/dist
+uv run --locked --directory service python ../scripts/check_hosted_site.py
+```
+
 CI also runs the tests for the Junie review script (`docs/junie-review.md`):
 
 ```sh
