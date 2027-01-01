@@ -71,6 +71,9 @@ game review. D-041 still decides which team takes the coach's colour there.
 
 Which team is the coach's in this build: D-041.
 
+Changed by Abudi on 2026-12-31 with the new look (D-063): the teal and red are now `#33d2b4` and `#f4686c`, the
+app's accent is bone instead of Cloud9 blue, and the cards may colour the result again, from the coach's side.
+
 ## D-028 The Library includes original and added games - Accepted
 
 Decided by Abudi on 2026-12-08 (C9-62). Every game in the configured match collection appears automatically. A coach
@@ -1068,6 +1071,33 @@ section 12 of `docs/research/assistant-harness.md`.
 - **Lineups:** the lineup library doesn't come back for this build. The data has no landing spots, so every lineup would
   have to be entered by hand, with a video. A question such as "What are Sova's lineups on B?" gets "This isn't in the
   data".
+
+## D-063 The new look - Accepted
+
+Accepted by Abudi on 2026-12-31, who approved the "Clean" prototype. The app takes its look on every page. The
+prototype is the source of truth for it, as for the rest.
+
+- **Colours:** a near-black page (`#101114`), cards and pop-ups just above it (`#17181c`), controls a step lighter,
+  and warm off-white text (`#ece8e1`) with two greys under it. The tokens are in `web/src/theme.css`; pages use them,
+  never colours of their own.
+- **Bone instead of blue:** the accent is the text colour, bone. The main button, a chosen tab or chip, and what is
+  pressed are bone with dark text on it. Cloud9 blue is gone from the app's own controls.
+- **Team colours:** still teal for the coach's team and red for the opponent (D-027), but softer: `#33d2b4` and
+  `#f4686c`. They only ever mean a team. A game card colours its result from the coach's side: teal for a win, red for
+  a loss. Under Other teams the results are bone and grey, and a Library game without the coach's team has no
+  result colour.
+- **Shapes:** boxes have 6px corners and controls 4px. A pop-up is lifted by a faint outline and a shadow.
+- **No accent line on a rounded box:** a line along one edge of a box with rounded corners bends at the corners.
+  Something chosen is shown by its fill. A straight underline under a text tab, square at both ends, is fine.
+- **Simple controls:** each page keeps what a coach uses all the time. Filters sit behind one button with a pop-up,
+  and settings behind a gear.
+- **Status words:** an evaluation reads "Not started", "Drafting" or "Locked in". The saved values stay "Not started",
+  "In progress" and "Done", so nothing saved changes; `evaluationStatusWords` in `web/src/games/teamLabels.ts` turns
+  one into the other.
+- **Shared pieces:** the main button, the quiet button, the text link, the text field and the notice under a form are
+  defined once in `theme.css` and used by every page, the sign-in page included.
+- **Fonts:** Barlow for text, Barlow Condensed for display words, and Barlow Semi Condensed for scores and big
+  numbers, as in the prototype.
 
 ## D-064 How rounds won and kill totals are counted and said - Accepted
 

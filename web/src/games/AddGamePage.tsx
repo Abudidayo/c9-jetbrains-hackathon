@@ -68,20 +68,20 @@ function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; 
         {phase === "copying" && <Progress message="Copying it into your Library..." />}
         {phase === "added" && <p>Added to your Library</p>}
         {(state?.phase === "failed" || retry) && (
-          <p className="add-game-error">{state.message}</p>
+          <p className="form-notice">{state.message}</p>
         )}
       </div>
-      {phase === "existing" && <button className="add-game-button" disabled>Added</button>}
+      {phase === "existing" && <button className="button-main" disabled>Added</button>}
       {state?.phase === "added" && (
         <div className="add-game-links">
           {state.gameId && (
-            <Link className="add-game-text-link" to={`/library/games/${encodeURIComponent(state.gameId)}`}>Open game</Link>
+            <Link className="text-link add-game-text-link" to={`/library/games/${encodeURIComponent(state.gameId)}`}>Open game</Link>
           )}
-          <Link className="add-game-text-link" to="/library">Go to Library</Link>
+          <Link className="text-link add-game-text-link" to="/library">Go to Library</Link>
         </div>
       )}
       {(phase === undefined || (state?.phase === "failed" && state.canRetry !== false) || retry) && (
-        <button className="add-game-button" type="button" disabled={busy} onClick={onAdd}>
+        <button className="button-main" type="button" disabled={busy} onClick={onAdd}>
           {retry ? "Check progress again" : phase === "failed" ? "Try again" : "Add to Library"}
         </button>
       )}
@@ -362,7 +362,7 @@ export function AddGamePage() {
   }
 
   return (
-    <>
+    <div className="library-page">
       <title>Add a game | Team Scouter</title>
       {step.kind === "results" ? (
         <>
@@ -374,7 +374,7 @@ export function AddGamePage() {
               <p className="mt-2 text-muted">{step.path}</p>
             </div>
             <button
-              className="add-game-text-link"
+              className="text-link add-game-text-link"
               type="button"
               disabled={busy}
               onClick={() => setStep({ kind: "pick" })}
@@ -382,8 +382,8 @@ export function AddGamePage() {
               Pick another file or folder
             </button>
           </div>
-          {cardError && <p className="add-game-error" role="status">{cardError.message}</p>}
-          <ul className="game-grid" aria-label="Games found" role="list">
+          {cardError && <p className="form-notice" role="status">{cardError.message}</p>}
+          <ul className="game-grid add-game-grid" aria-label="Games found" role="list">
             {step.choices.map((choice) => {
               const { game, already_in_library: existing } = choice;
               const state: AddState | undefined = existing
@@ -431,6 +431,7 @@ export function AddGamePage() {
                   <input
                     ref={input}
                     id="game-path"
+                    className="field"
                     type="text"
                     value={path}
                     placeholder="Full path to a file or folder"
@@ -445,10 +446,10 @@ export function AddGamePage() {
                       if (step.error) setStep({ kind: "pick" });
                     }}
                   />
-                  <button className="add-game-button" type="submit">Find games</button>
+                  <button className="button-main" type="submit">Find games</button>
                 </div>
                 <p className="text-muted" id="game-path-help">Paste the full path of a game file, or of the folder it came in.</p>
-                {step.error && <p role="status" className="add-game-error" id="game-path-error">{step.error}</p>}
+                {step.error && <p role="status" className="form-notice" id="game-path-error">{step.error}</p>}
               </form>
             </>
           )}
@@ -462,6 +463,6 @@ export function AddGamePage() {
           )}
         </>
       )}
-    </>
+    </div>
   );
 }

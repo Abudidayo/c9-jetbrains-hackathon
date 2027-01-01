@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, useMatch } from "react-router-dom";
+import { AppMark } from "../Header";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ApiError, getSession, signedOutEvent } from "../api/client";
 import { SessionContext, type Coach } from "./session";
@@ -54,6 +55,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     return (
       <div className="sign-in">
         <div className="lg-panel">
+          <p className="lg-brand"><AppMark />Team Scouter</p>
           <LoadingPlaceholder variant="rows" label="Checking your session…" />
         </div>
       </div>

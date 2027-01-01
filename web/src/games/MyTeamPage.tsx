@@ -6,6 +6,7 @@ import { TEAM_PAGE_SIZE, getMyTeam, getTeamOverview, isNothingSaved, listLibrary
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { useApi } from "../api/useApi";
+import { Icon } from "./Icon";
 import { agentDisplayName, agentPortraitUrl } from "../map";
 import { TeamDisclosure, TeamEmpty, TeamGames, TeamBadge, TeamName, type LibraryTeam } from "./TeamGames";
 import {
@@ -18,39 +19,10 @@ type TeamOverview = components["schemas"]["TeamOverview"];
 type Player = components["schemas"]["TeamPlayer"];
 type Source = TeamGameQuery["source"];
 
-/** The board's mark for "Other teams": a grid of teams with one more to add. */
-function OtherTeamsIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"
-      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="2.5" y="2.5" width="6" height="6" rx="1" />
-      <rect x="11.5" y="2.5" width="6" height="6" rx="1" />
-      <rect x="2.5" y="11.5" width="6" height="6" rx="1" />
-      <path d="M14.5 11.5v6M11.5 14.5h6" />
-    </svg>
-  );
-}
-
-// The board's drawn tick and cross. A result that isn't known keeps a question mark.
+// The result in each square of the last ten. A result that isn't known keeps a question mark.
 const formMarks = {
-  win: {
-    label: "Won",
-    mark: (
-      <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2"
-        strokeLinecap="round" strokeLinejoin="round">
-        <path d="M2.5 7.4l3 3 6-6.4" />
-      </svg>
-    ),
-  },
-  loss: {
-    label: "Lost",
-    mark: (
-      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2"
-        strokeLinecap="round">
-        <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
-      </svg>
-    ),
-  },
+  win: { label: "Won", mark: "W" },
+  loss: { label: "Lost", mark: "L" },
   unknown: { label: "Result unavailable", mark: "?" },
 };
 
@@ -73,12 +45,12 @@ function PendingRecord() {
   return (
     <>
       <div className="my-team-record">
-        <p className="my-team-label">Record</p>
         <LoadingPlaceholder variant="line" label="Loading record…" />
+        <p className="my-team-caption">Record</p>
       </div>
       <div className="my-team-recent">
-        <p className="my-team-label">Last 10 games, newest on the right</p>
         <LoadingPlaceholder variant="line" label="Loading recent results…" />
+        <p className="my-team-caption">Last 10 games, newest on the right</p>
       </div>
     </>
   );
@@ -99,11 +71,10 @@ function PendingTeam() {
   );
 }
 
-function TeamHeader({ team, label, labels, coach, overview, loading, heading, children }: {
+function TeamHeader({ team, label, labels, overview, loading, heading, children }: {
   team: LibraryTeam;
   label: TeamLabel;
   labels: Map<string, TeamLabel>;
-  coach: boolean;
   overview: TeamOverview | null;
   loading: boolean;
   heading: HeadingRef;
@@ -115,13 +86,13 @@ function TeamHeader({ team, label, labels, coach, overview, loading, heading, ch
 
   return (
     <div className="my-team-header">
-      <div className="my-team-identity" data-side={coach ? "coach" : "opponent"}>
-        <TeamBadge team={team} />
+      <div className="my-team-identity">
+        <span className="my-team-crest"><TeamBadge team={team} /></span>
         <div>
           <h1 ref={heading} tabIndex={-1} className="page-title">
             {labelText(label)}
           </h1>
-          <p className="text-muted">
+          <p className="my-team-sub">
             {overview ? `${gameCount(overview.game_list.total_games)} in your Library` : "Games in your Library"}
           </p>
         </div>
@@ -129,66 +100,68 @@ function TeamHeader({ team, label, labels, coach, overview, loading, heading, ch
       {loading && <PendingRecord />}
       {overview && (
         <>
-          {/* What each number is counted over sits on its label's line, so the header keeps the board's height. */}
+          {/* What each number is counted over sits right under it. */}
           <div className="my-team-record">
-            <p className="my-team-label">
-              Record
-              {record && <span className="my-team-label-count">{countOf(record.scored_games, "decided game")}</span>}
-            </p>
             {record?.wins != null && record.losses != null ? (
-              <div className="my-team-record-score">
-                <span className="my-team-wins">{record.wins}<small aria-label="wins">W</small></span>
-                <span aria-hidden="true"> - </span>
-                <span className="my-team-losses">{record.losses}<small aria-label="losses">L</small></span>
-              </div>
-            ) : <p className="text-muted" title={record?.missing.wins}>Record unavailable</p>}
+              <>
+                {/* The gaps between the words are only drawn, so a screen reader gets the sentence instead. */}
+                <p className="my-team-record-score">
+                  <span className="sr-only">{`${record.wins} won, ${record.losses} lost`}</span>
+                  <span className="my-team-wins" aria-hidden="true">{record.wins}</span><small aria-hidden="true">won</small>
+                  <span className="my-team-losses" aria-hidden="true">{record.losses}</span><small aria-hidden="true">lost</small>
+                </p>
+                <p className="my-team-caption">Record over {countOf(record.scored_games, "decided game")}</p>
+              </>
+            ) : (
+              <>
+                <p className="my-team-missing" title={record?.missing.wins}>Record unavailable</p>
+                {record && <p className="my-team-caption">{countOf(record.scored_games, "decided game")}</p>}
+              </>
+            )}
           </div>
           <div className="my-team-recent">
-            <p className="my-team-label">
+            {recent?.games ? (
+              <ul className="my-team-form" aria-label="Recent results" role="list">
+                {recent.games.map(({ game_id, started_at, opponent, outcome }) => {
+                  const { label, mark } = formMarks[outcome ?? "unknown"];
+                  const date = shortDate.format(apiDate(started_at));
+                  const name = labelText(labelFor(labels, opponent));
+                  const map = maps.get(game_id)?.trim() || "Unknown map";
+                  const description = `${label} against ${name} on ${map}, ${date}`;
+                  return (
+                    <li key={game_id}>
+                      <Link
+                        to={`/library/games/${encodeURIComponent(game_id)}`}
+                        data-result={outcome ?? "unknown"}
+                        aria-label={description}
+                      >
+                        <span aria-hidden="true">{mark}</span>
+                        <span className="my-team-result-tip" aria-hidden="true">{description}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+            <p className="my-team-caption">
               {recent?.games && recent.undated_games === 0
                 ? `Last ${recent.shown_games} of ${gameCount(recent.total_games)}, newest on the right`
                 : "Last 10 games, newest on the right"}
             </p>
-            {recent?.games ? (
-              <>
-                <ul className="my-team-form" aria-label="Recent results" role="list">
-                  {recent.games.map(({ game_id, started_at, opponent, outcome }) => {
-                    const { label, mark } = formMarks[outcome ?? "unknown"];
-                    const date = shortDate.format(apiDate(started_at));
-                    const name = labelText(labelFor(labels, opponent));
-                    const map = maps.get(game_id)?.trim() || "Unknown map";
-                    const description = `${label} · ${name} · ${map} · ${date}`;
-                    return (
-                      <li key={game_id}>
-                        <Link
-                          to={`/library/games/${encodeURIComponent(game_id)}`}
-                          data-result={outcome ?? "unknown"}
-                          aria-label={description}
-                        >
-                          <span aria-hidden="true">{mark}</span>
-                          <span className="my-team-result-tip" aria-hidden="true">{description}</span>
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {/* Games without a date can't be placed in the strip, so it says which games it was drawn from. */}
-                {recent.undated_games > 0 && (
-                  <p className="text-muted">
-                    {`${recent.shown_games} of ${gameCount(recent.total_games)}, ${
-                      recent.shown_games === recent.dated_games ? "every game" : `the latest of the ${recent.dated_games}`
-                    } with a date; ${recent.undated_games} without a date ${recent.undated_games === 1 ? "is" : "are"} left out`}
-                  </p>
-                )}
-              </>
-            ) : (
-              <p className="text-muted">
-                {recent && recent.undated_games > 0
-                  ? recent.undated_games === 1
+            {/* Games without a date can't be placed in the strip, so it says which games it was drawn from. */}
+            {recent && recent.undated_games > 0 && (
+              <p className="my-team-caption">
+                {recent.games
+                  ? `${recent.shown_games} of ${gameCount(recent.total_games)}, ${
+                    recent.shown_games === recent.dated_games ? "every game" : `the latest of the ${recent.dated_games}`
+                  } with a date; ${recent.undated_games} without a date ${recent.undated_games === 1 ? "is" : "are"} left out`
+                  : recent.undated_games === 1
                     ? "1 game, without a date, so it is left out"
-                    : `${recent.undated_games} games, none with a date, so all ${recent.undated_games} are left out`
-                  : recent?.missing.games}
+                    : `${recent.undated_games} games, none with a date, so all ${recent.undated_games} are left out`}
               </p>
+            )}
+            {recent && !recent.games && recent.undated_games === 0 && recent.missing.games && (
+              <p className="my-team-caption">{recent.missing.games}</p>
             )}
           </div>
         </>
@@ -237,7 +210,7 @@ function PlayerRow({ player, name, open, onToggle }: {
         <p>{player.main_agent ? agentLabel(player.main_agent) : "Main agent unavailable"}</p>
       </div>
       <div className="my-team-kd">
-        <b title={kd ? kd.missing.ratio : player.missing.kd}>{kd?.ratio?.toFixed(2) ?? "—"}</b>
+        <b title={kd ? kd.missing.ratio : player.missing.kd}>{kd?.ratio?.toFixed(2) ?? "-"}</b>
         {!kd && <span>K/D unavailable</span>}
         {kd?.deaths ? <span title={kills!}>K/D over {gameCount(kd.games)}</span> : null}
         {kd && !kd.deaths && (
@@ -251,7 +224,7 @@ function PlayerRow({ player, name, open, onToggle }: {
         {player.agents ? (
           <ul aria-label="Games played by agent" role="list">
             {player.agents.map(({ agent, games }, index) => (
-              <li key={agent} title={`${agentLabel(agent)} · ${gameCount(games)}`} hidden={!open && index >= agentsInRow}>
+              <li key={agent} title={`${agentLabel(agent)}, ${gameCount(games)}`} hidden={!open && index >= agentsInRow}>
                 <AgentFace agent={agent} showName />
                 <span className="sr-only">{agentLabel(agent)}, </span>
                 <span>{games}<span className="sr-only">{games === 1 ? " game" : " games"}</span></span>
@@ -262,9 +235,7 @@ function PlayerRow({ player, name, open, onToggle }: {
         <button type="button" className="my-team-player-more" aria-expanded={open} aria-controls={detail} onClick={onToggle}>
           {more > 0 && !open && <span>+{more}</span>}
           <span className="sr-only">Details for {name}</span>
-          <svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" aria-hidden="true">
-            <path d="m1 1 5 5 5-5" />
-          </svg>
+          <Icon name="chevron" size={14} />
         </button>
       </div>
       <div id={detail} className="my-team-player-detail" hidden={!open}>
@@ -424,9 +395,10 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
   const { data, loading, error } = useApi(loadOverview);
   const labels = teamLabels(teams, data?.opponents);
   return (
-    <>
+    // Teal and red mean the coach's team and its opponent, so another team's page shows its results in bone and grey.
+    <div className="my-team-view" data-side={current.id === coachTeamId ? "coach" : "opponent"}>
       <TeamHeader
-        team={data?.team ?? current} label={label} labels={labels} coach={current.id === coachTeamId}
+        team={data?.team ?? current} label={label} labels={labels}
         overview={data} loading={loading} heading={heading}
       >
         {controls}
@@ -440,7 +412,7 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
           <TeamGames overview={data} labels={labels} source={source} canAddGames={canAddGames} />
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -550,6 +522,7 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
           heading={heading}
           controls={
             <div className="my-team-switcher">
+              <div className="my-team-switch" role="group" aria-label="Choose a team">
               <div className="my-team-mine">
                 {mainRoster && gcRoster ? [mainRoster, gcRoster].map(roster => (
                   <button
@@ -576,11 +549,12 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
               </div>
               {others.length > 0 && (
                 <TeamDisclosure
-                  label={preview ? `Other teams · ${labelText(labelOf(preview))}` : "Other teams"}
+                  label={preview ? labelText(labelOf(preview)) : "Other teams"}
+                  name={preview && `Other teams, ${labelText(labelOf(preview))} shown`}
                   className="my-team-other"
                   active={Boolean(preview)}
                   disabled={saving}
-                  icon={preview ? <TeamBadge team={preview} /> : <OtherTeamsIcon />}
+                  icon={preview ? <TeamBadge team={preview} /> : <Icon name="grid" />}
                 >
                   {(close) => (
                     <>
@@ -602,6 +576,7 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
                   )}
                 </TeamDisclosure>
               )}
+              </div>
               {preview && !home && (
                 <button type="button" className="my-team-button" disabled={saving} onClick={() => void choose(preview)}>
                   {saving ? "Saving…" : "Make this my team"}

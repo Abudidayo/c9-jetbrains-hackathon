@@ -7,7 +7,8 @@ import { useApi } from "../api/useApi";
 import { TeamLogo } from "../teams/TeamLogo";
 import { GameCard } from "./GameCard";
 import { GameCardPages } from "./MoreOnScroll";
-import { gameCount, labelFor, labelText, teamFromKey, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
+import { Icon } from "./Icon";
+import { gameCount, labelFor, labelText, mapLabel, teamFromKey, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
 
 export type LibraryTeam = components["schemas"]["LibraryTeam"];
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -17,9 +18,6 @@ type Result = NonNullable<TeamGameQuery["result"]>;
 
 type EvaluationStatuses = Awaited<ReturnType<typeof listEvaluationStatuses>>;
 
-function mapLabel(name: string) {
-  return name.charAt(0).toUpperCase() + name.slice(1);
-}
 
 // A game with no saved evaluation is Not started. One whose saved evaluation can't be read has no status to show.
 function cardStatus({ data, error }: { data?: EvaluationStatuses | null; error?: unknown }, gameId: string) {
@@ -48,8 +46,10 @@ export function TeamEmpty({ children, canAddGames }: { children: ReactNode; canA
   );
 }
 
-export function TeamDisclosure({ label, className, children, active, disabled, badge, icon }: {
+export function TeamDisclosure({ label, name, className, children, active, disabled, badge, icon }: {
   label: string;
+  /** What a screen reader hears when the words on the button aren't enough on their own. */
+  name?: string;
   className: string;
   active?: boolean;
   disabled?: boolean;
@@ -101,7 +101,7 @@ export function TeamDisclosure({ label, className, children, active, disabled, b
         ref={trigger}
         type="button"
         className="my-team-button"
-        aria-label={badge ? `${label}, ${badge} active ${badge === 1 ? "filter" : "filters"}` : undefined}
+        aria-label={badge ? `${label}, ${badge} active ${badge === 1 ? "filter" : "filters"}` : name}
         aria-expanded={open}
         aria-controls={id}
         data-active={active}
@@ -109,21 +109,11 @@ export function TeamDisclosure({ label, className, children, active, disabled, b
         onClick={() => setMode(open ? "closed" : "open")}
       >
         {/* Sort and filter has its filter icon and no arrow, as on the prototype; the team menu has the arrow. */}
-        {filters && (
-          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">
-            <path d="M3 5.5h6m4 0h4m-14 9h2m4 0h8" />
-            <circle cx="11" cy="5.5" r="2" />
-            <circle cx="7" cy="14.5" r="2" />
-          </svg>
-        )}
+        {filters && <Icon name="sliders" />}
         {icon}
-        {label}
+        <span className="my-team-button-words">{label}</span>
         {Boolean(badge) && <span className="library-filter-badge" aria-hidden="true">{badge}</span>}
-        {!filters && (
-          <svg className="my-team-chevron" width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" aria-hidden="true">
-            <path d="m1 1 5 5 5-5" />
-          </svg>
-        )}
+        {!filters && <Icon name="chevron" size={14} className="my-team-chevron" />}
       </button>
       <div id={id} hidden={!open} className="my-team-panel">
         {open && children(close)}
@@ -132,8 +122,8 @@ export function TeamDisclosure({ label, className, children, active, disabled, b
   );
 }
 
-const results = [["all", "All"], ["win", "Wins"], ["loss", "Losses"]] as const;
-const resultTags = { win: "Wins only", loss: "Losses only" } as const;
+const results = [["all", "All"], ["win", "Won"], ["loss", "Lost"]] as const;
+const resultTags = { win: "Won", loss: "Lost" } as const;
 const orders = [["newest", "Newest first"], ["oldest", "Oldest first"]] as const;
 
 export function GameOrderChoices({ selected, onSelect }: { selected: Order; onSelect: (order: Order) => void }) {
@@ -149,35 +139,13 @@ export function FilterChoices<Value extends string>({ label, choices, selected, 
   return (
     <fieldset>
       <legend className="my-team-label">{label}</legend>
-      <div className="my-team-segment">
+      <div className="my-team-chips">
         {choices.map(([value, text]) => (
           <button type="button" key={value} aria-pressed={selected === value}
             onClick={() => onSelect(value)}>{text}</button>
         ))}
       </div>
     </fieldset>
-  );
-}
-
-// The globe on the "All" row and the tick on the chosen row follow the prototype's Sort and filter panel.
-function AllTeamsIcon() {
-  return (
-    <span className="my-team-all-icon" aria-hidden="true">
-      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"
-        strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="10" cy="10" r="7" />
-        <path d="M3 10h14M10 3c2.2 2.2 3 4.5 3 7s-.8 4.8-3 7c-2.2-2.2-3-4.5-3-7s.8-4.8 3-7z" />
-      </svg>
-    </span>
-  );
-}
-
-function ChosenTick() {
-  return (
-    <svg className="my-team-tick" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor"
-      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2.5 7.4l3 3 6-6.4" />
-    </svg>
   );
 }
 
@@ -207,10 +175,8 @@ export function GameFilterPanel({
         <legend className="my-team-label">{teamLabel}</legend>
         <div className="my-team-opponent-list">
           <button type="button" aria-pressed={!selectedTeam} onClick={() => onTeam(undefined)}>
-            <AllTeamsIcon />
             <span>{allTeamsLabel}</span>
             <span className="my-team-option-count">{totalGames}<span className="sr-only">{totalGames === 1 ? " game" : " games"}</span></span>
-            {!selectedTeam && <ChosenTick />}
           </button>
           {teams.map((team) => {
             const key = teamKey(team);
@@ -225,7 +191,6 @@ export function GameFilterPanel({
                 <span className="my-team-option-count">
                   {team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span>
                 </span>
-                {key === selectedTeam && <ChosenTick />}
               </button>
             );
           })}
@@ -234,7 +199,7 @@ export function GameFilterPanel({
       <div className="my-team-filter-options">
         <fieldset>
           <legend className="my-team-label">Map</legend>
-          <div className="my-team-map-buttons">
+          <div className="my-team-chips">
             <button type="button" aria-pressed={!map} onClick={() => onMap(undefined)}>All maps</button>
             {maps.map((name) => {
               // The service ignores letter case in map names, and the spelling it lists can change with a newer game.
@@ -249,8 +214,8 @@ export function GameFilterPanel({
         {children}
       </div>
       <div className="my-team-filter-footer">
-        <button type="button" onClick={reset}>Reset filters</button>
-        <button type="button" onClick={close}>Done</button>
+        <button type="button" className="button-quiet" onClick={reset}>Reset</button>
+        <button type="button" className="button-main" onClick={close}>Done</button>
       </div>
     </>
   );
@@ -326,7 +291,8 @@ export function TeamGames({ overview, labels, source, canAddGames }: {
               <li key={index}>
                 <button type="button" aria-label={`Remove ${tag.label}`} onClick={() => removeWith(tag.remove)}>
                   {tag.team && <TeamBadge team={tag.team} />}
-                  {tag.label} <span className="my-team-tag-remove" aria-hidden="true">×</span>
+                  <span>{tag.label}</span>
+                  <Icon name="close" size={12} />
                 </button>
               </li>
             ))}
@@ -366,8 +332,8 @@ export function TeamGames({ overview, labels, source, canAddGames }: {
       {loading && <LoadingPlaceholder variant="cards" label="Loading game cards…" />}
       {!loading && games?.matching_games === 0 && (
         <div className="my-team-empty">
-          <p>No games match these filters</p>
-          <button type="button" className="my-team-button" onClick={() => removeWith(reset)}>Reset filters</button>
+          <p>No games match these filters.</p>
+          <button type="button" className="my-team-button" onClick={() => removeWith(reset)}>Clear filters</button>
         </div>
       )}
       {!loading && games && games.matching_games > 0 && (

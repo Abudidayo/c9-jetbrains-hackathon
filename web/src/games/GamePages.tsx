@@ -6,7 +6,9 @@ import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
 import { GameCardPages } from "./MoreOnScroll";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
-import { gameCount, teamFromKey, teamKey } from "./teamLabels";
+import { homeTeamIn } from "../teams/cloud9";
+import { Icon } from "./Icon";
+import { evaluationStatusWords, gameCount, labelText, mapLabel, teamFromKey, teamKey, teamLabels } from "./teamLabels";
 import "./my-team.css";
 
 interface GamePageProps {
@@ -17,19 +19,16 @@ interface GamePageProps {
 const defaultFilters = { order: "newest" } satisfies Partial<LibraryQuery>;
 type LibraryFilters = Omit<LibraryQuery, "source" | "search" | "offset" | "limit">;
 type LibrarySearch = Omit<LibraryQuery, "offset" | "limit">;
-const evaluations = [
-  ["", "All"], ["Not started", "Not started"], ["In progress", "In progress"], ["Done", "Done"],
-] as const;
+const statuses = ["Not started", "In progress", "Done"] as const;
+const evaluations = [["", "All"], ...statuses.map((status) => [status, evaluationStatusWords(status)] as const)] as const;
 
 function AddGameTile() {
   return (
     <li>
       <Link to="add" className="add-game-link">
-        <span className="add-game-icon" aria-hidden="true">+</span>
-        <span className="font-display text-[22px] font-semibold tracking-[.08em] uppercase">
-          Add a game
-        </span>
-        <span className="text-[13px] text-muted">Pick a team, a map and a year</span>
+        <span className="add-game-icon"><Icon name="plus" size={20} /></span>
+        <span className="add-game-word">Add a game</span>
+        <span className="add-game-hint">Pick a team, a map and a year</span>
       </Link>
     </li>
   );
@@ -69,6 +68,9 @@ function GameList({ source, canAddGames }: {
     setAnswers(answers + 1);
   }
   const library = answer?.list;
+  const labels = teamLabels((library?.teams ?? []).filter((team) => team.id), library?.teams ?? []);
+  // The coach's team comes first on each card and keeps its teal (D-063).
+  const coachTeam = library && homeTeamIn(library.teams, null);
   const problem = waiting ? null : error;
   const shown = problem ? null : library;
   const teamChosen = filters.team_id != null || filters.team_name != null;
@@ -78,6 +80,22 @@ function GameList({ source, canAddGames }: {
   const hasGames = Boolean(library?.total_games);
   const empty = shown?.total_games === 0 && shown.unreadable_games === 0;
   const noMatch = hasGames && !waiting && shown?.matching_games === 0;
+
+  // Each choice that is on, as a tag that takes it off again.
+  const teamLabel = teamChosen && library && labels.get(teamKey({ id: filters.team_id ?? "", name: filters.team_name }));
+  const tags: { label: string; remove: Partial<LibraryFilters> }[] = [];
+  if (teamChosen) {
+    tags.push({ label: teamLabel ? labelText(teamLabel) : filters.team_name ?? "Team", remove: { team_id: undefined, team_name: undefined } });
+  }
+  if (filters.map_name) tags.push({ label: mapLabel(filters.map_name), remove: { map_name: undefined } });
+  if (filters.evaluation) tags.push({ label: evaluationStatusWords(filters.evaluation), remove: { evaluation: undefined } });
+  if (filters.order === "oldest") tags.push({ label: "Oldest first", remove: { order: "newest" } });
+
+  /** The tag goes away with its choice, so the focus moves to the search box beside it. */
+  function removeTag(remove: Partial<LibraryFilters>) {
+    setFilters({ ...filters, ...remove });
+    searchInput.current?.focus();
+  }
 
   function reset() {
     setFilters(defaultFilters);
@@ -93,11 +111,11 @@ function GameList({ source, canAddGames }: {
   return (
     <>
       {library && library.unreadable_games > 0 && (
-        <details className="mt-3 text-muted">
-          <summary className="w-fit cursor-pointer">
+        <details className="library-unreadable">
+          <summary>
             {gameCount(library.unreadable_games)} couldn't be read
           </summary>
-          <ul className="mt-2 list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
+          <ul>
             {library.unreadable.map(({ id, reason }, index) => (
               <li key={index}>{id && `Game ${id} - `}{reason}</li>
             ))}
@@ -112,16 +130,29 @@ function GameList({ source, canAddGames }: {
                 ? gameCount(shown.total_games)
                 : `${shown.matching_games} of ${gameCount(shown.total_games)}`)}
             </p>
+            {tags.length > 0 && (
+              <ul className="my-team-tags" aria-label="Active filters" role="list">
+                {tags.map((tag) => (
+                  <li key={tag.label}>
+                    <button type="button" aria-label={`Remove ${tag.label}`} onClick={() => removeTag(tag.remove)}>
+                      <span>{tag.label}</span>
+                      <Icon name="close" size={12} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             {/* With no match, the message below has this button, as in the prototype. */}
             {(search !== "" || activeFilters > 0) && !noMatch && (
-              <button type="button" className="library-clear" onClick={clear}>Clear search and filters</button>
+              <button type="button" className="text-link library-clear" onClick={clear}>Clear search and filters</button>
             )}
           </div>
           <label className="library-search">
-            Search games
+            <Icon name="search" />
             <input
               ref={searchInput}
               type="search"
+              aria-label="Search games"
               placeholder="Search teams, maps or tournaments"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -138,6 +169,7 @@ function GameList({ source, canAddGames }: {
                 teamLabel="Team"
                 allTeamsLabel="All teams"
                 teams={library.teams}
+                labels={labels}
                 selectedTeam={teamChosen
                   ? teamKey({ id: filters.team_id ?? "", name: filters.team_name })
                   : undefined}
@@ -178,7 +210,7 @@ function GameList({ source, canAddGames }: {
           lead={canAddGames && <AddGameTile />}
           busy={waiting}
           paused={waiting}
-          card={({ game, status }) => <GameCard game={game} status={status} />}
+          card={({ game, status }) => <GameCard game={game} status={status} coachTeam={coachTeam} />}
         />
       ) : !empty && (canAddGames || (waiting && !library) || problem) && (
         <ul className="game-grid" aria-label="Games" role="list" aria-busy={waiting && Boolean(library)}>
@@ -221,9 +253,6 @@ export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
     <div className="library-page">
       <title>Library | Team Scouter</title>
       <h1 className="page-title">Library</h1>
-      {canAddGames && (
-        <p className="mt-2 text-muted">Every game on this computer, in one place. Open one to review it.</p>
-      )}
       <GameList key={source} source={source} canAddGames={canAddGames} />
     </div>
   );
