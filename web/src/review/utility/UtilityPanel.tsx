@@ -3,6 +3,7 @@ import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
 import { agentDisplayName, agentPortraitUrl } from "../../map";
 import { isPlacedFromAfar } from "../../map/abilities";
+import { abilityKeyLetter, abilityStyle } from "../../map/mapTheme";
 import { TeamLogo } from "../../teams/TeamLogo";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import { watchLeadSeconds } from "../stats/duelsGrid";
@@ -262,10 +263,12 @@ function UtilityPick({ stats, view, state }: { stats: UtilityStats; view: Utilit
             const on = item === ability;
             return (
               <button key={item.row.ability_id} type="button" className="utility-ability" aria-pressed={on}
+                style={abilityStyle(item.info.slot)}
                 aria-label={`${item.info.name}, ${countedOverLabel(item.row.overall, view.sideUnknown)}`}
                 onClick={() => state.setAbilityId(item.row.ability_id)}>
-                <AbilityIcon info={item.info} />
+                <span className="utility-swatch"><AbilityIcon info={item.info} letters /></span>
                 <span>{item.info.name}</span>
+                <b aria-hidden="true">{abilityKeyLetter(item.info.slot)}</b>
                 <em>{countedOverText(item.row.overall, view.sideUnknown)}</em>
               </button>
             );
@@ -317,7 +320,10 @@ export function UtilityPlaces({ stats, view, state, watch }: {
   return (
     <>
       <div className="utility-name">
-        <h3><AbilityIcon info={ability.info} />{agentName(ability.row.agent)} {ability.info.name}</h3>
+        <h3>
+          <span className="utility-swatch" style={abilityStyle(ability.info.slot)}><AbilityIcon info={ability.info} letters /></span>
+          {agentName(ability.row.agent)} {ability.info.name}
+        </h3>
         <p>
           {usedText(playerName(player), overall, side, part, view.sideUnknown)}
           {time && <>, <span title="Time after the barriers dropped">{timeText(time)}</span> ({timeCountText(time)})</>}.

@@ -15,9 +15,12 @@ export function sideWord(side?: string | null) {
 }
 const halfNames = ["First half", "Second half", "Overtime"];
 
-// A regulation half is 12 rounds, and every round after 24 is overtime. The halves follow the round number alone.
+/** Every round after 24 is overtime. */
+export const isOvertime = (number: number) => number > 24;
+
+// A regulation half is 12 rounds. The halves follow the round number alone.
 function halfOf(number: number) {
-  return number <= 12 ? 0 : number <= 24 ? 1 : 2;
+  return number <= 12 ? 0 : isOvertime(number) ? 2 : 1;
 }
 
 /**

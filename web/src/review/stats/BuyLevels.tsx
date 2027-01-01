@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
-import { buyBands, CHART_TOP, formatValue, type EconomyRule } from "./economy";
+import { buyBands, formatValue, LEVELS_TOP, type EconomyRule } from "./economy";
 
 type Level = ReturnType<typeof buyBands>[number]["id"];
 /** How the card was opened: the mouse over its button, a key press that focused it, or a click that keeps it open. */
@@ -21,21 +21,14 @@ function bounds(level: Level, rule: EconomyRule) {
   return `Under ${formatValue(rule.half_buy_from)}`;
 }
 
-/**
- * The board's Buy levels card: the three levels, bounded by the rule the service sent, and how pistol rounds are
- * counted. With a level given, the other two fade, as when the coach points at one level's name on the chart.
- */
-function BuyLevelsCard({ rule, id, open, level, className }: {
-  rule: EconomyRule; id: string; open: boolean; level?: Level; className?: string;
-}) {
-  // The bar runs to the chart's usual top, so its parts are in the same proportion as the chart's levels.
-  const end = Math.max(CHART_TOP, rule.full_buy_from * 1.25);
+/** The board's Buy levels card: the three levels, bounded by the rule the service sent, and how pistol rounds are counted. */
+function BuyLevelsCard({ rule, id, open }: { rule: EconomyRule; id: string; open: boolean }) {
+  const end = Math.max(LEVELS_TOP, rule.full_buy_from * 1.25);
   const share = (value: number) => `${value / end * 100}%`;
   return (
-    <span id={id} className={["buy-levels-card", className].filter(Boolean).join(" ")} role="region"
-      aria-label="Buy levels" data-open={open || undefined} data-level={level}>
+    <span id={id} className="buy-levels-card" role="region" aria-label="Buy levels" data-open={open || undefined}>
       <b className="buy-levels-title">Buy levels</b>
-      <span className="buy-levels-lead">Height on the chart: the value of everything the team took into the round, at barrier drop, saved and gifted gear included.</span>
+      <span className="buy-levels-lead">The value in each cell: everything the team took into the round, at barrier drop, saved and gifted gear included.</span>
       <span className="buy-levels-bar" aria-hidden="true">
         <i data-level="eco" style={{ width: share(rule.half_buy_from) }} />
         <i data-level="half" style={{ width: share(rule.full_buy_from - rule.half_buy_from) }} />
@@ -130,26 +123,5 @@ export function BuyLevels({ rule }: { rule: EconomyRule }) {
       </button>
       <BuyLevelsCard rule={rule} id={id} open={Boolean(open)} />
     </span>
-  );
-}
-
-/**
- * The levels' names beside the chart, as on the board. Pointing at one opens the same Buy levels card beside the names,
- * with that level standing out and the other two faded.
- */
-export function BuyLevelNames({ rule, top }: { rule: EconomyRule; top: number }) {
-  const id = useId();
-  const { open, handlers, leave } = useCard<Level>();
-  return (
-    <div className="economy-axis" onBlur={leave}>
-      {buyBands(rule, top).map((band) => (
-        <button key={band.id} type="button" className="economy-band-name" data-band={band.id}
-          aria-label={`${band.name}: what it means`} aria-expanded={open?.what === band.id} aria-controls={id}
-          style={{ "--at": ((band.from + band.to) / 2) / top } as CSSProperties} {...handlers(band.id)}>
-          {band.name}
-        </button>
-      ))}
-      <BuyLevelsCard rule={rule} id={id} open={Boolean(open)} level={open?.what} className="economy-levels-card" />
-    </div>
   );
 }

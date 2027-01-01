@@ -85,7 +85,7 @@ export function RecentCasts({ timeline, start, seconds, coachTeamId, view }: Rec
           <g className="cast-pin" data-wall={wall || undefined} data-afar={afar || undefined}>
             <line x1={point.x} y1={point.y} x2={x + width / 2} y2={y + HEIGHT / 2} stroke="currentColor" strokeWidth="2"
               strokeDasharray={afar ? "5 4" : undefined} />
-            <circle cx={point.x} cy={point.y} r="6" fill="currentColor" stroke="#101820" strokeWidth="2" />
+            <circle cx={point.x} cy={point.y} r="6" fill="currentColor" stroke="var(--map-floor)" strokeWidth="2" />
             {/* The ripple says "something happened here", so utility placed away has none. */}
             {!afar && <circle cx={point.x} cy={point.y} r={27 + Math.min(1, age) * 23} fill="none"
               stroke="currentColor" strokeWidth="4" opacity={Math.max(0, 1 - age)} />}

@@ -518,7 +518,7 @@ it("switches between Duels and Economy inside Stats, with the arrow, Home and En
   const { user } = await openStatsTab();
   await screen.findByRole("table");
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  expect(await screen.findByRole("group", { name: "Choose a round on the chart" })).toBeVisible();
+  expect(await screen.findByRole("group", { name: "Every round's buys: choose a round" })).toBeVisible();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Duels" }));
   expect(await screen.findByRole("table")).toBeVisible();
@@ -572,7 +572,7 @@ it("chooses a round on the round bar from the Economy chart, and follows the rou
   // The buys are read once when the game opens, for the round bar's glow and hover card (D-057).
   expect(economyRequests()).toBe(1);
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });
+  const chart = await screen.findByRole("group", { name: "Every round's buys: choose a round" });
   expect(economyRequests()).toBe(1);
 
   // The round bar starts on the first round, which the chart marks as chosen.
@@ -598,7 +598,7 @@ it("chooses a round on the round bar from the Economy chart, and follows the rou
 it("rewinds when the coach picks the current Economy column again", async () => {
   const { user } = await openStatsTab();
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  const chart = await screen.findByRole("group", { name: "Choose a round on the chart" });
+  const chart = await screen.findByRole("group", { name: "Every round's buys: choose a round" });
   const chosen = within(chart).getByRole("button", { name: /^Round 12\./ });
   const slider = screen.getByRole("slider", { name: "Time in round" });
   fireEvent.change(slider, { target: { value: 15 } });
@@ -618,7 +618,7 @@ it("keeps the round's winner and the score out of the Economy view, and shows th
   expect(roundBar.getByText("after round 12")).toBeVisible();
 
   await user.click(screen.getByRole("tab", { name: "Economy" }));
-  await screen.findByRole("group", { name: "Choose a round on the chart" });
+  await screen.findByRole("group", { name: "Every round's buys: choose a round" });
   expect(roundName("Round 12")).toBeVisible();
   expect(roundBar.queryByText("North won")).not.toBeInTheDocument();
   expect(roundBar.queryByText(/^after round/)).not.toBeInTheDocument();

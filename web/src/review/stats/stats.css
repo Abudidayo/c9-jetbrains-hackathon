@@ -1,37 +1,35 @@
 /* Stats sits in the review's side panel, beside the map (the prototype's Stats boards). */
 .review-grid > .stats-panel { padding: 0 22px 24px; }
 
+/* The two views as a row of choices at the top, the chosen one bone, as on the prototype's Stats board. */
 .stats-switch {
-  position: sticky;
-  z-index: 3;
-  top: 0;
   display: flex;
-  gap: 22px;
-  height: 46px;
-  margin: 0 -22px;
-  padding: 14px 22px 0;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-canvas);
+  gap: 2px;
+  width: fit-content;
+  margin: 16px 0 0;
+  padding: 3px;
+  border-radius: var(--radius-box);
+  background: var(--color-control);
 }
 .stats-switch button {
-  height: 31px;
-  border-bottom: 2px solid transparent;
+  min-height: 30px;
+  padding: 3px 14px;
+  border-radius: var(--radius-control);
   color: var(--color-muted);
   cursor: pointer;
-  font: 600 14px/1 var(--font-display);
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  transition: color .15s ease-out, border-color .15s ease-out;
+  font-size: 14px;
+  font-weight: 500;
+  transition: color .15s ease-out, background-color .15s ease-out;
 }
-.stats-switch button:hover, .stats-switch button[aria-selected="true"] { color: var(--color-ink); }
-.stats-switch button[aria-selected="true"] { border-color: var(--color-accent); }
-.stats-switch button:focus-visible { outline-offset: -2px; }
+.stats-switch button:hover { color: var(--color-ink); }
+.stats-switch button[aria-selected="true"] { background: var(--color-accent); color: var(--color-accent-ink); font-weight: 600; }
+.stats-switch button:focus-visible { outline-offset: 1px; }
 
-#stats-view { padding-top: 22px; }
+#stats-view { padding-top: 12px; }
 
-/* The view's name, "DUELS" or "ECONOMY", as on the prototype's Stats boards. */
+/* The view's name, as on the prototype's Stats boards. */
 .stats-heading { position: relative; display: flex; align-items: center; gap: 6px; }
-.stats-heading h3 { margin: 0; font: 600 22px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
+.stats-heading h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
 
 /* The Economy heading's info button and its card of buy levels. The card hangs from the heading, so it is never wider
    than the pane, and it is shown by hover or its open state only (Escape and a click away clear that state). */
@@ -58,9 +56,10 @@
   width: min(308px, 100%);
   padding: 11px 14px 12px;
   border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-box);
   background: var(--color-card);
   box-shadow: 0 16px 40px rgb(0 0 0 / .6);
-  color: #b7c1c8;
+  color: var(--color-muted);
   font-size: 12.5px;
   line-height: 1.4;
   opacity: 0;
@@ -74,9 +73,9 @@
   transform: none;
   transition: opacity .16s ease-out, transform .16s ease-out, visibility 0s;
 }
-.buy-levels-title { color: var(--color-muted); font: 600 12.5px/1 var(--font-display); letter-spacing: .14em; text-transform: uppercase; }
+.buy-levels-title { color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 1.2; }
 .buy-levels-lead { margin: 7px 0 11px; }
-.buy-levels-bar { display: flex; gap: 2px; height: 8px; }
+.buy-levels-bar { display: flex; gap: 2px; height: 8px; overflow: hidden; border-radius: 4px; }
 .buy-levels-bar i { height: 100%; opacity: .85; transition: opacity .16s ease-out; }
 .buy-levels-bar i[data-level="full"] { flex: 1; }
 .buy-levels-axis { position: relative; height: 15px; margin: 3px 0 4px; }
@@ -100,22 +99,11 @@
   transition: opacity .16s ease-out;
 }
 .buy-levels-row small { grid-column: 2 / 4; margin-top: 1px; color: var(--color-muted); font-size: 12px; line-height: 1.35; }
-/* Opened from one level's name on the chart: that level stands out and the other two fade, as on the board. */
-.buy-levels-card[data-level] :is(.buy-levels-row, .buy-levels-bar i) { opacity: .38; }
-.buy-levels-card[data-level="full"] :is(.buy-levels-row, .buy-levels-bar i)[data-level="full"],
-.buy-levels-card[data-level="half"] :is(.buy-levels-row, .buy-levels-bar i)[data-level="half"],
-.buy-levels-card[data-level="eco"] :is(.buy-levels-row, .buy-levels-bar i)[data-level="eco"] { opacity: 1; }
-.buy-levels-card[data-level="full"] .buy-levels-row[data-level="full"] small,
-.buy-levels-card[data-level="half"] .buy-levels-row[data-level="half"] small,
-.buy-levels-card[data-level="eco"] .buy-levels-row[data-level="eco"] small { color: #b7c1c8; }
-.buy-levels-row i { width: 10px; height: 10px; }
-.buy-levels-row b { color: var(--color-ink); font: 600 15px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
-.buy-levels-row em { color: var(--color-ink); font-size: 13px; font-style: normal; font-weight: 600; }
-.buy-levels-bar i[data-level="full"], .buy-levels-row[data-level="full"] i { background: #5bd69a; }
+.buy-levels-bar i[data-level="full"], .buy-levels-row[data-level="full"] i { background: var(--color-buy-full); }
 /* The full-buy part fades out at its end: the level has no top. */
 .buy-levels-bar i[data-level="full"] { mask: linear-gradient(90deg, #000 70%, rgb(0 0 0 / .25)); }
-.buy-levels-bar i[data-level="half"], .buy-levels-row[data-level="half"] i { background: var(--color-muted); }
-.buy-levels-bar i[data-level="eco"], .buy-levels-row[data-level="eco"] i { background: var(--color-sample); }
+.buy-levels-bar i[data-level="half"], .buy-levels-row[data-level="half"] i { background: var(--color-buy-half); }
+.buy-levels-bar i[data-level="eco"], .buy-levels-row[data-level="eco"] i { background: var(--color-buy-eco); }
 .buy-levels-foot { padding-top: 8px; border-top: 1px solid var(--color-border); color: var(--color-muted); font-size: 12px; line-height: 1.35; }
 
 /* The Stats map: each kill a line from the killer to the player who died, with a tag in the middle. */
@@ -134,7 +122,7 @@
   border-radius: 50%;
   background: var(--color-canvas);
   color: var(--color-ink);
-  font: 600 16px/1 var(--font-display);
+  font: 600 15px/1 var(--font-sans);
 }
 .stats-kill-face[data-dead] { border: 2px solid var(--color-border-hover); color: var(--color-muted); font-size: 13px; opacity: .6; }
 .stats-kill-face img { width: 100%; height: 100%; object-fit: cover; }
@@ -144,9 +132,11 @@
   margin: 0 auto;
   padding: 1px 6px;
   border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
   background: var(--color-canvas);
   color: var(--color-ink);
-  font: 600 12.5px/18px var(--font-display);
+  font: 600 12px/18px var(--font-sans);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -185,7 +175,7 @@
 .duels-grid thead th { padding-bottom: 2px; text-align: center; vertical-align: bottom; }
 .duels-grid tbody th { text-align: left; }
 .duels-grid th b, .duels-grid th small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.duels-grid thead th b { font: 600 13.5px/1.2 var(--font-display); letter-spacing: .04em; }
+.duels-grid thead th b { font-size: 13px; font-weight: 600; line-height: 1.2; }
 .duels-grid tbody th b { font-size: 13.5px; font-weight: 600; line-height: 1.15; }
 .duels-grid th small { color: var(--color-muted); font-size: 12px; line-height: 1.15; }
 /* An agent portrait beside each row name and above each column name, when the picture is installed. */
@@ -228,8 +218,9 @@ thead .duels-player > span { max-width: 100%; }
   box-sizing: border-box;
   padding: 3px;
   color: var(--color-ink);
-  font: 600 14px/1.15 var(--font-display);
-  letter-spacing: .02em;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.15;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -250,28 +241,32 @@ thead .duels-player > span { max-width: 100%; }
   gap: 2px;
   width: 100%;
   height: 36px;
-  border: 1px solid var(--color-border);
-  background: var(--color-raised);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--lead-colour, var(--color-ink)) 10%, var(--color-canvas));
   color: var(--color-muted);
   cursor: pointer;
-  font: 600 17px/1 var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
   transition: border-color .15s ease-out, background-color .15s ease-out;
   font-variant-numeric: tabular-nums;
 }
-/* As on the board: the pair under the pointer gets a lighter border, the open pair an off-white one. */
-.duels-cell:hover { border-color: var(--color-border-strong); }
-.duels-cell[data-active] { background: var(--color-selected); border-color: var(--color-border-hover); }
+/* Each cell is tinted by who leads the pair, as on the board: the pair under the pointer is lighter, the open pair has
+   an off-white edge all round. */
+.duels-cell:hover { background: color-mix(in srgb, var(--lead-colour, var(--color-ink)) 18%, var(--color-canvas)); }
+.duels-cell[data-active] { background: color-mix(in srgb, var(--lead-colour, var(--color-ink)) 22%, var(--color-canvas)); }
 .duels-cell[aria-expanded="true"] { border-color: var(--color-ink); }
-.duels-cell:focus-visible { outline-offset: -2px; }
-.duels-cell[data-lead="coach"] { color: var(--color-team-coach); }
-.duels-cell[data-lead="opponent"] { color: var(--color-team-opponent); }
+.duels-cell:focus-visible { outline-offset: 1px; }
+.duels-cell[data-lead="coach"] { --lead-colour: var(--color-team-coach); color: var(--color-team-coach); }
+.duels-cell[data-lead="opponent"] { --lead-colour: var(--color-team-opponent); color: var(--color-team-opponent); }
 /* A tie is grey, as on the board. */
 .duels-cell[data-lead="even"] { color: var(--color-muted); }
+.duels-cell[data-lead="missing"] { background: none; border: 1px dashed var(--color-border-strong); }
 .duels-cell[data-lead="missing"] { font-size: 12px; font-weight: 400; font-family: var(--font-sans); }
 .duels-cell > * { line-height: 1; }
 /* What this pair was counted over, only when it is not the whole game's scope. */
 .duels-of { color: var(--color-muted); font: 400 12px/1 var(--font-sans); }
-.duels-cell[aria-expanded="true"]:not([data-active]) { background: var(--color-selected); }
+.duels-cell[aria-expanded="true"]:not([data-active]) { background: color-mix(in srgb, var(--lead-colour, var(--color-ink)) 22%, var(--color-canvas)); }
 
 /* In the side panel of a 1280 to 1530 pixel window, a narrower name column and cells fit five opponents without
    scrolling, as on the prototype. "No fights" and a pair's own round count wrap onto a second line. */
@@ -286,16 +281,8 @@ thead .duels-player > span { max-width: 100%; }
 
 .duels-open { max-width: 1100px; margin-top: 8px; container-type: inline-size; }
 .duels-open-head { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; }
-/* The board's small heading: "N4RRATE VS MITCH - 3 FIGHTS". */
-.duels-open h3 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  color: var(--color-muted);
-  font: 600 12.5px/1.2 var(--font-display);
-  letter-spacing: .14em;
-  text-transform: uppercase;
-}
+/* The open pair's heading, as on the board. */
+.duels-open h3 { flex: 1; min-width: 0; margin: 0; color: var(--color-ink); font-size: 14px; font-weight: 600; line-height: 1.3; }
 .duels-scope { margin: 2px 0 8px; }
 
 /* A fight as the board lists it, 38px high: R4, the time, the killer's face, the player who died, the words and play. */
@@ -311,7 +298,7 @@ thead .duels-player > span { max-width: 100%; }
   font-size: 13px;
 }
 .duels-fights li:hover { background: var(--color-raised); }
-.duels-fights .duels-round { font: 600 14px/1 var(--font-display); letter-spacing: .04em; }
+.duels-fights .duels-round { font-weight: 600; }
 .duels-fights .duels-time { color: var(--color-muted); }
 /* The faces: 26px circles, each ringed in their team's colour. */
 .duels-face {
@@ -325,7 +312,7 @@ thead .duels-player > span { max-width: 100%; }
   border-radius: 50%;
   background: var(--color-canvas);
   color: var(--color-ink);
-  font: 600 12px/1 var(--font-display);
+  font: 600 11px/1 var(--font-sans);
 }
 /* The player who died keeps their team's ring, with the face greyed. */
 .duels-face[data-role="victim"] { color: var(--color-muted); }
@@ -340,12 +327,13 @@ thead .duels-player > span { max-width: 100%; }
   place-items: center;
   width: 26px;
   height: 26px;
-  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-control);
   color: var(--color-muted);
   cursor: pointer;
-  transition: color .15s ease-out, border-color .15s ease-out;
+  transition: color .15s ease-out, background-color .15s ease-out;
 }
-.duels-watch:hover { border-color: #586a79; color: var(--color-ink); }
+.duels-watch:hover { background: var(--color-selected); color: var(--color-ink); }
 .duels-watch:focus-visible { outline-offset: 1px; }
 .duels-watch-tip {
   display: none;
@@ -355,7 +343,8 @@ thead .duels-player > span { max-width: 100%; }
   right: 0;
   padding: 4px 8px;
   border: 1px solid var(--color-border-strong);
-  background: var(--color-selected);
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
   color: var(--color-ink);
   font: 500 12px/1.3 var(--font-sans);
   white-space: nowrap;
@@ -365,6 +354,5 @@ thead .duels-player > span { max-width: 100%; }
 .duels-notes { margin: 16px 0 0; padding-left: 18px; font-size: 12.5px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .stats-switch button, .duels-cell, .duels-watch, .buy-levels-button, .buy-levels-card, .buy-levels-row, .buy-levels-bar i,
-  .economy-band-name { transition: none; }
+  .stats-switch button, .duels-cell, .duels-watch, .buy-levels-button, .buy-levels-card, .buy-levels-row, .buy-levels-bar i { transition: none; }
 }

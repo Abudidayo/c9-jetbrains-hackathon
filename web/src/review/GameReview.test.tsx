@@ -980,7 +980,7 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(larkRow.getByText("Alive")).toBeVisible();
   // The roster row names the agent only, as on the prototype; the map marker still names the weapon.
   expect(larkRow.queryByText("Sheriff")).not.toBeInTheDocument();
-  expect(marker).toHaveAccessibleName("Lark, Sage, Sheriff, Carrying the spike");
+  expect(marker).toHaveAccessibleName("Lark, Sage, Sheriff, Health not recorded, Carrying the spike");
   expect(larkRow.getByRole("img", { name: "Has the spike" })).toBeVisible();
   expect(larkRow.getByText("Slow Orb, 2 left")).toBeVisible();
   expect(larkRow.getByText("Healing Orb, used or not bought")).toBeVisible();
@@ -1003,7 +1003,7 @@ it("updates the map and roster together while scrubbing and labels the events in
   expect(larkRow.queryByRole("img", { name: "Has the spike" })).not.toBeInTheDocument();
   expect(larkRow.getByText("Slow Orb, 1 left")).toBeVisible();
   expect(larkRow.queryByText("Operator")).not.toBeInTheDocument();
-  expect(map.getByRole("button", { name: "Lark, Sage, Operator" })).toBeVisible();
+  expect(map.getByRole("button", { name: "Lark, Sage, Operator, Health not recorded" })).toBeVisible();
   expect(map.getByRole("button", { name: /^Fern/ })).toHaveAttribute("data-dead", "true");
   expect(roster.getByText("Dead").closest("li")).toHaveAttribute("data-dead", "true");
 
@@ -1049,7 +1049,7 @@ it("draws a kill over the area names and under the players, and says in the Map 
   expect(above.filter(note => !note?.endsWith("not installed yet."))).toEqual([]);
   const key = openMapKey();
   expect(key.getAllByRole("listitem").map(item => item.textContent)).toEqual([
-    "Team unknown", "North", "Death", "Estimated movement", "Spike carrier unknown",
+    "Team unknown", "North", "Death", "Health left", "Estimated movement", "Spike carrier unknown",
   ]);
   fireEvent.click(screen.getByRole("button", { name: "Settings" }));
   expect(within(map).queryByRole("img")).not.toBeInTheDocument();
@@ -1130,7 +1130,7 @@ it("keeps the Map key to a drawn mark and a few words each, and only for the mar
   const items = key.getAllByRole("listitem");
   expect(items.map(item => item.textContent)).toEqual([
     "South", "North", "Cast from here, not landing", "Placed from afar, spot unknown", "Toxic Screen sent from here",
-    "Screen 60 m max, endpoint unknown", "Estimated movement", "Spike carrier unknown",
+    "Screen 60 m max, endpoint unknown", "Health left", "Estimated movement", "Spike carrier unknown",
   ]);
   // No death in this round, so no entry for one; each mark is drawn, and the longer fact is on hover.
   expect(key.queryByText("Death")).not.toBeInTheDocument();

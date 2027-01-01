@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import type { components } from "../../api/schema";
 import { getMapByName, MapView, type BoardBox, type MapLayer } from "../../map";
 import { AppearanceContext, iconScale } from "../../map/appearance";
+import { abilityStyle } from "../../map/mapTheme";
 import { MAP_SIZE, type MapProjection } from "../../map/projection";
 import { useScreenUnit } from "../../map/useScreenUnit";
 import { watchLeadSeconds } from "../stats/duelsGrid";
@@ -16,14 +17,14 @@ import "./utility.css";
 
 type Team = components["schemas"]["Team"];
 
-// The prototype's 30px mark on a map about 700px tall, in the map's 1024 units. It is the medium icon size.
-export const MARK_SIZE = 44;
+// The prototype's 27px mark on a map about 700px tall, in the map's 1024 units. It is the medium icon size.
+export const MARK_SIZE = 40;
 // The list of a stack's uses, in screen pixels. Longer than its most rows, it scrolls inside its box.
 const LIST_WIDTH = 250;
 const LIST_ROW = 30;
 const LIST_GAP = 6;
 const LIST_MOST_ROWS = 6;
-const LIST_BORDER = 2;
+const LIST_PADDING = 6;
 
 const emptyTimeline: components["schemas"]["Timeline"] = {
   game_id: "", round_number: 0, players: [], events: [], missing: {}, alive: [], star_uses: [],
@@ -77,7 +78,7 @@ function stackListBox(stack: { x: number; y: number }, markSize: number, count: 
   const centre = { x: stack.x / unit, y: stack.y / unit };
   const radius = markSize / 2 / unit;
   const width = Math.min(LIST_WIDTH, side - 2 * LIST_GAP);
-  const rows = Math.min(count * LIST_ROW, LIST_MOST_ROWS * LIST_ROW) + LIST_BORDER;
+  const rows = Math.min(count * LIST_ROW, LIST_MOST_ROWS * LIST_ROW) + LIST_PADDING;
   const within = (start: number, size: number) => Math.max(LIST_GAP, Math.min(start, side - LIST_GAP - size));
   // The room between the mark and each edge of the map, less a gap at each end.
   const room = {
@@ -94,7 +95,7 @@ function stackListBox(stack: { x: number; y: number }, markSize: number, count: 
     return { x: x - centre.x, y: within(centre.y - radius, height) - centre.y, width, height };
   }
   const below = room.below >= room.above;
-  const height = Math.min(rows, Math.max(below ? room.below : room.above, LIST_ROW + LIST_BORDER));
+  const height = Math.min(rows, Math.max(below ? room.below : room.above, LIST_ROW + LIST_PADDING));
   const y = below ? centre.y + radius + LIST_GAP : centre.y - radius - LIST_GAP - height;
   return { x: within(centre.x - width / 2, width) - centre.x, y: within(y, height) - centre.y, width, height };
 }
@@ -151,7 +152,6 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
   const stats = state.shown;
   const view = stats ? utilityView(stats, state, opponentTeam?.id ?? coachTeam?.id) : undefined;
   const ability = view?.ability;
-  const team = view?.teamId === coachTeam?.id ? "coach" : "opponent";
   const active = view?.activePlace;
   // Utility placed from afar never acted where the player stood, so its marks say so, dashed, as in the Replay.
   const afar = ability ? isPlacedFromAfar(ability.row.ability_id) : false;
@@ -181,7 +181,8 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
     const stacks = stacksOf(placed, projection, size);
     const opened = open?.row === ability.row ? stacks.find((stack) => stack.key === open.key && stack.uses.length > 1) : undefined;
     return (
-      <g className="utility-marks" data-stale={state.stale || undefined} data-afar={afar || undefined}>
+      <g className="utility-marks" data-stale={state.stale || undefined} data-afar={afar || undefined}
+        style={abilityStyle(ability.info.slot)}>
         {deployments.map(({ use, index }) => <CastDirection key={index} cast={use} view={projection} />)}
         {stacks.map((stack) => {
           const [{ use }] = stack.uses;
@@ -191,7 +192,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
             <foreignObject key={stack.key} x={stack.x - size / 2} y={stack.y - size / 2}
               width={size} height={size} overflow="visible">
               {many ? (
-                <button id={stackId(stack.key)} type="button" className="utility-mark" data-team={team}
+                <button id={stackId(stack.key)} type="button" className="utility-mark"
                   aria-label={`${stackLabel(ability, stack)}. Show them`} title={`${stackLabel(ability, stack)}. Show them`}
                   aria-expanded={expanded} aria-controls={expanded ? `${stackId(stack.key)}-list` : undefined}
                   onClick={() => expanded ? setOpen(undefined) : openList(ability.row, stack.key)}
@@ -200,7 +201,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
                   <span className="utility-mark-count">{stack.uses.length}</span>
                 </button>
               ) : (
-                <button type="button" className="utility-mark" data-team={team}
+                <button type="button" className="utility-mark"
                   aria-label={markLabel(ability, use)} title={markLabel(ability, use)} onClick={() => watchUse(watch, use)}>
                   <AbilityIcon info={ability.info} letters />
                 </button>

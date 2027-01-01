@@ -1,18 +1,4 @@
-/* The chart's measures are the prototype's Economy board: 10px above the top level, 140px of levels, a 12px gap to
-   the round numbers and 24px for them (186px in all). */
-.economy-view {
-  --plot-top: 10px;
-  --plot-h: 140px;
-  --axis-gap: 12px;
-  --axis-h: 24px;
-  --edge: 58px;
-  --round-w: 16px; /* A regulation game plus overtime fits the desktop pane without scrolling. */
-  /* The buy levels' colours, shared with the round bar's glow (D-057). */
-  --band-full: var(--color-buy-full);
-  --band-half: var(--color-buy-half);
-  --band-eco: var(--color-buy-eco);
-  min-width: 0;
-}
+.economy-view { min-width: 0; }
 
 /* D-027: the coach's team is teal, the opponent is red, for the whole game. */
 .economy-view [data-team="coach"] { --team-colour: var(--color-team-coach); }
@@ -25,226 +11,109 @@
 .economy-counted { display: block; margin: 2px 0 0; color: var(--color-muted); font-size: 11.5px; line-height: 1.4; }
 p.economy-counted { margin-top: 10px; }
 .economy-hint { margin-top: 8px; }
+.economy-note { margin: 8px 0 0; color: var(--color-faint); font-size: 12px; line-height: 1.4; }
 
-/* The key sits under the chart, as on the prototype's Economy board: each team's line, then the round chosen. */
-.economy-legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 18px;
-  margin: 8px 0 0;
+/* The grid, as on the prototype's Economy board: the names on the left, then a column per round, in halves. Only the
+   rounds scroll sideways; the names stay put. */
+.economy-scroll {
+  --cell-w: 50px;
+  --number-h: 22px;
+  --cell-h: 46px;
+  --title-h: 34px;
+  overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; scrollbar-width: thin; }
+.economy-grid { display: flex; align-items: flex-start; width: max-content; }
+.economy-labels {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  display: grid;
+  grid-template-rows: var(--number-h) repeat(2, var(--cell-h));
+  gap: 3px;
+  padding: var(--title-h) 10px 0 0;
+  background: var(--color-canvas);
   color: var(--color-muted);
   font-size: 12.5px;
-  line-height: 17px;
 }
-.economy-legend li { display: flex; align-items: center; gap: 6px; }
-.economy-legend-note { font-size: 12px; }
-.economy-legend-round { margin-left: auto; }
-/* Each team's line, as on the board: a 14 by 3 stroke in the team's colour. */
-.economy-key-sample { width: 14px; height: 3px; background: var(--team-colour); }
-.economy-key-missing {
-  box-sizing: border-box;
-  width: 9px;
-  height: 9px;
-  border: 1.5px dashed var(--color-ink);
-  border-radius: 50%;
-}
-
-/* The labels stay put on the left. Only the rounds scroll. */
-.economy-chart {
-  position: relative; /* The hover card is placed against this box, so the scrolling part cannot cut it off. */
-  display: grid;
-  grid-template-columns: var(--edge) minmax(0, 1fr);
-  align-items: start;
-}
-/* The names and their card are placed against the chart's own box, so the card can be wider than this column. */
-.economy-axis {
-  height: calc(var(--plot-top) + var(--plot-h) + var(--axis-gap) + var(--axis-h));
-}
-.economy-scroll { overflow-x: auto; overflow-y: hidden; }
-.economy-plot {
-  position: relative;
-  min-width: calc(var(--rounds) * var(--round-w));
-  height: calc(var(--plot-top) + var(--plot-h) + var(--axis-gap) + var(--axis-h));
-}
-
-/* The levels' names, as on the prototype: muted, with a dotted line under them. Pointing at one opens the Buy levels
-   card beside them. */
-.economy-band-name {
+.economy-labels > span { display: flex; align-items: center; max-width: 96px; white-space: nowrap; }
+.economy-labels .review-team { gap: 6px; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
+.economy-labels .review-monogram { width: 16px; height: 16px; font-size: 8px; }
+.economy-half { position: relative; display: flex; }
+.economy-half-title {
   position: absolute;
-  top: calc(var(--plot-top) + var(--plot-h) * (1 - var(--at)));
-  left: 0;
-  height: 18px;
-  padding: 0;
+  top: 0;
+  left: 2px;
+  height: var(--title-h);
+  margin: 0;
   color: var(--color-muted);
-  cursor: help;
-  font: 500 12px/18px var(--font-sans);
-  text-align: left;
-  text-decoration: underline dotted #4a5b6b;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
+  font-size: 12.5px;
+  line-height: 20px;
   white-space: nowrap;
-  transform: translateY(-50%);
-  transition: color .15s ease-out;
 }
-.economy-band-name:hover, .economy-band-name:focus-visible, .economy-band-name[aria-expanded="true"] { color: var(--color-ink); }
-.economy-band-name:focus-visible { outline: 1px solid var(--color-accent); outline-offset: 2px; }
-/* The card hangs beside the names, its top just above the chart, as on the board. */
-.economy-levels-card.buy-levels-card { top: -30px; left: 64px; width: min(308px, calc(100% - 64px)); }
-.economy-band-name[data-band="full"], .economy-band[data-band="full"] { --band: var(--band-full); }
-.economy-band-name[data-band="half"], .economy-band[data-band="half"] { --band: var(--band-half); }
-.economy-band-name[data-band="eco"], .economy-band[data-band="eco"] { --band: var(--band-eco); }
-
-.economy-lines {
-  position: absolute;
-  top: var(--plot-top);
-  left: 0;
-  width: 100%;
-  height: var(--plot-h);
-  overflow: visible;
-}
-.economy-band { fill: var(--band); fill-opacity: .1; }
-.economy-band[data-band="half"] { fill-opacity: .06; }
-/* The half-time line. The levels have no lines between them, as on the board: their shading parts them. */
-.economy-half {
-  stroke: var(--color-border-strong);
-  stroke-width: 1;
-  stroke-dasharray: 3 4;
-  vector-effect: non-scaling-stroke;
-}
-.economy-line {
-  fill: none;
-  stroke: var(--team-colour);
-  stroke-width: 2.5;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-.economy-plot::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 calc(var(--axis-gap) + var(--axis-h)) 0;
-  border-bottom: 1px solid var(--color-border-strong);
-}
-
-.economy-columns { position: absolute; inset: 0; display: flex; }
-.economy-round {
+.economy-half-title b { color: var(--color-ink); font-weight: 600; }
+/* Between the halves, a dashed line with "Sides swap" written down it. */
+.economy-swap { position: relative; display: grid; place-items: center; width: 22px; margin-top: var(--title-h); }
+.economy-swap::before { content: ""; position: absolute; inset: 0 auto 0 50%; border-left: 1px dashed var(--color-border-strong); }
+.economy-swap span {
   position: relative;
-  display: flex;
-  flex: 1 1 var(--round-w);
-  flex-direction: column;
-  min-width: var(--round-w);
+  padding: 6px 0;
+  background: var(--color-canvas);
+  color: var(--color-faint);
+  font-size: 11px;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+.economy-swap + .economy-half-title { left: 24px; }
+.economy-rounds { display: flex; gap: 3px; padding-top: var(--title-h); }
+.economy-round {
+  display: grid;
+  grid-template-rows: var(--number-h) repeat(2, var(--cell-h));
+  gap: 3px;
+  width: var(--cell-w);
   padding: 0;
+  border-radius: var(--radius-box);
   color: var(--color-muted);
   cursor: pointer;
+  transition: background-color .15s ease-out;
 }
 .economy-round[data-inert] { cursor: default; }
-.economy-round:hover { background: color-mix(in srgb, var(--color-ink) 6%, transparent); }
-/* The chosen round is a thin line from the top of the chart down to its foot, as on the board. */
-.economy-round[aria-pressed="true"]::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  left: 50%;
-  width: 1px;
-  height: calc(var(--plot-top) + var(--plot-h));
-  background: var(--color-ink);
-  opacity: .55;
-  pointer-events: none;
-}
-.economy-round:focus-visible { outline-offset: -2px; z-index: 2; }
-.economy-round-plot { position: relative; flex: none; height: var(--plot-h); margin: var(--plot-top) 0 var(--axis-gap); }
-/* The round's number, grey: the chart never says who won a round (D-032). */
-.economy-round-number {
-  display: grid;
-  flex: none;
-  place-items: center;
-  height: var(--axis-h);
-  color: var(--color-muted);
-  font: 400 12px/1 var(--font-sans);
-}
+.economy-round:hover:not([data-inert]) .economy-round-number { color: var(--color-ink); }
+/* The chosen round is filled, behind its number and both cells. */
+.economy-round[aria-pressed="true"] { background: var(--color-selected); box-shadow: 0 0 0 3px var(--color-selected); }
+.economy-round:focus-visible { outline-offset: 3px; }
+/* The round's number, grey: the grid never says who won a round (D-032). */
+.economy-round-number { display: grid; place-items: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .economy-round[aria-pressed="true"] .economy-round-number { color: var(--color-ink); font-weight: 600; }
-
-/* A round with nothing to draw (no entries, or no value for either team): a hatched column, so the line visibly stops. */
-.economy-round[data-gap] .economy-round-plot {
-  background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--color-ink) 7%, transparent) 5px 6px);
-}
-.economy-pistol, .economy-gap {
-  position: absolute;
-  top: 3px;
-  left: 50%;
-  color: var(--color-muted);
-  font: 600 10px/1 var(--font-display);
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  transform: translateX(-50%);
-  writing-mode: vertical-rl;
-}
-.economy-gap { font-weight: 500; letter-spacing: .06em; }
-/* A pistol round with no value: the tag keeps the top, the label moves to the foot of the column. */
-.economy-pistol ~ .economy-gap { top: auto; bottom: 3px; }
-
-/* A recorded value: a point on the team's line, 7px as on the board. */
-.economy-point {
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--at) * 100%);
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--team-colour);
-  transform: translate(-50%, 50%);
-  pointer-events: none;
-}
-
-/* A team with no value in a round the other team has one: a dashed outline in its colour at the foot of the column. */
-.economy-missing {
-  position: absolute;
-  left: 50%;
-  bottom: 4px;
-  box-sizing: border-box;
-  width: 9px;
-  height: 9px;
-  border: 1.5px dashed var(--team-colour);
-  border-radius: 50%;
-  transform: translateX(-50%);
-}
-
-.economy-tip {
-  position: absolute;
-  z-index: 5;
-  top: 18px;
-  left: 0; /* Moved sideways by the chart once it knows how wide the card is. */
+/* A team's cell: a soft tint of its colour, filled from the bottom as far as its value goes. */
+.economy-cell {
   display: grid;
-  gap: 4px;
-  width: max-content;
-  min-width: 190px;
-  padding: 9px 12px 10px;
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-card);
-  box-shadow: 0 16px 40px rgb(0 0 0 / .6);
-  color: var(--color-muted);
-  font-size: 12.5px;
-  text-align: left;
-  pointer-events: none;
+  align-content: center;
+  justify-items: center;
+  gap: 1px;
+  min-width: 0;
+  border-radius: var(--radius-control);
+  background:
+    linear-gradient(to top, color-mix(in srgb, var(--team-colour) 34%, var(--color-canvas)) calc(var(--fill, 0) * 100%), transparent 0),
+    color-mix(in srgb, var(--team-colour) 9%, var(--color-canvas));
+  color: var(--color-ink);
+  line-height: 1.1;
+  text-align: center;
 }
-.economy-tip b { color: var(--color-ink); font: 600 14px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
-.economy-tip-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-.economy-tip-row i { width: 10px; height: 3px; background: var(--team-colour); }
-.economy-tip-row span { color: var(--team-colour); font-weight: 600; }
-.economy-tip-row em { color: var(--color-ink); font-style: normal; }
-
-
-.economy-round-title {
-  margin: 22px 0 0;
-  color: var(--color-muted);
-  font: 600 12.5px/1.2 var(--font-display);
-  letter-spacing: .14em;
-  text-transform: uppercase;
+.economy-cell b { font-size: 13px; font-weight: 600; }
+.economy-cell small { color: var(--color-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.economy-round:hover:not([data-inert]) .economy-cell small, .economy-round[aria-pressed="true"] .economy-cell small { color: var(--color-ink); }
+/* A value not recorded: no fill and a dashed edge in the team's colour, never an empty cell that reads as zero. */
+.economy-cell[data-missing] {
+  background: none;
+  outline: 1px dashed color-mix(in srgb, var(--team-colour) 60%, transparent);
+  outline-offset: -1px;
 }
+.economy-cell[data-missing] small { padding: 0 3px; line-height: 1.15; }
+
+.economy-round-title { margin: 22px 0 0; }
 .economy-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0 28px; }
 .economy-team { min-width: 0; margin-top: 12px; container-type: inline-size; }
-/* One heading line, as on the board: "CLOUD9 BOUGHT  • Attack", then the kind of round, the totals and the camera. */
+/* One heading line, as on the board: "Cloud9 bought  • Attack", then the kind of round, the totals and the camera. */
 /* When the pane is too narrow for one line, the kind, the value and the camera move together to a second line, kept
    whole, rather than breaking "Full buy" from its value. */
 .economy-team-head {
@@ -264,9 +133,9 @@ p.economy-counted { margin-top: 10px; }
   min-width: 0;
   margin: 0;
   color: var(--color-ink);
-  font: 600 17px/20px var(--font-display);
-  letter-spacing: .06em;
-  text-transform: uppercase;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
   white-space: nowrap;
 }
 .economy-team-title .review-team[data-team] { gap: 9px; color: inherit; }
@@ -354,7 +223,7 @@ p.economy-counted { margin-top: 10px; }
 .economy-unknown { color: var(--color-muted); font-size: 12px; }
 .economy-player { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .economy-player > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.economy-player img, .economy-player > i { flex: none; width: 24px; height: 24px; background: var(--color-selected); object-fit: cover; }
+.economy-player img, .economy-player > i { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--color-selected); object-fit: cover; }
 .economy-player small { display: block; overflow: hidden; color: var(--color-muted); font-size: 12px; font-weight: 400; text-overflow: ellipsis; }
 .economy-charges { display: flex; flex-wrap: wrap; gap: 2px 4px; color: var(--color-muted); font-size: 12px; }
 .economy-charges span { display: inline-flex; flex: none; align-items: center; gap: 2px; }

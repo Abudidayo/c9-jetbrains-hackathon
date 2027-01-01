@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent, type Ref } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
 import { abilityInfo, abilityKeyOrder } from "../../map/abilities";
@@ -8,12 +8,10 @@ import { playerName } from "../../map/playerDisplay";
 import { AbilityIcon } from "../utility/AbilityIcon";
 import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
+import { isOvertime } from "../roundHalves";
 import { TeamName } from "../TeamName";
 import type { TeamColours } from "../useCoachTeam";
-import {
-  buyBands, chartName, chartTop, economyTeams, formatValue, kindNames, roundAxis, runs, sideName, type TeamBuy, type Teams,
-} from "./economy";
-import { BuyLevelNames } from "./BuyLevels";
+import { chartName, economyTeams, formatValue, kindNames, kindShort, roundAxis, sideName, type TeamBuy, type Teams } from "./economy";
 import { gunPrice, gunPriceText } from "./guns";
 import type { StatsViewProps } from "./useStatsState";
 import "./economy.css";
@@ -30,73 +28,22 @@ export interface Entry {
   buy?: TeamBuy;
 }
 
-/**
- * `recorded`: the round has an entry. `valued`: at least one of those entries has a value to draw. The chart says
- * nothing about who won a round (D-032).
- */
-type Round = { number: number; entries: Entry[]; recorded: boolean; valued: boolean; pistol: boolean };
+/** `recorded`: the round has an entry. The grid says nothing about who won a round (D-032). */
+type Round = { number: number; entries: Entry[]; recorded: boolean };
 
 function describe(entry: Entry) {
   const { buy } = entry;
   if (!buy) return "not recorded";
   const kind = buy.kind ? kindNames[buy.kind].toLowerCase() : null;
   if (buy.loadout_value === null) return kind ? `${kind}, value not recorded` : "not recorded";
-  return kind ? `${formatValue(buy.loadout_value)}, ${kind}` : formatValue(buy.loadout_value);
+  return `${formatValue(buy.loadout_value)}, ${kind ?? "not named"}`;
 }
 
 function teamName(team: Team) {
   return team.name?.trim() || "Team unknown";
 }
 
-/**
- * The key under the chart, as on the prototype: each team's line, and the round chosen. What the height means is on
- * the Buy levels card. The dashed outline is explained only when the chart has one.
- */
-function Key({ teams, selectedRound, missing }: { teams: Omit<Entry, "buy">[]; selectedRound?: number; missing: boolean }) {
-  return (
-    <ul className="economy-legend" aria-label="Team colours">
-      {teams.map(({ team, colour }) => (
-        <li key={team.id}>
-          <i className="economy-key-sample" data-team={colour} aria-hidden="true" />
-          {teamName(team)}
-        </li>
-      ))}
-      {missing && (
-        <li className="economy-legend-note">
-          <span className="economy-key-missing" aria-hidden="true" />Dashed outline: this team's value was not recorded.
-        </li>
-      )}
-      {selectedRound !== undefined && <li className="economy-legend-round">Round {selectedRound}</li>}
-    </ul>
-  );
-}
-
-/** A click leaves the button focused. Only a key press should keep the card open after the pointer leaves. */
-function keyboardFocus(element: HTMLElement) {
-  try {
-    return element.matches(":focus-visible");
-  } catch {
-    return true;
-  }
-}
-
-/** The hover card. It lives outside the scrolling part of the chart, so a narrow chart never cuts it off. */
-function Tip({ round, ref }: { round: Round; ref: Ref<HTMLSpanElement> }) {
-  return (
-    <span className="economy-tip" ref={ref} aria-hidden="true">
-      <b>Round {round.number}</b>
-      {round.recorded ? round.entries.map((entry) => (
-        <span key={entry.team.id} className="economy-tip-row" data-team={entry.colour}>
-          <i />
-          <span>{teamName(entry.team)}</span>
-          <em>{describe(entry)}</em>
-        </span>
-      )) : <span className="economy-tip-row"><em>Not recorded</em></span>}
-    </span>
-  );
-}
-
-/** Brings a column into the chart's own scroll area, sideways only. The page never moves. */
+/** Brings a round into the grid's own scroll area, sideways only. The page never moves. */
 function revealColumn(scroll: HTMLElement, column: HTMLElement) {
   const view = scroll.getBoundingClientRect();
   const box = column.getBoundingClientRect();
@@ -104,130 +51,122 @@ function revealColumn(scroll: HTMLElement, column: HTMLElement) {
   else if (box.right > view.right) scroll.scrollLeft += box.right - view.right;
 }
 
-function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
+/**
+ * The rounds in halves, then overtime. A half starts at each pistol round the rule names, after the first round. The
+ * teams swap sides every round in overtime, so it names no sides.
+ */
+function halvesOf(rounds: Round[], pistolRounds: readonly number[], teams: Teams) {
+  const halves: { name: string; sides: string; rounds: Round[] }[] = [];
+  const regulation = rounds.filter((round) => !isOvertime(round.number));
+  regulation.forEach((round, index) => {
+    if (index === 0 || pistolRounds.includes(round.number)) {
+      halves.push({ name: ["First half", "Second half"][halves.length] ?? "Later rounds", sides: "", rounds: [] });
+    }
+    halves[halves.length - 1].rounds.push(round);
+  });
+  for (const half of halves) half.sides = halfSides(half.rounds, teams);
+  const overtime = rounds.filter((round) => isOvertime(round.number));
+  return overtime.length ? [...halves, { name: "Overtime", sides: "Sides swap every round", rounds: overtime }] : halves;
+}
+
+/** Each team's side in a half, from the first of its rounds that recorded one: "North on attack, South on defense". */
+function halfSides(half: Round[], teams: Teams) {
+  return teams.flatMap(({ team }) => {
+    const code = half.map((round) => round.entries.find((entry) => entry.team.id === team.id)?.buy?.side).find(Boolean);
+    const side = sideName(code ?? null);
+    return side ? [`${teamName(team)} on ${side.toLowerCase()}`] : [];
+  }).join(", ");
+}
+
+/** One team's cell in a round: the kind of round and the team's value, filled from the bottom by the value. */
+function Cell({ entry, fullest }: { entry: Entry; fullest: number }) {
+  const { buy } = entry;
+  const value = buy?.loadout_value ?? null;
+  return (
+    <span className="economy-cell" data-team={entry.colour} data-missing={value === null || undefined}
+      style={value === null || !fullest ? undefined : { "--fill": value / fullest } as CSSProperties}>
+      {!buy ? <small>Not recorded</small> : (
+        <>
+          <b>{buy.kind ? kindShort(buy.kind) : "Not named"}</b>
+          <small>{value === null ? "Not recorded" : formatValue(value)}</small>
+        </>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Every round as a column, as on the prototype's Economy board: the round's number, then each team's kind of round and
+ * value. The rounds are split into halves, each named with the teams' sides. Click a round to choose it. The grid says
+ * nothing about who won a round (D-032).
+ */
+function Grid({ economy, rounds, teams, selectedRound, selectRound, known }: {
   economy: Economy;
   rounds: Round[];
-  top: number;
+  teams: Teams;
   selectedRound?: number;
   selectRound: (roundNumber: number) => void;
   /** Rounds the round bar can show. A round nobody recorded and the bar does not list cannot be chosen. */
   known: ReadonlySet<number>;
 }) {
-  const { rule } = economy;
-  const share = (value: number) => value / top;
-  const y = (value: number) => 100 - share(value) * 100;
-  const x = (index: number) => ((index + 0.5) / rounds.length) * 100;
-  // Half the width of a lone value's stroke: a third of its column.
-  const lone = (1 / 3 / rounds.length) * 100;
-  const bands = buyBands(rule, top);
-  const teams = rounds[0]?.entries ?? [];
-  // The line before a second half starts, one pistol round after the first.
   const scroll = useRef<HTMLDivElement>(null);
-  const area = useRef<HTMLDivElement>(null);
-  const card = useRef<HTMLSpanElement>(null);
-  // The round whose card is open, and where its column's middle is, measured from the left of the chart.
-  const [tip, setTip] = useState<{ round: number; at: number } | null>(null);
-  const halves = rounds.flatMap(({ number }, index) => index > 0 && rule.pistol_rounds.includes(number) ? [index] : []);
+  const colours: TeamColours = new Map(teams.map(({ team, colour }) => [team.id, colour]));
+  const values = rounds.flatMap((round) => round.entries.flatMap(({ buy }) => typeof buy?.loadout_value === "number" ? [buy.loadout_value] : []));
+  // zero-ok: with no value recorded nothing is filled, and the note leaves out the fullest value.
+  const fullest = Math.max(0, ...values);
 
-  // The round bar can choose a round the chart has scrolled away from. Follow it, only when that column is not fully in view.
+  // The round bar can choose a round the grid has scrolled away from. Follow it, only when that round is not fully in view.
   useEffect(() => {
     const column = selectedRound === undefined ? null : scroll.current?.querySelector<HTMLElement>(`[data-round="${selectedRound}"]`);
     if (scroll.current && column) revealColumn(scroll.current, column);
   }, [selectedRound]);
 
-  // The card is centred on its column, then pulled back inside the chart's own box. The chart's box is the limit,
-  // not the scrolling part, which can be narrower than the card.
-  useLayoutEffect(() => {
-    if (!tip || !card.current || !area.current) return;
-    const room = area.current.clientWidth - card.current.offsetWidth;
-    card.current.style.left = `${Math.min(Math.max(tip.at - card.current.offsetWidth / 2, 0), Math.max(room, 0))}px`;
-  }, [tip]);
-
-  function showTip(event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) {
-    const column = event.currentTarget;
-    if (event.type === "focus" && !keyboardFocus(column)) return;
-    const chart = area.current?.getBoundingClientRect();
-    if (!chart) return;
-    const box = column.getBoundingClientRect();
-    setTip({ round: Number(column.dataset.round), at: box.left + box.width / 2 - chart.left });
-  }
-  const hideTip = (event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) => {
-    const number = Number(event.currentTarget.dataset.round);
-    setTip((open) => open?.round === number ? null : open);
-  };
-  const tipRound = tip && rounds.find((round) => round.number === tip.round);
-
   return (
-    <div className="economy-chart" ref={area} style={{ "--rounds": rounds.length } as CSSProperties}>
-      {/* The levels are named as on the prototype, without a scale. Pointing at a name opens the Buy levels card with
-          that level standing out. */}
-      <BuyLevelNames rule={rule} top={top} />
-
-      <div className="economy-scroll" data-scrolls-sideways ref={scroll} onScroll={() => setTip(null)}>
-        <div className="economy-plot">
-          <svg className="economy-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            {bands.map((band) => (
-              <rect key={band.id} className="economy-band" data-band={band.id}
-                x={0} width={100} y={y(band.to)} height={y(band.from) - y(band.to)} />
-            ))}
-            {halves.map((index) => (
-              <line key={index} className="economy-half" x1={(index / rounds.length) * 100} x2={(index / rounds.length) * 100} y1={0} y2={100} />
-            ))}
-            {teams.map(({ team, colour }) => runs(
-              rounds.map((round, index) => ({ index, buy: round.entries.find((entry) => entry.team.id === team.id)?.buy })),
-              (point) => point.buy?.loadout_value != null,
-            ).map((run) => (
-              // A value with no recorded neighbour is a short level stroke across its column, so it still shows
-              // without a point on the line.
-              <polyline key={`${team.id}-${run[0].index}`} className="economy-line" data-team={colour}
-                points={(run.length > 1 ? run.map((point) => ({ at: x(point.index), point }))
-                  : [{ at: x(run[0].index) - lone, point: run[0] }, { at: x(run[0].index) + lone, point: run[0] }])
-                  .map(({ at, point }) => `${at},${y(point.buy!.loadout_value!)}`).join(" ")} />
-            )))}
-          </svg>
-
-          <div className="economy-columns" role="group" aria-label="Choose a round on the chart">
-            {rounds.map(({ number, entries, recorded, valued, pistol }) => {
-              const label = recorded
-                ? `Round ${number}. ${entries.map((entry) => `${teamName(entry.team)}: ${describe(entry)}`).join(". ")}.`
-                : `Round ${number}. Not recorded.`;
-              const body = (
-                <>
-                  <span className="economy-round-plot">
-                    {/* With no line to draw, the column says it in words. */}
-                    {pistol && !valued && <span className="economy-pistol">Pistol</span>}
-                    {!valued && <span className="economy-gap">Not recorded</span>}
-                    {valued && entries.map((entry) => entry.buy?.loadout_value == null ? (
-                      // The other team's line runs here, so this team's missing value is marked at the foot of the column.
-                      <span key={entry.team.id} className="economy-missing" data-team={entry.colour} />
-                    ) : (
-                      // Each recorded value is a point on its team's line, as on the board.
-                      <span key={entry.team.id} className="economy-point" data-team={entry.colour}
-                        style={{ "--at": share(entry.buy.loadout_value) } as CSSProperties} />
-                    ))}
-                  </span>
-                  <span className="economy-round-number">{number}</span>
-                </>
-              );
-              // The round bar owns the rounds. A round it does not list and nobody recorded has nothing to choose.
-              return recorded || known.has(number) ? (
-                <button key={number} type="button" className="economy-round" aria-label={label}
-                  aria-pressed={number === selectedRound} data-round={number} data-gap={valued ? undefined : true}
-                  onPointerEnter={showTip} onPointerLeave={hideTip} onFocus={showTip} onBlur={hideTip} onClick={() => selectRound(number)}>
-                  {body}
-                </button>
-              ) : (
-                <span key={number} role="img" className="economy-round" aria-label={label}
-                  data-round={number} data-gap data-inert onPointerEnter={showTip} onPointerLeave={hideTip}>
-                  {body}
-                </span>
-              );
-            })}
+    <>
+      <div className="economy-scroll" data-scrolls-sideways ref={scroll}>
+        <div className="economy-grid" role="group" aria-label="Every round's buys: choose a round">
+          {/* The names stay at the left while the rounds scroll. */}
+          <div className="economy-labels" aria-hidden="true">
+            <span>Round</span>
+            {teams.map(({ team }) => <span key={team.id}><TeamName team={team} colours={colours} /></span>)}
           </div>
+          {halvesOf(rounds, economy.rule.pistol_rounds, teams).map((half, index) => (
+            <div key={half.name} className="economy-half" role="group" aria-label={half.name}>
+              {index > 0 && <span className="economy-swap" aria-hidden="true"><span>Sides swap</span></span>}
+              <p className="economy-half-title"><b>{half.name}</b> <span>{half.sides}</span></p>
+              <div className="economy-rounds">
+                {half.rounds.map(({ number, entries, recorded }) => {
+                  const label = recorded
+                    ? `Round ${number}. ${entries.map((entry) => `${teamName(entry.team)}: ${describe(entry)}`).join(". ")}.`
+                    : `Round ${number}. Not recorded.`;
+                  const body = (
+                    <>
+                      <span className="economy-round-number">{number}</span>
+                      {entries.map((entry) => <Cell key={entry.team.id} entry={entry} fullest={fullest} />)}
+                    </>
+                  );
+                  // The round bar owns the rounds. A round it does not list and nobody recorded has nothing to choose.
+                  return recorded || known.has(number) ? (
+                    <button key={number} type="button" className="economy-round" aria-label={label}
+                      aria-pressed={number === selectedRound} data-round={number} onClick={() => selectRound(number)}>
+                      {body}
+                    </button>
+                  ) : (
+                    <span key={number} role="img" className="economy-round" aria-label={label} data-round={number} data-inert>
+                      {body}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
-      {tipRound && <Tip round={tipRound} ref={card} />}
-    </div>
+      <p className="economy-note">
+        Each cell: the kind of round and the value the team took into it. The fuller the cell, the higher the value
+        {fullest ? ` (fullest: ${formatValue(fullest)})` : ""}.
+      </p>
+    </>
   );
 }
 
@@ -473,7 +412,7 @@ export function TeamBlock({ entry, colours, round }: { entry: Entry; colours: Te
   );
 }
 
-/** One column for every round from 1 up, so a round nobody recorded stays an empty column and never closes the gap. */
+/** One column for every round from 1 up, so a round nobody recorded keeps its own column. */
 function economyRounds(buys: TeamBuy[], teams: Teams, gameRounds: GameRounds): Round[] {
   const known = gameRounds?.map((round) => round.number) ?? [];
   return roundAxis(buys.map((buy) => buy.round_number), known).map((number) => {
@@ -481,36 +420,21 @@ function economyRounds(buys: TeamBuy[], teams: Teams, gameRounds: GameRounds): R
       ...entry,
       buy: buys.find((buy) => buy.round_number === number && buy.team_id === entry.team.id),
     }));
-    return {
-      number,
-      entries,
-      recorded: entries.some((entry) => entry.buy),
-      valued: entries.some((entry) => entry.buy?.loadout_value != null),
-      pistol: entries.some((entry) => entry.buy?.kind === "pistol"),
-    };
+    return { number, entries, recorded: entries.some((entry) => entry.buy) };
   });
 }
 
 /**
- * The chart of every round's loadouts and its key, with the chosen round marked. A snapshot of the chart is drawn by
- * the same code. `buys` must hold at least one round.
+ * The grid of every round's buys, with the chosen round filled. A snapshot of it is drawn by the same code. `buys` must
+ * hold at least one round.
  */
 export function EconomyChart({ economy, buys, teams, gameRounds, selectedRound, selectRound }: {
   economy: Economy; buys: TeamBuy[]; teams: Teams; gameRounds: GameRounds; selectedRound: number | undefined;
   selectRound: (roundNumber: number) => void;
 }) {
-  const rounds = economyRounds(buys, teams, gameRounds);
-  const known = new Set(gameRounds?.map((round) => round.number));
-  const top = chartTop(buys.map((buy) => buy.loadout_value));
-  const selected = rounds.find((round) => round.number === selectedRound);
-  // A team with no value in a round the other team has one is drawn as a dashed outline.
-  const missing = rounds.some((round) => round.valued && round.entries.some((entry) => entry.buy?.loadout_value == null));
   return (
-    <>
-      <Chart economy={economy} rounds={rounds} top={top} selectedRound={selectedRound} selectRound={selectRound}
-        known={known} />
-      <Key teams={teams} selectedRound={selected ? selectedRound : undefined} missing={missing} />
-    </>
+    <Grid economy={economy} rounds={economyRounds(buys, teams, gameRounds)} teams={teams} selectedRound={selectedRound}
+      selectRound={selectRound} known={new Set(gameRounds?.map((round) => round.number))} />
   );
 }
 
@@ -535,7 +459,7 @@ function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, sel
           selectRound={selectRound} />
       </div>
       {selectedRound === undefined ? (
-        <p className="economy-hint">Choose a round on the chart to see each team’s loadout.</p>
+        <p className="economy-hint">Choose a round to see each team’s loadout.</p>
       ) : selected?.recorded ? (
         <>
           <h4 className="economy-round-title sr-only">Round {selectedRound}</h4>

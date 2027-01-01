@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
 import { getMapByName } from "../../map";
+import { abilityColour } from "../../map/mapTheme";
 import { MAP_SIZE, mapProjection } from "../../map/projection";
 import { GameReview } from "../GameReview";
 import { MARK_SIZE } from "./UtilityMap";
@@ -167,6 +168,8 @@ async function openUtilityTab(answer: (query: URLSearchParams) => Response | Pro
 
 const panel = () => screen.getByRole("region", { name: "Utility" });
 const marks = () => within(screen.getByRole("region", { name: "Utility map" })).queryAllByRole("button", { name: /Watch in the Replay/ });
+/** The colour the map draws the marks in. */
+const markColour = () => document.querySelector<SVGGElement>(".utility-marks")!.style.getPropertyValue("--ability");
 
 it("names rounds left out of Utility when their event times were missing or out of order", async () => {
   await openUtilityTab(() => Response.json(stats({
@@ -183,8 +186,10 @@ it("opens on the opponent's player who used something, and their most used abili
   // Tiles in the order of the keys a player presses (Dark Cover is E, Paranoia is Q), each with its count.
   const tiles = within(screen.getByRole("group", { name: "Abilities" })).getAllByRole("button");
   // Cy's inventory was not recorded in round 13, so the Paranoia is counted over round 12 only.
-  // Most used first, as on the board.
-  expect(tiles.map((tile) => tile.textContent)).toEqual(["Dark Cover2 of 2", "Paranoia0 of 1 known"]);
+  // Most used first, as on the board. Each row: the ability's mark, its name, its key and its count.
+  expect(tiles.map((tile) => tile.textContent)).toEqual(["DCDark CoverE2 of 2", "PParanoiaQ0 of 1 known"]);
+  // Each ability keeps its own colour, the one its marks have on the map.
+  expect(tiles.map((tile) => tile.style.getPropertyValue("--ability"))).toEqual([abilityColour("Ability2"), abilityColour("Ability1")]);
   expect(screen.getByText(/Cy used it in 2 of 2 attack rounds/)).toHaveTextContent(
     "Cy used it in 2 of 2 attack rounds, between 0:05 and 0:40 (3 of 3 timed uses).",
   );
@@ -203,8 +208,9 @@ it("draws each use where the player stood, with its icon or name, and never a us
   const object = found[0].closest("foreignObject")!;
   expect(Number(object.getAttribute("x")) + MARK_SIZE / 2).toBeCloseTo(stood.x);
   expect(Number(object.getAttribute("y")) + MARK_SIZE / 2).toBeCloseTo(stood.y);
-  // The coach's opponent is red. Without installed icons the mark shows the name's letters, never a broken image.
-  expect(found[0]).toHaveAttribute("data-team", "opponent");
+  // The mark is in the ability's colour, whoever used it. Without installed icons it shows the name's letters, never a
+  // broken image.
+  expect(markColour()).toBe(abilityColour("Ability2"));
   expect(found[0]).toHaveTextContent("DC");
   expect(within(found[0]).queryByRole("img")).toBeNull();
   // Omen places his smoke from afar, so the key and the panel say the marks are only where he stood.
@@ -374,7 +380,7 @@ it("picks the coach's team, a player and an ability", async () => {
 
   await user.click(within(panel()).getByRole("button", { name: "North" }));
   expect(screen.getByRole("heading", { name: "Jett Cloudburst" })).toBeVisible();
-  expect(marks()[0]).toHaveAttribute("data-team", "coach");
+  expect(markColour()).toBe(abilityColour("Grenade"));
   // A thrown smoke is said to be where the player stood, not where it landed, with solid marks and no "from afar" note.
   expect(screen.getByText(/where Ana stood when using Cloudburst, not where it landed/)).toBeVisible();
   expect(document.querySelector(".utility-marks")).not.toHaveAttribute("data-afar");
@@ -638,7 +644,7 @@ it("counts every number of uses only over the rounds where it is known", async (
   // The only defense round has neither an inventory nor a cast: not known, never "0 of 1".
   await user.click(within(screen.getByRole("group", { name: "Side" })).getByRole("button", { name: "Defense" }));
   const tile = await within(panel()).findByRole("button", { name: "Dark Cover, not known in 1 round: the inventory was not recorded" });
-  expect(tile).toHaveTextContent(/^Dark CoverNot known$/);
+  expect(tile).toHaveTextContent(/^DCDark CoverENot known$/);
   expect(screen.getByText(/^Not known whether Cy used it/)).toHaveTextContent(/^Not known whether Cy used it in this defense round\.$/);
   expect(panel()).not.toHaveTextContent(/0 of 1/);
 });

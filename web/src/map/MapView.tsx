@@ -20,6 +20,7 @@ import { playerName, weaponName } from "./playerDisplay";
 import { MAP_SIZE, mapProjection } from "./projection";
 import type { MapProjection } from "./projection";
 import { SpikeIcon, SpikeGlyph } from "./SpikeIcon";
+import { mapThemeStyle, useMapPicture } from "./mapTheme";
 import { useMapImage } from "./useMapImage";
 import { useScreenUnit } from "./useScreenUnit";
 import "./map.css";
@@ -27,11 +28,14 @@ import "./map.css";
 type Player = NonNullable<Timeline["players"]>[number];
 
 // The area names are 15 map units tall and the players' names 19, as on the prototype's board. A smaller board keeps
-// a name 11 pixels on screen and an area name 9, as small as the board draws them.
+// a name and an area name 11 pixels on screen. A site is named by its letter, 15 pixels.
 const LABEL_SIZE = 15;
 const NAME_SIZE = 19;
 const TEXT_MIN_PIXELS = 11;
-const LABEL_MIN_PIXELS = 9;
+const LABEL_MIN_PIXELS = 11;
+const SITE_LETTER_SCALE = 15 / 11;
+// The ring round a face, as a share of the face: in the team's colour, drawn full for the player's health.
+const RING_SHARE = .09;
 // Smooth: a travel cone is this faint at a run, and fainter as the player slows, so it fades in and out.
 const CONE_OPACITY = .19;
 const CONE_FULL_SPEED = RUN_SPEED / 2;
@@ -113,6 +117,17 @@ export interface BoardBox {
 /** The way a moving player goes, in board radians, and how strongly the arrow on their face shows it. */
 type Facing = { angle: number; opacity: number };
 
+/** How much of a living player's ring is drawn: their health out of 100, or null when it was not recorded. */
+function healthShare(player: Player) {
+  return player.alive === true && typeof player.health === "number" ? Math.max(0, Math.min(1, player.health / 100)) : null;
+}
+
+/** A living player's health in words, or that it was not recorded. */
+function healthText(player: Player) {
+  if (player.alive !== true) return null;
+  return typeof player.health === "number" ? `${player.health} HP` : "Health not recorded";
+}
+
 function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broken, onError, onHover, onFocus, top = false }: {
   player: Player; coach: boolean; carrier: boolean; uncertain: boolean; x: number; y: number; size: number;
   facing: Facing | null; broken: boolean; onError: (url: string) => void;
@@ -122,21 +137,26 @@ function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broke
 }) {
   const agent = agentDisplayName(player.agent);
   const url = agentPortraitUrl(player.agent);
-  const label = [playerName(player.name), agent || "Unknown agent", weaponName(player.weapon),
+  const label = [playerName(player.name), agent || "Unknown agent", weaponName(player.weapon), healthText(player),
     player.alive === false && "Dead", player.alive === null && "Unknown whether this player was alive",
     carrier && "Carrying the spike"].filter(Boolean).join(", ");
   const radius = size / 2;
+  const ring = size * RING_SHARE;
+  const around = 2 * Math.PI * (radius - ring / 2);
+  const health = healthShare(player);
+  const team = coach ? "coach" : "opponent";
   return (
     <g transform={`translate(${x} ${y})`} className={top ? "map-player-top" : undefined} aria-hidden={top || undefined}>
       <foreignObject x={-size / 2} y={-size / 2} width={size} height={size} overflow="visible">
         <button type="button" className="map-player" aria-label={label} inert={top}
-          data-team={coach ? "coach" : "opponent"} data-dead={player.alive === false} data-uncertain={uncertain}
+          style={{ padding: player.alive === false ? 0 : ring } as CSSProperties}
+          data-team={team} data-dead={player.alive === false}
           onPointerEnter={() => onHover(player.player_id)} onPointerLeave={() => onHover(null)}
           onPointerMove={() => onHover(player.player_id)}
           onFocus={() => onFocus(player.player_id)} onBlur={() => onFocus(null)}>
           {player.alive === false
             ? <svg className="map-death" viewBox="0 0 24 24" aria-hidden="true" strokeLinecap="round">
-                <path d="M6 6L18 18M18 6L6 18" stroke="var(--color-canvas)" strokeWidth="5" />
+                <path d="M6 6L18 18M18 6L6 18" stroke="var(--map-floor)" strokeWidth="5" />
                 <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" strokeWidth="3" />
               </svg>
             : url && !broken
@@ -145,8 +165,17 @@ function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broke
           {carrier && <span className="map-carrier" aria-hidden="true"><SpikeIcon /></span>}
         </button>
       </foreignObject>
+      {/* The ring in the team's colour: faint all round, and bright for the player's health when it was recorded. A
+          ring with gaps: the way to the next recorded place is unknown. */}
+      {player.alive !== false && <g className="map-ring" data-team={team} data-uncertain={uncertain} aria-hidden="true"
+        strokeWidth={ring}>
+        <circle className="map-ring-track" r={radius - ring / 2} data-full={health === null || undefined} />
+        {health !== null && health > 0 && <circle className="map-ring-health" r={radius - ring / 2}
+          strokeDasharray={`${around * health} ${around}`} transform="rotate(-90)" />}
+        {uncertain && <circle className="map-ring-gaps" r={radius - ring / 2} />}
+      </g>}
       {/* A small wedge on the face's edge, pointing the way the player moves. */}
-      {facing && <polygon className="map-facing" data-team={coach ? "coach" : "opponent"} aria-hidden="true"
+      {facing && <polygon className="map-facing" data-team={team} aria-hidden="true"
         points={`${radius + size * .24},0 ${radius - 1},${-size * .17} ${radius - 1},${size * .17}`}
         transform={`rotate(${facing.angle * 180 / Math.PI})`} opacity={facing.opacity} />}
     </g>
@@ -264,6 +293,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   const map = getMapByName(mapName);
   const view = useMemo(() => map && mapProjection(map, viewFrom), [map, viewFrom]);
   const art = useMapImage(mapImageUrl(mapName));
+  const picture = useMapPicture(art.image);
   // The frame says which movement style it was worked out for. A map given only the round works it out for the coach's.
   const movement = frame ? frame.movement ?? "smooth" : chosen;
   const floor = useMemo(() => showPlayers && travelCones && movement === "smooth" && art.image ? readFloor(art.image) : null,
@@ -285,11 +315,17 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   }, [mapName, rotation, region]);
   const unit = useScreenUnit(board);
   const labelSize = Math.max(LABEL_SIZE, LABEL_MIN_PIXELS * unit);
-  const labels = useMemo(() => map && view && <g className="map-areas"
-    style={{ "--map-label-size": `${labelSize}px` } as CSSProperties}>
-    {areaLabels(mainAreas(map), view.project, labelSize).map(({ name, x, y }) =>
-      <text key={name} x={x} y={y}>{name}</text>)}
-  </g>, [map, view, labelSize]);
+  // A site is named by its letter alone, as on the board: "A", not "A Site".
+  const labels = useMemo(() => {
+    if (!map || !view) return null;
+    const areas = mainAreas(map);
+    const sites = new Set(areas.filter(area => area.name.endsWith(" Site")).map(area => area.name.slice(0, -5)));
+    return <g className="map-areas" style={{ "--map-label-size": `${labelSize}px` } as CSSProperties}>
+      {areaLabels(areas.map(area => ({ ...area, name: area.name.replace(/ Site$/, "") })), view.project, labelSize)
+        .map(({ name, x, y }) => <text key={name} x={x} y={y} className={sites.has(name) ? "map-site-letter" : undefined}
+          fontSize={sites.has(name) ? labelSize * SITE_LETTER_SCALE : undefined}>{name}</text>)}
+    </g>;
+  }, [map, view, labelSize]);
   const nameSize = Math.max(NAME_SIZE, TEXT_MIN_PIXELS * unit);
   const frameAt = useMemo(() => timeline && indexRound(timeline), [timeline]);
   const { players, spike, motion } = frame ?? (at && frameAt ? frameAt(at, chosen) : emptyFrame);
@@ -386,7 +422,10 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   // state; each says in a few words what a mark means, and its hover title says the rest.
   const playersShown = showPlayers && players.length > 0;
   const spikeKey = carrier?.position ? `${playerName(carrier.name)} has the spike` : spikeLabel;
+  const livingShown = showPlayers && shown.some(({ player }) => player.alive === true);
   const ownKey = !keySlot ? [] : keyList([
+    livingShown && { id: "health", sample: keySamples.health, label: "Health left",
+      title: "The bright part of the ring is the health left, out of 100. A whole, dimmer ring: health not recorded." },
     playersShown && movement === "smooth" && { id: "estimated", sample: keySamples.estimated, label: "Estimated movement",
       title: movementNotices.smooth },
     playersShown && movement === "recorded" && { id: "recorded", sample: keySamples.lastSpot, label: "Last recorded spot",
@@ -405,14 +444,15 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   ]);
 
   return (
-    <figure className="map-view" aria-label={`${map.name} round map`} data-icon-background={iconBackground}
+    <figure className="map-view" style={mapThemeStyle} aria-label={`${map.name} round map`} data-icon-background={iconBackground}
       data-movement={movement} data-glide={ease} data-key={keySlot ? "elsewhere" : undefined}>
       <svg ref={board} className="map-board"
         viewBox={region ? `${region.x} ${region.y} ${region.width} ${region.height}` : `0 0 ${MAP_SIZE} ${MAP_SIZE}`}
         style={region ? { aspectRatio: `${region.width} / ${region.height}` } : undefined}
         preserveAspectRatio="xMidYMid meet" role="group" aria-label={`${map.name} map`}
         overflow={region ? undefined : "visible"}>
-        {art.image && <image href={art.image.src} width={MAP_SIZE} height={MAP_SIZE} className="map-art"
+        {picture && <image href={picture.href} width={MAP_SIZE} height={MAP_SIZE} className="map-art"
+          data-painted={picture.painted}
           transform={`rotate(${view.rotation} ${MAP_SIZE / 2} ${MAP_SIZE / 2})`} />}
         {underlay?.(view)}
         {shown.map(({ player, x, y }) => {
@@ -454,6 +494,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
       {showPlayers && selected && <div className="map-tip" role="tooltip">
         <strong>{playerName(selected.name)}</strong><span>{agentDisplayName(selected.agent) ?? "Unknown agent"}</span>
         <small>{weaponName(selected.weapon)}</small>
+        {selected.alive === true && <small>{healthText(selected)}</small>}
         <MotionTip movement={movement} player={selected} motion={motion?.get(selected.player_id)} />
         {selected.alive === false && <small>Dead</small>}
         {selected.alive === null && <small>Unknown whether this player was alive</small>}

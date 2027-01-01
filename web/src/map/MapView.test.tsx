@@ -108,12 +108,12 @@ it("shows the name, agent and weapon by pointer and keyboard, with a portrait fa
   fireEvent.error(marker.querySelector("img")!);
   expect(marker.querySelector("img")).toBeNull();
   await user.hover(marker);
-  expect(screen.getByRole("tooltip")).toHaveTextContent("WrenKAY/OVandal");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("WrenKAY/OVandalHealth not recorded");
   await user.unhover(marker);
   expect(screen.queryByRole("tooltip")).toBeNull();
   await user.tab();
   expect(marker).toHaveFocus();
-  expect(marker).toHaveAccessibleName("Wren, KAY/O, Vandal");
+  expect(marker).toHaveAccessibleName("Wren, KAY/O, Vandal, Health not recorded");
   expect(screen.getByRole("tooltip")).toHaveTextContent("Vandal");
   await user.hover(screen.getByRole("button", { name: /^Moth, Sage, Weapon unavailable/ }));
   expect(screen.getByRole("tooltip")).toHaveTextContent("MothSageWeapon unavailable");
@@ -317,12 +317,13 @@ it("lets the most recent pointer or keyboard interaction choose the tooltip", as
 
 it("names only the main areas, in short words, and keeps them apart on both sides of every map", () => {
   const { container, rerender } = render(looking({}, <MapView {...props} />));
-  // As on the prototype's board.
+  // As on the prototype's board: the sites are named by their letter alone, drawn larger.
   expect([...container.querySelectorAll(".map-areas text")].map(label => label.textContent).sort()).toEqual([
-    "A Lobby", "A Main", "A Site", "Attacker Spawn", "B Lobby", "B Main", "B Site", "Defender Spawn", "Market", "Mid",
+    "A", "A Lobby", "A Main", "Attacker Spawn", "B", "B Lobby", "B Main", "Defender Spawn", "Market", "Mid",
   ]);
+  expect([...container.querySelectorAll(".map-site-letter")].map(label => label.textContent).sort()).toEqual(["A", "B"]);
   for (const map of snapshot.maps) {
-    const sites = [...new Set(map.callouts.filter(c => c.region === "Site").map(c => `${c.superRegion} Site`))];
+    const sites = [...new Set(map.callouts.filter(c => c.region === "Site").map(c => c.superRegion))];
     for (const side of ["attacker", "defender"] as const) {
       rerender(looking({ viewFrom: side }, <MapView {...props} mapName={map.name} />));
       const labels = [...container.querySelectorAll(".map-areas text")].map(label => ({
@@ -359,10 +360,10 @@ it("keeps the area and player names readable on a small screen and at the protot
   const areaSize = () => parseFloat(areas.style.getPropertyValue("--map-label-size"));
   const nameSize = () => Number(names.getAttribute("font-size"));
 
-  // A 1280 x 800 window leaves the map about 560 pixels a side. The players' names stay 11 pixels tall there, and the
-  // area names 9, as small as the board draws them.
+  // A 1280 x 800 window leaves the map about 560 pixels a side. The players' names and the area names stay 11 pixels
+  // tall there, as small as the board draws them.
   act(() => resize(900, 560));
-  expect(areaSize() * 560 / 1024).toBeCloseTo(9, 5);
+  expect(areaSize() * 560 / 1024).toBeCloseTo(11, 5);
   expect(nameSize() * 560 / 1024).toBeCloseTo(11, 5);
   // On a board as big as the prototype's, they keep the prototype's 15 and 19 map units.
   act(() => resize(1024, 1100));
@@ -559,13 +560,15 @@ it("puts the key's drawn entries, the estimate and the spike into a slot, and ke
     explanations={["Not in the key either."]} keyEntries={keyEntries} keySlot={{ element: slot }} />);
   expect(document.querySelector("figcaption")).toHaveTextContent(/^No position for Moth$/);
   expect(screen.queryByRole("button", { name: "Map notes" })).toBeNull();
-  expect([...slot.children].map(item => item.textContent)).toEqual(["Invented mark", "Estimated movement",
-    "Spike carrier unknown"]);
+  expect([...slot.children].map(item => item.textContent)).toEqual(["Invented mark", "Health left",
+    "Estimated movement", "Spike carrier unknown"]);
   expect(within(slot).queryByText("Way of travel")).toBeNull();
   // Each entry is a small drawing of the mark with a few words, and the longer fact is on hover.
   expect(slot.children[0].querySelector("svg.map-key-sample circle")).toBeInTheDocument();
   expect(slot.children[0]).toHaveAttribute("title", "Where an invented mark is.");
-  expect(slot.children[1]).toHaveAttribute("title", "Movement between recorded spots is estimated");
+  expect(slot.children[1]).toHaveAttribute("title",
+    "The bright part of the ring is the health left, out of 100. A whole, dimmer ring: health not recorded.");
+  expect(slot.children[2]).toHaveAttribute("title", "Movement between recorded spots is estimated");
   // The carrier's badge and the arrow appear when there is a carrier and a recorded move.
   const walk = [0, 1, 2].map(step => ({ ...player, at: `2030-01-01T12:00:0${step}Z`,
     previous_event_at: step ? `2030-01-01T12:00:0${step - 1}Z` : null, position: { x: 5000 + step * 300, y: -4000 } }));
@@ -598,4 +601,29 @@ it.each(["recorded", "routes"] as const)("draws a death at its recorded place at
   const [x] = screen.getByRole("button", { name: /^Wren.*Dead/ }).closest("g")!.getAttribute("transform")!
     .slice(10, -1).split(" ").map(Number);
   expect(x).toBeCloseTo(500);
+});
+
+it("rings each living face in its team's colour, bright for its health, and never shows unknown health as empty", () => {
+  const timeline = { ...props.timeline, players: [{ ...player, health: 50 }, { ...props.timeline.players![1], health: null }] };
+  const { container } = render(<MapView {...props} timeline={timeline} />);
+  const rings = [...container.querySelectorAll<SVGGElement>(".map-ring")];
+  expect(rings.map((ring) => ring.dataset.team)).toEqual(["coach", "opponent"]);
+  // Wren has 50 health: half of the ring is bright, starting at the top.
+  const health = rings[0].querySelector(".map-ring-health")!;
+  const [lit, around] = health.getAttribute("stroke-dasharray")!.split(" ").map(Number);
+  expect(lit / around).toBeCloseTo(0.5);
+  expect(health).toHaveAttribute("transform", "rotate(-90)");
+  // Moth's health was not recorded: the whole ring shows in the team's colour, never an empty ring that reads as 0.
+  expect(rings[1].querySelector(".map-ring-health")).toBeNull();
+  expect(rings[1].querySelector(".map-ring-track")).toHaveAttribute("data-full", "true");
+  // The ring is colour alone, so each face also says its health in words.
+  expect(screen.getByRole("button", { name: /^Wren/ })).toHaveAccessibleName(/, 50 HP/);
+  expect(screen.getByRole("button", { name: /^Moth/ })).toHaveAccessibleName(/, Health not recorded/);
+});
+
+it("draws no ring around a dead player's face", () => {
+  const { container } = render(<MapView {...props} at={after} />);
+  const dead = screen.getByRole("button", { name: /^Wren.*Dead/ });
+  expect(dead.closest("g")!.querySelector(".map-ring")).toBeNull();
+  expect(container.querySelectorAll(".map-ring")).toHaveLength(1);
 });

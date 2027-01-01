@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import type { Rotation } from "../../map/orientation";
 import { MAP_SIZE } from "../../map/projection";
+import { heatTables, type HeatTone } from "./heatDrawing";
 
 /** One spot as drawn: where, how far it reaches and how opaque its centre is. */
 export interface DrawnSpot {
@@ -22,6 +23,8 @@ interface HeatSpotsProps {
    * picture nothing says where the floor is, so heat is never drawn without one (DECISIONS D-035).
    */
   mask: { href: string; rotation: Rotation };
+  /** Whose heat it is, which gives its colours. */
+  tone: HeatTone;
 }
 
 type Slot = { key: string; spots: DrawnSpot[] } | null;
@@ -44,10 +47,11 @@ function useCrossFade(key: string, spots: DrawnSpot[]) {
 
 /**
  * Smooth heat, drawn the way the prototype draws it: each counted square is a soft white spot, the spots add up as
- * they overlap, and a filter turns how much has added up into the colour ramp, from deep orange to near white.
+ * they overlap, and a filter turns how much has added up into the tone's colours, from a deep shade to near white.
  */
-export function HeatSpots({ layerKey, spots, mask }: HeatSpotsProps) {
+export function HeatSpots({ layerKey, spots, mask, tone }: HeatSpotsProps) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const table = heatTables(tone);
   const { active, slots } = useCrossFade(layerKey, spots);
   const box = { x: 0, y: 0, width: MAP_SIZE, height: MAP_SIZE };
   return (
@@ -62,10 +66,10 @@ export function HeatSpots({ layerKey, spots, mask }: HeatSpotsProps) {
         <filter id={`${id}-ramp`} filterUnits="userSpaceOnUse" {...box} colorInterpolationFilters="sRGB">
           <feColorMatrix type="matrix" values="0 0 0 1 0  0 0 0 1 0  0 0 0 1 0  0 0 0 1 0" />
           <feComponentTransfer>
-            <feFuncR type="table" tableValues="0.55 0.72 0.9 0.98 1 1" />
-            <feFuncG type="table" tableValues="0.16 0.22 0.36 0.56 0.8 0.96" />
-            <feFuncB type="table" tableValues="0.04 0.05 0.06 0.16 0.5 0.88" />
-            <feFuncA type="table" tableValues="0 0.46 0.66 0.8 0.89 0.95" />
+            <feFuncR type="table" tableValues={table.r} />
+            <feFuncG type="table" tableValues={table.g} />
+            <feFuncB type="table" tableValues={table.b} />
+            <feFuncA type="table" tableValues={table.a} />
           </feComponentTransfer>
         </filter>
         <mask id={`${id}-floor`} maskUnits="userSpaceOnUse" {...box} style={{ maskType: "alpha" }}>

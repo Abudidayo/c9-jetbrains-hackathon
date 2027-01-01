@@ -9,7 +9,9 @@ import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { onFloor, readFloor } from "../../map/floor";
 import { snapshotPart } from "../snapshot/snapshotParts";
-import { busiestPlaces, busiestText, heatAt, heatStyle, plural, thinPicture, unitWord, type HeatKind } from "./heatDrawing";
+import {
+  busiestPlaces, busiestText, heatAt, heatGradient, heatStyle, heatTone, plural, thinPicture, unitWord, type HeatKind, type HeatTone,
+} from "./heatDrawing";
 import { gameName } from "./gameName";
 import { HeatSpots } from "./HeatSpots";
 import { drawnSpots, heatMapWords, partWords, pictureKey, shownOf } from "./shown";
@@ -66,15 +68,17 @@ const footnotes = {
  * The legend and the notes under the heat: how to read it, what it is built from and what it leaves out. A snapshot of
  * them is drawn by the same code.
  */
-export function HeatFoot({ data, kind, drawHeat, places, notes }: {
-  data: HeatStats | null; kind: HeatKind; drawHeat: boolean;
+export function HeatFoot({ data, kind, tone, drawHeat, places, notes }: {
+  data: HeatStats | null; kind: HeatKind; tone: HeatTone; drawHeat: boolean;
   /** The busiest places in words, when the heat can't be drawn. */
   places: string | null; notes: string[];
 }) {
   return (
     <>
       {drawHeat && (
-        <p className="heat-legend" aria-hidden="true"><span>Less</span><i /><span>More</span></p>
+        <p className="heat-legend" aria-hidden="true">
+          <span>Less</span><i style={{ backgroundImage: heatGradient(tone) }} /><span>More</span>
+        </p>
       )}
       {places && <p className="heat-places" aria-hidden="true">{`Busiest places: ${places}.`}</p>}
       {data && footnotes[kind](data.rule.lead_seconds).map((line) => <p key={line}>{line}</p>)}
@@ -231,9 +235,11 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const heatKey = pictureKey(data, state, String(Boolean(thin)));
   // The key above the map and the notes under it are one part for the camera, once there is an answer to explain.
   const notesPart = data ? snapshotPart({ part: "heat_notes", name: who }, "Heatmap: key and notes") : {};
+  const tone = heatTone(!teamId ? undefined : teamId === coachTeamId ? "coach" : "opponent");
   const heat = useMemo(() => showHeat && view && art.image
-    ? <HeatSpots key={view.rotation} layerKey={heatKey} spots={spots} mask={{ href: art.image.src, rotation: view.rotation }} />
-    : null, [showHeat, view, heatKey, spots, art.image]);
+    ? <HeatSpots key={view.rotation} layerKey={heatKey} spots={spots} tone={tone}
+      mask={{ href: art.image.src, rotation: view.rotation }} />
+    : null, [showHeat, view, heatKey, spots, art.image, tone]);
 
   return (
     <div className="heat-map" aria-busy={loading}>
@@ -311,7 +317,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
         )}
       </div>
       <div className="heat-foot" {...notesPart}>
-        <HeatFoot data={data} kind={state.kind} drawHeat={drawHeat} notes={notes}
+        <HeatFoot data={data} kind={state.kind} tone={tone} drawHeat={drawHeat} notes={notes}
           places={showHeat && pictureMissing && layer ? placesText : null} />
       </div>
       {showHeat && layer && total ? (
