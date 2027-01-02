@@ -178,7 +178,6 @@ export function GameCardPages<Item extends { game: { id: string } }>({
     const link = (event.target as Element).closest("a.game-card");
     const href = link?.getAttribute("href");
     if (!href || !link?.parentElement) return;
-    if (!visits.has(entry) && visits.size >= 30) visits.delete(visits.keys().next().value!);
     visits.set(entry, {
       query, shown: games.length, href, offset: link.parentElement.getBoundingClientRect().top, scroll: window.scrollY,
     });
