@@ -1,4 +1,4 @@
-import { ApiError, isHosted, onPersonHere, restoreRoom, roomWorkInTab, watchRooms } from "../api/client";
+import { ApiError, isHosted, onPersonHere, restoreRoom, roomWorkInTab, samePersonHere, watchRooms } from "../api/client";
 import type { components } from "../api/schema";
 import type { Room } from "./room";
 
@@ -81,10 +81,12 @@ export function restoreKept(roomId: string): Promise<Room | null> {
   const started = restoring.get(roomId);
   if (started) return started;
   const kept = readKept()[roomId];
+  const stillHere = samePersonHere();
   const attempt = kept ? restoreRoom({
     grant: kept.grant, ...roomWorkInTab(roomId, kept.gameId, kept.role), members: kept.role === "owner" ? kept.members : [],
   }).then(
     (room) => {
+      stillHere();
       keepRoom(room);
       restoredListeners.forEach((listener) => listener(room));
       return room;

@@ -1,6 +1,6 @@
 import {
-  ApiError, evaluationSavesSettled, getDrawings, getEvaluation, isNothingSaved, keepOwnWorkIn, ownCopy, saveDrawings,
-  saveEvaluation, tabWorkFor, tabWorkGiven,
+  ApiError, evaluationSavesSettled, getDrawings, getEvaluation, isNothingSaved, keepOwnWorkIn, ownCopy, peopleHere,
+  samePersonHere, saveDrawings, saveEvaluation, tabWorkFor, tabWorkGiven,
 } from "../api/client";
 import { drawingVersion, mergeDrawings, readDrawings, type Drawing } from "../review/draw/drawings";
 import { mergeBlocks } from "../review/evaluation/mergeEvaluation";
@@ -67,10 +67,12 @@ const orNothing = <T>(read: Promise<T>) => read.catch((error: unknown) => {
   throw error;
 });
 
-async function addEvaluation(gameId: string, roomId: string, tab: Evaluation, base: Evaluation | null) {
+async function addEvaluation(gameId: string, roomId: string, tab: Evaluation, base: Evaluation | null, stillHere: () => void) {
   const copy = ownCopy(gameId);
   await retried(async () => {
+    stillHere();
     const read = await orNothing(getEvaluation(copy));
+    stillHere();
     const room = read ? fromDocument(read.document) : null;
     const { evaluation, held } = room ? addedEvaluation(base, tab, room) : { evaluation: tab, held: false };
     const document = {
@@ -83,9 +85,11 @@ async function addEvaluation(gameId: string, roomId: string, tab: Evaluation, ba
         try {
           await saveEvaluation(copy, document, read?.etag ?? null);
         } catch (error) {
+          stillHere();
           refused = refusedWords(error);
           if (!refused) throw error;
         }
+        stillHere();
       }
       // Locked in, or more than an evaluation holds: the game opens, and the review offers the additions and says why
       // they are not saved.
@@ -95,10 +99,12 @@ async function addEvaluation(gameId: string, roomId: string, tab: Evaluation, ba
   });
 }
 
-async function addDrawings(gameId: string, roomId: string, tab: Drawing[], base: Drawing[] | null) {
+async function addDrawings(gameId: string, roomId: string, tab: Drawing[], base: Drawing[] | null, stillHere: () => void) {
   const copy = ownCopy(gameId);
   await retried(async () => {
+    stillHere();
     const read = await orNothing(getDrawings(copy));
+    stillHere();
     const room = read ? readDrawings(read.document) : null;
     const content = room ? addedDrawings(base, tab, room) : tab;
     const document = { schema_version: drawingVersion, updated_at: new Date().toISOString(), content };
@@ -109,32 +115,37 @@ async function addDrawings(gameId: string, roomId: string, tab: Drawing[], base:
       if (error instanceof ApiError && error.tooBig) return;
       throw error;
     }
+    stillHere();
     tabWorkGiven(gameId, roomId, { drawings: document });
   });
 }
 
-// One at a time for each game, so a review opened twice adds nothing twice.
+// One at a time for each person's game, so a review opened twice adds nothing twice.
 const adding = new Map<string, Promise<void>>();
 
 /**
  * On the hosted site, the person's own work and their shared game of it are one (docs/LIVE_SHARING.md): what they wrote
  * and drew in the tab while outside it, signed out or before signing in, is added to it as they come back. Only ever
- * for the owner: someone invited never has their own work put in someone else's game.
+ * for the owner: someone invited never has their own work put in someone else's game. It fails when someone else signs
+ * in before it is done.
  */
 export function addTabWork(gameId: string, roomId: string) {
-  const running = adding.get(gameId);
+  const key = `${peopleHere()} ${gameId}`;
+  const running = adding.get(key);
   if (running) return running;
+  const stillHere = samePersonHere();
   const run = (async () => {
     // What the review sent as it closed is in the tab first. From then on the person's own work is in the shared game.
     await evaluationSavesSettled();
+    stillHere();
     keepOwnWorkIn(gameId, roomId);
     const { evaluation, drawings } = tabWorkFor(gameId, roomId);
     await Promise.all([
       evaluation && addEvaluation(gameId, roomId, fromDocument(evaluation.tab),
-        evaluation.base && fromDocument(evaluation.base)),
-      drawings && addDrawings(gameId, roomId, readDrawings(drawings.tab), drawings.base && readDrawings(drawings.base)),
+        evaluation.base && fromDocument(evaluation.base), stillHere),
+      drawings && addDrawings(gameId, roomId, readDrawings(drawings.tab), drawings.base && readDrawings(drawings.base), stillHere),
     ]);
-  })().finally(() => adding.delete(gameId));
-  adding.set(gameId, run);
+  })().finally(() => adding.delete(key));
+  adding.set(key, run);
   return run;
 }
