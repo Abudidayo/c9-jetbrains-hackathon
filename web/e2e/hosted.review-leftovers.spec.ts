@@ -177,9 +177,9 @@ test("hosted snapshot confirmation and evaluation saving reflect work kept in th
   await expect(toast).toBeInViewport({ ratio: 1 });
   await tab(page, "Evaluation").click();
   await evaluation(page).getByRole("textbox", { name: "Title", exact: true }).fill("Review notes");
-  const saving = evaluation(page).getByRole("status").filter({ hasText: "Saving..." });
+  // Looked at once: it is gone again a moment later.
+  const saving = evaluation(page).getByRole("status").and(page.locator(":not([title])")).filter({ hasText: "Saving..." });
   await expect(saving).toBeVisible();
-  await expect(saving).not.toHaveAttribute("title");
   await page.reload();
   await tab(page, "Evaluation").click();
   await expect(evaluation(page).getByText("Nothing here yet")).toBeVisible();
