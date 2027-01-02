@@ -55,9 +55,7 @@ export interface LiveReviewState {
   mapStage: RefObject<HTMLElement | null>;
   projection: MapProjection | null;
   apply: LiveAppliers;
-  /** Reads the evaluation again: someone else saved it. */
-  refreshEvaluation: () => void;
-  /** The same once the connection is up, and sends what could not be saved while it was not. */
+  /** Reads the evaluation again, as someone else may have saved it, and sends what could not be saved meanwhile. */
   catchUpEvaluation: () => void;
 }
 

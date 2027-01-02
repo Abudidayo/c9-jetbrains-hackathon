@@ -38,9 +38,19 @@ const sampleNoticeDelay = 3_000;
 const sampleRetryStatuses = new Set([502, 503, 504]);
 const askLost = "The connection was lost before little homie answered. Try again in a minute.";
 const isAsk = (path: string) => path.endsWith("/ask");
-/** What the hosted site says when it can't be reached. A reload would lose a judge's questions, so they aren't told to. */
-const unavailableFor = (path: string) => isAsk(path) ? "Little homie can't be reached right now. Try again in a minute."
-  : path.startsWith("/auth/") ? "Could not sign in. Try again in a minute." : sampleUnavailable;
+const roomCall = /^\/rooms\/([^/?]+)\/([^/?]+)/;
+/**
+ * What the page says when the service can't be reached. A reload would lose a judge's questions, or work in a shared
+ * game that isn't saved yet, so they aren't told to. Someone invited has no service of their own to check either.
+ */
+function unavailableFor(path: string, hosted: boolean) {
+  const shared = roomCall.exec(path)?.[2];
+  if (shared === "evaluation" || shared === "drawings") return "Could not reach Team Scouter. Keep this page open.";
+  if (path.startsWith("/rooms")) return "Could not reach Team Scouter. Try again in a minute.";
+  if (!hosted) return serviceUnavailable;
+  return isAsk(path) ? "Little homie can't be reached right now. Try again in a minute."
+    : path.startsWith("/auth/") ? "Could not sign in. Try again in a minute." : sampleUnavailable;
+}
 
 let waitingRequests = 0;
 const waitingListeners = new Set<() => void>();
@@ -112,9 +122,6 @@ async function requestOnce(path: string, options: RequestInit): Promise<unknown>
 
   try {
     return await retryHosted(path, options);
-  } catch (error) {
-    if (error instanceof ApiError && error.message === sampleUnavailable) throw new ApiError(unavailableFor(path), error.status);
-    throw error;
   } finally {
     clearTimeout(noticeTimer);
     if (waiting) changeWaitingRequests(-1);
@@ -151,12 +158,12 @@ async function retryHosted(path: string, options: RequestInit): Promise<unknown>
     }, Math.max(deadline - Date.now(), 0));
     try {
       const response = await fetchResponse(path, { ...options, signal: attempt.signal }, true);
-      return response.status === 204 ? undefined : await readSampleJson(response, attempt.signal);
+      return response.status === 204 ? undefined : await readSampleJson(response, attempt.signal, unavailableFor(path, true));
     } catch (error) {
       signal?.throwIfAborted();
       if (asks && (overdue || (error instanceof ApiError && (error.status === null || error.status === 504)
         && !error.fromService))) throw new ApiError(askLost);
-      if (overdue) throw new ApiError(sampleUnavailable);
+      if (overdue) throw new ApiError(unavailableFor(path, true));
       if (!(error instanceof ApiError) || error.fromService
         || (error.status !== null && !sampleRetryStatuses.has(error.status))) {
         throw error;
@@ -174,13 +181,13 @@ async function retryHosted(path: string, options: RequestInit): Promise<unknown>
 }
 
 /** The answer's JSON. A connection lost while reading it is tried again, like one lost before the answer came. */
-async function readSampleJson(response: Response, signal: AbortSignal) {
+async function readSampleJson(response: Response, signal: AbortSignal, unavailable: string) {
   let text: string;
   try {
     text = await response.text();
   } catch (error) {
     if (signal.aborted) throw error;
-    throw new ApiError(sampleUnavailable);
+    throw new ApiError(unavailable);
   }
   try {
     return JSON.parse(text) as unknown;
@@ -205,24 +212,26 @@ async function waitForRetry(delay: number, signal?: AbortSignal | null) {
 
 async function fetchResponse(path: string, options: RequestInit, hosted: boolean) {
   const { signal } = options;
+  const unavailable = unavailableFor(path, hosted);
   let response: Response;
   try {
     response = await fetch(`/api${path}`, options);
   } catch {
     signal?.throwIfAborted();
-    throw new ApiError(hosted ? sampleUnavailable : serviceUnavailable);
+    throw new ApiError(unavailable);
   }
 
   if (!hosted && response.status === 502) {
-    throw new ApiError(serviceUnavailable, response.status);
+    throw new ApiError(unavailable, response.status);
   }
   if (!response.ok) {
     signal?.throwIfAborted();
     if (response.status === 401 && path !== "/auth/sign-out") window.dispatchEvent(new Event(signedOutEvent));
-    const error = await readError(response, signal, hosted);
+    const error = await readError(response, signal, hosted ? unavailable : null);
     signal?.throwIfAborted();
     const detail = error?.detail;
-    let message = hosted ? sampleUnavailable : "The local match service could not answer. Check that it is running, then try again.";
+    let message = unavailable === serviceUnavailable
+      ? "The local match service could not answer. Check that it is running, then try again." : unavailable;
     if (typeof detail === "string" && detail.trim()) {
       message = detail;
     } else if (response.status === 422 && Array.isArray(detail)) {
@@ -241,13 +250,13 @@ async function fetchResponse(path: string, options: RequestInit, hosted: boolean
  * An error answer's JSON, or null when it isn't JSON. On the hosted site a connection lost while it is read is tried
  * again like one lost before any answer came, as the service may still be waking.
  */
-async function readError(response: Response, signal: AbortSignal | null | undefined, hosted: boolean) {
+async function readError(response: Response, signal: AbortSignal | null | undefined, lost: string | null) {
   let text: string;
   try {
     text = await response.text();
   } catch {
     signal?.throwIfAborted();
-    if (hosted) throw new ApiError(sampleUnavailable);
+    if (lost) throw new ApiError(lost);
     return null;
   }
   try {
@@ -980,7 +989,6 @@ export function watchRooms(watch: RoomWatch | null) {
   roomWatch = watch;
 }
 
-const roomCall = /^\/rooms\/([^/?]+)\/([^/?]+)/;
 // The calls that open a shared game. A 404 from the member list can be someone already gone, not the whole game.
 const opensRoom = new Set(["evaluation", "drawings", "ticket"]);
 

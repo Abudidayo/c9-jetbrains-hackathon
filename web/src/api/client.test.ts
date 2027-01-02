@@ -14,12 +14,15 @@ import {
   getMyTeam,
   getRound,
   getTeamOverview,
+  inviteMember,
+  keepWorkInRoom,
   listGames,
   listLibraryGames,
   listLibraryTeams,
   listTeamGames,
   sampleWaiting,
   signIn,
+  saveEvaluation,
   saveGameWork,
   saveMyTeam,
 } from "./client";
@@ -444,6 +447,27 @@ it("gives the same guidance after a network failure", async () => {
   await expect(listGames()).rejects.toMatchObject({
     message: "Could not reach the local match service. Check that it is running.",
     status: null,
+  });
+});
+
+// A reload would lose what isn't saved, and someone invited has no service of their own to check.
+it.each(["", "1"])("asks to keep the page open when a shared game's work can't be saved (hosted: %j)", async (hosted) => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", hosted);
+  keepWorkInRoom("game-1", "room-1");
+  const save = () => saveEvaluation("game-1", {
+    schema_version: 1, updated_at: "2027-01-02T10:00:00Z", status: "In progress", content: { title: "", blocks: [] },
+  }, null);
+  try {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(save()).rejects.toMatchObject({ message: "Could not reach Team Scouter. Keep this page open.", status: null });
+    fetchMock.mockResolvedValueOnce(new Response("Internal Server Error", { status: 500 }));
+    await expect(save()).rejects.toMatchObject({ message: "Could not reach Team Scouter. Keep this page open.", status: 500 });
+  } finally {
+    keepWorkInRoom("game-1", null);
+  }
+  fetchMock.mockResolvedValueOnce(new Response("Internal Server Error", { status: 500 }));
+  await expect(inviteMember("room-1", "assistant@example.test", "edit")).rejects.toMatchObject({
+    message: "Could not reach Team Scouter. Try again in a minute.", status: 500,
   });
 });
 

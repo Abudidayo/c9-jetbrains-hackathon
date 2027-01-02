@@ -767,7 +767,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     stats: tab === "Stats" ? {
       view: stats.view, pair: stats.openPair ? { row_player_id: stats.openPair.row, col_player_id: stats.openPair.col } : null,
     } : null,
-    zoom: zoom.store, mapStage, projection, refreshEvaluation: evaluation.refresh,
+    zoom: zoom.store, mapStage, projection,
     catchUpEvaluation: evaluation.catchUp,
     apply: {
       tab: (next) => { if (next !== "Replay") pause(); setTab(next); },

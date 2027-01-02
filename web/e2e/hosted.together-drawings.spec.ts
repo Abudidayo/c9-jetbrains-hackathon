@@ -62,7 +62,8 @@ test("drawings made while one person's saves fail reach both once they are back"
   await guest.context().setOffline(true);
   await drawArrow(owner, [.4, .4], [.55, .55]);
   await drawArrow(guest, [.3, .6], [.45, .7]);
-  await expect(notSaved(guest)).toBeVisible();
+  // A reload would lose the arrow, so nobody is told to.
+  await expect(notSaved(guest)).toHaveText("Drawings not saved. Could not reach Team Scouter. Keep this page open.");
   await shot(guest, "1-not-saved");
 
   // Back online, both have both arrows, and the guest's is saved.
