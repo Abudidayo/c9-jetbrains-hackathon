@@ -790,12 +790,12 @@ it("draws the marks in the icon size the coach picks, and gathers the uses that 
 
   const appearance = await openSettings(user);
   await user.click(appearance.getByRole("button", { name: "Small" }));
-  expect(marks().map(placeOf)).toEqual([around(500, MARK_SIZE * 22 / 30), around(550, MARK_SIZE * 22 / 30)]);
+  expect(marks().map(placeOf)).toEqual([around(500, MARK_SIZE * 36 / 48), around(550, MARK_SIZE * 36 / 48)]);
 
   await user.click(appearance.getByRole("button", { name: "Large" }));
   expect(marks()).toHaveLength(0);
   const stack = screen.getByRole("button", { name: "Dark Cover, 2 uses here. Show them" });
-  const large = MARK_SIZE * 40 / 30;
+  const large = MARK_SIZE * 1.3;
   expect(placeOf(stack)).toEqual(around(500, large));
   // The list opens clear of the larger mark.
   await user.click(stack);

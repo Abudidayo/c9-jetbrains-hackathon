@@ -17,8 +17,9 @@
   /* What is selected or pressed is bone, with dark text on it. Teal and red only ever mean a team. */
   --color-accent: var(--color-ink);
   --color-accent-ink: #15161a;
-  /* D-027: the coach's team is teal and the opponent red, for the whole game. */
-  --color-team-coach: #33d2b4;
+  /* D-027: the coach's team is teal and the opponent red, for the whole game. The teal is bright enough that its faint
+     marks on the map stand out from the floor as much as the red's (D-066). */
+  --color-team-coach: #13ebc9;
   --color-team-opponent: #f4686c;
   --color-accent-hover: #ffffff;
   /* Something went wrong, such as a wrong password. Red like the opponent's, but it never means a team. */

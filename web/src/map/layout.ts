@@ -5,9 +5,10 @@ import type { GamePoint } from "./types";
 type Project = (point: GamePoint) => { x: number; y: number };
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
 
-// Positions and portraits share SVG units, so this size scales with the rendered map. It is the medium icon size: small
-// enough that players standing close, as at a round start, stay readable (Abudi, 2026-12-16).
-export const PORTRAIT_SIZE = 36;
+// Positions and portraits share SVG units, so this size scales with the rendered map. It is the medium icon size, big
+// enough to see on the whole map (Abudi, 2027-01-01). Players standing close overlap, and the one hovered comes to the
+// front (D-066).
+export const PORTRAIT_SIZE = 48;
 
 /**
  * Where to draw each player's icon: exactly on their place on the map, always. Icons of players standing close overlap;
