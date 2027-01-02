@@ -21,7 +21,8 @@ interface GamePageProps {
 
 const clearFilters = { team: undefined, map: undefined, evaluation: undefined, order: undefined };
 type LibrarySearch = Omit<LibraryQuery, "offset" | "limit">;
-type LibraryAnswer = { query: LibrarySearch; list: Awaited<ReturnType<typeof listLibraryGames>> };
+type LibraryList = Awaited<ReturnType<typeof listLibraryGames>>;
+type LibraryAnswer = { query: LibrarySearch; team?: string; list: LibraryList };
 const statuses = ["Not started", "In progress", "Done"] as const;
 const evaluations = [["", "All"], ...statuses.map((status) => [status, evaluationStatusWords(status)] as const)] as const;
 
@@ -34,6 +35,14 @@ function AddGameTile() {
       </Link>
     </li>
   );
+}
+
+const labelsOf = (teams: LibraryList["teams"]) => teamLabels(teams.filter((team) => team.id), teams);
+
+/** The key of the team the address asks for, when it is one of these teams. */
+function teamKeyInAddress(address: URLSearchParams, teams: LibraryList["teams"]) {
+  const chosen = teamInAddress(address.get("team"), teams, labelsOf(teams));
+  return chosen && teamKey(chosen);
 }
 
 function GameList({ source, canAddGames }: {
@@ -58,11 +67,11 @@ function GameList({ source, canAddGames }: {
   const [answer, setAnswer] = useState<LibraryAnswer | null>(null);
   // Each answer shown starts its cards again from its first page.
   const [answers, setAnswers] = useState(0);
+  const [unfiltered, setUnfiltered] = useState(false);
   const library = answer?.list;
   const teams = library?.teams ?? [];
-  const labels = teamLabels(teams.filter((team) => team.id), teams);
-  const chosen = teamInAddress(address.get("team"), teams, labels);
-  const chosenKey = chosen ? teamKey(chosen) : undefined;
+  const labels = labelsOf(teams);
+  const chosenKey = teamKeyInAddress(address, teams);
   const map = mapInAddress(address.get("map"), library?.maps ?? []);
   const evaluation = statuses.find((status) => status === address.get("evaluation"));
   const order = address.get("order") === "oldest" ? "oldest" : "newest";
@@ -73,7 +82,7 @@ function GameList({ source, canAddGames }: {
     const { id, name } = teamFromKey(chosenKey);
     const query: LibrarySearch = { source, search: searched, team_id: id, team_name: name, map_name: map, evaluation, order };
     const list = await listLibraryGames({ ...query, offset: 0, limit: LIBRARY_PAGE_SIZE }, signal);
-    return { query, list };
+    return { query, team: chosenKey, list };
   }, [source, searched, chosenKey, map, evaluation, order]);
   const { data, loading, error, retry } = useRetryableApi(load);
 
@@ -88,18 +97,22 @@ function GameList({ source, canAddGames }: {
   if (!waiting && data && data !== answer) {
     setAnswer(data);
     setAnswers(answers + 1);
+    // The first answer to a saved address comes before its team and map could be checked, so it has every game. Its
+    // cards wait for the filtered answer.
+    setUnfiltered(teamKeyInAddress(address, data.list.teams) !== data.team
+      || mapInAddress(address.get("map"), data.list.maps) !== data.query.map_name);
   }
 
   // The coach's team comes first on each card and keeps its teal (D-063).
   const coachTeam = homeTeamIn(teams, savedTeam.data?.team_id);
   const problem = waiting ? null : error;
-  const shown = problem ? null : library;
+  const shown = problem || unfiltered ? null : library;
   const activeFilters = [chosenKey, map, evaluation, order === "oldest"].filter(Boolean).length;
   const hasGames = Boolean(library?.total_games);
   const empty = !waiting && shown?.total_games === 0 && shown.unreadable_games === 0;
   const noMatch = hasGames && !waiting && shown?.matching_games === 0;
 
-  const teamLabel = chosen ? address.get("team") : null;
+  const teamLabel = chosenKey ? address.get("team") : null;
   const tags: [label: string, key: keyof typeof clearFilters][] = [];
   if (teamLabel) tags.push([teamLabel, "team"]);
   if (map) tags.push([mapLabel(map), "map"]);
@@ -225,10 +238,10 @@ function GameList({ source, canAddGames }: {
           paused={waiting}
           card={({ game, status }) => <GameCard game={game} status={status} coachTeam={coachTeam} />}
         />
-      ) : !empty && (canAddGames || (waiting && !library) || problem) && (
+      ) : !empty && (canAddGames || (waiting && !shown) || problem) && (
         <ul className="game-grid" aria-label="Games" role="list" aria-busy={waiting && Boolean(library)}>
           {canAddGames && <AddGameTile />}
-          {waiting && !library && (
+          {waiting && !shown && (
             <li className="library-loading">
               <LoadingPlaceholder variant="cards" label="Loading games" />
             </li>

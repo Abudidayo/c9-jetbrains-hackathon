@@ -109,6 +109,26 @@ test("Library restores its search, filters and order after Back and refresh", as
   await expect(button(page, "Sort and filter")).toBeVisible();
 });
 
+test("a refreshed Library waits for its filtered games instead of showing every game first", async ({ page }) => {
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route(api("library/games"), async (route) => {
+    if (new URL(route.request().url()).searchParams.has("map")) await held;
+    await route.fulfill({ response: await fetchInvented(route) });
+  });
+  const filtered = page.waitForRequest((request) => new URL(request.url()).searchParams.has("map"));
+  await page.goto("/library?map=Ascent");
+  await filtered;
+  try {
+    await expect(page.locator(".library-count")).toHaveText("Loading games…");
+    await expect(cards(page)).toHaveCount(0);
+  } finally {
+    answer();
+  }
+  await expect(matchCard(page)).toBeVisible();
+  await expect(button(page, "Remove Ascent")).toBeVisible();
+});
+
 test("My team restores Other teams, its filters and order after Back and refresh", async ({ page }) => {
   await page.goto("/my-team");
   await button(page, "Other teams").click();
@@ -184,7 +204,7 @@ test("My team retries its overview and a failed filter without losing choices", 
   await retry(page, restoreOverview);
   await expect(matchCard(page)).toBeVisible();
 
-  const restoreFilter = await failUntilRestored(page, "teams/games", (url) => url.searchParams.has("map_name"));
+  const restoreFilter = await failUntilRestored(page, "teams/games", (url) => url.searchParams.has("map"));
   await button(page, "Sort and filter").click();
   await button(page, "Ascent").click();
   await button(page, "Done").click();
