@@ -8,7 +8,6 @@ import type { components } from "../../api/schema";
 import { useMapImage } from "../../map/useMapImage";
 import { GameReview } from "../GameReview";
 import { HIGHLIGHT_HINT } from "../snapshot/SnapshotPicker";
-import { ASK_INTRO } from "./AskPanel";
 import { PENCIL_LABEL } from "./AskPencil";
 
 // The map picture is loaded. jsdom loads no pictures, so the hook is replaced.
@@ -123,14 +122,13 @@ function clickPart(element: Element) {
   fireEvent.click(element, pointer(1, 1));
 }
 
-it("says to use the pencil in Ask's intro, as the board does", async () => {
+it("keeps the empty Ask panel to questions and suggestions", async () => {
   const { user } = openReview();
   await user.click(await screen.findByRole("button", { name: "Ask little homie" }));
   const panel = screen.getByRole("complementary", { name: "Ask little homie" });
-  expect(within(panel).getByText(ASK_INTRO)).toBeVisible();
-  expect(ASK_INTRO).toBe(
-    "Pick a question, or highlight something with the pencil.",
-  );
+  expect(within(panel).getByRole("textbox", { name: "Ask a question" })).toBeVisible();
+  expect(await within(panel).findByRole("heading", { name: "Suggested" })).toBeVisible();
+  expect(within(panel).queryByText(/pick a question, or highlight/i)).not.toBeInTheDocument();
 });
 
 it("highlights a box on the map and asks about it, with the highlight saved with the question", async () => {

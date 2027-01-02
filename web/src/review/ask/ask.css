@@ -31,7 +31,7 @@
 .ask-dock {
   position: absolute;
   width: max-content;
-  right: 1px;
+  right: 8px;
   bottom: min(146px, 20%);
   z-index: 31;
   display: flex;
@@ -94,7 +94,6 @@
   scrollbar-color: var(--color-border-strong) transparent;
   scrollbar-width: thin;
 }
-.ask-intro { margin: 0 0 4px; color: var(--color-muted); font-size: 13.5px; line-height: 1.45; }
 .ask-entry { padding: 16px 0 4px; border-top: 1px solid var(--color-border); }
 .ask-question { padding: 1px 0; font-size: 15.5px; font-weight: 600; overflow-wrap: anywhere; }
 .ask-answer { margin: 5px 0 0 14px; color: var(--color-muted); font-size: 13px; }
@@ -186,9 +185,11 @@ button.ask-tick:hover, a.ask-tick:hover { border-color: var(--color-ink); }
   background: var(--color-control);
   color: var(--color-ink);
   font-size: 14px;
+  scroll-margin-block: 8px;
 }
 .ask-form input::placeholder { color: var(--color-faint); }
 .ask-form input:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.ask-form input[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--color-error); outline-color: var(--color-error); }
 .ask-send {
   display: grid;
   flex: none;
@@ -369,6 +370,7 @@ button.ask-tick:hover, a.ask-tick:hover { border-color: var(--color-ink); }
 @media (max-width: 760px) {
   .ask-panel { position: relative; flex: none; height: 100svh; overflow-y: auto; }
   .ask-body { flex: none; min-height: 0; overflow: visible; }
+  .ask-body:not(:has(.ask-message, .ask-entry, .ask-highlight)) { padding-block: 0; }
   .ask-header, .ask-body, .ask-suggestions, .ask-form { padding-inline: 12px; }
   .ask-fact { flex-direction: column; }
 }

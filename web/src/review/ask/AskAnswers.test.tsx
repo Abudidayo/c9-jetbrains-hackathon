@@ -361,7 +361,15 @@ it.each([
     .mockImplementationOnce(() => Response.json({ detail }, { status }));
   const { service, user, panel, field } = await openHosted(reply);
   await user.type(field, `${question}{Enter}`);
-  expect(await within(panel).findByRole("alert")).toHaveTextContent(detail);
+  const notice = await within(panel).findByRole("alert");
+  expect(notice).toHaveTextContent(detail);
+  if (status === 429) {
+    expect(notice).not.toHaveClass("form-error");
+    expect(field).not.toHaveAttribute("aria-invalid");
+  } else {
+    expect(notice).toHaveClass("form-error");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+  }
   expect(within(panel).queryByLabelText("Email")).not.toBeInTheDocument();
   await user.click(within(panel).getByRole("button", { name: "Try again" }));
   expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();

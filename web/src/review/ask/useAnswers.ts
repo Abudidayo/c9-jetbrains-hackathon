@@ -6,7 +6,7 @@ export type Reply =
   | { state: "asking" }
   | Answered
   /** `before` is the answer the coach already had, when asking the same question again failed. */
-  | { state: "failed"; message: string; request: AskRequest; before?: Answered }
+  | { state: "failed"; message: string; request: AskRequest; before?: Answered; limited?: boolean }
   /** Hosted sample site only: a judge has to sign in first. `refused` says why the login that asked can't. */
   | { state: "signed-out"; refused?: string; request: AskRequest; before?: Answered };
 type Replies = Readonly<Record<string, Reply>>;
@@ -22,6 +22,7 @@ function failure(cause: unknown, request: AskRequest): Exclude<Reply, { state: "
   if (isHosted() && cause instanceof ApiError && cause.fromService) {
     if (cause.status === 401) return { state: "signed-out", request };
     if (cause.status === 403) return { state: "signed-out", refused: cause.message, request };
+    if (cause.status === 429) return { state: "failed", message: cause.message, request, limited: true };
     // The route is there only once the site is set up for questions. A game that isn't found has its own words.
     if (cause.status === 404 && cause.message === "Not Found") {
       return { state: "failed", message: "Little homie can't answer questions yet.", request };

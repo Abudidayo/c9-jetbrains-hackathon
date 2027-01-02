@@ -3558,7 +3558,6 @@ it("closes the round list on a click but keeps it open on a tap, so the round's 
 const askName = "Ask little homie";
 // What a question from an earlier visit shows in its answer's place, with its button.
 const notKept = "Answer not keptAsk again";
-const askIntro = "Pick a question, or highlight something with the pencil.";
 const suggestions = [
   "How do we get onto B against their setup?",
   "How do they hold A on defense?",
@@ -3625,7 +3624,6 @@ it("opens and closes Ask with both buttons, moves focus, and loads the empty con
   expect(field).toHaveAttribute("maxlength", "500");
   expect(viewPanel).toHaveAttribute("inert");
   expect(within(panel).getByText("About: This game")).toBeVisible();
-  expect(within(panel).getByText(askIntro)).toBeVisible();
   expect(within(panel).getByRole("heading", { name: "Little homie" }))
     .toHaveAttribute("title", "Answers come from counting the rounds of this game. It suggests options; you decide.");
   expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
@@ -3708,7 +3706,7 @@ it.each([
   const { user, put } = openAskReview({ saved: document });
   const { panel, field } = await openAsk(user);
   expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions unreadable");
-  expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
+  expect(within(panel).queryByRole("heading", { name: "Suggested" })).not.toBeInTheDocument();
   expect(field).toHaveAttribute("readonly");
   expect(within(panel).getByRole("button", { name: "Ask" })).toBeDisabled();
   await user.type(field, "Do not overwrite{Enter}");
@@ -3716,7 +3714,7 @@ it.each([
 
   await user.click(within(panel).getByRole("button", { name: "New question" }));
   expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
-  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(within(panel).getByRole("heading", { name: "Suggested" })).toBeVisible();
   expect(field).not.toHaveAttribute("readonly");
   await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
 });
@@ -3729,7 +3727,7 @@ it("shows a failed load, then retries before letting the coach ask", async () =>
   expect(await within(panel).findByRole("alert")).toHaveTextContent(
     "Earlier questions didn't load. Cannot load the saved work.",
   );
-  expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
+  expect(within(panel).queryByRole("heading", { name: "Suggested" })).not.toBeInTheDocument();
   expect(field).toHaveAttribute("readonly");
   expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
   expect(put).not.toHaveBeenCalled();
@@ -3909,7 +3907,7 @@ it("starts a new list with New question when a save finds the saved questions un
   expect(put.mock.calls[0][0].content).toEqual([]);
   expect(service.saved).toEqual(expect.objectContaining({ schema_version: 1, content: [] }));
   await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
-  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(within(panel).getByRole("heading", { name: "Suggested" })).toBeVisible();
   expect(field).not.toHaveAttribute("readonly");
 });
 
@@ -3929,7 +3927,7 @@ it("offers New question again when New question itself finds the saved questions
   await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
   expect(put.mock.calls[0][0].content).toEqual([]);
   await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
-  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(within(panel).getByRole("heading", { name: "Suggested" })).toBeVisible();
   expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
 });
 

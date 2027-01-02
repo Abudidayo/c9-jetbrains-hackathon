@@ -16,8 +16,6 @@ import "./ask.css";
 const leftAt = new Map<string, number>();
 
 export const askPanelId = "review-ask-panel";
-/** What the panel says before anything is asked, as on the board. */
-export const ASK_INTRO = "Pick a question, or highlight something with the pencil.";
 
 /**
  * What was highlighted, as on the board: a picture of the area of the map beside its name, or the block under its
@@ -79,6 +77,9 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
   const scroll = useRef<HTMLDivElement>(null);
   const answered = useRef<HTMLDivElement>(null);
   const hasConversation = questions.length > 0 || highlight !== null;
+  const lastQuestion = questions.at(-1);
+  const lastReply = lastQuestion && work.replyTo(lastQuestion);
+  const questionFailed = !draft && lastReply?.state === "failed" && !lastReply.limited;
   const suggestions = suggestionsFor(economy || aboutEconomy(highlight), questions);
   // Each question shows what it was asked about: the highlight goes above the first question asked about it, and the
   // one waiting for a question goes last.
@@ -173,7 +174,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
       case "failed": return (
         <>
           <div className="ask-message">
-            <p role="alert">{reply.message}</p>
+            <p className={reply.limited ? undefined : "form-error"} role="alert">{reply.message}</p>
             <button type="button" className="ask-button" disabled={asking}
               onClick={() => askAgain(question, reply.request)}>Try again</button>
           </div>
@@ -214,15 +215,14 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
         )}
       </header>
       <div className="ask-body" ref={scroll} onScroll={onScroll}>
-        {canAsk && !hasConversation && <p className="ask-intro">{ASK_INTRO}</p>}
         {loading && <LoadingPlaceholder className="ask-message" label="Loading earlier questions..." variant="rows" />}
         {error && (
           <div className="ask-message">
-            <p role="alert">Earlier questions didn't load. {error.message}</p>
+            <p className="form-error" role="alert">Earlier questions didn't load. {error.message}</p>
             <button type="button" className="ask-button" onClick={work.retryLoad}>Try again</button>
           </div>
         )}
-        {unreadable && <p className="ask-message" role="alert">Earlier questions unreadable</p>}
+        {unreadable && <div className="ask-message"><p className="form-error" role="alert">Earlier questions unreadable</p></div>}
         <div role="log" aria-label="Questions and answers">
           {questions.map((question, index) => {
             const { text, asked_at } = question;
@@ -243,7 +243,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
         </div>
         {saveError && (
           <div className="ask-message">
-            <p role="alert">Questions not saved. {saveError}</p>
+            <p className="form-error" role="alert">Questions not saved. {saveError}</p>
             <button type="button" className="ask-button" onClick={work.retrySave}>Try again</button>
           </div>
         )}
@@ -258,7 +258,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
       )}
       <form className="ask-form" onSubmit={submit}>
         <input ref={input} aria-label="Ask a question" placeholder={highlight ? `Ask about ${highlight.name}` : "Ask about this game"}
-          maxLength={questionLimit}
+          maxLength={questionLimit} aria-invalid={questionFailed || undefined}
           value={draft} readOnly={!canAsk} onChange={event => setDraft(event.target.value)} />
         <button type="submit" className="ask-send" aria-label="Ask" disabled={!canAsk || asking}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9" /></svg>

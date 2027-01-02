@@ -253,10 +253,10 @@ export function useDrawingEditor(gameId: string, available: boolean) {
     update({ past: [...current.past, current.present], present: next, future });
   }
 
-  function select(next: Tool) {
+  function select(next: Tool, label?: string) {
     setTool(next);
     setTextPoint(null);
-    setMarkerLabel(isMarker(next) ? next : "");
+    setMarkerLabel(isMarker(next) ? label?.trim() || next : "");
   }
 
   function submitText(value: string) {
