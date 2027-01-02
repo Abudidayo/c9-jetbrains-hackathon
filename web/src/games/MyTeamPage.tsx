@@ -360,7 +360,7 @@ function TeamRoster({ totalGames, roster }: { totalGames: number; roster: Return
               {players ? "The rest of the players could not be loaded." : "Players could not be loaded."} {error.message}
             </p>
           )}
-          <button type="button" className="my-team-button" onClick={retry}>Try again</button>
+          <button type="button" className="my-team-button button-quiet" onClick={retry}>Try again</button>
         </div>
       )}
     </section>
@@ -519,7 +519,7 @@ function MyTeamContent({ sampleDataLoaded, canAddGames = false }: MyTeamPageProp
                 <ul role="list">
                   {teams.map((team) => (
                     <li key={team.id}>
-                      <button type="button" className="my-team-button" disabled={saving} onClick={() => void choose(team)}>
+                      <button type="button" className="my-team-button button-quiet" disabled={saving} onClick={() => void choose(team)}>
                         <TeamBadge team={team} />
                         <TeamName label={labelOf(team)} />
                       </button>
@@ -544,7 +544,7 @@ function MyTeamContent({ sampleDataLoaded, canAddGames = false }: MyTeamPageProp
               <div className="my-team-mine">
                 {mainRoster && gcRoster ? [mainRoster, gcRoster].map(roster => (
                   <button
-                    key={roster.id} type="button" className="my-team-button"
+                    key={roster.id} type="button" className="my-team-button button-quiet"
                     aria-pressed={current.id === roster.id}
                     onClick={() => show(undefined, roster.id === gcRoster.id)}
                   >
@@ -554,7 +554,7 @@ function MyTeamContent({ sampleDataLoaded, canAddGames = false }: MyTeamPageProp
                   </button>
                 )) : (
                   <button
-                    type="button" className="my-team-button"
+                    type="button" className="my-team-button button-quiet"
                     aria-pressed={current.id === coachTeamId} onClick={() => show()}
                   >
                     {coachTeam && <TeamBadge team={coachTeam} />}
@@ -595,7 +595,7 @@ function MyTeamContent({ sampleDataLoaded, canAddGames = false }: MyTeamPageProp
               )}
               </div>
               {preview && !home && (
-                <button type="button" className="my-team-button" disabled={saving} onClick={() => void choose(preview)}>
+                <button type="button" className="my-team-button button-quiet" disabled={saving} onClick={() => void choose(preview)}>
                   {saving ? "Saving…" : "Make this my team"}
                 </button>
               )}

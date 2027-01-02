@@ -12,7 +12,6 @@ import type { TeamColours } from "./useCoachTeam";
 type Economy = components["schemas"]["Economy"];
 type GameDetail = components["schemas"]["GameDetail"];
 type Round = components["schemas"]["Round"];
-type Team = components["schemas"]["Team"];
 
 /** Rounds picked for the Heatmap. Only rounds the team shown played on the side shown can be picked. */
 export interface RoundPicks {
@@ -27,7 +26,7 @@ interface RoundChoicesProps {
   detail: GameDetail;
   colours: TeamColours;
   selected?: number;
-  /** The score after the chosen round. Off where the round's result is kept out of view. */
+  /** Names and colours the winner where the result is shown. */
   showResult: boolean;
   selectRound: (number: number) => void;
   /** Picking rounds for the Heatmap: each round is a check box instead of a choice of one. */
@@ -78,7 +77,6 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
   const list = useRef<HTMLFieldSetElement>(null);
   const touch = useTouchTap();
   const coachTeam = game.teams.find((team) => colours.get(team.id) === "coach");
-  const round = rounds?.find((item) => item.number === selected);
   const [card, setCard] = useState<OpenCard | null>(null);
   const buys = economy.data;
   const cardId = `${id}-buys`;
@@ -224,7 +222,6 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
           ))}
         </fieldset>
       ) : <p className="review-rounds-missing">{detail.missing.rounds ?? "No rounds recorded."}</p>}
-      {round && showResult && !pick && <RoundScore round={round} teams={game.teams} />}
       {card && createPortal(
         <RoundBuyCard key={card.round} id={cardId} anchor={card} economy={economy} teams={game.teams} colours={colours}
           onPointerEnter={keepOpen} onPointerLeave={leave} onBlur={close} onNoRoom={close}
@@ -237,23 +234,3 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
     </>
   );
 });
-
-/** The score after a round, as the service counted it. */
-function RoundScore({ round, teams }: { round: Round; teams: Team[] }) {
-  const score = teams.map((team) => ({
-    name: team.name?.trim() || "Team unknown",
-    won: round.score_after?.find((item) => item.team_id === team.id)?.rounds_won,
-  }));
-  const known = score.length === 2 && score.every((team) => team.won !== undefined);
-  return (
-    <p className="review-round-score">
-      {known ? (
-        <>
-          <b aria-hidden="true">{score[0].won} - {score[1].won}</b>
-          <span className="sr-only">{score.map((team) => `${team.name} ${team.won}`).join(", ")}</span>
-        </>
-      ) : <span title={round.missing.score_after}>Score unknown</span>}{" "}
-      <span>after round {round.number}</span>
-    </p>
-  );
-}

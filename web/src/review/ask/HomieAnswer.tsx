@@ -197,7 +197,7 @@ export function HomieAnswer({ answer, gameId, mapName, revealed, busy, openRound
           {instead && (
             <div className="ask-instead">
               <p>Try asking:</p>
-              <button type="button" className="ask-button" disabled={busy} onClick={() => ask(instead)}>{instead}</button>
+              <button type="button" className="button-quiet button-small ask-button" disabled={busy} onClick={() => ask(instead)}>{instead}</button>
             </div>
           )}
         </>

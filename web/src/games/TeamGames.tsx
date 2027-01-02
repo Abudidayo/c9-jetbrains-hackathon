@@ -41,7 +41,7 @@ export function TeamEmpty({ children, canAddGames }: { children: ReactNode; canA
   return (
     <div className="my-team-empty">
       <p>{children}</p>
-      <Link className="my-team-button" to={canAddGames ? "/library/add" : "/library"}>
+      <Link className="my-team-button button-quiet" to={canAddGames ? "/library/add" : "/library"}>
         {canAddGames ? "Add a game" : "Open Library"}
       </Link>
     </div>
@@ -102,7 +102,7 @@ export function TeamDisclosure({ label, name, className, children, active, disab
       <button
         ref={trigger}
         type="button"
-        className="my-team-button"
+        className="my-team-button button-quiet"
         aria-label={badge ? `${label}, ${badge} active ${badge === 1 ? "filter" : "filters"}` : name}
         aria-expanded={open}
         aria-controls={id}
@@ -339,7 +339,7 @@ export function TeamGames({ overview, labels, source, canAddGames, readyToRestor
       {!loading && games?.matching_games === 0 && (
         <div className="my-team-empty">
           <p>No games match these filters.</p>
-          <button type="button" className="my-team-button" onClick={() => removeWith(reset)}>Clear filters</button>
+          <button type="button" className="my-team-button button-quiet" onClick={() => removeWith(reset)}>Clear filters</button>
         </div>
       )}
       {!loading && games && games.matching_games > 0 && (

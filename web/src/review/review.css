@@ -129,6 +129,7 @@
 
 /* A system-colour border marks the selection when the browser overrides the fill. */
 @media (forced-colors: active) {
+  .review-tab::after { transition: none; }
   .review-tab[aria-selected="true"]::after {
     height: 0;
     background: none;
@@ -196,7 +197,6 @@
 .review-evaluation-side { display: flex; flex-direction: column; }
 /* The tab panels keep their own room inside the column. */
 .review-view-panel > .utility-panel { padding: 16px 16px 24px; }
-/* As wide as the Stats switch reaches out (stats.css), so it meets the panel edges and never widens the page. */
 .review-view-panel > .stats-panel { padding: 0 22px 24px; }
 
 /* The round, then both teams. */

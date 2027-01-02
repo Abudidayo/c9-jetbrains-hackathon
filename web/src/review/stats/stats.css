@@ -1,6 +1,3 @@
-/* Stats sits in the review's side panel, beside the map (the prototype's Stats boards). */
-.review-grid > .stats-panel { padding: 0 16px 20px; }
-
 /* The two views as a row of choices at the top, the chosen one bone, as on the prototype's Stats board. */
 .stats-switch {
   display: flex;

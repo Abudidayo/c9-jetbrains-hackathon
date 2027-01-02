@@ -309,9 +309,9 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
             <p className="form-error">Heat map didn't load. {error.message}</p>
             {refused
               ? state.otherGames.length > 0 && (
-                <button type="button" className="heat-retry" onClick={() => state.setOtherGames([])}>Back to this game</button>
+                <button type="button" className="button-quiet button-small heat-retry" onClick={() => state.setOtherGames([])}>Back to this game</button>
               )
-              : <button type="button" className="heat-retry" onClick={state.retry}>Try again</button>}
+              : <button type="button" className="button-quiet button-small heat-retry" onClick={state.retry}>Try again</button>}
           </div>
         )}
         {hover && hovered && layer && (

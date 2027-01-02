@@ -78,7 +78,7 @@ export function AskSignIn({ refused = "", signedIn }: {
         required readOnly={busy} value={password} {...fault("password")}
         onChange={event => { setPassword(event.target.value); typed("password"); }} />
       {message && <p id={`${id}-message`} role="alert" className="form-notice form-error">{message}</p>}
-      <button type="submit" className="ask-sign-in-go" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</button>
+      <button type="submit" className="button-main ask-sign-in-go" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</button>
     </form>
   );
 }

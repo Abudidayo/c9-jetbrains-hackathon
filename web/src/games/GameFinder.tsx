@@ -147,7 +147,7 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
       </div>
       <div className="finder-options" data-open={open ?? undefined}>
         {open === "team" && <>
-          {teams.length > 12 && <input type="search" aria-label="Search teams" placeholder="Search teams"
+          {teams.length > 12 && <input className="field" type="search" aria-label="Search teams" placeholder="Search teams"
             value={query} onChange={event => setQuery(event.target.value)} />}
           {matchingTeams.map(t =>
             <button key={t.id} aria-pressed={team.id === t.id} onClick={() => choose("team", t.id)}>

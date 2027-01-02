@@ -50,3 +50,27 @@ test("the key on the selected Utility ability has at least 4.5 to 1 contrast", a
   });
   expect(contrast).toBeGreaterThanOrEqual(4.5);
 });
+
+test("the game search and Ask use the same field, and the Heatmap keeps a compact Done button", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/library");
+  const search = page.locator(".library-search");
+  await expect(search).toBeVisible();
+  const outline = await search.evaluate(element => getComputedStyle(element).boxShadow);
+  expect(outline).toContain("inset");
+  await page.getByRole("button", { name: "Sort and filter" }).click();
+  const done = page.getByRole("button", { name: "Done", exact: true });
+  const fill = await done.evaluate(element => getComputedStyle(element).backgroundColor);
+  const height = (await done.boundingBox())!.height;
+
+  await page.goto(game);
+  await page.getByRole("tab", { name: "Ask little homie" }).click();
+  const question = page.getByRole("textbox", { name: "Ask a question" });
+  await expect(question).toBeVisible();
+  expect.soft(await question.evaluate(element => getComputedStyle(element).boxShadow)).toBe(outline);
+
+  await page.getByRole("tab", { name: "Heatmap" }).click();
+  await page.getByRole("button", { name: "Select games" }).click();
+  await expect(done).toHaveCSS("background-color", fill);
+  expect((await done.boundingBox())!.height).toBeLessThan(height);
+});

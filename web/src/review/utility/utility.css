@@ -1,6 +1,5 @@
 /* Utility sits in the review's side panel beside the map (the prototype's Utility board). Sizes, colours and type
    follow the prototype's source. */
-.review-grid > .utility-panel { padding: 16px 22px 24px; }
 .utility-panel { container-type: inline-size; }
 
 /* As on the board (Lineups), the panel opens with the players' faces. The team being looked at is two logo tiles at
