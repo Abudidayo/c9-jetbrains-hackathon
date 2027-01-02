@@ -4,6 +4,7 @@ import type { components } from "../../api/schema";
 import { characters, textLimit, useConfirmLeave } from "../evaluation/useEvaluation";
 import { holdsNote } from "../littleHomieNote";
 import { NOTE_WIDTH, placeNote, type NotePlace, type Rect } from "./snapshotView";
+import { useEscapeOnTop } from "./useEscapeOnTop";
 import { useFocusTrap } from "./useFocusTrap";
 
 interface SnapshotNoteProps {
@@ -160,20 +161,10 @@ export function SnapshotNote({
     keepInSight();
   }, [placed, saving]);
 
-  // Escape cancels wherever the focus is, before anything under the note sees the key.
-  useEffect(() => {
-    const keys = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      // A pop-up open over the note, as Share's, closes on its own Escape and leaves the note as it is.
-      const at = event.target;
-      if (at instanceof Element && !box.current?.contains(at) && at.closest("[role=dialog]")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!latest.current.saving) latest.current.cancel();
-    };
-    document.addEventListener("keydown", keys, true);
-    return () => document.removeEventListener("keydown", keys, true);
-  }, []);
+  // Escape cancels, unless it is meant for something else open over or beside the note.
+  useEscapeOnTop(box, () => {
+    if (!latest.current.saving) latest.current.cancel();
+  });
 
   // Closing the note, any way it closes, stops waiting for little homie. The service still finishes what it started.
   useEffect(() => () => request.current?.abort(), []);

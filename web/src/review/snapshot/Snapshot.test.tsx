@@ -532,6 +532,34 @@ for (const outcome of ["saved", "failed"] as const) {
   });
 }
 
+for (const outcome of ["saved", "refused"] as const) {
+  it(`ends the save of a note that came back also while Can view has put it away (${outcome})`, async () => {
+    const { first, release } = await saveHeldBack();
+    if (outcome === "refused") {
+      first.answer.push(() => Response.json({ detail: "Only people who can edit this game can save it." }, { status: 403 }));
+    }
+    cleanup();
+    const { user } = openReview();
+    await within(await waitFor(note)).findByRole("button", { name: "Saving..." });
+    role("view");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    release();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    role("edit");
+    if (outcome === "saved") {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(savedSnapshots(first)).toEqual([expect.objectContaining({ note: "Rush A" })]);
+      return;
+    }
+    // Refused: the note has its words again, says why, and can be closed.
+    await waitFor(() => expect(within(note()).getByText(/^Not saved/)).toBeVisible());
+    expect(within(note()).getByRole("textbox", { name: "Note" })).toHaveValue("Rush A");
+    expect(within(note()).getByRole("textbox", { name: "Note" })).not.toHaveAttribute("readonly");
+    await user.click(within(note()).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+}
+
 it("keeps the words of a note whose save failed after the coach left the review", async () => {
   const { first, release } = await saveHeldBack();
   first.answer.push(() => Response.json({ detail: "The disk is full." }, { status: 507 }));
@@ -1831,6 +1859,60 @@ it("leaves a note with words open when Escape closes a pop-up opened over it", a
   expect(within(note()).getByRole("textbox", { name: "Note" })).toHaveValue("Hold A");
   // Its own Escape still closes it.
   await user.click(within(note()).getByRole("textbox", { name: "Note" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it.each([
+  ["Settings", "Settings", "Settings"],
+  ["Rounds", /pick a round$/, "Rounds"],
+  ["Marker", "Marker", "Markers"],
+])("keeps the keyboard in %s's pop-up over a note, and Escape closes one at a time", async (_, name, label) => {
+  const { service, user } = openReview();
+  service.rounds[12] = roundWithKill;
+  await writeOnNorth(user, "Hold A");
+  await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
+  await user.click(screen.getByRole("button", { name }));
+  const pop = screen.getByRole("dialog", { name: label });
+  await waitFor(() => expect(pop).toHaveFocus());
+  await user.tab();
+  expect(note()).not.toContainElement(document.activeElement as HTMLElement);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: label })).not.toBeInTheDocument();
+  expect(within(note()).getByRole("textbox", { name: "Note" })).toHaveValue("Hold A");
+  // The note is on top now: the next Escape closes it.
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("lets a pop-up over a note close first on Escape, also with the keyboard in the note", async () => {
+  const { service, user } = openReview();
+  service.rounds[12] = roundWithKill;
+  const field = await writeOnNorth(user, "Hold A");
+  await user.click(screen.getByRole("button", { name: "Settings" }));
+  await waitFor(() => expect(screen.getByRole("dialog", { name: "Settings" })).toHaveFocus());
+  act(() => field.focus());
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+  expect(within(note()).getByRole("textbox", { name: "Note" })).toHaveValue("Hold A");
+});
+
+it("closes only the map's text box on Escape in it, and keeps a note open beside it", async () => {
+  const { service, user } = openReview();
+  service.rounds[12] = roundWithKill;
+  await writeOnNorth(user, "Hold A");
+  const tools = within(screen.getByRole("toolbar", { name: "Drawing tools" }));
+  await waitFor(() => expect(tools.getByRole("button", { name: "Text" })).toBeEnabled());
+  await user.click(tools.getByRole("button", { name: "Text" }));
+  const surface = screen.getByRole("group", { name: "Drawing area" });
+  vi.spyOn(surface, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 10, 400, 400));
+  const at = { pointerId: 1, button: 0, clientX: 125, clientY: 100 };
+  fireEvent.pointerDown(surface, at);
+  fireEvent.pointerUp(surface, at);
+  await user.type(screen.getByRole("textbox", { name: "Map text" }), "Hold B");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("textbox", { name: "Map text" })).not.toBeInTheDocument();
+  expect(within(note()).getByRole("textbox", { name: "Note" })).toHaveValue("Hold A");
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });

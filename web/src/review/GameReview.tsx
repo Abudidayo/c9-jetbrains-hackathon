@@ -803,9 +803,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   }
 
   // A note that opens again comes with the review back where its snapshot was, so the coach sees what it is about. One
-  // that was saving when the coach left closes once saved, or says why it was not and keeps its words.
+  // that was saving when the coach left closes once saved, or says why it was not and keeps its words. This holds too
+  // while the note is put away, for Can view or the pencil, so it never comes back still saving.
   const keptSaveDone = useEffectEvent((taken: Taken, result: SnapshotSave) => {
-    const now = snapshotNow.current;
+    const now = snapshotStep;
     if (now.step !== "note" || now.taken !== taken) return;
     if (!result.saved) {
       setSnapshot({ ...now, saving: false, failure: notSavedWords(result) });

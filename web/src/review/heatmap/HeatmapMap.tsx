@@ -224,7 +224,12 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   // Details opened by the pointer have no focus to take Escape, so the page listens for it while they are open.
   useEffect(() => {
     if (!opened) return;
-    const dismiss = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") close(); };
+    const dismiss = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // Used: a note open beside the map stays, for the next Escape.
+      event.preventDefault();
+      close();
+    };
     document.addEventListener("keydown", dismiss);
     return () => document.removeEventListener("keydown", dismiss);
   }, [opened]);

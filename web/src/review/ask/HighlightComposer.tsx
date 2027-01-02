@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
 import { visibleViewport, type Rect } from "../snapshot/snapshotView";
+import { useEscapeOnTop } from "../snapshot/useEscapeOnTop";
 import { useFocusTrap } from "../snapshot/useFocusTrap";
 import { questionTyped } from "./useQuestions";
 
@@ -169,17 +170,8 @@ export function HighlightComposer({ name, pick, anchor, prefer, bounds, stopAt, 
     if (placed) field.current?.focus({ preventScroll: true });
   }, [placed]);
 
-  // Escape cancels wherever the focus is, before anything under the box sees the key.
-  useEffect(() => {
-    const keys = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      latest.current.cancel();
-    };
-    document.addEventListener("keydown", keys, true);
-    return () => document.removeEventListener("keydown", keys, true);
-  }, []);
+  // Escape cancels, unless it is meant for something else open over or beside the box.
+  useEscapeOnTop(box, () => latest.current.cancel());
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
