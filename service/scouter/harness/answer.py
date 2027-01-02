@@ -23,7 +23,7 @@ from .compare import Comparison
 from .count import DuelRow
 from .draft import Claim, Draft, NotInData, Option
 from .find import DOES_NOT_HAVE, NO_PLANT, OTHER_SITE, side_label
-from .match_counts import KillTotalRow
+from .match_counts import KillTotalRow, RoundWinRow
 from .model import Model, ModelReply, ModelTimeout
 from .other_agents import ONE_OTHER, OtherAgents, find_other_agents
 from .prompt import Asked, first_messages
@@ -500,7 +500,7 @@ class _Question:
             tool=result.tool,
             opens_in=result.opens_in,
             filters=result.filters,
-            counted_over=self._for_the_coach(rounds.definition, rounds.team_id),
+            counted_over=self._counted_over(row, rounds),
             not_counted=not_counted(row.left_out, result, rounds),
             count=row.count,
             out_of=row.out_of,
@@ -518,6 +518,25 @@ class _Question:
             marks=fact_marks(row, self.map_places, self.runner.open_game_id),
             scope=item.scope,
         )
+
+    def _counted_over(self, row: CountRow, rounds: RoundSet) -> str:
+        """The rounds in the coach's words. Rounds won and a player's total name their own team's rounds, even when
+        counted over the same rounds of the other team."""
+        if isinstance(row, KillTotalRow | RoundWinRow) and row.team_id != rounds.team_id:
+            counted = set(rounds.rounds)
+            rounds = next(
+                (
+                    item
+                    for item in self.runner.results
+                    if isinstance(item, RoundSet)
+                    and item.team_id == row.team_id
+                    and set(item.rounds) == counted
+                    and (item.buy_level, item.pistol) == (rounds.buy_level, rounds.pistol)
+                    and not (item.winner or item.plant_site or item.like)
+                ),
+                rounds,
+            )
+        return self._for_the_coach(rounds.definition, rounds.team_id)
 
     def planned(self, option: Option) -> AnswerOption:
         """The option with its plan for the place the answer is about: the first place a fact names, else the first one
@@ -814,6 +833,25 @@ class _Question:
             raise ValueError("This row has no sentence to show. Pick another row.")
         return self.spread(CitedClaim(Claim(text=text, result=result.name, rounds=claim_rounds(row)), result, row))
 
+    def _same_total(self, key: str, counts: dict[str, CountResult]) -> str:
+        """The one row to show for a total counted more than once: from a count of every player before one of a single
+        player, and over the player's own team's rounds before the other team's. `_match_evidence` ranks the same."""
+        rows = {f"{name}.{i}": (result, row) for name, result in counts.items() for i, row in enumerate(result.rows, 1)}
+        if key not in rows:
+            return key
+        asked, total = rows[key]
+        same = [
+            (result.filters.get("player") is not None, self._over_other_team(result, total.team_id), other)
+            for other, (result, row) in rows.items()
+            if result.tool == asked.tool == self.match_question.tool
+            and row == total
+            and not self._match_row_problem(result, row)
+        ]
+        return min(same, key=lambda item: item[:2])[2] if same else key
+
+    def _over_other_team(self, result: CountResult, team_id: str) -> bool:
+        return round_set_for(result, self.runner.results).team_id != team_id
+
     def _match_row_problem(self, result: CountResult, row: CountRow) -> str | None:
         intent = self.match_question
         if intent and intent.tool == "rounds_won" != result.tool:
@@ -877,7 +915,8 @@ class _Question:
             }
             for kind, least in intent.measures or ((None, None),):
                 pool, counted = {}, set()
-                for result in counts.values():
+                # A count over the team's own rounds first, as its words name them.
+                for result in sorted(counts.values(), key=lambda item: self._over_other_team(item, rounds.team_id)):
                     if result.tool != intent.tool or result.filters.get("kind") != kind:
                         continue
                     scope = round_set_for(result, self.runner.results)
@@ -1069,6 +1108,7 @@ class _Question:
         requested = list(dict.fromkeys(args.get("rows", [])))
         tops, missing = [], []
         if self.match_question:
+            requested = list(dict.fromkeys(self._same_total(key, counts) for key in requested))
             tops, missing = self._match_evidence(counts)
             extra = [
                 key for group in tops if set(requested).intersection(group) for key in group if key not in requested

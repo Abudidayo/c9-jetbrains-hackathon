@@ -469,6 +469,68 @@ def test_ranking_matches_team_and_rounds_despite_different_round_set_names():
     assert len(answer.claims) == 2
 
 
+@pytest.mark.parametrize("rows", [["C1.1", "C2.1", "C3.1"], ["C1.1", "C3.1"], ["C1.1", "C2.1"], ["C1.1"]])
+@pytest.mark.parametrize("again", [{"round_set": "R6", "team": "Sentinels"}, {"round_set": "R3"}])
+def test_a_total_counted_twice_is_shown_once_with_the_players_own_team(rows, again):
+    # The hosted site showed Juno twice, the first time as counted over Cloud9's rounds.
+    other = {"round_set": "R3"} if "team" in again else {"round_set": "R6", "team": "Sentinels"}
+    model = ScriptedModel(
+        [
+            call("kill_totals", round_set="R6", kind="kills"),
+            call("kill_totals", kind="kills", **again),
+            call("kill_totals", kind="kills", **other),
+            call("write_answer", rows=rows),
+        ]
+    )
+    answer = ask(model, question="Who got the most kills?")
+    assert answer.status == "answered" and not answer.notes
+    assert [(fact.text, fact.counted_over) for fact in answer.claims] == [
+        ("Quill got 18 kills over 22 rounds.", "Cloud9"),
+        ("Juno got 18 kills over 22 rounds.", "Sentinels"),
+    ]
+
+
+@pytest.mark.parametrize("rows", [["C1.1"], ["C2.1"], ["C2.1", "C3.1"], ["C1.1", "C2.1", "C3.1"]])
+def test_a_players_own_count_before_the_ranking_keeps_the_tie(rows):
+    model = ScriptedModel(
+        [
+            call("kill_totals", round_set="R6", kind="kills", player="Quill"),
+            call("kill_totals", round_set="R6", kind="kills"),
+            call("kill_totals", round_set="R3", kind="kills"),
+            call("write_answer", rows=rows),
+        ]
+    )
+    answer = ask(model, question="Who got the most kills?")
+    assert [fact.text.split()[0] for fact in answer.claims] == ["Quill", "Juno"]
+
+
+@pytest.mark.parametrize(
+    "sets,rows",
+    [
+        ([("R9", "Sentinels"), ("R10", "Sentinels")], ["C1.1", "C2.1"]),
+        ([("R9", "Sentinels"), ("R10", "Sentinels"), ("R7", None), ("R8", None)], ["C3.1", "C4.1"]),
+        ([("R9", "Sentinels"), ("R10", "Sentinels"), ("R7", None), ("R8", None)], ["C1.1", "C2.1", "C3.1", "C4.1"]),
+        ([("R7", None), ("R8", None), ("R9", "Sentinels"), ("R10", "Sentinels")], ["C1.1", "C2.1", "C3.1", "C4.1"]),
+    ],
+)
+def test_pistol_totals_name_the_players_own_team(sets, rows):
+    counts = [
+        call("kill_totals", round_set=name, kind="kills", **({"team": team} if team else {})) for name, team in sets
+    ]
+    model = ScriptedModel([*counts, *[call("write_answer", rows=rows)] * 2])
+    answer = ask(model, question="Who on their team got the most kills on pistol rounds?")
+    # Juno got 4 on defense and 1 on attack.
+    shown = [(fact.text.split()[2], fact.counted_over) for fact in answer.claims]
+    assert sorted(shown) == [("1", "Sentinels on attack, pistol rounds"), ("4", "Sentinels on defense, pistol rounds")]
+
+
+def test_rounds_won_name_the_winning_teams_own_side():
+    model = ScriptedModel([call("rounds_won", round_set="R4", team="Sentinels"), call("write_answer", rows=["C1.1"])])
+    answer = ask(model, question="How many rounds did they win on attack?")
+    (fact,) = answer.claims
+    assert (fact.text, fact.counted_over) == ("Sentinels won 2 of 10 attack rounds.", "Sentinels on attack")
+
+
 def test_ties_over_the_claim_limit_get_a_note(full_match):
     _, (detail, data) = full_match
     source = CatalogGameSource(sample_catalog(), lambda _: (detail, {n: with_kills(info) for n, info in data.items()}))
