@@ -1276,7 +1276,7 @@ it("lets a coach pick a Library team on first open and restores that choice on r
   const user = await openApp("/", true);
   expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: blue.name! }));
-  expect(await screen.findByRole("heading", { name: blue.name! })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole("heading", { name: blue.name! })).toHaveFocus());
   const card = (await screen.findByRole("heading", { name: "Practice Player" })).closest("li")!;
   expect(within(card).getByText("2.00")).toBeVisible();
   expect(within(card).getByText("K/D over 1 game")).toHaveAttribute("title", "2 kills, 1 death");
