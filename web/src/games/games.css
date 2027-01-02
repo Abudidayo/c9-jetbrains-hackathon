@@ -64,23 +64,13 @@
   font-size: 13px;
 }
 
-.library-search {
+.library-search.field {
   display: flex;
   align-items: center;
   gap: 8px;
   width: min(100%, 340px);
   height: 36px;
-  padding: 0 12px;
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
-  box-shadow: inset 0 0 0 1px var(--color-border-strong);
   color: var(--color-faint);
-  transition: background-color .14s;
-}
-
-.library-search:hover,
-.library-search:focus-within {
-  background: color-mix(in srgb, var(--color-ink) 9%, transparent);
 }
 
 .library-search:focus-within {
@@ -249,7 +239,7 @@ a.game-card:focus-visible {
   margin-left: auto;
 }
 
-/* Drafting, in bone with a hairline, quiet beside the result. */
+/* Drafting and Status unavailable share a quiet outline beside the result. */
 .game-evaluation {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 45%, transparent);
   color: var(--color-accent);

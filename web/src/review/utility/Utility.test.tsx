@@ -736,9 +736,9 @@ function boardOfSize(side: number) {
   });
 }
 
-/** Where the list of a stack sits on the map, in map units. */
-function listBounds(list: HTMLElement) {
-  const object = list.closest("foreignObject")!;
+/** Where the list of the open stack sits on the map, in map units: the board holds its place, as a box not drawn. */
+function listBounds() {
+  const object = document.querySelector(".utility-uses-place")!;
   const [, x, y, unit] = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(object.parentElement!.getAttribute("transform")!)!.map(Number);
   const left = x + Number(object.getAttribute("x")) * unit;
   const top = y + Number(object.getAttribute("y")) * unit;
@@ -759,7 +759,7 @@ it.each([
   await user.click(within(screen.getByRole("region", { name: "Utility map" }))
     .getByRole("button", { name: `Dark Cover, ${count} uses here. Show them` }));
   const list = screen.getByRole("group", { name: `Dark Cover, ${count} uses here` });
-  const bounds = listBounds(list);
+  const bounds = listBounds();
   expect(bounds.left).toBeGreaterThanOrEqual(0);
   expect(bounds.top).toBeGreaterThanOrEqual(0);
   expect(bounds.right).toBeLessThanOrEqual(MAP_SIZE);
@@ -799,7 +799,7 @@ it("draws the marks in the icon size the coach picks, and gathers the uses that 
   expect(placeOf(stack)).toEqual(around(500, large));
   // The list opens clear of the larger mark.
   await user.click(stack);
-  expect(listBounds(screen.getByRole("group", { name: "Dark Cover, 2 uses here" })).left).toBeGreaterThan(500 + large / 2);
+  expect(listBounds().left).toBeGreaterThan(500 + large / 2);
 
   // A smaller size takes the mark and its list away. When they come back, the focus stays on the setting.
   const sizes = within((await openSettings(user)).getByRole("group", { name: "Agent icons" }));

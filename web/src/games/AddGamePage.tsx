@@ -222,7 +222,6 @@ function AddGameContent() {
   const previousStep = useRef(step.kind);
   const team = useApi(getMyTeam);
   const coachTeamId = team.data?.team_id;
-  const coachTeam = homeTeamIn(teams, coachTeamId);
   const [statusVersion, setStatusVersion] = useState(0);
   const evaluations = useReviewStatuses(statusVersion);
   const cardError = [team.error, evaluations.error].find(isUnreadableResponse);
@@ -406,7 +405,7 @@ function AddGameContent() {
                 <li key={game.id}>
                   <GameCard
                     game={shown}
-                    coachTeam={coachTeam ?? homeTeamIn(shown.teams, coachTeamId)}
+                    coachTeam={homeTeamIn(shown.teams, coachTeamId)}
                     linked={canOpen}
                     status={evaluations.error ? null : (evaluations.data?.[game.id] ?? defaultStatus)}
                   />
@@ -425,7 +424,7 @@ function AddGameContent() {
           <div className="finder-header">
             <h1 className="page-title">Add a game</h1>
             {step.kind === "pick" && (teams.length > 0 || directory.loading) &&
-              <button className="my-team-button" onClick={() => setImporting(!importing)}>
+              <button className="my-team-button button-quiet" onClick={() => setImporting(!importing)}>
                 {importing ? "Browse games" : "Import a file or folder"}
               </button>}
           </div>

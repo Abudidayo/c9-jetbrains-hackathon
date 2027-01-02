@@ -83,7 +83,7 @@ function keyboardFocus(element: HTMLElement) {
 /** The hover card: the round, then each team's value and kind of round. */
 function Tip({ round, ref }: { round: Round; ref: Ref<HTMLSpanElement> }) {
   return (
-    <span className="economy-tip" ref={ref} aria-hidden="true">
+    <span className="economy-tip popup-surface" ref={ref} aria-hidden="true">
       <b>Round {round.number}</b>
       {round.recorded ? round.entries.map((entry) => (
         <span key={entry.team.id} className="economy-tip-row" data-team={entry.colour}>
@@ -130,6 +130,11 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
   const lone = (1 / 3 / rounds.length) * 100;
   const bands = buyBands(rule, top);
   const teams = rounds[0]?.entries ?? [];
+  /** The value both teams stand on in a round, when theirs are too close to tell apart on the chart. */
+  const sharedValue = (entries: Entry[]) => {
+    const [first, second] = entries.map((entry) => entry.buy?.loadout_value ?? null);
+    return first != null && second != null && Math.abs(share(first) - share(second)) < .012 ? first : null;
+  };
   const area = useRef<HTMLDivElement>(null);
   const plot = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLSpanElement>(null);
@@ -238,6 +243,12 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
                 : [{ at: x(run[0].index) - lone, point: run[0] }, { at: x(run[0].index) + lone, point: run[0] }])
                 .map(({ at, point }) => `${at},${y(point.buy!.loadout_value!)}`).join(" ")} />
           )))}
+          {/* Where both teams spent the same, their lines are one line in both colours, so neither hides the other. */}
+          {runs(rounds.map((round, index) => ({ index, shared: sharedValue(round.entries) })), ({ shared }) => shared !== null)
+            .filter((run) => run.length > 1).map((run) => (
+              <polyline key={`shared-${run[0].index}`} className="economy-line economy-line-shared" data-team={teams[0].colour}
+                points={run.map(({ index, shared }) => `${x(index)},${y(shared!)}`).join(" ")} />
+            ))}
         </svg>
 
         <div className="economy-columns" role="group" aria-label="Choose a round on the chart">
@@ -248,11 +259,12 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
             const body = (
               <>
                 <span className="economy-round-plot">
-                  {valued && entries.map((entry) => entry.buy?.loadout_value == null ? (
+                  {valued && entries.map((entry, place) => entry.buy?.loadout_value == null ? (
                     // The other team's line runs here, so this team's missing value is marked at the foot of the column.
                     <span key={entry.team.id} className="economy-missing" data-team={entry.colour} />
                   ) : (
                     <span key={entry.team.id} className="economy-point" data-team={entry.colour}
+                      data-shared={(place > 0 && sharedValue(entries) !== null) || undefined}
                       style={{ "--at": share(entry.buy.loadout_value) } as CSSProperties} />
                   ))}
                 </span>

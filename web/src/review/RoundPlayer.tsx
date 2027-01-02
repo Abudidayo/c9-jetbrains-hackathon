@@ -75,7 +75,7 @@ function PlayerTip({ tip, frame }: { tip: Tip; frame: RefObject<HTMLElement | nu
     setLeft(Math.max(8, Math.min(room - width - 8, tip.x - width / 2)));
   }, [tip, frame]);
   return (
-    <div ref={box} className="round-player-tip" aria-hidden="true"
+    <div ref={box} className="round-player-tip popup-surface" aria-hidden="true"
       style={{ left, top: tip.top, visibility: left === undefined ? "hidden" : undefined }}>
       {tip.content}
     </div>
@@ -419,7 +419,7 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
       </div>
       {tip && <PlayerTip tip={tip} frame={frame} />}
       {open === "rounds" && pick && (
-        <Popover anchor={roundButton} close={closePop} label="Pick rounds" align="start" className="round-player-pop"
+        <Popover anchor={roundButton} close={closePop} label="Pick rounds" align="start" className="round-player-pop popup-surface"
           keepWith=".round-buy-card">
           {/* Picking leaves the pop-up open, so several rounds can be picked. */}
           <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber}
@@ -437,7 +437,7 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
         </Popover>
       )}
       {open === "rounds" && !pick && (
-        <Popover anchor={roundButton} close={closePop} label="Rounds" align="start" className="round-player-pop"
+        <Popover anchor={roundButton} close={closePop} label="Rounds" align="start" className="round-player-pop popup-surface"
           keepWith=".round-buy-card">
           {/* A round picked with the mouse closes the pop-up and gives the focus back to the review, where Space plays
               it. The arrow keys go through the rounds and leave it open, and so does a tap, so the round's buy card shows
@@ -455,7 +455,7 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
         </Popover>
       )}
       {open === "settings" && (
-        <Popover anchor={gear} close={closePop} label="Settings" className="settings-pop">{settingsMenu}</Popover>
+        <Popover anchor={gear} close={closePop} label="Settings" className="settings-pop popup-surface">{settingsMenu}</Popover>
       )}
     </section>
   );

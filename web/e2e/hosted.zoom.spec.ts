@@ -392,3 +392,19 @@ test("on a narrow screen the wheel still scrolls the page, and a pinch zooms", a
   expect(await zoomOf(page)).toBeCloseTo(zoom, 5);
   await expect(page.getByRole("group", { name: "Zoom" })).toBeVisible();
 });
+
+test("the line above the map stays readable when the zoomed map reaches it", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/library/games/showmatch.1.ascent");
+  await page.getByRole("tab", { name: "Utility", exact: true }).click();
+  const line = page.locator(".review-map .map-notices").locator(".utility-key [aria-hidden]");
+  await expect(line).toBeVisible();
+  const before = await line.boundingBox();
+  await zoomInTimes(page, 3);
+  expect(await line.boundingBox()).toEqual(before);
+  // What is painted on top at the line's ends and middle is the line itself, not the map.
+  expect(await line.evaluate((element) => {
+    const { left, width, top, height } = element.getBoundingClientRect();
+    return [.05, .5, .95].every((part) => element.contains(document.elementFromPoint(left + width * part, top + height / 2)));
+  })).toBe(true);
+});

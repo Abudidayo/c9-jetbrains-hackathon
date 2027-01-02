@@ -15,7 +15,7 @@ export function About({ hosted }: { hosted: boolean }) {
       <button ref={button} type="button" className="app-sign-out" aria-haspopup="dialog" aria-expanded={open}
         onClick={() => setOpen(!open)}>About</button>
       {open && (
-        <Popover anchor={button} side="down" label="About Team Scouter" className="app-about" close={(refocus) => {
+        <Popover anchor={button} side="down" label="About Team Scouter" className="app-about popup-surface" close={(refocus) => {
           setOpen(false);
           if (refocus) button.current?.focus();
         }}>

@@ -647,14 +647,10 @@ it("uses the same card and saved status on each page, filtering My team by team 
   await user.click(screen.getByRole("link", { name: "Library" }));
   expect(await screen.findByRole("link", { name: /Drafting.*Practice Green/ })).toBeVisible();
   const libraryCard = screen.getByRole("link", { name: /The Extremely Long Practice Team Name/ });
-  // One card on both pages. This Library has no coach's team, so its card names both teams with no side taken; My team
-  // reads it from the team's side, with the result.
-  expect(myTeamCard.querySelector(".game-versus")).toHaveTextContent(/^vsPRPractice Red.*13-0$/);
-  expect(myTeamCard.querySelector(".game-art")).toHaveAttribute("data-result", "win");
-  expect(libraryCard.querySelector(".game-versus")).toHaveAttribute("data-neutral");
-  expect(libraryCard.querySelector(".game-versus")).toHaveTextContent(/^TEThe Extremely Long Practice Team NamevsPRPractice Red.*13-0$/);
-  expect(libraryCard.querySelector(".game-outcome")).toBeNull();
+  // One card on both pages: the saved team played this game, so both read it from that team's side, with the result.
   for (const card of [myTeamCard, libraryCard]) {
+    expect(card.querySelector(".game-versus")).toHaveTextContent(/^vsPRPractice Red.*13-0$/);
+    expect(card.querySelector(".game-art")).toHaveAttribute("data-result", "win");
     expect(card).toHaveAttribute("data-locked");
     expect(card.querySelector(".game-map-name")).toHaveTextContent("Ascent");
     expect(card.querySelector(".game-meta")).toHaveTextContent("10 Sept 2026");

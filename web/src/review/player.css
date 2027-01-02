@@ -196,9 +196,6 @@
 .round-player-tip, .round-buy-tip {
   z-index: 70;
   padding: 6px 9px;
-  border-radius: var(--radius-box);
-  background: var(--color-control);
-  box-shadow: 0 0 0 1px var(--color-border-strong), 0 12px 30px rgb(0 0 0 / .55);
   color: var(--color-ink);
   font: 500 13px/1.3 var(--font-sans);
   pointer-events: none;
@@ -223,11 +220,13 @@
   max-height: calc(100vh - 16px);
   overflow: auto;
   padding: 8px;
+  color: var(--color-ink);
+  font: 400 13px/1.35 var(--font-sans);
+}
+.review-pop:where(:not(.popup-surface)) {
   border-radius: var(--radius-box);
   background: var(--color-control);
   box-shadow: 0 0 0 1px var(--color-border-strong), 0 18px 44px rgb(0 0 0 / .6);
-  color: var(--color-ink);
-  font: 400 13px/1.35 var(--font-sans);
 }
 .review-pop:focus-visible { outline: none; }
 /* The rounds pop-up: each half's rounds as squares, tinted by who won the round. */
@@ -254,22 +253,18 @@
 /* A round that can't be picked is plainly off. Its buy card still opens, and says why. */
 .review-round[data-blocked], .review-round[data-blocked] input { cursor: default; }
 .review-round[data-blocked] span, .review-round[data-blocked]:hover span { background: none; color: var(--color-faint); opacity: .6; }
-/* The score after the round is in the round's details beside the map. */
-.review-round-score { display: none; }
 .round-player-pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 14px; }
 .round-player-pop-foot .round-player-key { margin: 0; }
 .round-player-pick-actions { display: flex; gap: 6px; }
-.round-player-pick-actions button {
+.round-player-pick-actions .button-quiet {
   height: 28px;
-  padding: 0 10px;
-  border-radius: var(--radius-control);
+  font-size: 13px;
   background: var(--color-selected);
   color: var(--color-ink);
-  cursor: pointer;
-  font: 500 13px/1 var(--font-sans);
+  font-weight: 500;
 }
-.round-player-pick-actions button:hover:enabled { background: var(--hover); }
-.round-player-pick-actions button:disabled { color: var(--color-faint); background: none; cursor: default; }
+.round-player-pick-actions .button-quiet:hover:enabled { background: var(--hover); }
+.round-player-pick-actions .button-quiet:disabled { color: var(--color-faint); background: none; cursor: default; }
 .round-player-key {
   display: flex;
   flex-wrap: wrap;

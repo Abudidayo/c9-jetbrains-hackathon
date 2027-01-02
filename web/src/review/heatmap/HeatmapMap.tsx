@@ -317,13 +317,13 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
             <p className="form-error">Heat map didn't load. {error.message}</p>
             {refused
               ? state.otherGames.length > 0 && (
-                <button type="button" className="heat-retry" onClick={() => state.setOtherGames([])}>Back to this game</button>
+                <button type="button" className="button-quiet button-small heat-retry" onClick={() => state.setOtherGames([])}>Back to this game</button>
               )
-              : <button type="button" className="heat-retry" onClick={state.retry}>Try again</button>}
+              : <button type="button" className="button-quiet button-small heat-retry" onClick={state.retry}>Try again</button>}
           </div>
         )}
         {hover && hovered && layer && (
-          <div className="heat-tip" id={tipId} data-below={hover.below || undefined}
+          <div className="heat-tip popup-surface" id={tipId} data-below={hover.below || undefined}
             style={{ left: `clamp(min(160px, 50%), ${hover.left}px, max(50%, 100% - 160px))`, top: hover.top }}
             aria-hidden={pinned ? undefined : true}>
             {hoveredName && <b>Near {hoveredName}</b>}

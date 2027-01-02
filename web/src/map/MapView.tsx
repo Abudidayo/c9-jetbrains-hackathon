@@ -195,9 +195,12 @@ function Portrait({ player, coach, carrier, doing, uncertain, x, y, size, facing
             : url && !broken
             ? <img src={url} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => onError(url)} />
             : <span aria-hidden="true">{(agent || "?").slice(0, 2)}</span>}
-          {carrier && <span className="map-carrier" aria-hidden="true"><SpikeIcon /></span>}
         </button>
       </foreignObject>
+      {/* The spike on its carrier's face, about half the face and over its lower right edge, whatever the face's size. */}
+      {carrier && <g className="map-carrier" aria-hidden="true">
+        <svg x={size * .19} y={size * .17} width={size * .44} height={size * .44} viewBox="0 0 24 24"><SpikeGlyph /></svg>
+      </g>}
       {/* The ring in the team's colour: faint all round, and bright for the player's health when it was recorded. A
           ring with gaps: the way to the next recorded place is unknown. */}
       {player.alive !== false && <g className="map-ring" data-team={team} data-uncertain={uncertain} aria-hidden="true"

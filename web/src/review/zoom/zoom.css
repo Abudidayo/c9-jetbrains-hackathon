@@ -40,6 +40,14 @@
 .review-map-stage[data-zoomed] { touch-action: none; }
 .review-map-stage[data-space] .draw-surface[data-active="true"] { cursor: grab; }
 .review-map-stage[data-panning], .review-map-stage[data-panning] * { cursor: grabbing !important; }
+/* Zoomed in, the map fills the whole frame, so the lines above and under it lie on it, each on a dark ground. */
+.review-map-stage[data-zoomed] :is(.map-notices, .review-map-notices) { position: relative; z-index: 1; pointer-events: none; }
+.review-map-stage[data-zoomed] :is(.map-notices, .review-map-notices) > * {
+  pointer-events: auto;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-canvas) 88%, transparent);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-canvas) 88%, transparent);
+}
 /* The heat map's notes and scale sit above and under its board, so the zoomed heat stays in its own box. */
 .heat-board .map-board[data-zoomed] { overflow: hidden; }
 /* On the narrow layout the page scrolls: one finger scrolls it, and two fingers pinch the map. */

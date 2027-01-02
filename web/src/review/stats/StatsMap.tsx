@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { getRound } from "../../api/client";
 import type { components } from "../../api/schema";
@@ -160,6 +160,7 @@ function useTimelines(gameId: string, wanted: readonly number[], known: { round:
   return { timelineOf, retry };
 }
 
+/** The killer's face, in a ring in their team's colour. */
 function Face({ agent, size, at, team }: { agent: string | null; size: number; at: { x: number; y: number }; team?: Colour }) {
   const [broken, setBroken] = useState(false);
   const url = agentPortraitUrl(agent);
@@ -168,12 +169,35 @@ function Face({ agent, size, at, team }: { agent: string | null; size: number; a
   return (
     <foreignObject x={at.x / mark - size / 2} y={at.y / mark - size / 2} width={size} height={size} overflow="visible"
       transform={mark === 1 ? undefined : `scale(${mark})`}>
-      <span className="stats-kill-face" data-team={team} data-dead={team ? undefined : true}>
+      <span className="stats-kill-face" data-team={team}>
         {url && !broken
           ? <img src={url} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
-          : (agentDisplayName(agent) ?? "?").slice(0, 2)}
+          : agentLetters(agent)}
       </span>
     </foreignObject>
+  );
+}
+
+const agentLetters = (agent: string | null) => (agentDisplayName(agent) ?? "?").slice(0, 2);
+
+/** The face of the player who died: smaller, grey and faint. All of it is SVG, as Safari misplaces HTML on the map that
+ *  is see-through or filtered (map.css), and only filters SVG through a filter of its own. */
+function DeadFace({ agent, size, at }: { agent: string | null; size: number; at: { x: number; y: number } }) {
+  const [broken, setBroken] = useState(false);
+  const url = agentPortraitUrl(agent);
+  const id = useId();
+  const inside = size / 2 - 2;
+  const { mark } = useBoardScale();
+  return (
+    <g className="stats-kill-dead" transform={`translate(${at.x} ${at.y})${mark === 1 ? "" : ` scale(${mark})`}`}>
+      <circle r={inside + 1} />
+      {url && !broken ? <>
+        <filter id={`${id}-grey`}><feColorMatrix type="saturate" values="0" /></filter>
+        <clipPath id={`${id}-round`}><circle r={inside} /></clipPath>
+        <image href={url} x={-inside} y={-inside} width={inside * 2} height={inside * 2} preserveAspectRatio="xMidYMid slice"
+          filter={`url(#${id}-grey)`} clipPath={`url(#${id}-round)`} onError={() => setBroken(true)} />
+      </> : <text>{agentLetters(agent)}</text>}
+    </g>
   );
 }
 
@@ -191,13 +215,23 @@ type TagPlace = { x: number; y: number; tags: string[]; weight: number };
 
 /**
  * Where the tags go: each at the middle of its line, and tags that would cover each other on screen joined into one at
- * the middle of their lines, so none hides under another. `unit` is board units to one pixel on screen.
+ * the middle of their lines, so none hides under another. One that would reach past the side of the part of the map in
+ * sight (`seen`) moves in, and one wider than that part gets its width. One that is out of sight stays there. `unit` is
+ * board units to one pixel on screen.
  */
-function tagPlaces(marks: { from: { x: number; y: number }; to: { x: number; y: number }; tag: string }[], unit: number) {
+function tagPlaces(marks: { from: { x: number; y: number }; to: { x: number; y: number }; tag: string }[], unit: number,
+  seen: Pick<BoardBox, "x" | "width">) {
+  const room = seen.width / unit - 2 * TAG_GAP;
+  const width = (tags: string[]) => Math.min(tagWidth(tags), room);
+  const inside = ({ x, tags }: TagPlace) => {
+    if (x < seen.x || x > seen.x + seen.width) return x;
+    const reach = (width(tags) / 2 + TAG_GAP) * unit;
+    return Math.min(seen.x + seen.width - reach, Math.max(seen.x + reach, x));
+  };
   const places: TagPlace[] = marks.map(({ from, to, tag }) =>
     ({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, tags: [tag], weight: 1 }));
   const cover = (a: TagPlace, b: TagPlace) =>
-    Math.abs(a.x - b.x) < ((tagWidth(a.tags) + tagWidth(b.tags)) / 2 + TAG_GAP) * unit
+    Math.abs(inside(a) - inside(b)) < ((width(a.tags) + width(b.tags)) / 2 + TAG_GAP) * unit
     && Math.abs(a.y - b.y) < (TAG_HEIGHT + TAG_GAP) * unit;
   // Joining two tags makes a wider one, which can then cover another: join until no two cover each other.
   for (let joined = true; joined;) {
@@ -218,7 +252,7 @@ function tagPlaces(marks: { from: { x: number; y: number }; to: { x: number; y: 
       }
     }
   }
-  return places;
+  return places.map((place) => ({ ...place, x: inside(place), width: width(place.tags) }));
 }
 
 /** Each kill as a line from the killer to the player who died, with its tag in the middle. */
@@ -226,7 +260,7 @@ function KillMarks({ kills, project }: { kills: Located[]; project: (point: Game
   const anchor = useRef<SVGGElement>(null);
   const unit = useScreenUnit(anchor);
   const scale = iconScale[useContext(AppearanceContext).icons];
-  const { mark } = useBoardScale();
+  const { mark, visible } = useBoardScale();
   const killer = KILLER_SIZE * scale;
   const victim = VICTIM_SIZE * scale;
   const projected = kills.map((kill) => ({ kill, from: project(kill.from), to: project(kill.to) }));
@@ -248,18 +282,20 @@ function KillMarks({ kills, project }: { kills: Located[]; project: (point: Game
                 <path className="stats-kill-head" d={`M${end} 0l${-head} ${5 * mark}v${-10 * mark}z`} />
               </g>
             )}
-            <Face agent={kill.victimAgent} size={victim} at={to} />
+            <DeadFace agent={kill.victimAgent} size={victim} at={to} />
             <Face agent={kill.killerAgent} size={killer} at={from} team={kill.team} />
           </g>
         );
       })}
       {/* Tags are drawn above every face and keep their size on screen, however large the map is drawn. */}
-      {tagPlaces(projected.map(({ kill, from, to }) => ({ from, to, tag: kill.tag })), unit).map((place) => {
-        const width = Math.max(120, tagWidth(place.tags) + 20);
+      {tagPlaces(projected.map(({ kill, from, to }) => ({ from, to, tag: kill.tag })), unit, visible).map(({ x, y, tags, width }) => {
+        const room = Math.max(120, width + 20);
         return (
-          <g key={place.tags.join(",")} transform={`translate(${place.x} ${place.y}) scale(${unit})`} aria-hidden="true">
-            <foreignObject x={-width / 2} y={-11} width={width} height={22} overflow="visible">
-              <span className="stats-kill-tag">{place.tags.join(", ")}</span>
+          <g key={tags.join(",")} transform={`translate(${x} ${y}) scale(${unit})`} aria-hidden="true">
+            <foreignObject x={-room / 2} y={-11} width={room} height={22} overflow="visible">
+              <span className="stats-kill-tag" style={width < tagWidth(tags) ? { width, whiteSpace: "normal" } : undefined}>
+                {tags.join(", ")}
+              </span>
             </foreignObject>
           </g>
         );

@@ -619,14 +619,12 @@ it("rewinds when the coach picks the current Economy column again", async () => 
   expect(slider).toHaveValue("0");
 });
 
-it("keeps the round's winner and the score out of the Economy view, and shows them on the other views", async () => {
+it("keeps the round result out of Economy's picker and shows the score in Replay's details", async () => {
   const { user } = await openStatsTab();
   const closeRounds = () => user.click(roundButton());
-  // Where the result may be seen, the pop-up of rounds says which colour is whose win, the score after the round, and each
-  // round's ending to a screen reader.
+  // The picker names the winner where results are shown. The score belongs to Replay's round details.
   let rounds = await openRounds(user);
   expect(rounds.getByRole("list", { name: "Team colours" })).toHaveTextContent("North won");
-  expect(rounds.getByText("after round 12")).toBeVisible();
   expect(rounds.getByRole("radio", { name: "Round 12, North" })).toHaveAccessibleDescription(/how it ended unavailable/);
   await closeRounds();
 
@@ -635,7 +633,7 @@ it("keeps the round's winner and the score out of the Economy view, and shows th
   expectRound(12);
   rounds = await openRounds(user);
   expect(rounds.queryByRole("list", { name: "Team colours" })).not.toBeInTheDocument();
-  expect(rounds.queryByText(/^after round/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Score after")).not.toBeInTheDocument();
   const neutral = rounds.getByRole("radio", { name: "Round 12" });
   expect(neutral).not.toHaveAccessibleDescription(/how it ended/);
   expect(neutral.closest("label")).not.toHaveAttribute("data-team");
@@ -645,7 +643,7 @@ it("keeps the round's winner and the score out of the Economy view, and shows th
   expectRound(13);
   rounds = await openRounds(user);
   expect(rounds.queryByRole("list", { name: "Team colours" })).not.toBeInTheDocument();
-  expect(rounds.queryByText(/^after round/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Score after")).not.toBeInTheDocument();
   await closeRounds();
 
   await user.click(screen.getByRole("tab", { name: "Duels" }));
@@ -660,9 +658,10 @@ it("keeps the round's winner and the score out of the Economy view, and shows th
   expect(screen.queryByText(/how it ended unavailable/)).not.toBeInTheDocument();
   await closeRounds();
   await user.click(screen.getByRole("tab", { name: "Replay" }));
+  const details = within(screen.getByRole("complementary", { name: "Round details" }));
+  expect(details.getByText("Score after round 13: North 9, South 4")).toHaveClass("sr-only");
   rounds = await openRounds(user);
   expect(rounds.getByRole("list", { name: "Team colours" })).toHaveTextContent("North won");
-  expect(rounds.getByText("after round 13")).toBeVisible();
   expect(rounds.getByRole("radio", { name: "Round 13, North" })).toHaveAccessibleDescription(/how it ended unavailable/);
 });
 
@@ -881,10 +880,12 @@ it("explains a failed Economy request", async () => {
 
 /** The centre of each face of a kill on the map, the killer's first, in the map's board units. */
 function faceCentres(kill: HTMLElement) {
-  return [...kill.querySelectorAll("foreignObject")].reverse().map((face) => ({
-    x: Number(face.getAttribute("x")) + Number(face.getAttribute("width")) / 2,
-    y: Number(face.getAttribute("y")) + Number(face.getAttribute("height")) / 2,
-  }));
+  const killer = kill.querySelector("foreignObject")!;
+  const [x, y] = kill.querySelector(".stats-kill-dead")!.getAttribute("transform")!.match(/-?[\d.]+/g)!.map(Number);
+  return [{
+    x: Number(killer.getAttribute("x")) + Number(killer.getAttribute("width")) / 2,
+    y: Number(killer.getAttribute("y")) + Number(killer.getAttribute("height")) / 2,
+  }, { x, y }];
 }
 
 it("draws a kill where both players were at or before it, never from a place recorded after it", async () => {
