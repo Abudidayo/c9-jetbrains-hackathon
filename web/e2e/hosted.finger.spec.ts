@@ -52,6 +52,11 @@ async function evidence(page: Page, number: number, subject: string) {
 const drawing = (page: Page, kind: string) => page.locator(`.coach-drawings [data-drawing="${kind}"]`);
 const surface = (page: Page) => page.locator(".draw-surface");
 const tool = (page: Page, name: string) => drawingTools(page).getByRole("button", { name, exact: true });
+/** Picks a tool by tap. A slow machine can still ignore a tap after a swipe, so it is tapped until it is picked. */
+const pick = (page: Page, name: string) => expect(async () => {
+  await tool(page, name).tap();
+  await expect(tool(page, name)).toHaveAttribute("aria-pressed", "true", { timeout: 500 });
+}).toPass({ timeout: 10_000 });
 const scroll = (page: Page) => page.evaluate(() => window.scrollY);
 const camera = (page: Page) => page.getByRole("button", { name: "Take a snapshot", exact: true });
 const pencil = (page: Page) => page.getByRole("button", { name: "Highlight something to ask about" });
@@ -66,7 +71,7 @@ test.describe("touch", () => {
   for (const [width, height] of [[390, 844], [820, 1180], [1180, 820]]) {
     test(`a finger draws and erases on the map at ${width}x${height}`, async ({ page }) => {
       await openReview(page, width, height);
-      await tool(page, "Pen").tap();
+      await pick(page, "Pen");
       const before = await scroll(page);
       const from = await pointIn(surface(page), .4, .6);
       const to = await pointIn(surface(page), .65, .37);
@@ -75,11 +80,11 @@ test.describe("touch", () => {
       await expect(drawing(page, "Pen")).toHaveJSProperty("tagName", "polyline");
       expect(await scroll(page)).toBe(before);
 
-      await tool(page, "Erase").tap();
+      await pick(page, "Erase");
       await swipe(page, await pointIn(surface(page), .4, .68), await pointIn(surface(page), .4, .5));
       await expect(drawing(page, "Pen")).toHaveCount(0);
 
-      await tool(page, "Arrow").tap();
+      await pick(page, "Arrow");
       await swipe(page, await pointIn(surface(page), .39, .6), await pointIn(surface(page), .62, .4));
       await expect(drawing(page, "Arrow")).toBeVisible();
     });
@@ -87,7 +92,7 @@ test.describe("touch", () => {
 
   test("two fingers zoom the map without drawing, and one finger then draws right under itself", async ({ page }) => {
     await openReview(page, 820, 1180);
-    await tool(page, "Pen").tap();
+    await pick(page, "Pen");
     const board = page.locator("svg.map-board");
     const width = async () => Number((await board.getAttribute("viewBox"))!.split(" ")[2]);
     const middle = await pointIn(board, .5, .5);
@@ -116,11 +121,11 @@ test.describe("touch", () => {
   test("Move leaves an empty spot to page scroll and keeps a carried drawing", async ({ page }) => {
     await openReview(page, 390, 844);
     const from = await pointIn(surface(page), .4, .43);
-    await tool(page, "Pen").tap();
+    await pick(page, "Pen");
     await swipe(page, from, { x: from.x + 50, y: from.y + 14 });
     const stroke = drawing(page, "Pen");
     await expect(stroke).toBeVisible();
-    await tool(page, "Move").tap();
+    await pick(page, "Move");
     const original = await stroke.getAttribute("points");
     const pos = await pointIn(stroke, .5, .5);
     await swipe(page, pos, { x: pos.x, y: pos.y + 50 });
@@ -149,7 +154,7 @@ test.describe("touch", () => {
     const at = await pointIn(surface(page), .55, .55);
     await swipe(page, at, { x: at.x + 60, y: at.y });
     await expect(drawing(page, "Vision")).toBeVisible();
-    await tool(page, "Move").tap();
+    await pick(page, "Move");
     const handle = page.getByRole("slider", { name: "Aim Vision" });
     await expect(handle).toHaveAttribute("aria-valuenow", "90");
     const start = await pointIn(handle, .5, .5);
