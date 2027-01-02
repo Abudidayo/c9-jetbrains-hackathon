@@ -320,6 +320,13 @@ test("a shared evaluation says so when its notes never load", async ({ page }) =
   await expect(page.getByText("The notes didn't load. Reload the page.")).toBeVisible({ timeout: 12_000 });
 });
 
+test("a shared evaluation opens with more than 500 notes, as when two edits were put together", async ({ page }) => {
+  const lines = [["h1", "Plans"], ...Array.from({ length: 501 }, (_, index) => ["p", `Call ${index + 1}`])];
+  await page.goto(`/evaluation/index.html#v1.${encodeURIComponent(JSON.stringify(lines))}`);
+  await expect(page.locator("article > *")).toHaveCount(502);
+  await expect(page.locator("article > p").last()).toHaveText("Call 501");
+});
+
 test("on a phone the note bar is turned on from Settings, and the clock keeps its place", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await openReview(page);

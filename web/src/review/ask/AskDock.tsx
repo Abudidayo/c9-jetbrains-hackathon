@@ -14,13 +14,18 @@ const controlTags = "button, a, input, select";
 const isControl = (element: Element) => !element.closest("svg, .ask-dock, .review-pop");
 
 // Store fractions of the available travel so both controls stay reachable after resizing the map.
-function dockStyle({ x, y }: Point) {
+function dockStyle(place: Point | undefined, aside: Point | undefined) {
   const offset = (fraction: number, before: number) => `calc(${fraction * 100}% + ${before * (1 - fraction) - margin * fraction}px)`;
   return {
-    inset: `${offset(y, margin + bubble)} auto auto ${offset(x, margin)}`,
-    transform: `translate(${-100 * x}%, ${-100 * y}%)`,
+    ...place && {
+      inset: `${offset(place.y, margin + bubble)} auto auto ${offset(place.x, margin)}`,
+      transform: `translate(${-100 * place.x}%, ${-100 * place.y}%)`,
+    },
+    ...aside && { translate: `${aside.x}px ${aside.y}px` },
   };
 }
+// Steps shorter than this are the browser rounding, not a control in the way.
+const still = (step: Point) => Math.hypot(step.x, step.y) < .5;
 
 export function AskDock({ ref, children, open, toggle, state = "idle" }: {
   ref: Ref<HTMLButtonElement>; children: ReactNode; open: boolean; toggle: () => void;
@@ -31,7 +36,9 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
   state?: Exclude<HomieState, "drawing" | "writing">;
 }) {
   const dock = useRef<HTMLDivElement>(null);
+  // Where the coach put it (none: its resting place), and how far it stands aside from there while a control is in the way.
   const [position, setPosition] = useState<Point>();
+  const [aside, setAside] = useState<Point>();
   const drag = useRef<{ id: number; start: Point; move: ReturnType<typeof movement> } | null>(null);
   const dragged = useRef(false);
 
@@ -63,7 +70,7 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
       };
       const { x, y } = clearOf(at, box, controls, map);
       return {
-        moved: x !== at.x || y !== at.y,
+        step: { x: x - box.left, y: y - box.top },
         to: {
           x: clamp((x - map.left - margin) / Math.max(1, map.right - map.left - box.width - margin * 2)),
           y: clamp((y - map.top - margin) / Math.max(1, map.bottom - map.top - box.height - margin * 2)),
@@ -72,20 +79,27 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
     };
   }
 
-  // The map can change size under it, or show a new control where it stands ("Try again").
+  // The map can change size under it, or show a new control where the coach put it ("Try again"). It stands aside
+  // while that control is there, and goes back once it has gone.
   const keepClear = useEffectEvent(() => {
     // A last change of size can still be told while the dock is being taken away.
     if (drag.current || !dock.current) return;
-    const { moved, to } = movement()(0, 0);
-    if (moved) setPosition(to);
+    // A hidden map has no places to measure.
+    const { width, height } = dock.current.getBoundingClientRect();
+    if (!width || !height) return;
+    // zero-ok: a pixel offset, and not standing aside is 0px from where the coach put it.
+    const back = { x: -(aside?.x ?? 0), y: -(aside?.y ?? 0) };
+    const { step } = movement()(back.x, back.y);
+    const next = { x: step.x - back.x, y: step.y - back.y };
+    setAside(now => still(next) ? undefined : now && Math.hypot(now.x - next.x, now.y - next.y) < .5 ? now : next);
   });
   useEffect(() => {
     const map = dock.current!.parentElement!;
     const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => keepClear());
     resized?.observe(map);
     const changed = new MutationObserver((changes) => {
-      if (changes.some(({ type, addedNodes }) => type === "attributes"
-        || [...addedNodes].some((node) => node instanceof HTMLElement))) keepClear();
+      if (changes.some(({ type, addedNodes, removedNodes }) => type === "attributes"
+        || [...addedNodes, ...removedNodes].some((node) => node instanceof HTMLElement))) keepClear();
     });
     changed.observe(map, { childList: true, subtree: true });
     // Its own moves too: Home puts it back at its resting place, and a control can appear while it is carried.
@@ -112,6 +126,7 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
     dragged.current = true;
     setCarried("held");
     setPosition(active.move(dx, dy).to);
+    setAside(undefined);
   }
 
   function end(event: PointerEvent<HTMLButtonElement>) {
@@ -127,12 +142,13 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
     if (event.key === "Home") setPosition(undefined);
     else if (dx || dy) setPosition(movement()(dx * 16, dy * 16).to);
     else return;
+    setAside(undefined);
     event.preventDefault();
     event.stopPropagation();
   }
 
   return (
-    <div ref={dock} className="ask-dock" style={position && dockStyle(position)}
+    <div ref={dock} className="ask-dock" style={dockStyle(position, aside)}
       data-left={position && position.x < 0.5 || undefined} data-held={carried === "held" || undefined}
       onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
       {children}
