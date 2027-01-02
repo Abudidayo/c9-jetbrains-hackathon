@@ -48,6 +48,8 @@ export interface LiveReviewState {
   playing: boolean;
   /** Playing, and the clock runs now: not while the round loads or the time slider is dragged. */
   running: boolean;
+  /** The round on screen didn't load, so it stopped playing. */
+  roundFailed: boolean;
   speed: number;
   evaluation: Evaluation;
   askOpen: boolean;
@@ -70,12 +72,13 @@ type Applied = { id: string; at: number };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/** Whether the Replay went to another moment of the same round since the render before, not by its clock running. */
+/** Whether the Replay went to another moment of the same round since the render before, not by its clock running.
+ * With the clock stopped, as while the line is dragged, any step is one: a slow drag is many small ones. */
 function seeked(previous: Before, spot: LiveSpot, clock: number, duration: number | null) {
   const was = previous.spot;
   const expected = momentNow({ ...was, playing: previous.running }, previous.at, clock, duration);
   return spot.tab === "Replay" && was.tab === "Replay" && was.round_number === spot.round_number
-    && Math.abs(spot.seconds - expected) > jumpOver;
+    && Math.abs(spot.seconds - expected) > (previous.running ? jumpOver : sameMoment);
 }
 
 /** Whether the page went somewhere since the render before: another tab, round, filter, play or pause, speed, or a
@@ -330,6 +333,18 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
       });
     });
   }, [live]);
+
+  // A round that didn't load stops by itself, and once it loads again after "Try again", plays on with the person
+  // followed. Neither is a move of the person's, though they pressed something.
+  const failedBefore = useRef(state.roundFailed);
+  useLayoutEffect(() => {
+    if (!live || failedBefore.current === state.roundFailed) return;
+    failedBefore.current = state.roundFailed;
+    lastApplied.current = performance.now();
+    if (state.roundFailed) return;
+    applied.current = null;
+    follow();
+  }, [live, state.roundFailed]);
 
   // Every render: where this page is, the spot when it changed, and take control kept up.
   useLayoutEffect(() => {
