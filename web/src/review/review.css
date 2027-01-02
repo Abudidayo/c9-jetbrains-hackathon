@@ -161,7 +161,8 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  /* Clipped, not hidden: focus on something zoomed out of sight must never scroll the map away from its controls. */
+  overflow: clip;
   background: radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--color-ink) 2%, transparent), transparent 70%);
   color: var(--color-muted);
 }

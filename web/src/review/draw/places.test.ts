@@ -108,6 +108,24 @@ it("undoes only what was done at the place, never marks from before places erase
   await waitFor(() => expect(store.saved().map((drawing) => drawing.id)).toEqual(["old-1", "old-2"]));
 });
 
+it("keeps a mark from before places erased at another place gone when the move made on it is undone", async () => {
+  const store = savedDrawings([line("old")]);
+  const { result } = renderHook(() => useDrawingEditor("invented-undo-move", true));
+  await waitFor(() => expect(result.current.enabled).toBe(true));
+  act(() => result.current.setPlace("Replay:1"));
+  const [old] = result.current.drawings;
+  act(() => result.current.commit([{ ...old, points: [{ x: 50, y: 0 }, { x: 50, y: 9 }] }]));
+  act(() => result.current.setPlace("Replay:2"));
+  act(() => result.current.clear());
+  act(() => result.current.setPlace("Replay:1"));
+  act(() => result.current.undo());
+  // The move is taken back, but the mark round 2 erased stays erased, here and everywhere.
+  expect(result.current.drawings).toEqual([]);
+  act(() => result.current.setPlace("Replay:2"));
+  expect(result.current.drawings).toEqual([]);
+  await waitFor(() => expect(store.saved()).toEqual([]));
+});
+
 it("saves nothing and draws nothing for someone who can only view", async () => {
   const store = savedDrawings([line("r", "Replay:1")]);
   const { result, rerender } = renderHook(({ canEdit }) => useDrawingEditor("invented-view-only", true, canEdit),

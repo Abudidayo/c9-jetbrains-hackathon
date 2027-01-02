@@ -1937,6 +1937,26 @@ it("offers the prototype's rail: the tools and a marker, then the colour, the li
   expect(tools.getByRole("button", { name: "Erase" })).toHaveFocus();
 });
 
+it("ends a pen line where it was when the map changes size under it, with no line drawn across", async () => {
+  const { choose, layer, surface, bounds, work } = await openEditor();
+  await choose("Pen");
+  const pointer = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
+  fireEvent.pointerDown(surface, pointer([100, 100]));
+  fireEvent.pointerMove(surface, pointer([115, 110]));
+  fireEvent.pointerMove(surface, pointer([130, 120]));
+  // The person followed zooms in, or the tablet is turned: the same spot on screen is another spot on the map.
+  bounds.mockReturnValue(new DOMRect(-300, -300, 1000, 1000));
+  fireEvent.pointerMove(surface, pointer([136, 124]));
+  fireEvent.pointerMove(surface, pointer([150, 130]));
+  fireEvent.pointerUp(surface, pointer([150, 130]));
+  const points = layer.querySelector('polyline[data-drawing="Pen"]')!.getAttribute("points")!.split(" ")
+    .map(point => point.split(",").map(Number));
+  const steps = points.slice(1).map(([x, y], index) => Math.hypot(x - points[index][0], y - points[index][1]));
+  expect(points).toHaveLength(3);
+  expect(Math.max(...steps)).toBeLessThan(60);
+  await waitFor(() => expect(lastSave(work)?.content).toMatchObject([{ kind: "Pen", points: Array(3).fill(expect.any(Object)) }]));
+});
+
 it.each([
   ["Pen", "polyline", 3], ["Arrow", "polyline", 2],
 ])("draws %s using the mouse, selected size and color", async (tool, element, pointCount) => {
@@ -3163,6 +3183,23 @@ it("uses shortcuts inside Replay and lets the coach type them as map text", asyn
   time.focus();
   await user.keyboard("p");
   expect(tools.getByRole("button", { name: "Pen" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("keeps a marker's label when the same marker is picked again, and gives another marker its own name", async () => {
+  const { choose, surface, layer, user } = await openEditor();
+  await user.click(screen.getByRole("button", { name: "Marker" }));
+  const label = within(screen.getByRole("dialog", { name: "Markers" })).getByRole("textbox", { name: "Marker label" });
+  await user.clear(label);
+  await user.type(label, "Keep flank");
+  await user.click(within(screen.getByRole("group", { name: "Markers" })).getByRole("button", { name: "Flag" }));
+  drag(surface, [80, 150]);
+  await user.click(screen.getByRole("button", { name: "Marker" }));
+  expect(within(screen.getByRole("dialog", { name: "Markers" })).getByRole("textbox", { name: "Marker label" })).toHaveValue("Keep flank");
+  await user.click(within(screen.getByRole("group", { name: "Markers" })).getByRole("button", { name: "Flag" }));
+  drag(surface, [200, 150]);
+  await choose("Star");
+  drag(surface, [320, 150]);
+  expect([...layer.querySelectorAll(".draw-map-label")].map(plate => plate.textContent)).toEqual(["Keep flank", "Keep flank", "Star"]);
 });
 
 it("drops all six marker types and leaves a readable label clear of its marker after a resize", async () => {

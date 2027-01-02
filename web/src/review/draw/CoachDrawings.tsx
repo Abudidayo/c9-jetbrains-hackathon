@@ -122,6 +122,10 @@ type Gesture = {
   start: GamePoint;
   last: GamePoint;
   tool: Tool;
+  /** Where the map was on screen when the gesture began. */
+  frame: DOMRect;
+  /** The drawings as the gesture has left them so far. */
+  result: Drawing[];
 } & (
   | { kind: "edit"; index: number; moved: boolean }
   | { kind: "aim"; index: number }
@@ -297,7 +301,8 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     const start = readPoint(event);
     if (!start) return;
     const point = unproject(start);
-    const base = { pointerId: event.pointerId, place: editor.place, before: drawings, start, last: start, tool };
+    const frame = surface.current!.getBoundingClientRect();
+    const base = { pointerId: event.pointerId, place: editor.place, before: drawings, start, last: start, tool, frame, result: drawings };
     let next: Gesture;
     if (tool === "Move") {
       // What someone else is carrying can't be picked up too, and isn't where it was saved.
@@ -315,7 +320,8 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
       const plates = new Map(targets.map(drawing => [drawing, measuredPlate(drawing)]));
       const erasing = { ...base, kind: "erase" as const, targets, erased: new Set<string>(), plates };
       erase(erasing, start);
-      setPreview({ ...base, drawings: remainingDrawings(erasing) });
+      erasing.result = remainingDrawings(erasing);
+      setPreview({ ...base, drawings: erasing.result });
       next = erasing;
     } else {
       const style = { id: crypto.randomUUID(), colour, size };
@@ -325,8 +331,8 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
         : { ...style, kind: tool, points: tool === "Pen" ? [unproject(inset(start, sizes[size] / 2))] : [point, point] };
       // A new Vision marker looks straight up the screen until it is aimed.
       if (drawing.kind === "Vision") drawing = aimed(drawing, -Math.PI / 2);
-      next = { ...base, kind: "add", drawing };
-      setPreview({ ...base, drawings: [...drawings, drawing] });
+      next = { ...base, kind: "add", drawing, result: [...drawings, drawing] };
+      setPreview({ ...base, drawings: next.result });
       sketch(drawing);
     }
     event.preventDefault();
@@ -404,12 +410,27 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     return [...active.before, active.drawing];
   }
 
+  // The map moved or changed size under the pointer since the gesture began: the person followed zoomed, or a tablet
+  // was turned. The same spot on screen is now another spot on the map.
+  function mapMoved({ frame }: Gesture) {
+    const now = surface.current?.getBoundingClientRect();
+    return Boolean(now && [now.left - frame.left, now.top - frame.top, now.width - frame.width, now.height - frame.height]
+      .some(change => Math.abs(change) > .5));
+  }
+
   function pointerMove(event: PointerEvent<SVGGElement>) {
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId || active.tool !== tool) return;
+    // So no line is drawn across, the gesture ends where it was, and the rest of the drag does nothing.
+    if (mapMoved(active)) {
+      cancel(event);
+      finish(active, active.result);
+      return;
+    }
     const next = gesturePoint(active, event);
     if (!next) return;
     const moved = update(active, next);
+    active.result = moved;
     setPreview({ before: active.before, place: active.place, tool, drawings: moved });
     if (active.kind === "add") sketch(active.drawing, active.place);
     else if (active.kind !== "erase" && moved !== active.before) sketch(moved[active.index], active.place);
@@ -431,17 +452,21 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   function pointerUp(event: PointerEvent<SVGGElement>) {
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId) return;
-    const next = gesturePoint(active, event);
-    const dropped = active.kind === "edit" && active.moved && overEraseArea(event);
+    const moved = mapMoved(active);
+    const next = moved ? null : gesturePoint(active, event);
+    const dropped = next && active.kind === "edit" && active.moved && overEraseArea(event);
     cancel(event);
-    if (!next || active.tool !== tool) return;
+    if ((!next && !moved) || active.tool !== tool) return;
     if (dropped) {
       // Dropped on the erase area: the drawing goes, as a change Undo can bring back.
       const erased = active.before[active.index];
       editor.eraseCarried(active.before.filter(drawing => drawing !== erased), active.before, erased, active.place);
       return;
     }
-    const result = update(active, next);
+    finish(active, next ? update(active, next) : active.result);
+  }
+
+  function finish(active: Gesture, result: Drawing[]) {
     // Judge a new shape by what will be drawn, since an arrow started by an edge is moved back from it.
     if (active.kind === "add" && !isLabel(active.drawing) && active.drawing.kind !== "Pen") {
       const [from, to] = active.drawing.points.map(project);

@@ -6,6 +6,7 @@ import {
 import { useApi } from "../../api/useApi";
 import type { GamePoint } from "../../map/types";
 import { useWorkCopy } from "../../share/room";
+import { useConfirmLeave } from "../evaluation/useEvaluation";
 import {
   describeDrawing, drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings, sameDrawingsInAnyOrder, shownAt,
   withChange, withPlaceShown, withUnansweredSaves,
@@ -357,7 +358,9 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
   const [colour, setColour] = useState<Colour>("White");
   const [size, setSize] = useState<Size>("Medium");
   const [markerLabel, setMarkerLabel] = useState("");
-  const [text, setText] = useState<{ point: GamePoint; place: string | null; before: Drawing[] } | null>(null);
+  // Map text being typed, with its words. They are kept here, so they come back when the tools do, as after Can view.
+  const [text, setText] = useState<{ point: GamePoint; place: string | null; before: Drawing[]; words: string } | null>(null);
+  useConfirmLeave(Boolean(text?.words.trim()));
   // While a drawing is being carried, the erase area shows.
   const [carry, setCarry] = useState<Carry>(null);
   // What the last drag to the erase area took away, for screen readers.
@@ -488,7 +491,8 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
   }
 
   function setTextPoint(point: GamePoint | null) {
-    setText(point && { point, place, before: shown });
+    // Another spot clicked while typing takes the words along.
+    setText(typing => point && { point, place, before: shown, words: typing?.words ?? "" });
   }
 
   function submitText(value: string) {
@@ -524,7 +528,8 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
 
   return {
     drawings: shown, place, setPlace, enabled, tool, select, colour, setColour, size, setSize, markerLabel, setMarkerLabel,
-    textPoint: text?.point, setTextPoint, submitText, onKeyDown, commit, undo,
+    textPoint: text?.point, textWords: text?.words ?? "", setTextPoint, submitText,
+    setTextWords: (words: string) => setText(typing => typing && { ...typing, words }), onKeyDown, commit, undo,
     carry, erasedNote,
     hasDrawing: (id: string) => all.some(drawing => drawing.id === id),
     setCarry: (next: Carry) => {
