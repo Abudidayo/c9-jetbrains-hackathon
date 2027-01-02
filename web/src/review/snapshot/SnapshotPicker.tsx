@@ -203,7 +203,11 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
     }
 
     function press(event: Event) {
-      if (ui(event.target)) return;
+      if (ui(event.target)) {
+        // A drag ends wherever it is let go, also over the hint.
+        if (event.type === "pointerup") letGo(event as PointerEvent);
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       if (event.type === "pointerdown") {

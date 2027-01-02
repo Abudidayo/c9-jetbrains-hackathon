@@ -109,6 +109,33 @@ it("offers the link in a field to copy by hand when the browser refuses, until t
   expect(copyLink()).toHaveFocus();
 });
 
+it("keeps the link to copy by hand inside the evaluation when the window gets narrower", async () => {
+  const writeText = vi.fn().mockRejectedValue(new Error("Permission denied"));
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  let pageLeft = 0;
+  const rect = (left: number, right: number) => ({ left, right, top: 0, bottom: 40, x: left, y: 0, width: right - left, height: 40 });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("evaluation-page")) return rect(pageLeft, 1000) as DOMRect;
+    // The notice hangs left of the button, by its right edge.
+    if (this.classList.contains("evaluation-notice")) {
+      const moved = Number.parseFloat(this.style.translate) || 0;
+      return rect(700 + moved, 950 + moved) as DOMRect;
+    }
+    return rect(0, 0) as DOMRect;
+  });
+  render(
+    <div className="evaluation-page">
+      <CopyLink evaluation={{ title: "Notes", blocks: [], status: "In progress" }} match={match} />
+    </div>,
+  );
+  fireEvent.click(copyLink());
+  const notice = (await screen.findByRole("textbox")).closest<HTMLElement>(".evaluation-notice")!;
+  expect(notice.style.translate).toBe("");
+  pageLeft = 760;
+  act(() => { window.dispatchEvent(new Event("resize")); });
+  expect(notice.style.translate).toBe("68px");
+});
+
 it("says what was left out beside a link to copy by hand too", async () => {
   const write = showCopyLink([
     { id: "a", kind: "text", text: "Beat South" },

@@ -152,6 +152,14 @@ function fromDocument(document: { content: { title: string; blocks: EvaluationBl
 // Typing is saved once the coach pauses. Adding, moving, removing and the status are saved straight away.
 const typingPause = 500;
 const schemaVersion = 1;
+// A save that failed for now is tried again after a wait that grows to a minute, as drawings are.
+const firstRetry = 5_000;
+const longestRetry = 60_000;
+
+// Each snapshot's block ID, by the view the camera took: saving the same view again, also after going Back and coming
+// back to its note, is a try again of that snapshot, so a save that went in though its answer was lost is replaced, not
+// added to.
+const snapshotIds = new WeakMap<SnapshotView, string>();
 
 let fallbackId = 0;
 function newBlockId() {
@@ -418,14 +426,18 @@ export function useEvaluation(gameId: string, active: boolean) {
   ): Promise<SnapshotSave> => {
     if (!editable.current) return { saved: false, reason: "refused" };
     if (tooMuchDrawing(snapshot.view)) return { saved: false, reason: "too_much_drawing" };
-    const block: EvaluationBlock = { id: newBlockId(), kind: "snapshot", note_by_little_homie: false, ...snapshot };
+    const id = snapshotIds.get(snapshot.view) ?? newBlockId();
+    snapshotIds.set(snapshot.view, id);
+    const block: EvaluationBlock = { id, kind: "snapshot", note_by_little_homie: false, ...snapshot };
+    // On the end, in place of an earlier try of it that the service took.
+    const withBlock = (blocks: EvaluationBlock[]) => [...blocks.filter(item => item.id !== id), block];
     // What is waiting for the typing pause goes first, then one save after another.
     if (timer.current !== undefined) flush();
     while (running.current) await running.current;
     const withSnapshot = (current: Evaluation): Evaluation => {
       const status = unlock || (!statusSettled.current && current.status === "Not started")
         ? "In progress" : current.status;
-      return { ...current, status, blocks: [...current.blocks, block] };
+      return { ...current, status, blocks: withBlock(current.blocks) };
     };
     // The evaluation this snapshot is added to, and that with the snapshot on its end.
     let source = latest.current;
@@ -494,11 +506,13 @@ export function useEvaluation(gameId: string, active: boolean) {
       }
       statusSettled.current = true;
       if (unlock) statusChosen.current = true;
+      // Saved: the same view saved again would be another snapshot.
+      snapshotIds.delete(snapshot.view);
       saved.current = { evaluation: draft, etag };
       // Anything changed while the snapshot was on its way is kept, with the snapshot added after it.
       const current = latest.current;
       const status = current.status === source.status ? draft.status : current.status;
-      const next = current === source ? draft : { ...current, blocks: [...current.blocks, block], status };
+      const next = current === source ? draft : { ...current, blocks: withBlock(current.blocks), status };
       latest.current = next;
       setEvaluation(next);
       if (current === source) {
@@ -684,6 +698,29 @@ export function useEvaluation(gameId: string, active: boolean) {
     document.addEventListener("visibilitychange", visible);
     return () => document.removeEventListener("visibilitychange", visible);
   }, [refresh]);
+
+  // A save that failed for now goes out again by itself, as drawings do: when the browser says the internet is back,
+  // and after a wait that grows to a minute. One the service refused waits for the coach's next change.
+  const failed = save.state === "failed";
+  const retryWait = useRef(firstRetry);
+  useEffect(() => {
+    if (save.state === "saved") retryWait.current = firstRetry;
+  }, [save.state]);
+  useEffect(() => {
+    if (!failed) return;
+    const again = () => {
+      if (unsaved.get(key)?.state === "failed") flush();
+    };
+    const timer = setTimeout(() => {
+      retryWait.current = Math.min(retryWait.current * 2, longestRetry);
+      again();
+    }, retryWait.current);
+    window.addEventListener("online", again);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", again);
+    };
+  }, [failed, flush, key]);
 
   /** The version of the saved evaluation this page has, as its ETag. Null before anything is saved. */
   const etag = useCallback(() => saved.current.etag, []);

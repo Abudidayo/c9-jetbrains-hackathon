@@ -79,12 +79,16 @@ interface ServiceOptions {
   /** False for someone invited with Can view. */
   canEdit?: boolean;
   saved?: EvaluationDocument;
+  /** The coach's saved team, north unless given. */
+  myTeam?: string;
   load?: () => Response | Promise<Response>;
   save?: (document: EvaluationDocument) => Response | Promise<Response>;
+  /** True for a save the service takes but whose answer is lost on the way back. */
+  loseAnswer?: (document: EvaluationDocument) => boolean;
 }
 
 /** A pretend local service that keeps the evaluation in memory, and the review open on the invented game. */
-function openReview({ saved, load, save, canEdit = true }: ServiceOptions = {}) {
+function openReview({ saved, load, save, loseAnswer, canEdit = true, myTeam = "north" }: ServiceOptions = {}) {
   // Each save makes a new version, and a save made from an older version is refused, as by the local service.
   const service = {
     saved, version: 1, saves: [] as EvaluationDocument[], requests: [] as string[],
@@ -98,7 +102,7 @@ function openReview({ saved, load, save, canEdit = true }: ServiceOptions = {}) 
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     service.requests.push(`${options?.method ?? "GET"} ${url}`);
     if (url === `/api${gamePath}`) return Response.json(detail);
-    if (url === "/api/work/my-team") return Response.json({ team_id: "north" });
+    if (url === "/api/work/my-team") return Response.json({ team_id: myTeam });
     if (url === `/api/work${gamePath}/drawings`) return nothingSaved();
     if (url.startsWith(`/api${gamePath}/rounds/`)) {
       return Response.json({ game_id: inventedGame.id, round_number: 1, players: [], events: [], missing: {} });
@@ -115,6 +119,7 @@ function openReview({ saved, load, save, canEdit = true }: ServiceOptions = {}) 
       const reply = await (save?.(document) ?? new Response(null, { status: 204 }));
       if (reply.status !== 204) return reply;
       service.saveElsewhere(document);
+      if (loseAnswer?.(document)) throw new TypeError("Failed to fetch");
       return new Response(null, { status: 204, headers: { ETag: tag() } });
     }
     if (url === evaluationPath) {
@@ -420,6 +425,27 @@ it.each([true, false])("saves whether little homie wrote a snapshot's note (%s),
   expect(within(block).queryAllByText("Written by little homie")).toHaveLength(byLittleHomie ? 1 : 0);
 });
 
+it("keeps one snapshot, with the last note, when it is saved again after the answer to its save was lost", async () => {
+  let lost = 0;
+  const { service } = openReview({ loseAnswer: () => lost++ === 0 });
+  const { result } = renderHook(() => useEvaluation(inventedGame.id, true));
+  await waitFor(() => expect(result.current.load.state).toBe("ready"));
+  const view = { kind: "duels_table", moment: null } as const;
+  await act(async () => {
+    expect(await result.current.addSnapshot({ view, title: "Invented snapshot", note: "Rush A" }))
+      .toMatchObject({ saved: false, reason: "failed" });
+  });
+  await act(async () => {
+    expect(await result.current.addSnapshot({ view, title: "Invented snapshot", note: "Hold B instead" }))
+      .toEqual({ saved: true });
+  });
+  const one = [{ kind: "snapshot", title: "Invented snapshot", note: "Hold B instead" }];
+  expect(service.saved?.content.blocks).toHaveLength(1);
+  expect(service.saved?.content.blocks).toMatchObject(one);
+  expect(result.current.evaluation.blocks).toHaveLength(1);
+  expect(result.current.evaluation.blocks).toMatchObject(one);
+});
+
 it("shows snapshots and little homie's text that are saved, without offering to add them", async () => {
   const { page } = await openEvaluation({ saved: savedEvaluation(everyKind) });
   expect(await within(page).findByRole("textbox", { name: "Title" })).toHaveValue("Invented title");
@@ -475,6 +501,37 @@ it("says when a save failed, keeps the change and saves it on Try again", async 
   await user.click(within(alert).getByRole("button", { name: "Try again" }));
   expect(await within(page).findByText("Saved")).toBeVisible();
   expect(service.saved?.content.blocks).toHaveLength(1);
+});
+
+it("saves by itself once the service can be reached again, when the browser says so or after a wait", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let away = true;
+    const { user, page, service } = await openEvaluation({
+      save: () => {
+        if (away) throw new TypeError("Failed to fetch");
+        return new Response(null, { status: 204 });
+      },
+    });
+    const title = await within(page).findByRole("textbox", { name: "Title" });
+    await user.type(title, "Retake B");
+    expect(await within(page).findByRole("alert")).toHaveTextContent(/^Not saved/);
+
+    away = false;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => expect(service.saved?.content.title).toBe("Retake B"));
+    expect(within(page).queryByRole("alert")).not.toBeInTheDocument();
+
+    away = true;
+    await user.type(title, " late");
+    expect(await within(page).findByRole("alert")).toHaveTextContent(/^Not saved/);
+    away = false;
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    await waitFor(() => expect(service.saved?.content.title).toBe("Retake B late"));
+    expect(within(page).queryByRole("alert")).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("sends saves one after another, the last change last", async () => {
@@ -1053,6 +1110,25 @@ it("shows the match in the title's place without making it text the coach saves"
   await waitFor(() => expect(lastSave(service)?.content.title).toBe("My own title"));
   expect(title).toHaveValue("My own title");
   expect(JSON.stringify(service.saves)).not.toMatch(/North|South|Ascent|2030/);
+});
+
+it("keeps both teams out of the public link when the coach's team did not play the game (D-042)", async () => {
+  const { user, page } = await openEvaluation({
+    myTeam: "invented-third-team",
+    saved: savedEvaluation([
+      { id: "b-north", kind: "text", text: "North rotate late" },
+      { id: "b-south", kind: "text", text: "South hold B" },
+      { id: "b-plain", kind: "text", text: "Stack A on eco" },
+    ]),
+  });
+  await within(page).findByDisplayValue("Stack A on eco");
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await user.click(within(page).getByRole("button", { name: "Copy link" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+  const shared = decodeURIComponent(new URL(writeText.mock.calls[0][0]).hash);
+  expect(shared).toContain("Stack A on eco");
+  expect(shared).not.toMatch(/North|South/);
+  expect(within(page).getByText(/2 notes left out/)).toBeVisible();
 });
 
 it("copies a public link with the coach's own title and never puts the match in it", async () => {

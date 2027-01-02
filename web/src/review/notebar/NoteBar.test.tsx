@@ -26,7 +26,7 @@ function showBar(result: NoteAdd = "added", open = true) {
   const gameId = `game-${++games}`;
   const view = render(
     <div id="review-panel" tabIndex={0} onKeyDown={keys}>
-      <NoteBar gameId={gameId} shown open={open} now={at(40)} add={add} {...saving} />
+      <NoteBar gameId={gameId} shown open={open} now={at(40)} add={add} {...saving} locked={result === "locked"} />
     </div>,
   );
   const field = screen.getByRole("textbox", { name: /^Note at Round 7/, hidden: true });
@@ -93,6 +93,17 @@ it.each([
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
+it("stops saying the evaluation is locked in once the coach presses Edit", async () => {
+  const user = userEvent.setup();
+  const { field, view, add, gameId } = showBar("locked");
+  await user.type(field, "Lurk{Enter}");
+  expect(screen.getByRole("alert")).toHaveTextContent("Not added: the evaluation is locked in");
+  view.rerender(<div id="review-panel"><NoteBar gameId={gameId} shown open now={at(40)} add={add} {...saving} /></div>);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(field).not.toHaveAttribute("aria-invalid");
+  expect(field).toHaveValue("Lurk");
+});
+
 it("is out of reach while off, and takes the cursor when turned on", () => {
   const { field, view, add, gameId } = showBar("added", false);
   expect(field.closest(".note-bar")).toHaveAttribute("inert");
@@ -100,6 +111,21 @@ it("is out of reach while off, and takes the cursor when turned on", () => {
   view.rerender(<div id="review-panel"><NoteBar gameId={gameId} shown open now={at(40)} add={add} {...saving} /></div>);
   expect(field.closest(".note-bar")).not.toHaveAttribute("inert");
   expect(field).toHaveFocus();
+});
+
+it("leaves the cursor in Settings when turned on there, as the pop-up covers the field on a phone", () => {
+  const { field, view, add, gameId } = showBar("added", false);
+  const bar = (open: boolean) => (
+    <div id="review-panel">
+      <NoteBar gameId={gameId} shown open={open} now={at(40)} add={add} {...saving} />
+      <div role="dialog" aria-label="Settings"><button type="button">Write while you watch</button></div>
+    </div>
+  );
+  view.rerender(bar(false));
+  // A tap on a phone gives the switch no focus.
+  view.rerender(bar(true));
+  expect(field.closest(".note-bar")).not.toHaveAttribute("inert");
+  expect(field).not.toHaveFocus();
 });
 
 it("waits for the coach when it is on as the review opens", () => {

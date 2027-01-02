@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
 import type { components } from "../../api/schema";
 import { characters, textLimit, useConfirmLeave } from "../evaluation/useEvaluation";
@@ -32,6 +32,10 @@ interface SnapshotNoteProps {
   cancel: () => void;
   /** Asks little homie for a note on this snapshot. Left out where little homie can't write, as on the hosted site. */
   write?: (signal: AbortSignal) => Promise<components["schemas"]["SnapshotNote"]>;
+  /** The note as it was when the coach left it, and what little homie had put in it. */
+  kept?: { note: string; written: string[] };
+  /** Told each change to the note, so it can be kept when the coach leaves the review. */
+  onNote?: (note: string, written: string[]) => void;
 }
 
 /** Why little homie's button is off where it can't write notes. */
@@ -82,12 +86,15 @@ function CloseIcon() {
  * writes, the coach can go on typing, save or cancel, and closing the note drops what little homie was writing.
  */
 export function SnapshotNote({
-  title, clock, picture, pick, prefer, bounds, canSave, locked, problem, saving, failure, save, cancel, write,
+  title, clock, picture, pick, prefer, bounds, canSave, locked, problem, saving, failure, save, cancel, write, kept,
+  onNote,
 }: SnapshotNoteProps) {
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(kept?.note ?? "");
   useConfirmLeave(note !== "");
   // What little homie put in the box, the last one first. The note is little homie's while the box holds some of it.
-  const [written, setWritten] = useState<string[]>([]);
+  const [written, setWritten] = useState<string[]>(kept?.written ?? []);
+  const noteChanged = useEffectEvent(() => onNote?.(note, written));
+  useEffect(() => noteChanged(), [note, written]);
   const byLittleHomie = written.some((text) => holdsNote(note, text));
   const [writing, setWriting] = useState(false);
   // Why little homie wrote nothing, in plain words.
