@@ -314,6 +314,29 @@ it("puts the name beside a cursor on the side that has room, at the window's rig
   });
 });
 
+it("starts a name too long for either side of the cursor at the window's left edge, so its start can be read", async () => {
+  openShared();
+  const socket = await joined([sam({ spot: spot() })]);
+  const panel = document.querySelector<HTMLElement>(".review-view-panel:not([hidden])")!;
+  panel.getBoundingClientRect = () => new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+  const width = window.innerWidth * .8;
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(width);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(17);
+  const cursor = document.querySelector<HTMLElement>('.live-cursor[data-person="sam"]')!;
+  send(socket, { type: "cursor", id: "sam", cursor: { over: "panel", x: .5, y: 100 } });
+  await waitFor(() => expect(cursor).not.toHaveAttribute("data-hidden"));
+  expect(cursor).toHaveAttribute("data-left");
+  // The name ends 2 pixels right of the tip at the left, so it is moved along by what would be off the window, and 4.
+  const tip = window.innerWidth / 2;
+  expect(cursor).toHaveAttribute("data-shifted");
+  expect(cursor.style.getPropertyValue("--name-shift")).toBe(`${4 - (tip + 2 - width)}px`);
+  // With room on the left, it ends at the tip again.
+  send(socket, { type: "cursor", id: "sam", cursor: { over: "panel", x: .95, y: 100 } });
+  await waitFor(() => expect(cursor).not.toHaveAttribute("data-shifted"));
+  expect(cursor).toHaveAttribute("data-left");
+  expect(cursor.style.getPropertyValue("--name-shift")).toBe("");
+});
+
 it("shows only the arrow over the round player, whose buttons the name would cover", async () => {
   openShared();
   const socket = await joined([sam({ spot: spot() })]);

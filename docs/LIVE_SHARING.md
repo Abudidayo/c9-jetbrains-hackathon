@@ -119,8 +119,11 @@ Once they are taken out of it, its card goes.
   without one. A page joining during play runs the clock from then. Without the field it runs from receipt as before.
   A spot sent again, after a drop or when take control starts or ends, has its clock run on to now.
 - Over a block of the evaluation or a row of the panel, `cursor` has `item`: which one, and where in it from 0 to 1,
-  so it lands on the same one in a window laid out otherwise. `y` still gives the pixels down the panel, for a page
-  from before `item`, and a cursor without `item` is shown by them as before.
+  so it lands on the same one in a window laid out otherwise. A row is named with its place in the list and a few
+  letters for the list itself, its rows' first words and whether it is the last answer still shown while the next one
+  loads. A page showing another list, or without that row, shows no cursor there rather than one on another row. `y`
+  still gives the pixels down the panel, for a page from before `item`, and a cursor without `item` is shown by them
+  as before.
 - `cursor` goes out at most 20 times a second, `sketch` at most 15, and `ping` every 25 seconds. The service drops a
   connection that sends far more, or a message over 64 KB (`sketch`: 200 KB).
 - A page that loses the connection tries again after 1, 2, 4, 8 and then every 15 seconds, with a new ticket. On every
@@ -197,12 +200,14 @@ Once they are taken out of it, its card goes.
   those already there as the game opens, nor someone back from a refresh. A phone shows one bubble in the top bar and
   the rest behind "+2", where a long name is cut short, with all of it in its tip, and the round always shows. Beside a
   note two show, and the rest as a number.
-- **Take control** puts your page where theirs is and keeps it there: tab, round, moment, play and pause, filters, zoom,
-  and the evaluation closed, open or full page. The filters are the ones asked for, also while their picture is still
-  counted. When the evaluation closes, a phone brings the map back into view. A thin frame in their colour goes round
-  the page. Pointing at their bubble then shows an X, and clicking it, pressing Escape, or going somewhere else yourself
-  ends it, also for the one who stays where they are when take control goes round in a circle. Where the top bar has
-  scrolled away, as on a phone, that bubble stays in the frame's corner. Drawing, erasing, writing, and opening or
-  closing the evaluation yourself don't. When the other person refreshes their page or drops out for a moment, it goes
-  on once they are back. After five seconds it ends, and says they left.
+- **Take control** puts your page where theirs is and keeps it there: tab, round, moment, play and pause, filters,
+  zoom, and the evaluation closed, open or full page, which a phone shows open under the map, with the map still in
+  use. The filters are the ones asked for, also while their picture is still counted. When the evaluation closes, a
+  phone brings the map back into view. A thin frame in their colour goes round the page. Pointing at their bubble then
+  shows an X, and clicking it, pressing Escape, or going somewhere else yourself ends it, also for the one who stays
+  where they are when take control goes round in a circle. Where the top bar has scrolled away, as on a phone, that
+  bubble stays in the frame's corner, on a slim bar across the top, so it lies on nothing that can be tapped. What the
+  page scrolls into view comes out below it. Drawing, erasing, writing, and opening or closing the evaluation yourself
+  don't. When the other person refreshes their page or drops out for a moment, it goes on once they are back. After
+  five seconds it ends, and says they left.
 - **Colours of people** are never the teams' teal or red, or little homie's purple.

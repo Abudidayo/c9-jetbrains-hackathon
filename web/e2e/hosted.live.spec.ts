@@ -531,6 +531,53 @@ test.describe("on a phone", () => {
     await expect(wayOut).toHaveCount(0);
   });
 
+  for (const [width, height] of [[320, 568], [375, 667], [390, 844], [568, 320], [667, 375], [844, 390]]) {
+    test(`at ${width}x${height} the way out of take control covers nothing a finger can use`, async ({ page }) => {
+      const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
+      await openShared(page, "edit", width, height);
+      await live.welcome();
+      const spot = { ...live.lastSpot()!, following: null };
+      await bubbles(page).getByRole("button", { name: /Sam/ }).tap();
+      await expect(page.locator(".live-frame")).toBeVisible();
+      const wayOut = page.locator(".live-way-out");
+      // Once the top bar has scrolled away, the way out lies on a solid bar across the window, so what it lies on can't
+      // be seen or tapped by mistake. What the page scrolls to comes out below that bar.
+      const clearOfIt = async (part: Locator) => {
+        const top = (await part.boundingBox())!.y;
+        const people = await bubbles(page).boundingBox();
+        if (people && people.y + people.height > 0) {
+          expect(top).toBeGreaterThanOrEqual(0);
+          return;
+        }
+        await expect(wayOut).toBeVisible();
+        const bar = (await wayOut.boundingBox())!;
+        expect([bar.x, bar.y, bar.width]).toEqual([0, 0, width]);
+        expect(await wayOut.evaluate((node) => getComputedStyle(node).backgroundColor)).toMatch(/^rgb\(/);
+        const bubble = (await wayOut.getByRole("button", { name: "Stop taking control of Sam" }).boundingBox())!;
+        expect(bubble.y + bubble.height).toBeLessThanOrEqual(bar.height);
+        expect(top).toBeGreaterThanOrEqual(bar.height);
+      };
+      live.send({ type: "spot", id: "sam", spot: { ...spot, evaluation: "open" } });
+      const title = page.locator(".review-evaluation-side").getByRole("textbox", { name: "Title", exact: true });
+      await expect(title).toBeInViewport();
+      await clearOfIt(title);
+      live.send({ type: "spot", id: "sam", spot: { ...spot, evaluation: "closed" } });
+      await expect(title).toBeHidden();
+      const zoomIn = page.getByRole("button", { name: "Zoom in" });
+      await expect(zoomIn).toBeInViewport({ ratio: 1 });
+      await clearOfIt(zoomIn);
+      if (shots) await page.screenshot({ path: `${shots}/phone-way-out-${width}x${height}.png` });
+      const row = page.locator(".review-view-panel:not([hidden]) li").last();
+      await row.evaluate((node) => node.scrollIntoView({ block: "start", behavior: "instant" }));
+      await clearOfIt(row);
+      await zoomIn.evaluate((node) => node.scrollIntoView({ block: "start", behavior: "instant" }));
+      await clearOfIt(zoomIn);
+      const box = (await zoomIn.boundingBox())!;
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(page.getByRole("button", { name: "Zoom out" })).toBeEnabled();
+    });
+  }
+
   test("the evaluation comes into view when the person you follow opens it", async ({ page }) => {
     const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
     await openShared(page, "edit", 375, 667);
