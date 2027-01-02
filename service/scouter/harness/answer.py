@@ -5,7 +5,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
-from itertools import product
+from itertools import chain, product
 from time import monotonic
 from typing import Literal
 
@@ -17,7 +17,7 @@ from ..models import Observation, RoundRef, Side
 from ..places import MapPlace, places_for_map
 from ..store import SnapshotView
 from ..teams import nonblank_text, plain_text
-from .asked_count import IF_THEY_DO, MatchQuestion, asked_count, match_name, match_question, names_sides
+from .asked_count import IF_THEY_DO, MatchQuestion, asked_count, buy_words, match_name, match_question, names_sides
 from .briefing import Briefing, briefing_card
 from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
 from .compare import Comparison
@@ -283,7 +283,7 @@ class _Question:
         )
         self.calls: list[RanTool] = []
         self.counted: dict[str, str] = {}
-        # The counts the model ran, not the ones the app prepared.
+        # The counts the model ran, and those plain code made for the question itself. Not the ones the app prepared.
         self.model_counts: list[CountResult] = []
         # Set once the game could be read.
         self.game_set: str | None = None
@@ -740,7 +740,10 @@ class _Question:
         # Two teams, or two players, with one name.
         if self.whose or len(self.match_player_names) > 1:
             return None, []
-        if not names_sides(self.context["question"], self.asked_rounds.sides):
+        question, asked = self.context["question"], self.asked_rounds
+        # A side or a buy the matcher took, and the filters missed or read as another one.
+        named = [buys_in(words) for words in buy_words(question)]
+        if not names_sides(question, asked.sides) or not all(named) or set(chain(*named)) != set(asked.buys):
             return None, []
         # With a place highlighted, "who got the most kills?" can mean there.
         if self.places and intent.tool == "kill_totals":
@@ -753,8 +756,20 @@ class _Question:
         if claims and (verdict := self.check(claims)).passed:
             self.sides = self.runner.open_sides()
             self.good_claims = claims
-            return self.answered(verdict), []
+            answer = self.answered(verdict)
+            return answer.model_copy(update={"notes": [*answer.notes, *self._unseen_gaps(made, claims)]}), []
+        self.model_counts += [result for result in made if isinstance(result, CountResult)]
         return None, ["\n".join(["Already counted for this question:", *map(self.show, made)])] if made else []
+
+    def _unseen_gaps(self, made: list[ToolResult], claims: list[CitedClaim]) -> Iterator[str]:
+        """The rounds left out of a count with no row in the answer, such as the other team's in a ranking. A row shown
+        says its own."""
+        shown = {item.result.name for item in claims}
+        for result in made:
+            if isinstance(result, CountResult) and result.name not in shown:
+                rounds = round_set_for(result, self.runner.results)
+                if reasons := self._left_out([], result, rounds):
+                    yield f"{self._what_was_counted(result, rounds)}: {' '.join(reasons)}"
 
     def _direct_claims(self, intent: MatchQuestion, made: list[ToolResult]) -> list[CitedClaim]:
         """The rows that answer the whole question, or none. What it counts is added to `made` either way."""
@@ -788,6 +803,7 @@ class _Question:
             keys = tops[0][:MAX_CLAIMS] if len(tops) == 1 else [key for group in tops for key in group]
         else:
             keys = [f"{name}.{i}" for name, result in counts.items() for i in range(1, len(result.rows) + 1)]
+        keys = list(dict.fromkeys(keys))  # With everyone level, the most is also the fewest.
         return [claim for key in keys for claim in self._cite(key, counts)] if len(keys) <= MAX_CLAIMS else []
 
     def highlights(self, places: list[str], *, attack_first: bool, side: Side | None) -> list[str]:
@@ -925,15 +941,16 @@ class _Question:
         """A missing total can change the order. A missing name cannot promote the next player."""
         if not self.match_question or result.tool != "kill_totals" or not result.rows:
             return None
-        least = dict(self.match_question.measures).get(result.filters["kind"])
-        if least is None:
+        ends = [end for kind, end in self.match_question.measures if kind == result.filters["kind"] and end is not None]
+        if not ends:
             return None
         rounds = round_set_for(result, self.runner.results)
         if any(row.total is None or row.out_of != len(rounds.rounds) for row in result.rows):
             return "This doesn't compare every player over all these rounds."
-        best = (min if least else max)(row.total for row in result.rows)
-        if not any(row.names for row in result.rows if row.total == best):
-            return "The records don't say which player."
+        for least in ends:
+            best = (min if least else max)(row.total for row in result.rows)
+            if not any(row.names for row in result.rows if row.total == best):
+                return "The records don't say which player."
         return None
 
     def _match_row_problem(self, result: CountResult, row: CountRow) -> str | None:
@@ -1347,7 +1364,11 @@ def _answer(
         {player.player_name: player.team_id for player in game.players or [] if player.player_name},
     )
     if intent := question.match_question:
-        question.asked_rounds = replace(question.asked_rounds, match_team=intent.team_id)
+        # Read from the same text the match was, where "full  buys" and "éco" are "full buys" and "eco".
+        said = match_name(asked.question)
+        question.asked_rounds = replace(
+            question.asked_rounds, match_team=intent.team_id, sides=sides_in(said), buys=buys_in(said)
+        )
         question.match_player_names = [
             player.player_name
             for player in game.players or []

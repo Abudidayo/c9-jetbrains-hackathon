@@ -1283,10 +1283,10 @@ Agreed by Jessica on 2027-01-02, to make little homie answer faster. It adds to 
   the whole open game, a side or a kind of buy. Every word has to be one the code knows (`match_question`).
 - **How:** plain code picks the same counts the model is told to pick, writes the same sentences and puts them through
   the same checker. So a coach sees no difference except the wait.
-- **When it isn't sure, the model is asked as before:** any other word, a side that only one of the two readers of the
-  question finds, two teams or two players with one name, no such rounds, or a total that isn't known. The model then
-  also gets what was already counted. With a place highlighted, a question about kills or deaths goes to the model too,
-  as it can mean that place.
+- **When it isn't sure, the model is asked as before:** any other word, a side or a kind of buy that the two readers of
+  the question don't agree on, two teams or two players with one name, no such rounds, or a total that isn't known. The
+  model then also gets what was already counted, and if it has no answer either, the coach still reads why. With a
+  place highlighted, a question about kills or deaths goes to the model too, as it can mean that place.
 - **On the coach's own machine** the local model isn't loaded for these.
 - **On the hosted site** they still count towards a login's daily limit, as the count is taken before the question is
   read.

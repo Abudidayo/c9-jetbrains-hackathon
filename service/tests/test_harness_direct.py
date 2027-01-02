@@ -9,6 +9,7 @@ import pytest
 from scripted_model import ScriptedModel, call
 from test_harness_answer import GAME, GIVE_UP, ask
 from test_harness_find import GAME_ID, variant_runner
+from test_harness_match_counts import teammates
 from test_harness_spike import drill
 from test_service import starter as starter
 
@@ -120,6 +121,55 @@ def test_unclear_questions_still_go_to_the_model(question, seen):
     assert COUNTED not in prompt
 
 
+@pytest.mark.parametrize(
+    "question,fact",
+    [
+        ("How many non  pistol rounds did we win?", "Cloud9 won 12 of 20 rounds."),
+        ("How many rounds did we win on full  buys?", "Cloud9 won 9 of 15 full buy rounds."),
+        ("How many kills did Quill get on full\nbuys?", "Quill got 13 kills over 15 full buy rounds."),
+        ("How many kills did Quill get on full\u00a0buys?", "Quill got 13 kills over 15 full buy rounds."),
+        ("How many \u00e9co rounds did we win?", "Cloud9 won 1 of 2 eco rounds. Only a few rounds."),
+    ],
+)
+def test_spaces_and_accents_never_lose_the_kind_of_buy(question, fact):
+    (claim,) = direct(question).claims
+    assert claim.text == fact and claim.counted_over != "Cloud9"
+
+
+@pytest.mark.parametrize(
+    "question", ["How many kills did Quill have pistols?", "How many deaths did Quill have the pistol?"]
+)
+def test_a_buy_the_filters_read_as_a_gun_goes_to_the_model(question):
+    _, prompt = asked_the_model(question)
+    assert COUNTED not in prompt
+
+
+@pytest.mark.parametrize("ends", ["most kills and the fewest", "fewest kills and the most"])
+def test_an_unnamed_leader_is_never_replaced_by_the_next_player(starter, ends):
+    # The unnamed player, who shares an agent with a teammate, has the only kill.
+    source = teammates(starter, nameless=True, agent="Sage")
+    asked_the_model(f"Who got the {ends} kills on their team?", source=source, game=GAME_ID)
+
+
+def test_players_level_on_kills_are_shown_once(starter):
+    question = "Who got the most kills and the fewest kills on our team?"
+    answer = direct(question, source=teammates(starter), game=GAME_ID)
+    assert [claim.text for claim in answer.claims] == ["Kite got 0 kills over 2 rounds. Only a few rounds."]
+
+
+def test_a_ranking_says_which_rounds_of_the_other_team_it_could_not_count():
+    def change(game, detail, data):
+        theirs = [team for info in detail.rounds for team in info.teams if team.team_id == "sentinels"]
+        for team in [team for team in theirs if (team.loadout_value or 0) >= 17_500][2:]:
+            team.loadout_value = None
+
+    answer = direct("Who got the most kills on full buys?", source=renamed(change))
+    assert [claim.text for claim in answer.claims] == ["Quill got 13 kills over 15 full buy rounds."]
+    assert answer.notes == [
+        "Kills - Sentinels, full buy rounds: Left out rounds 6-8, 10-12, 15, 17, 19-20: buy level not recorded."
+    ]
+
+
 def test_a_highlighted_place_does_not_change_how_many_rounds_were_won():
     assert [fact.text for fact in direct("What's our record?", highlighted=["B Site"]).claims] == [
         "Cloud9 won 13 of 22 rounds."
@@ -140,6 +190,10 @@ def test_an_unknown_total_goes_to_the_model_and_is_never_a_number():
     answer, prompt = asked_the_model("How many kills did Kite get on attack?", source=source, game=GAME_ID)
     assert answer.status == "no_answer"
     assert COUNTED in prompt and "round end not recorded" in prompt
+    # The coach still reads why, though the model ran no count itself.
+    assert answer.notes == [
+        "Kills by Kite - Cloud9 on attack: the total could not be checked. Left out round 1: round end not recorded."
+    ]
 
 
 def renamed(change):

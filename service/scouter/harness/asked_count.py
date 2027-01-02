@@ -268,6 +268,11 @@ def names_sides(question: str, sides: Sequence[Side]) -> bool:
     return {side for side, word in named.items() if re.search(word, words)} == set(sides)
 
 
+def buy_words(question: str) -> list[str]:
+    """Each kind of buy the question names, in its own words."""
+    return re.findall(rf"\b{BUY}\b", match_name(question))
+
+
 def asked_count(question: str) -> AskedCount | None:
     asked = WHEN.sub(" ", question)
     if len(abilities := _named_abilities(asked)) == 2 and ORDER.search(asked):
