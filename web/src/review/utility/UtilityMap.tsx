@@ -21,8 +21,9 @@ type Team = components["schemas"]["Team"];
 
 // The prototype's 27px mark on a map about 700px tall, in the map's 1024 units. It is the medium icon size.
 export const MARK_SIZE = 40;
-// The list of a stack's uses, in screen pixels. Longer than its most rows, it scrolls inside its box.
-const LIST_WIDTH = 250;
+// The list of a stack's uses, in screen pixels. Longer than its most rows, it scrolls inside its box. Wide enough for
+// "Round 22, 1:48 after the barriers dropped" beside a scrollbar that takes room, as on Windows.
+const LIST_WIDTH = 280;
 const LIST_ROW = 30;
 const LIST_GAP = 6;
 const LIST_MOST_ROWS = 6;

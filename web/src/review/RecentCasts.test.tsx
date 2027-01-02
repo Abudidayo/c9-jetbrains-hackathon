@@ -177,3 +177,51 @@ it("names no cast outside the part of the map a picture shows", () => {
   expect(screen.queryByRole("img")).toBeNull();
   expect(container.querySelector(".cast-chip")).toBeNull();
 });
+
+it("draws a Toxic Screen's line through the part of the map in sight, without a name, when Viper stood outside it", () => {
+  const view = mapProjection(map, "attacker");
+  const origin = view.project(cast.cast_position!);
+  const reach = view.project({ ...cast.cast_position!, y: cast.cast_position!.y + 1000 });
+  // A box a little along the line, with where Viper stood outside it.
+  const middle = { x: (origin.x + reach.x) / 2, y: (origin.y + reach.y) / 2 };
+  const box = (dx: number) => ({ unit: 1, zoom: 2, mark: 1,
+    visible: { x: middle.x - 20 + dx, y: middle.y - 20, width: 40, height: 40 } });
+  expect(Math.abs(reach.x - origin.x) + Math.abs(reach.y - origin.y)).toBeGreaterThan(60);
+  const shown = (dx: number) => render(<BoardScaleContext value={box(dx)}>{markers(80)}</BoardScaleContext>);
+  const through = shown(0);
+  expect(screen.getByRole("img", { name: /Toxic Screen cast direction/ })).toBeInTheDocument();
+  expect(through.container.querySelector(".cast-pin")).toBeNull();
+  through.unmount();
+  // A box the line never crosses has none of it.
+  const away = shown(400);
+  expect(away.container.querySelector(".cast-direction")).toBeNull();
+  expect(away.container.querySelector(".cast-pin")).toBeNull();
+});
+
+it("never puts two names on top of each other, also in a box too small to stack them in", () => {
+  const view = mapProjection(map, "attacker");
+  const point = view.project(cast.cast_position!);
+  // About as tall as one tag, and zoomed in so far that the tags grow.
+  const box = { unit: 1, zoom: 8, mark: 1.6, visible: { x: point.x - 20, y: point.y - 30, width: 40, height: 60 } };
+  const { container } = render(<BoardScaleContext value={box}>
+    {markers(1, [cast, { ...cast, ability_id: "poison-cloud" }], view)}
+  </BoardScaleContext>);
+  const chips = [...container.querySelectorAll("foreignObject")];
+  expect(chips).toHaveLength(2);
+  expect(chips[0].getAttribute("y")).not.toBe(chips[1].getAttribute("y"));
+});
+
+it("finds room for every name when two uses are close together in a small part of the map", () => {
+  const real = mapProjection(map, "attacker");
+  const spots = [{ x: 500, y: 700 }, { x: 500, y: 719 }];
+  const view = { ...real, project: (at: { x: number; y: number }) => spots[at.x] };
+  const box = { unit: 1, zoom: 4, mark: 1, visible: { x: 380, y: 560, width: 240, height: 200 } };
+  const uses = spots.map((_, x) => ({ ...cast, ability_id: "snake-bite", cast_position: { x, y: 0 } }));
+  for (const order of [uses, [...uses].reverse()]) {
+    const { container, unmount } = render(<BoardScaleContext value={box}>{markers(1, order, view)}</BoardScaleContext>);
+    const tops = [...container.querySelectorAll("foreignObject")].map(chip => Number(chip.getAttribute("y")));
+    expect(tops).toHaveLength(2);
+    expect(Math.abs(tops[0] - tops[1])).toBeGreaterThanOrEqual(36);
+    unmount();
+  }
+});

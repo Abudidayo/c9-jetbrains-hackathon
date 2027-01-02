@@ -12,9 +12,34 @@ export const questionLimit = 500;
 /** A question's length as the service counts it: an emoji is one character, as a letter is. */
 export const questionLength = (text: string) => Array.from(text).length;
 
-/** What was typed, cut where the service stops taking a question, which a field's `maxLength` would cut early. */
-export const withinQuestionLimit = (text: string) =>
-  questionLength(text) > questionLimit ? Array.from(text).slice(0, questionLimit).join("") : text;
+/**
+ * What a question field keeps when something is typed or pasted into it, `caret` being where it ends. As in a field with
+ * a limit, what was there stays and only as much of the new text as fits goes in, counted as the service counts: an
+ * emoji is one character, where `maxLength` would count two. Returns the text and where the caret goes.
+ */
+export function typedWithinQuestionLimit(before: string, after: string, caret: number | null) {
+  if (questionLength(after) <= questionLimit) return { text: after, caret: caret ?? after.length };
+  const end = caret ?? after.length;
+  const kept = after.slice(end);
+  // What is the same at the start, up to the caret and short of what is kept after it, never half an emoji.
+  let start = 0;
+  const most = Math.min(end, before.length - kept.length);
+  while (start < most && before[start] === after[start]) start += 1;
+  if (start > 0 && /[\uD800-\uDBFF]/.test(after[start - 1])) start -= 1;
+  const room = questionLimit - questionLength(after.slice(0, start)) - questionLength(kept);
+  const typed = Array.from(after.slice(start, end)).slice(0, Math.max(0, room)).join("");
+  return { text: after.slice(0, start) + typed + kept, caret: start + typed.length };
+}
+
+/** A question field's new text, kept within the limit in the field itself so that its caret stays where it was. */
+export function questionTyped(field: HTMLInputElement, before: string) {
+  const { text, caret } = typedWithinQuestionLimit(before, field.value, field.selectionEnd);
+  if (text !== field.value) {
+    field.value = text;
+    field.setSelectionRange(caret, caret);
+  }
+  return text;
+}
 const questionsVersion = 1;
 
 /**

@@ -1232,9 +1232,9 @@
         "description": "The block or row of the panel the pointer is over, so it lands on the same one in a window laid out otherwise.",
         "properties": {
           "key": {
-            "description": "`block:{id}` for a block of the evaluation, `item:{n}` for the panel's row n, counted from 0.",
+            "description": "`block:{id}` for a block of the evaluation, `item:{n}:{list}` for the panel's row n, counted from 0, in the list the letters name, so a page showing another list shows no cursor there.",
             "maxLength": 100,
-            "pattern": "^(block:.+|item:\\d+)$",
+            "pattern": "^(block:.+|item:\\d+(:[0-9a-z]{1,8})?)$",
             "title": "Key",
             "type": "string"
           },

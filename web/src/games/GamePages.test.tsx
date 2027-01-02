@@ -185,7 +185,9 @@ it("starts again from the first page when the search, a filter or the sort chang
   await waitFor(() => expect(cards()).toHaveLength(48));
 
   await user.click(screen.getAllByRole("button", { name: "Done" }).at(-1)!);
-  await user.type(screen.getByRole("searchbox", { name: "Search games" }), "haven");
+  // Pasted in one go: keys typed slower than the search's pause would ask for "have" first.
+  await user.click(screen.getByRole("searchbox", { name: "Search games" }));
+  await user.paste("haven");
   expect(await answerLast()).toEqual({ source: "local", search: "haven", order: "oldest", offset: 0, limit: 24 });
   expect(await screen.findByText("30 of 60 games")).toBeInTheDocument();
   expect(cards()).toHaveLength(24);

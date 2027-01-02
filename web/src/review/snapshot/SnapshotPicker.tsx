@@ -282,12 +282,21 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       if (next) setShown({ rect: padded(element.getBoundingClientRect(), 4), label: next.label });
     }
 
-    // The page moves under the outline when the window changes size or something scrolls.
+    // The page moves under the outline when the window changes size or something scrolls. A part that is gone for good
+    // (the person followed shows another team) gives the outline back to the map, as when picking began.
     function follow() {
       if (dragging.current || offParts.current) return;
       const part = outlinedPart();
+      const { mapLabel } = latest.current;
+      if (!part && typeof outlined.current !== "string") {
+        outlined.current = "map";
+        setAnnounced(mapHole() ? `Outlined: ${mapLabel}` : "");
+      }
       const rect = part ? padded(part.element.getBoundingClientRect(), 4) : outlined.current === "map" ? mapHole() : null;
-      setShown((now) => now && rect ? { ...now, rect } : now);
+      const label = part?.label ?? mapLabel;
+      setShown((now) => !now || !rect ? now
+        : now.label === label && (["left", "top", "right", "bottom"] as const).every((side) => now.rect[side] === rect[side])
+          ? now : { rect, label });
     }
 
     function takeStop() {
@@ -324,6 +333,9 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
     const layout = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(follow);
     const around = latest.current.review();
     if (around) layout?.observe(around);
+    // Parts come and go as the review changes under the picker.
+    const parts = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(follow);
+    if (around) parts?.observe(around, { childList: true, subtree: true, attributeFilter: ["data-snapshot-part", "data-snapshot-label"] });
     const picking = latest.current.highlighting ? "is-highlighting" : "is-snapshot-picking";
     document.body.classList.add(picking);
     return () => {
@@ -334,6 +346,7 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       window.removeEventListener("resize", follow);
       document.removeEventListener("scroll", follow, true);
       layout?.disconnect();
+      parts?.disconnect();
       document.body.classList.remove(picking);
     };
   }, []);

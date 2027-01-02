@@ -162,7 +162,7 @@ export function InvitePage() {
   if (step.step === "broken") {
     return (
       <Panel>
-        <h1 className="form-notice lg-notice">{brokenWords}</h1>
+        <h1 className="form-notice form-error lg-notice">{brokenWords}</h1>
         <Link to="/" className="button-main lg-go">Go to Team Scouter</Link>
       </Panel>
     );

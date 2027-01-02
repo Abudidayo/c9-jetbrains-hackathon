@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { TEAM_PAGE_SIZE, listEvaluationStatuses, listTeamGames, type TeamGameQuery } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
+import { useSharedGames } from "../share/sharedGames";
 import { TeamLogo } from "../teams/TeamLogo";
 import { GameCard } from "./GameCard";
 import { GameCardPages, GameListError } from "./MoreOnScroll";
@@ -258,6 +259,8 @@ export function TeamGames({ overview, labels, source, canAddGames, readyToRestor
   ), [custom, loadPage, overview.game_list]);
   const matches = useRetryableApi(loadFirst);
   const evaluations = useApi(listEvaluationStatuses);
+  // Someone else can change the evaluation of a game the coach shares, and on the hosted site it is kept with the game.
+  const sharing = useSharedGames();
   const games = custom ? matches.data : overview.game_list;
   const loading = custom && matches.loading;
   const opponentLabel = opponent && labels.get(opponent);
@@ -357,7 +360,7 @@ export function TeamGames({ overview, labels, source, canAddGames, readyToRestor
             <GameCard
               game={game}
               outcome={outcome}
-              status={evaluations.loading ? "Not started" : cardStatus(evaluations, game.id)}
+              status={sharing.ownStatus(game.id, evaluations.loading ? "Not started" : cardStatus(evaluations, game.id))}
               labelOf={(team) => labelFor(labels, team)}
               team={overview.team}
             />

@@ -121,6 +121,10 @@ def test_people_see_each_other(site):
     over_block = {"over": "panel", "x": 0.2, "y": 340, "item": {"key": "block:b1", "x": 0.2, "y": 0.5}}
     editor.send_json({"type": "cursor", "cursor": over_block})
     assert next_of(owner, "cursor")["cursor"] == over_block
+    # Over a row of the panel, named with the letters of the list it is in.
+    over_row = {"over": "panel", "x": 0.2, "y": 80, "item": {"key": "item:2:1k3x9qz", "x": 0.5, "y": 0.5}}
+    editor.send_json({"type": "cursor", "cursor": over_row})
+    assert next_of(owner, "cursor")["cursor"] == over_row
     editor.send_json({"type": "sketch", "drawing": {"id": "d1", "points": [1, 2]}})
     assert next_of(owner, "sketch")["drawing"] == {"id": "d1", "points": [1, 2]}
     editor.send_json({"type": "typing", "block": "b1"})

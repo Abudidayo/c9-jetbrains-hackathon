@@ -25,7 +25,7 @@ const momentWords = (moment: RoundMoment) => `Round ${moment.round_number}, ${cl
  * keys typed here never reach the review's shortcuts. Esc leaves the field and keeps what was typed, and so does
  * looking at another tab or another page.
  */
-export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false, save, retry, evaluationShown = false }: {
+export function NoteBar({ gameId, shown, open, now, add, blocks, loaded, locked = false, save, retry, evaluationShown = false }: {
   gameId: string;
   /** Whether the Replay is open. Elsewhere the bar is away, with what was typed kept. */
   shown: boolean;
@@ -33,6 +33,8 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false,
   /** The round and moment on the player now. */
   now: RoundMoment | null;
   add: (text: string, moment: RoundMoment | null) => NoteAdd;
+  /** What is in the evaluation now. */
+  blocks: EvaluationEditor["evaluation"]["blocks"];
   /** Whether the evaluation has been read. */
   loaded: boolean;
   /** Whether the evaluation is locked in. */
@@ -59,14 +61,24 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false,
   const problemId = useId();
   useEffect(() => keepNoteDraft(copy, { text, started, sent }), [copy, text, started, sent]);
 
-  if (sent && save.state === "saved") {
-    setSent(false);
+  if (sent.length && save.state === "saved") {
+    setSent([]);
     setAdded(count => count + 1);
-  } else if (sent && loaded && save.state === "idle") {
+  } else if (sent.length && loaded && save.state === "idle") {
     // Back at the game, with nothing left to save: it was saved after the coach had left.
-    setSent(false);
+    setSent([]);
+  } else if (sent.length && save.state === "dropped") {
+    // Changed to Can view before they were saved: the notes are back in the bar, unsent, for when they can edit again.
+    // One that was saved before the change that was not is in the evaluation the page went back to, and stays there.
+    const back = sent.filter(note => !blocks.some(block => block.kind === "text" && block.text === note.text
+      && block.moment?.round_number === note.started?.round_number && block.moment?.seconds === note.started?.seconds));
+    if (back.length) {
+      setText([...back.map(note => note.text), text].filter(Boolean).join(" "));
+      setStarted(back[0].started ?? started);
+    }
+    setSent([]);
   }
-  const unsaved = sent && (save.state === "failed" || save.state === "refused" || save.state === "held");
+  const unsaved = sent.length > 0 && (save.state === "failed" || save.state === "refused" || save.state === "held");
 
   // Turned on from the player, the field takes the cursor. Turned on already when the review opens, it waits, and so it
   // does when turned on in Settings, whose pop-up covers the field on a phone.
@@ -103,7 +115,8 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false,
   function submit() {
     const note = text.trim();
     if (!note) return;
-    const result = add(note, started ?? now);
+    const moment = started ?? now;
+    const result = add(note, moment);
     if (result !== "added") {
       setProblem(result);
       return;
@@ -112,7 +125,7 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false,
     setStarted(null);
     setProblem(null);
     setAdded(0);
-    setSent(true);
+    setSent(notes => [...notes, { text: note, started: moment }]);
   }
 
   const moment = started ?? now;

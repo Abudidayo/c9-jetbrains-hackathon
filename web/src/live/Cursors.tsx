@@ -7,8 +7,11 @@ import type { LiveRoom } from "./room";
 
 /** How quickly a cursor glides to where it was last seen, in milliseconds to go most of the way. */
 const GLIDE_MS = 70;
-/** Where the name starts from the arrow's tip, in pixels, as `live.css` places it. */
+/** Where the name starts from the arrow's tip, in pixels, as `live.css` places it, and where it ends when at the left. */
 const NAME_FROM = { x: 18, y: 14 };
+const NAME_LEFT_TO = 2;
+/** The least room between a name and the window's left edge. */
+const EDGE = 4;
 
 const flag = (node: HTMLElement, name: string, on: boolean) => {
   if (on) node.dataset[name] = "";
@@ -76,7 +79,8 @@ export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPl
     const element = layer.current;
     if (!element) return;
     const drawn = new Map<string, { x: number; y: number }>();
-    const names = new Map<string, { name: string; width: number; height: number }>();
+    // Measured again in a window of another width, where a long name is cut shorter or longer.
+    const names = new Map<string, { name: string; view: number; width: number; height: number }>();
     let frame = 0;
     let last = 0;
     let gliding = false;
@@ -116,12 +120,18 @@ export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPl
         flag(node, "bare", person.cursor!.over === "page" || person.cursor!.over === "player");
         // At the window's right or bottom edge the name goes to the left of the arrow, or above it, to be read whole.
         let name = names.get(person.id);
-        if (name?.name !== person.name) {
+        if (name?.name !== person.name || name.view !== window.innerWidth) {
           const label = node.querySelector("span")!;
-          name = { name: person.name, width: label.offsetWidth, height: label.offsetHeight };
+          name = { name: person.name, view: window.innerWidth, width: label.offsetWidth, height: label.offsetHeight };
           names.set(person.id, name);
         }
-        flag(node, "left", at.x + NAME_FROM.x + name.width > window.innerWidth);
+        const left = at.x + NAME_FROM.x + name.width > window.innerWidth;
+        flag(node, "left", left);
+        // Too long for the room on the left as well, it starts at the window's left edge, so its start can be read.
+        const shift = left ? Math.max(0, EDGE - (at.x + NAME_LEFT_TO - name.width)) : 0;
+        const shifted = shift ? `${shift}px` : "";
+        if (node.style.getPropertyValue("--name-shift") !== shifted) node.style.setProperty("--name-shift", shifted);
+        flag(node, "shifted", shift > 0);
         flag(node, "up", at.y + NAME_FROM.y + name.height > window.innerHeight);
         const stillAt = person.cursorAt + stillFor;
         flag(node, "still", clock >= stillAt);

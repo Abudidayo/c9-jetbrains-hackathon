@@ -269,6 +269,8 @@ it.each(["single pick", "folder"])("links to a saved copy with missing records f
   const card = within(within(list).getAllByRole("listitem")[0]);
   expect(card.getByText("In your Library")).toBeVisible();
   expect(card.getByText(`Problem with the saved copy: ${warning}`)).toBeVisible();
+  // It is an error, so it is in red (D-065).
+  expect(card.getByText(`Problem with the saved copy: ${warning}`)).toHaveClass("form-error");
   expect(card.getByRole("link")).toHaveAttribute("href", `/library${reviewPath}`);
 });
 

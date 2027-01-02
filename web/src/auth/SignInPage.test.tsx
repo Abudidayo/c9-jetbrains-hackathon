@@ -225,6 +225,36 @@ it("shows a wrong sign-in in red on both fields, and typing in a field takes its
   expect(screen.getByRole("alert")).toHaveTextContent("Wrong email or password.");
 });
 
+it("empties a refused password and gives it the keyboard, as Ask does", async () => {
+  const user = openApp("/sign-in");
+  const email = await screen.findByLabelText("Email");
+  const password = screen.getByLabelText("Password");
+  await user.type(email, coach.email);
+  fetchApi.mockResolvedValueOnce(Response.json({ detail: "Wrong email or password." }, { status: 401 }));
+  await user.type(password, "practice password{Enter}");
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Wrong email or password.");
+  await waitFor(() => expect(password).toHaveFocus());
+  expect(password).toHaveValue("");
+  expect(email).toHaveValue(coach.email);
+  await user.keyboard("right password{Enter}");
+  await waitFor(() => expect(screen.getByRole("heading", { name: "My team" })).toBeVisible());
+});
+
+it("keeps the password of a new account when the service refuses only its team name, and puts the keyboard there", async () => {
+  const user = openApp("/sign-in");
+  await user.click(await screen.findByRole("button", { name: "Create account", pressed: false }));
+  const team = screen.getByRole("textbox", { name: "Team name" });
+  await user.type(team, "Practice Blue");
+  await user.type(screen.getByLabelText("Email"), coach.email);
+  fetchApi.mockResolvedValueOnce(Response.json({ detail: "Choose another team name." }, { status: 400 }));
+  await user.type(screen.getByLabelText("Password"), "practice password{Enter}");
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Choose another team name.");
+  await waitFor(() => expect(team).toHaveFocus());
+  expect(screen.getByLabelText("Password")).toHaveValue("practice password");
+});
+
 it("marks only the field the service names when an account can't be created", async () => {
   const user = openApp("/sign-in");
   await user.click(await screen.findByRole("button", { name: "Create account", pressed: false }));

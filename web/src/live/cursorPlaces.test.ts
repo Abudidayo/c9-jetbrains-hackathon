@@ -14,13 +14,15 @@ function boxed(element: Element, { left, top, width, height }: Box) {
  * A window with a panel beside the map: a list of rows, or the evaluation's blocks, each as tall as given. A wider
  * or narrower window wraps the words otherwise, so the same row or block is taller or shorter.
  */
-function page(kind: "rows" | "blocks", panel: Box, heights: number[]): CursorPlaces & { parts: HTMLElement[] } {
+function page(kind: "rows" | "blocks", panel: Box, heights: number[], names?: string[], stale = false):
+  CursorPlaces & { parts: HTMLElement[] } {
   document.body.innerHTML = "";
   const side = document.body.appendChild(document.createElement("div"));
   const inner = side.appendChild(document.createElement("div"));
   inner.className = kind === "rows" ? "review-view-panel" : "review-evaluation-side";
   boxed(inner, panel);
   const list = inner.appendChild(document.createElement(kind === "rows" ? "ul" : "div"));
+  if (stale) list.dataset.stale = "true";
   let top = panel.top + 40;
   const parts = heights.map((height, index) => {
     const part = list.appendChild(document.createElement(kind === "rows" ? "li" : "div"));
@@ -28,7 +30,7 @@ function page(kind: "rows" | "blocks", panel: Box, heights: number[]): CursorPla
       part.className = "evaluation-block";
       part.dataset.id = `block-${index}`;
     }
-    part.appendChild(document.createElement("span")).textContent = `Part ${index}`;
+    part.appendChild(document.createElement("span")).textContent = names?.[index] ?? `Part ${index}`;
     boxed(part, { left: panel.left, top, width: panel.width, height });
     top += height + 6;
     return part;
@@ -68,4 +70,55 @@ it("shows no cursor over a row this page has scrolled out of sight", () => {
   const cursor = cursorAt(1100, middleOf(wide.parts[2]).y, wide.parts[2], wide)!;
   const short = page("rows", { left: 700, top: 60, width: 320, height: 100 }, [32, 32, 32]);
   expect(cursorScreen(cursor, short)).toBeNull();
+});
+
+it("shows no cursor over a block this page no longer has, not over the one below it", () => {
+  const theirs = page("blocks", { left: 1020, top: 60, width: 420, height: 800 }, [32, 32, 32]);
+  const cursor = cursorAt(1100, middleOf(theirs.parts[1]).y, theirs.parts[1], theirs)!;
+  const mine = page("blocks", { left: 1020, top: 60, width: 420, height: 800 }, [32, 32, 32]);
+  mine.parts[1].remove();
+  expect(cursorScreen(cursor, mine)).toBeNull();
+});
+
+it("shows no cursor where the other page shows another list, as while the new counts load", () => {
+  const places = ["A Lobby", "A Main", "A Site", "B Main"];
+  const theirs = page("rows", { left: 1020, top: 60, width: 420, height: 800 }, [32, 32, 32, 32], places);
+  const cursor = cursorAt(1100, middleOf(theirs.parts[0]).y, theirs.parts[0].firstElementChild, theirs)!;
+  // The same list: on the same row.
+  const same = page("rows", { left: 700, top: 60, width: 320, height: 540 }, [32, 32, 32, 32], places);
+  expect(cursorScreen(cursor, same)?.y).toBe(middleOf(same.parts[0]).y);
+  // The last counts, in another order: A Site is first there.
+  const old = page("rows", { left: 700, top: 60, width: 320, height: 540 }, [32, 32, 32, 32], ["A Site", "A Lobby", "B Main", "A Main"]);
+  expect(cursorScreen(cursor, old)).toBeNull();
+  // The same places, but still the last counts while the new ones load.
+  const loading = page("rows", { left: 700, top: 60, width: 320, height: 540 }, [32, 32, 32, 32], places, true);
+  expect(cursorScreen(cursor, loading)).toBeNull();
+  // A shorter list, without that row.
+  const shorter = page("rows", { left: 700, top: 60, width: 320, height: 540 }, [32], ["A Site"]);
+  expect(cursorScreen({ ...cursor, item: { ...cursor.item!, key: "item:3" } }, shorter)).toBeNull();
+});
+
+it("lands on the same player when the two pages are at different moments of the round", () => {
+  const box = { left: 1020, top: 60, width: 420, height: 800 };
+  // Each player's row holds their abilities, whose words change with the moment, and letters where a picture didn't load.
+  const players = (left: string[], letters = "") => {
+    const places = page("rows", box, [48, 48, 48], ["Tamsin", "Quill", "Marlo"]);
+    for (const row of places.parts) {
+      if (letters) {
+        const portrait = document.createElement("span");
+        portrait.setAttribute("aria-hidden", "true");
+        portrait.textContent = letters;
+        row.prepend(portrait);
+      }
+      const abilities = row.appendChild(document.createElement("ul"));
+      for (const words of left) abilities.appendChild(document.createElement("li")).textContent = words;
+    }
+    return places;
+  };
+  const theirs = players(["2", "1", "0/6"]);
+  const cursor = cursorAt(1100, middleOf(theirs.parts[1]).y, theirs.parts[1].firstElementChild, theirs)!;
+  const later = players(["0", "1", "Ready"], "Ja");
+  expect(cursorScreen(cursor, later)?.y).toBe(middleOf(later.parts[1]).y);
+  // With another number of abilities, its place in the list is another row's.
+  expect(cursorScreen(cursor, players(["0", "1"]))).toBeNull();
 });

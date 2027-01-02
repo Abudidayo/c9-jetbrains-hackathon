@@ -52,3 +52,23 @@ it("asks before the page closes while words are being typed on the map, and not 
   // The new text is saved; then nothing is left to lose.
   await waitFor(() => expect(leaveAsks()).toBe(false));
 });
+
+it.each([["nothing", ""], ["only spaces", "   "]])("says in red on the field when Add text has %s in it, and keeps the box open", async (_, words) => {
+  const user = userEvent.setup();
+  const { editor } = await typeOnMap(`invented-map-text-empty-${words.length}`);
+  const field = screen.getByRole("textbox", { name: "Map text" });
+  await user.clear(field);
+  if (words) await user.type(field, words);
+  await user.click(screen.getByRole("button", { name: "Add text" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Type some text");
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(field).toHaveAccessibleDescription("Type some text");
+  expect(field).not.toBeRequired();
+  expect(field).toHaveFocus();
+  expect(editor().drawings).toHaveLength(0);
+
+  await user.type(field, "B split");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Add text" }));
+  expect(editor().drawings).toEqual([expect.objectContaining({ kind: "Text", label: "B split" })]);
+});

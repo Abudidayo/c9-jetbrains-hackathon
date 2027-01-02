@@ -55,6 +55,18 @@ describe("mergeBlocks", () => {
       .toEqual(["a:a", "b:mine", "c:c"]);
   });
 
+  it("keeps what the other side wrote in a block this page removed and put back", () => {
+    const removed = [text("a"), text("c")];
+    const putBack = mergeBlocks(removed, base, [text("a"), text("b", "b theirs"), text("c")], new Map([["b", text("b")]]));
+    expect(ids(putBack)).toEqual(["a:a", "b:b theirs", "c:c"]);
+    // Also with words of this page's own typed in it since.
+    const typed = [text("a"), text("b", "mine b"), text("c")];
+    expect(ids(mergeBlocks(removed, typed, [text("a"), text("b", "b theirs"), text("c")], new Map([["b", text("b")]]))))
+      .toEqual(["a:a", "b:mine b theirs", "c:c"]);
+    // Removed on the other side too, it stays put back.
+    expect(ids(mergeBlocks(removed, base, removed, new Map([["b", text("b")]])))).toEqual(["a:a", "b:b", "c:c"]);
+  });
+
   it("drops a block both sides removed", () => {
     expect(ids(mergeBlocks(base, [text("a"), text("c")], [text("a"), text("c", "theirs")]))).toEqual(["a:a", "c:theirs"]);
   });

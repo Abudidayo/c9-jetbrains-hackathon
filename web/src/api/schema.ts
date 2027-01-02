@@ -1303,7 +1303,7 @@ export interface components {
         CursorItem: {
             /**
              * Key
-             * @description `block:{id}` for a block of the evaluation, `item:{n}` for the panel's row n, counted from 0.
+             * @description `block:{id}` for a block of the evaluation, `item:{n}:{list}` for the panel's row n, counted from 0, in the list the letters name, so a page showing another list shows no cursor there.
              */
             key: string;
             /**

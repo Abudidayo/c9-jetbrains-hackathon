@@ -34,7 +34,7 @@
 }
 /* The tools sit 2px below little homie's top edge, as on the board. */
 .ask-dock > .snapshot-camera { margin-top: 2px; }
-.ask-dock[data-left] .snapshot-tip { right: auto; left: calc(100% + 8px); }
+.ask-dock[data-left] .snapshot-tip { right: auto; left: 0; }
 /* The board keeps the camera 6px from the pencil and the pencil 8px from little homie. */
 .ask-dock .ask-pencil { margin-left: -2px; }
 /* The opener is little homie itself, 64 x 52 as on the prototype's Replay board, with no label of its own. */
@@ -300,7 +300,19 @@ button.ask-tick:hover, a.ask-tick:hover { border-color: var(--color-ink); }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ask-composer-head .ask-close { margin-right: -8px; }
+/* As the snapshot note's close button: 32 pixels, lighter under the mouse. */
+.ask-composer-head .ask-close {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-right: -8px;
+  color: var(--color-muted);
+  transition: color .15s ease-out;
+}
+.ask-composer-head .ask-close:hover { color: var(--color-ink); }
 .ask-composer-head .ask-close svg { width: 20px; height: 20px; }
 .ask-composer-row { display: flex; gap: 6px; margin-top: 10px; }
 .ask-composer-row .field {
@@ -343,7 +355,8 @@ button.ask-tick:hover, a.ask-tick:hover { border-color: var(--color-ink); }
   .ask-fact { flex-direction: column; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ask-panel, .ask-button, .ask-tick, .ask-reply, .ask-highlight, .ask-picked, .ask-composer, .ask-composer-question { animation: none; transition: none; }
+  .ask-panel, .ask-button, .ask-tick, .ask-reply, .ask-highlight, .ask-picked, .ask-composer, .ask-composer-question,
+  .ask-composer-head .ask-close { animation: none; transition: none; }
 }
 
 /* ---- Signing in to ask, on the hosted sample site ---- */

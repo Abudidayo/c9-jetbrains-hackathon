@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { SnapshotPicker } from "./SnapshotPicker";
+import { MAP_LABEL, SnapshotPicker } from "./SnapshotPicker";
 
 // Invented parts of a review: two players' small heat maps.
 afterEach(() => {
@@ -60,4 +60,25 @@ it("takes no box when the map zoomed under the drag, and picking goes on", () =>
   fireEvent.pointerUp(document, at(300, 300));
   expect(take).toHaveBeenCalledTimes(1);
   area.remove();
+});
+
+it("outlines the map again when the part outlined is gone, so the frame never names another part and Enter takes the map", async () => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+  const area = document.createElement("div");
+  area.innerHTML = '<svg class="map-board" viewBox="0 0 1024 1024"></svg>';
+  const review = document.createElement("div");
+  review.append(area, part("Heatmap: Ann", "ann"), part("Heatmap: Cy", "cy"));
+  document.body.append(review);
+  const take = vi.fn();
+  render(<SnapshotPicker mapArea={() => area} review={() => review} take={take} cancel={() => {}} />);
+  fireEvent.keyDown(document.body, { key: "Tab" });
+  expect(document.querySelector(".snapshot-outline")).toHaveAttribute("data-label", "Heatmap: Ann");
+  // The person followed shows the other team: other players' maps take the same places.
+  review.querySelectorAll("[data-snapshot-part]").forEach((element) => element.remove());
+  review.append(part("Heatmap: Bo", "bo"), part("Heatmap: Di", "di"));
+  await waitFor(() => expect(document.querySelector(".snapshot-outline")).toHaveAttribute("data-label", MAP_LABEL));
+  fireEvent.keyDown(document.body, { key: "Enter" });
+  expect(take).toHaveBeenCalledTimes(1);
+  expect(take.mock.calls[0][0]).toEqual({ part: "map" });
+  review.remove();
 });

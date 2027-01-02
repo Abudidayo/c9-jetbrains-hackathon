@@ -130,3 +130,78 @@ test("in forced colors a switch shows on and off, each team keeps its colour and
   const inks = await samples.evaluateAll(all => all.map(sample => getComputedStyle(sample).backgroundColor));
   expect(inks[0]).not.toBe(inks[1]);
 });
+
+test("the games that couldn't be read are said in the error red in the Library", async ({ page }) => {
+  await page.route("**/api/library/games*", async route => {
+    const response = await route.fetch();
+    const list = await response.json();
+    await route.fulfill({
+      response,
+      json: { ...list, unreadable_games: 1, unreadable: [{ id: "invented-7", reason: "Its round records could not be read." }] },
+    });
+  });
+  await page.goto("/library");
+  const summary = page.getByText("1 game couldn't be read");
+  await summary.click();
+  await expect(summary).toHaveCSS("color", "rgb(255, 107, 107)");
+  await expect(page.getByText("Its round records could not be read.")).toHaveCSS("color", "rgb(255, 107, 107)");
+});
+
+test("Write while you watch turns bone while it is on, as Fast forward does", async ({ page }) => {
+  await page.goto(game);
+  await roundLoaded(page);
+  const note = page.getByRole("button", { name: "Write while you watch" });
+  const fast = page.getByRole("button", { name: /^Fast forward/ });
+  const look = (button: typeof note) => button.evaluate(element => {
+    const style = getComputedStyle(element);
+    return [style.color, style.backgroundColor];
+  });
+  const off = await look(note);
+  await note.click();
+  await fast.click();
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(note).toHaveAttribute("aria-pressed", "true");
+  await expect(fast).toHaveAttribute("aria-pressed", "true");
+  // Both fade to their new colours, so they are read until they have come to rest.
+  await expect.poll(async () => [await look(note), await look(fast)]).toEqual([["rgb(21, 22, 26)", "rgb(236, 232, 225)"], ["rgb(21, 22, 26)", "rgb(236, 232, 225)"]]);
+  expect(off).not.toEqual(["rgb(21, 22, 26)", "rgb(236, 232, 225)"]);
+});
+
+for (const width of [1440, 390]) {
+  test(`at ${width}px the camera and the pencil name themselves one at a time, in one box, over no other button`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
+    await page.goto(game);
+    await roundLoaded(page);
+    const camera = page.getByRole("button", { name: "Take a snapshot", exact: true });
+    const pencil = page.getByRole("button", { name: "Highlight something to ask about", exact: true });
+    const buttons = page.locator(".ask-dock > button");
+    const shown = () => page.locator(".ask-dock .snapshot-tip").evaluateAll(tips => tips
+      .filter(tip => Number(getComputedStyle(tip).opacity) > 0)
+      .map(tip => tip.textContent));
+    const covered = (tip: string) => page.evaluate(({ tip }) => {
+      const words = [...document.querySelectorAll(".ask-dock .snapshot-tip")].find(element => element.textContent === tip)!;
+      const box = words.getBoundingClientRect();
+      return [...document.querySelectorAll(".ask-dock > button")].filter(button => {
+        const other = button.getBoundingClientRect();
+        return other.left < box.right && other.right > box.left && other.top < box.bottom && other.bottom > box.top;
+      }).map(button => button.getAttribute("aria-label"));
+    }, { tip });
+    const look = (tip: string) => page.locator(".ask-dock .snapshot-tip", { hasText: tip }).evaluate(element => {
+      const style = getComputedStyle(element);
+      return [style.backgroundColor, style.borderRadius, style.boxShadow];
+    });
+    await expect(buttons).toHaveCount(3);
+
+    // The pencil by keyboard, then the pointer on the camera: the camera's name alone.
+    await camera.focus();
+    await page.keyboard.press("Tab");
+    await expect(pencil).toBeFocused();
+    await expect.poll(shown).toEqual(["Highlight something to ask about"]);
+    expect(await covered("Highlight something to ask about")).toEqual([]);
+    await camera.hover();
+    await expect.poll(shown).toEqual(["Take a snapshot"]);
+    expect(await covered("Take a snapshot")).toEqual([]);
+    expect(await look("Take a snapshot")).toEqual(await look("Highlight something to ask about"));
+  });
+}

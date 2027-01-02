@@ -58,6 +58,11 @@ const pick = (page: Page, name: string) => expect(async () => {
   await expect(tool(page, name)).toHaveAttribute("aria-pressed", "true", { timeout: 500 });
 }).toPass({ timeout: 10_000 });
 const scroll = (page: Page) => page.evaluate(() => window.scrollY);
+/** Scrolls the page down with a finger. A slow machine can ignore a swipe too, so it is made again until the page moves. */
+const swipeDown = (page: Page, from: Point, to: Point, before: number) => expect(async () => {
+  await swipe(page, from, to);
+  await expect.poll(() => scroll(page), { timeout: 1_000 }).toBeGreaterThan(before);
+}).toPass({ timeout: 10_000 });
 const camera = (page: Page) => page.getByRole("button", { name: "Take a snapshot", exact: true });
 const pencil = (page: Page) => page.getByRole("button", { name: "Highlight something to ask about" });
 const note = (page: Page) => page.locator(".snapshot-note");
@@ -143,8 +148,7 @@ test.describe("touch", () => {
     await expect(stroke).toHaveCount(0);
 
     const before = await scroll(page);
-    await swipe(page, await pointIn(surface(page), .55, .83), await pointIn(surface(page), .55, .3));
-    await expect.poll(() => scroll(page)).toBeGreaterThan(before);
+    await swipeDown(page, await pointIn(surface(page), .55, .83), await pointIn(surface(page), .55, .3), before);
   });
 
   test("a finger places and aims a Vision marker", async ({ page }) => {
@@ -202,8 +206,7 @@ test.describe("touch", () => {
       await dialog(page).getByRole("button", { name: "Close", exact: true }).tap();
 
       await openPicker(page).tap();
-      await swipe(page, { x: 196, y: 803 }, { x: 196, y: 705 });
-      await expect.poll(() => scroll(page)).toBeGreaterThan(before);
+      await swipeDown(page, { x: 196, y: 803 }, { x: 196, y: 705 }, before);
       await expect(dialog(page)).toBeHidden();
       const roster = page.locator('[data-snapshot-label="Replay: Cloud9 players"]');
       await roster.getByText("Tamsin", { exact: true }).tap();

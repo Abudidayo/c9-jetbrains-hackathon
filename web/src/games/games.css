@@ -59,6 +59,11 @@
   font-size: 13px;
 }
 
+/* Shared games that couldn't be loaded are said between the tools and the cards. */
+.library-tools + .game-list-failed {
+  margin: 0 0 20px;
+}
+
 .library-clear {
   min-height: 24px;
   font-size: 13px;
@@ -91,13 +96,20 @@
   color: var(--color-faint);
 }
 
+/* Phones type in 16px so the page doesn't zoom in. The hint is set smaller, so it fits the field. */
+@media (pointer: coarse) and (max-width: 960px) {
+  .library-search input::placeholder {
+    font-size: 13px;
+  }
+}
+
 .library-search input:focus-visible {
   outline: none;
 }
 
 .library-unreadable {
   margin-top: 12px;
-  color: var(--color-muted);
+  color: var(--color-error);
   font-size: 13px;
 }
 

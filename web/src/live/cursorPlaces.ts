@@ -37,6 +37,32 @@ function scrollerOf(panel: HTMLElement) {
 /** The rows of a panel outside the evaluation, counted in the same order on every page. */
 const rows = "li, tr";
 
+/** The first words of a row: its name, as a place, a player or a round. Letters in place of a picture are none. */
+function firstWords(row: Element) {
+  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent?.trim();
+    if (text && !node.parentElement?.closest("[aria-hidden='true']")) return text;
+  }
+  return "";
+}
+
+/**
+ * Which list a panel shows, in a few letters: the first words of each of its rows, and whether they are the last
+ * answer, still shown while the next one loads. A row is named with them, so a page showing another list, as while
+ * new counts load, shows no cursor there rather than one on another row. Of a row inside another, as a player's
+ * abilities, only its place counts: its words, as how many are left, change with the moment each page is at.
+ */
+function listOf(panel: HTMLElement) {
+  let hash = 0x811c9dc5;
+  for (const row of panel.querySelectorAll(rows)) {
+    const inside = row.parentElement?.closest(rows);
+    const words = inside && panel.contains(inside) ? "+" : `${row.closest("[data-stale]") ? "~" : ""}${firstWords(row)}|`;
+    for (const letter of words) hash = Math.imul(hash ^ letter.codePointAt(0)!, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 /**
  * The block or row of the panel under the pointer, and where in it. It is the same one on every page, however each
  * window lays it out: rows and blocks differ in height, so pixels down the panel would land on another one.
@@ -46,7 +72,7 @@ function itemAt(x: number, y: number, target: Element | null, panel: HTMLElement
   const row = block ? null : target?.closest(rows);
   const element = block ?? row;
   if (!element || !panel.contains(element)) return null;
-  const key = block ? `block:${block.dataset.id}` : `item:${[...panel.querySelectorAll(rows)].indexOf(row!)}`;
+  const key = block ? `block:${block.dataset.id}` : `item:${[...panel.querySelectorAll(rows)].indexOf(row!)}:${listOf(panel)}`;
   const box = element.getBoundingClientRect();
   // The service takes a key of 100 characters at most.
   if (!box.width || !box.height || key.length > 100) return null;
@@ -59,8 +85,10 @@ function elementOf(key: string, panel: HTMLElement) {
   if (key.startsWith("block:")) {
     return panel.querySelector(`.evaluation-block[data-id="${CSS.escape(key.slice("block:".length))}"]`);
   }
-  const row = /^item:(\d+)$/.exec(key);
-  return row ? panel.querySelectorAll(rows)[Number(row[1])] ?? null : null;
+  // A page from before the list's letters sends the row's place in the list alone.
+  const row = /^item:(\d+)(?::(\w+))?$/.exec(key);
+  if (!row || (row[2] !== undefined && row[2] !== listOf(panel))) return null;
+  return panel.querySelectorAll(rows)[Number(row[1])] ?? null;
 }
 
 const boardBox = (stage: HTMLElement | null) => stage?.querySelector(".map-board")?.getBoundingClientRect() ?? null;
@@ -115,6 +143,9 @@ export function cursorScreen(cursor: LiveCursor, places: CursorPlaces) {
     const box = panel?.getBoundingClientRect();
     if (!panel || !box?.width) return null;
     const element = cursor.item && elementOf(cursor.item.key, panel);
+    // A block or row this page doesn't have, as one just removed here, or shows in another list: no cursor, as the pixels
+    // down the panel would land on another one.
+    if (cursor.item && !element) return null;
     const over = element?.getBoundingClientRect();
     const point = cursor.item && over
       ? { x: over.left + cursor.item.x * over.width, y: over.top + cursor.item.y * over.height }

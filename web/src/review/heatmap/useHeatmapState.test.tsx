@@ -78,3 +78,43 @@ it("asks the coach for every game added, without reading the Library", async () 
   expect(service.asked).not.toContain("/api/games");
   expect(result.current.otherGames).toEqual([theirs, notTheirs]);
 });
+
+// Both addresses: this game alone, and several games together.
+const anyHeat = (asked: string[]) => asked.filter((url) => url.includes("/stats/heatmap"));
+
+it("drops a game someone was taken out of from the games added, at the next filter and at Try again", async () => {
+  const asked: string[] = [];
+  let library = [thisGame, theirs];
+  let removed = false;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    asked.push(url);
+    if (url === "/api/games") return Response.json({ games: library.map((id) => ({ ...inventedGame, id })), unreadable: [] });
+    // Once taken out, a game of theirs is refused.
+    if (removed && url.includes(theirs)) return Response.json({ detail: "You can only open the games shared with you." }, { status: 403 });
+    return new Promise<Response>(() => {});
+  }));
+  const { result } = heatmap(true);
+  await waitFor(() => expect(anyHeat(asked).at(-1)).toContain(theirs));
+  expect(result.current.otherGames).toEqual([theirs]);
+  const before = anyHeat(asked).length;
+
+  // Taken out of that game: the next filter reads their games again, and the game drops out before anything is asked.
+  library = [thisGame];
+  removed = true;
+  act(() => result.current.setPart("before_plant"));
+  await waitFor(() => expect(anyHeat(asked)).toHaveLength(before + 1));
+  expect(anyHeat(asked).at(-1)).toContain("part=before_plant");
+  expect(anyHeat(asked).at(-1)).not.toContain(theirs);
+  expect(result.current.otherGames).toEqual([]);
+  expect(result.current.answer.error).toBeNull();
+
+  // Taken out between the read and the question: Try again reads them again, and asks without it.
+  library = [thisGame, theirs];
+  act(() => result.current.setOtherGames([theirs]));
+  await waitFor(() => expect(result.current.answer.error).not.toBeNull());
+  library = [thisGame];
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.otherGames).toEqual([]));
+  expect(anyHeat(asked).at(-1)).not.toContain(theirs);
+  expect(result.current.answer.error).toBeNull();
+});

@@ -206,3 +206,22 @@ test("the add buttons between blocks pass under the bar when the panel scrolls, 
   await expect(page.locator(".evaluation-block")).toHaveCount(35);
   expect(saves).toEqual([]);
 });
+
+test("the evaluation fits a phone while it is still being read", async ({ page }) => {
+  const game = "ex2-open.1.ascent";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  let answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  await page.route(`**${work(game)}`, async route => {
+    if (route.request().method() === "GET") await held;
+    await route.fallback();
+  });
+  await page.goto(`/library/games/${game}`);
+  await roundLoaded(page);
+  await page.getByRole("tab", { name: "Evaluation" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Loading your evaluation..." })).toBeAttached();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  answer();
+  await expect(title(page)).toBeVisible();
+});

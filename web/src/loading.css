@@ -24,8 +24,42 @@
 .loading-document > span:first-child { width: 55%; height: 30px; margin-bottom: 12px; }
 .loading-document > span:last-child { width: 70%; }
 .loading-map > span { height: clamp(140px, 38vh, 460px); }
-.loading-review { grid-template-columns: 1fr 2fr 1fr; gap: 16px; }
-.loading-review > span { height: clamp(220px, 58vh, 720px); border-radius: var(--radius-box); }
+/* A game while it opens: the review's own boxes (review.css) hold the shapes, so only the shapes are drawn here. */
+.loading-review-match { display: none; }
+.loading-review :is(.loading-review-match, .review-tab-group, .loading-review-player) > span,
+.loading-review-board {
+  display: block;
+  background: var(--color-control);
+  border-radius: var(--radius-control);
+}
+.loading-review-match > span { width: min(100%, 11rem); height: 20px; }
+.loading-review .review-tab-group > span { align-self: center; width: 52px; height: 12px; margin: 0 12px; }
+/* The board is a square as large as the map's room allows, where the map is drawn. */
+.loading-review .review-map-stage { container-type: size; }
+.loading-review-board {
+  position: absolute;
+  inset: 0;
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+  margin: 0 auto;
+  border-radius: var(--radius-box);
+  background: color-mix(in srgb, var(--color-control) 60%, transparent);
+}
+/* The round player: its timeline and its row of buttons, as tall as the real ones (player.css). */
+.loading-review-player {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 12px 2px;
+  border-top: 1px solid var(--color-border);
+  container-type: inline-size;
+}
+.loading-review-player > span:first-child { align-self: stretch; height: 3px; margin: 25px 0 28px; }
+.loading-review-player > span:last-child { width: 44px; height: 44px; margin-block: 2px; border-radius: 50%; }
+@container (max-width: 560px) {
+  .loading-review-player > span:last-child { margin-block: 4px; }
+}
 .loading-cards, .loading-players {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 228px), 1fr));
   gap: 20px 16px;
@@ -50,11 +84,12 @@
 .loading-players > span::after { width: 75%; height: 14px; margin-top: 18px; border-radius: var(--radius-control); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .loading-shapes { animation: loading-pulse 1.4s ease-in-out infinite alternate; }
+  .loading-shapes, .loading-review :is(.loading-review-match, .review-tab-group, .loading-review-player) > span,
+  .loading-review-board { animation: loading-pulse 1.4s ease-in-out infinite alternate; }
 }
 @keyframes loading-pulse { from { opacity: .55; } to { opacity: 1; } }
 
-@media (max-width: 52rem) {
-  .loading-review { grid-template-columns: 1fr; }
-  .loading-review > span:not(:nth-child(2)) { height: 54px; }
+/* Where the app's top bar has no room for the match (theme.css), it has its own bar above the tabs. */
+@media (max-width: 42rem) {
+  .loading-review-match { display: block; }
 }

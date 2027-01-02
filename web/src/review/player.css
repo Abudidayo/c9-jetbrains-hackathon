@@ -162,8 +162,10 @@
 .round-player-toggle:hover:not(:disabled) { background: var(--color-accent-hover); color: var(--color-accent-ink); }
 .round-player-toggle:disabled { color: var(--color-accent-ink); }
 .round-player-fast { padding: 0 9px; }
-.round-player-fast[aria-pressed="true"] { padding: 0 10px 0 9px; background: var(--color-accent); color: var(--color-accent-ink); }
-.round-player-fast[aria-pressed="true"]:hover:not(:disabled) { background: var(--color-accent-hover); color: var(--color-accent-ink); }
+.round-player-fast[aria-pressed="true"] { padding: 0 10px 0 9px; }
+/* A button that stays on (Fast forward, Write while you watch) turns bone while it is on. */
+.round-player-button[aria-pressed="true"] { background: var(--color-accent); color: var(--color-accent-ink); }
+.round-player-button[aria-pressed="true"]:hover:not(:disabled) { background: var(--color-accent-hover); color: var(--color-accent-ink); }
 .round-player-speed { font: 600 15px/1 var(--font-number); }
 .round-player-round {
   display: inline-flex;

@@ -36,6 +36,29 @@ async function watch(page: Page, selector: string) {
   });
 }
 
+for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
+  test(`at ${width}px a game opens in the boxes of its loading picture`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route(/\/api\/games\/[^/]+$/, async route => { await held; await route.continue(); });
+    await page.goto(game);
+    await expect(page.getByRole("status").filter({ hasText: "Loading game..." })).toBeAttached();
+    const boxes = (parts: string[]) => page.evaluate(parts => parts.map(selector => {
+      const box = document.querySelector(selector)?.getBoundingClientRect();
+      return box ? [box.x, box.y, box.width, box.height].map(Math.round) : null;
+    }), parts);
+    // The tabs, the map, the round player under it and the panel's top corner, the panel being as long as its words.
+    const opening = await boxes([".review-tabs", ".review-map", ".loading-review-player", ".review-side-column"]);
+    release();
+    await roundLoaded(page);
+    const opened = await boxes([".review-tabs", ".review-map", ".round-player", ".review-side-column"]);
+    const sides = [4, 4, 4, width > 760 ? 4 : 3];
+    expect(opening.map((box, index) => box?.slice(0, sides[index])))
+      .toEqual(opened.map((box, index) => box?.slice(0, sides[index])));
+  });
+}
+
 test("the map keeps its size while the next round loads", async ({ page }) => {
   await page.goto(game);
   await roundLoaded(page);

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { longNames, useLongNames } from "./support/longNames";
+import { coach } from "./support/session";
 
 /** Takes a part of the Stats tab whole with the camera, and saves it. */
 async function take(page: Page, part: ReturnType<Page["locator"]>) {
@@ -78,3 +79,74 @@ for (const [width, height] of [[1440, 900], [1024, 768]]) {
     if (coach.cut) expect(await name.locator("b").evaluate((b) => getComputedStyle(b).textOverflow)).toBe("ellipsis");
   });
 }
+
+/** Opens the sample game as someone's shared game, with the service played here: its saved work and its live room. */
+async function openShared(page: Page) {
+  await page.addInitScript(() => window.localStorage.setItem("scouter:signed-in", "1"));
+  await page.route("**/api/auth/session", (route) => route.fulfill({ json: { name: "Practice Coach", email: coach.email } }));
+  await page.route(/\/api\/rooms$/, (route) => route.fulfill({
+    json: [{ id: "room-1", game_id: "showmatch.1.ascent", role: "edit", owner: "Ann", members: [], grant: "invented" }],
+  }));
+  await page.route("**/api/rooms/room-1/ticket", (route) => route.fulfill({ json: { ticket: "ticket-1", url: null } }));
+  const saved: Record<string, { content: unknown[]; version: number } | undefined> = {};
+  await page.route(/\/api\/rooms\/room-1\/(drawings|evaluation)$/, async (route) => {
+    const kind = route.request().url().split("/").at(-1)!;
+    if (route.request().method() === "PUT") {
+      const version = (saved[kind]?.version ?? 0) + 1;
+      saved[kind] = { content: route.request().postDataJSON().content, version };
+      return route.fulfill({ status: 204, headers: { ETag: `"${version}"` } });
+    }
+    const work = saved[kind];
+    if (!work) return route.fulfill({ status: 404, json: { detail: "No saved work here yet." } });
+    return route.fulfill({
+      json: { schema_version: 2, updated_at: "2030-01-01T00:00:00Z", content: work.content },
+      headers: { ETag: `"${work.version}"` },
+    });
+  });
+  await page.routeWebSocket(/\/api\/live$/, (route) => route.onMessage((data) => {
+    const message = JSON.parse(String(data)) as { type: string };
+    if (message.type === "hello") route.send(JSON.stringify({ type: "welcome", you: "me", name: "Alex", role: "edit", people: [] }));
+    if (message.type === "ping") route.send(JSON.stringify({ type: "pong" }));
+  }));
+  await page.goto("/library/games/showmatch.1.ascent?room=room-1&round=7");
+}
+
+test("a saved Duels table in a shared game is as wide beside the map as in the coach's own at 1024x850", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 850 });
+  await openShared(page);
+  await page.getByRole("tab", { name: "Stats" }).click();
+  await take(page, page.locator(".duels-sub").first());
+  await page.getByRole("tab", { name: "Evaluation" }).click();
+  await page.evaluate(() => document.fonts.ready);
+
+  const block = page.locator(".evaluation-block[data-kind=snapshot]").first();
+  await expect(block.locator("> .evaluation-beside")).toHaveCount(1);
+  // The picture fills the block between its two margins, as it does with no one beside it.
+  const [left, picture, right] = await block.evaluate((element) => {
+    const [first, , last] = getComputedStyle(element).gridTemplateColumns.split(" ").map(parseFloat);
+    return [first, element.querySelector(".evaluation-snapshot-picture")!.getBoundingClientRect().width, last];
+  });
+  expect(right).toBe(left);
+  expect(picture).toBeGreaterThan(240);
+  // Every score has room to read.
+  const scores = block.locator(".evaluation-snapshot-picture tbody td");
+  const cut = await scores.evaluateAll((all) => all.filter((score) => score.scrollWidth > score.clientWidth + 1).length);
+  expect(cut).toBe(0);
+});
+
+test("a saved players picture without recorded health keeps each player's name whole beside the map at 1024x850", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 850 });
+  await page.goto("/library/games/practice.1.ascent");
+  const camera = page.getByRole("button", { name: /^Snapshot: .* players$/ }).first();
+  await camera.click();
+  await page.getByRole("button", { name: "Save to Evaluation" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.getByRole("tab", { name: "Evaluation" }).click();
+  await page.evaluate(() => document.fonts.ready);
+
+  const picture = page.locator(".evaluation-snapshot-picture [data-kind=round_team]");
+  await expect(picture.locator(".review-roster-health[data-unknown]").first()).toBeVisible();
+  const names = picture.locator(".review-roster-identity strong");
+  const cut = await names.evaluateAll((all) => all.filter((name) => name.scrollWidth > name.clientWidth).map((name) => name.textContent));
+  expect(cut).toEqual([]);
+});

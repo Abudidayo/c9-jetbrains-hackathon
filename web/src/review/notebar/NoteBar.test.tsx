@@ -10,7 +10,7 @@ import type { EvaluationEditor, NoteAdd, RoundMoment } from "../evaluation/useEv
 
 afterEach(() => {
   cleanup();
-  for (let game = 1; game <= games; game += 1) keepNoteDraft(ownCopy(`game-${game}`), { text: "", started: null, sent: false });
+  for (let game = 1; game <= games; game += 1) keepNoteDraft(ownCopy(`game-${game}`), { text: "", started: null, sent: [] });
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -26,7 +26,7 @@ function showBar(result: NoteAdd = "added", open = true) {
   const gameId = `game-${++games}`;
   const view = render(
     <div id="review-panel" tabIndex={0} onKeyDown={keys}>
-      <NoteBar gameId={gameId} shown open={open} now={at(40)} add={add} {...saving} locked={result === "locked"} />
+      <NoteBar gameId={gameId} shown open={open} now={at(40)} add={add} blocks={[]} {...saving} locked={result === "locked"} />
     </div>,
   );
   const field = screen.getByRole("textbox", { name: /^Note at Round 7/, hidden: true });
@@ -39,7 +39,7 @@ it("adds a note with the moment the coach started typing, then clears and says i
   expect(field).toHaveAccessibleName("Note at Round 7, 0:40");
   await user.type(field, "Lurk");
   // The round plays on while the coach types.
-  view.rerender(<div id="review-panel"><NoteBar gameId={gameId} shown open now={at(44)} add={add} {...saving} /></div>);
+  view.rerender(<div id="review-panel"><NoteBar gameId={gameId} shown open now={at(44)} add={add} blocks={[]} {...saving} /></div>);
   await user.type(field, " mid{Enter}");
   expect(add).toHaveBeenCalledWith("Lurk mid", at(40));
   expect(field).toHaveValue("");
@@ -98,7 +98,7 @@ it("stops saying the evaluation is locked in once the coach presses Edit", async
   const { field, view, add, gameId } = showBar("locked");
   await user.type(field, "Lurk{Enter}");
   expect(screen.getByRole("alert")).toHaveTextContent("Not added: the evaluation is locked in");
-  view.rerender(<div id="review-panel"><NoteBar gameId={gameId} shown open now={at(40)} add={add} {...saving} /></div>);
+  view.rerender(<div id="review-panel"><NoteBar gameId={gameId} shown open now={at(40)} add={add} blocks={[]} {...saving} /></div>);
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(field).not.toHaveAttribute("aria-invalid");
   expect(field).toHaveValue("Lurk");
@@ -108,7 +108,7 @@ it("is out of reach while off, and takes the cursor when turned on", () => {
   const { field, view, add, gameId } = showBar("added", false);
   expect(field.closest(".note-bar")).toHaveAttribute("inert");
   expect(field).not.toHaveFocus();
-  view.rerender(<div id="review-panel"><NoteBar gameId={gameId} shown open now={at(40)} add={add} {...saving} /></div>);
+  view.rerender(<div id="review-panel"><NoteBar gameId={gameId} shown open now={at(40)} add={add} blocks={[]} {...saving} /></div>);
   expect(field.closest(".note-bar")).not.toHaveAttribute("inert");
   expect(field).toHaveFocus();
 });
@@ -117,7 +117,7 @@ it("leaves the cursor in Settings when turned on there, as the pop-up covers the
   const { field, view, add, gameId } = showBar("added", false);
   const bar = (open: boolean) => (
     <div id="review-panel">
-      <NoteBar gameId={gameId} shown open={open} now={at(40)} add={add} {...saving} />
+      <NoteBar gameId={gameId} shown open={open} now={at(40)} add={add} blocks={[]} {...saving} />
       <div role="dialog" aria-label="Settings"><button type="button">Write while you watch</button></div>
     </div>
   );
@@ -137,7 +137,7 @@ it("says a note went in only once it is saved, and a failed save in red with a w
   const user = userEvent.setup();
   const retry = vi.fn();
   const bar = (state: EvaluationEditor["save"]["state"], message: string | null = null) => (
-    <NoteBar gameId="game-save" shown open now={at(40)} add={() => "added"} loaded save={{ state, message }} retry={retry} />
+    <NoteBar gameId="game-save" shown open now={at(40)} add={() => "added"} blocks={[]} loaded save={{ state, message }} retry={retry} />
   );
   const view = render(bar("saving"));
   await user.type(screen.getByRole("textbox"), "Lurk{Enter}");
@@ -153,12 +153,48 @@ it("says a note went in only once it is saved, and a failed save in red with a w
   expect(screen.getByRole("status")).toHaveTextContent("Added");
 });
 
+it("puts a note back in the bar, unsent, when the person was changed to Can view before it was saved", async () => {
+  const user = userEvent.setup();
+  const gameId = `game-${++games}`;
+  const bar = (state: EvaluationEditor["save"]["state"], shown = true, now = at(40)) => (
+    <NoteBar gameId={gameId} shown={shown} open now={now} add={() => "added"} blocks={[]} loaded save={{ state, message: null }}
+      retry={() => {}} />
+  );
+  const view = render(bar("saving"));
+  await user.type(screen.getByRole("textbox"), "Wait for the flash{Enter}");
+  expect(screen.getByRole("textbox")).toHaveValue("");
+  // Can view: the bar is away, and the evaluation gave way to the saved one.
+  view.rerender(bar("dropped", false, at(50)));
+  // Can edit again: the note is there, at the moment it was started.
+  view.rerender(bar("idle", true, at(60)));
+  const field = screen.getByRole("textbox");
+  expect(field).toHaveValue("Wait for the flash");
+  expect(field).toHaveAccessibleName("Note at Round 7, 0:40");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("leaves a note that was saved in the evaluation when only the change after it was not", async () => {
+  const user = userEvent.setup();
+  const gameId = `game-${++games}`;
+  const block = { id: "b1", kind: "text" as const, text: "Wait for the flash", moment: { round_number: 7, seconds: 40 } };
+  const bar = (state: EvaluationEditor["save"]["state"], blocks: typeof block[], shown = true) => (
+    <NoteBar gameId={gameId} shown={shown} open now={at(40)} add={() => "added"} blocks={blocks} loaded
+      save={{ state, message: null }} retry={() => {}} />
+  );
+  const view = render(bar("saving", []));
+  await user.type(screen.getByRole("textbox"), "Wait for the flash{Enter}Then push{Enter}");
+  // The first note is saved and the second still on its way when it is changed to Can view.
+  view.rerender(bar("dropped", [block], false));
+  view.rerender(bar("idle", [block]));
+  expect(screen.getByRole("textbox")).toHaveValue("Then push");
+});
+
 const leaving = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
 it("keeps an unfinished note and its moment for the game when the coach leaves it and comes back", async () => {
   const user = userEvent.setup();
   const add = vi.fn((): NoteAdd => "added");
-  const bar = (gameId: string, seconds: number) => <NoteBar gameId={gameId} shown open now={at(seconds)} add={add} {...saving} />;
+  const bar = (gameId: string, seconds: number) => <NoteBar gameId={gameId} shown open now={at(seconds)} add={add} blocks={[]} {...saving} />;
   const first = render(bar("game-left", 40));
   await user.type(screen.getByRole("textbox"), "Lurk mid");
   first.unmount();
@@ -177,7 +213,7 @@ it("keeps an unfinished note and its moment for the game when the coach leaves i
 it("says a note was not saved when that is found out after the coach left the game", async () => {
   const user = userEvent.setup();
   const bar = (state: EvaluationEditor["save"]["state"], loaded = true) => (
-    <NoteBar gameId="game-failed" shown open now={at(40)} add={() => "added"} loaded={loaded}
+    <NoteBar gameId="game-failed" shown open now={at(40)} add={() => "added"} blocks={[]} loaded={loaded}
       save={{ state, message: state === "failed" ? "Could not reach the service." : null }} retry={() => {}} />
   );
   const first = render(bar("saving"));
@@ -204,7 +240,7 @@ it("keeps each copy's unfinished note and starting moment apart", async () => {
   const add = vi.fn((): NoteAdd => "added");
   const open = (room: string | null, seconds: number) => render(
     <CopyContext value={room}>
-      <NoteBar gameId="same-game" shown open now={at(seconds)} add={add} {...saving} />
+      <NoteBar gameId="same-game" shown open now={at(seconds)} add={add} blocks={[]} {...saving} />
     </CopyContext>,
   );
   const mine = open(null, 10);
@@ -231,7 +267,7 @@ it.each([["their own game", null], ["someone else's game", "left-room"]])("keeps
   };
   const open = () => render(
     <CopyContext value={room}>
-      <NoteBar gameId="left-game" shown open now={at(10)} add={() => "added"} {...saving} />
+      <NoteBar gameId="left-game" shown open now={at(10)} add={() => "added"} blocks={[]} {...saving} />
     </CopyContext>,
   );
   await here("first@example.test");

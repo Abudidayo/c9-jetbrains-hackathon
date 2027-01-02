@@ -352,3 +352,66 @@ it("keeps what could not be saved for the same person, and never shows it to som
   expect(other.result.current.save.state).toBe("idle");
   other.unmount();
 });
+
+/** A shared game whose access can change while it is open. */
+function openWithAccess(game: string, room: string) {
+  const access = { canEdit: true };
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <RoomContext value={{ room: null, canEdit: access.canEdit, setRoom: () => {} }}>
+      <CopyContext value={room}>{children}</CopyContext>
+    </RoomContext>
+  );
+  const hook = renderHook(() => useEvaluation(game, true), { wrapper });
+  const setCanEdit = (canEdit: boolean) => {
+    access.canEdit = canEdit;
+    hook.rerender();
+  };
+  return { ...hook, setCanEdit };
+}
+
+it("keeps what was written after Can edit came back while the saved evaluation was read for Can view", async () => {
+  const path = shared("r-back-edit");
+  const service = workService({ [path]: evaluation("Cover A") });
+  const page = openWithAccess("g-back-edit", "r-back-edit");
+  await ready(page);
+  // The save on its way arrives after the change to Can view, and so does the one sent just after it.
+  const releaseSave = service.hold("PUT", path, refusedAsViewer);
+  act(() => {
+    page.result.current.setText("note", "Call before view");
+    page.result.current.flush();
+  });
+  page.setCanEdit(false);
+  service.answer("PUT", path, refusedAsViewer);
+  const releaseRead = service.hold("GET", path);
+  releaseSave();
+  await waitFor(() => expect(service.asked.at(-1)).toBe(`GET ${path}`));
+  // Can edit again, and writing, before the saved evaluation comes in.
+  page.setCanEdit(true);
+  act(() => page.result.current.setText("note", "New plan after edit"));
+  releaseRead();
+  await waitFor(() => expect(page.result.current.save.state).toBe("saved"));
+  expect(textOf({ content: page.result.current.evaluation })).toEqual(["New plan after edit"]);
+  expect(textOf(service.saved(path))).toEqual(["New plan after edit"]);
+  page.unmount();
+});
+
+it("keeps what someone else wrote in a removed note that Undo puts back after their save", async () => {
+  const path = shared("r-undo-late");
+  const notes = (...texts: string[]) => ({
+    ...evaluation(""), content: { title: "", blocks: texts.map((text, index) => ({ id: `n${index}`, kind: "text", text })) },
+  });
+  const service = workService({ [path]: notes("Opening", "Hold A", "Retake") });
+  const page = open("g-undo-late", "r-undo-late");
+  await ready(page);
+  let removed: ReturnType<typeof page.result.current.remove> = null;
+  act(() => { removed = page.result.current.remove("n1"); });
+  await waitFor(() => expect(page.result.current.save.state).toBe("saved"));
+  // Someone else was typing in it, and saved after the removal: their save keeps it, with their words.
+  service.put(path, notes("Opening", "Hold A only until the flash", "Retake"));
+  service.answer("PUT", path, () => Response.json({ detail: "Changed" }, { status: 412 }));
+  act(() => page.result.current.restore(removed!));
+  await waitFor(() => expect(page.result.current.save.state).toBe("saved"));
+  expect(textOf(service.saved(path))).toEqual(["Opening", "Hold A only until the flash", "Retake"]);
+  expect(textOf({ content: page.result.current.evaluation })).toEqual(["Opening", "Hold A only until the flash", "Retake"]);
+  page.unmount();
+});

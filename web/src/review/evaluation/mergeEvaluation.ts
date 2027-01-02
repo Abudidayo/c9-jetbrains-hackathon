@@ -38,18 +38,23 @@ function mergeBlock(base: EvaluationBlock, mine: EvaluationBlock, theirs: Evalua
  *   kept (`mergeBlock`);
  * - blocks added on either side stay;
  * - a block removed on one side stays removed, unless the other side changed it;
+ * - a block this page put back with Undo (`restored`, as it was removed) keeps what the other side wrote in it since;
  * - the order is the one of the side that moved something, this page's when both did or neither did. A block only
  *   the other side has goes after the block it follows there, or at the end when it was added at the end.
  */
-export function mergeBlocks(base: EvaluationBlock[], mine: EvaluationBlock[], theirs: EvaluationBlock[]) {
+export function mergeBlocks(
+  base: EvaluationBlock[], mine: EvaluationBlock[], theirs: EvaluationBlock[],
+  restored: ReadonlyMap<string, EvaluationBlock> = new Map(),
+) {
   const was = new Map(base.map(block => [block.id, block]));
   const mineById = new Map(mine.map(block => [block.id, block]));
   const theirsById = new Map(theirs.map(block => [block.id, block]));
   const kept = new Map<string, EvaluationBlock>();
   for (const id of new Set([...mineById.keys(), ...theirsById.keys()])) {
-    const before = was.get(id);
     const my = mineById.get(id);
     const their = theirsById.get(id);
+    // A block this page removed and put back, which the other side kept: both start from it as it was removed.
+    const before = was.get(id) ?? (my && their ? restored.get(id) : undefined);
     if (!before) kept.set(id, (my ?? their)!);
     else if (my && their) {
       kept.set(id, same(my, before) ? their : same(their, before) ? my : mergeBlock(before, my, their));
@@ -127,12 +132,13 @@ export interface Merged {
  */
 export function mergeEvaluations(
   mine: Evaluation, base: Evaluation | null, theirs: Evaluation, statusChosen: boolean, sent: Evaluation[] = [],
+  restored: ReadonlyMap<string, EvaluationBlock> = new Map(),
 ): Merged {
   const from = startedFrom(base ?? nothingYet, sent, theirs);
   const statusChanged = base ? mine.status !== from.status : statusChosen;
   const evaluation: Evaluation = {
     title: mergeText(from.title, mine.title, theirs.title),
-    blocks: mergeBlocks(from.blocks, mine.blocks, theirs.blocks),
+    blocks: mergeBlocks(from.blocks, mine.blocks, theirs.blocks, restored),
     status: statusChanged ? mine.status : theirs.status,
   };
   const held = theirs.status === "Done" && !statusChanged && !same(evaluation, theirs);

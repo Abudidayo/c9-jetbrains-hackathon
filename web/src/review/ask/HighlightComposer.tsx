@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
 import { visibleViewport, type Rect } from "../snapshot/snapshotView";
 import { useFocusTrap } from "../snapshot/useFocusTrap";
-import { withinQuestionLimit } from "./useQuestions";
+import { questionTyped } from "./useQuestions";
 
 // The board's question box: 344 pixels wide, 14 from what was highlighted. On a screen narrower than that and its
 // gutters, it takes the screen's width less 16 pixels on each side.
@@ -10,7 +10,9 @@ const WIDTH = 344;
 const GAP = 14;
 const EDGE = 8;
 const GUTTER = 16;
-const SUGGESTION_ROW = 32;
+// "Or pick one" and the first question under it: the least of the list that is shown, so that no question the keyboard
+// reaches is out of sight.
+const FIRST_SUGGESTION = 62;
 
 const composerWidth = (viewport: Rect) => Math.min(WIDTH, Math.max(0, viewport.right - viewport.left - 2 * GUTTER));
 
@@ -18,8 +20,11 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 const overlap = (start: number, size: number, from: number, to: number) =>
   Math.max(0, Math.min(start + size, to) - Math.max(start, from));
 
-/** Prefer the board's position beside the highlight, then keep it clear above or below on narrow screens. */
-function composerPlace(pick: Rect, fullHeight: number, formHeight: number, width: number, bounds: Rect, viewport: Rect,
+/**
+ * Prefer the board's position beside the highlight, then keep it clear above or below on narrow screens. `leastHeight` is
+ * the form with the first suggestion in view: the box is never squeezed below it.
+ */
+function composerPlace(pick: Rect, fullHeight: number, leastHeight: number, width: number, bounds: Rect, viewport: Rect,
   prefer: "left" | "right", stopAt: number) {
   const topEdge = viewport.top + EDGE;
   const bottomEdge = viewport.bottom - EDGE;
@@ -46,11 +51,11 @@ function composerPlace(pick: Rect, fullHeight: number, formHeight: number, width
   const below = Math.max(pick.bottom, topEdge);
   const roomAbove = above - topEdge;
   const roomBelow = bottomEdge - below;
-  // If the full box does not fit, let its suggestions scroll while keeping the form clear.
+  // If the full box does not fit, let its suggestions scroll while keeping the form and the first of them clear.
   const putBelow = roomBelow >= height + GAP || roomBelow >= roomAbove;
   const room = putBelow ? roomBelow : roomAbove;
-  if (room >= formHeight) {
-    const gap = Math.min(GAP, room - formHeight);
+  if (room >= leastHeight) {
+    const gap = Math.min(GAP, room - leastHeight);
     const capped = Math.min(maxHeight, room - gap);
     const top = putBelow ? below + gap : above - gap - Math.min(height, capped);
     return { left: centred, top, width, maxHeight: capped };
@@ -59,7 +64,7 @@ function composerPlace(pick: Rect, fullHeight: number, formHeight: number, width
   if (snug) return snug;
 
   // Keep the form and room to scroll suggestions, then move towards the edge that covers the least.
-  const shortHeight = Math.min(height, formHeight + SUGGESTION_ROW);
+  const shortHeight = Math.min(height, leastHeight);
   const leastOverlap = (at: number, min: number, max: number, size: number, from: number, to: number) =>
     [at, min, max].reduce((best, next) => overlap(next, size, from, to) < overlap(best, size, from, to) ? next : best);
   return {
@@ -132,9 +137,9 @@ export function HighlightComposer({ name, pick, anchor, prefer, bounds, stopAt, 
       element.style.maxHeight = "none";
       const height = element.offsetHeight;
       const picks = element.querySelector<HTMLElement>(".ask-composer-picks");
-      const formHeight = picks ? height - picks.offsetHeight : height;
+      const leastHeight = picks ? Math.min(height, height - picks.offsetHeight + FIRST_SUGGESTION) : height;
       element.style.maxHeight = cap;
-      setPlace(composerPlace(picked, height, formHeight, width, bounds(), viewport, prefer, stopAt()));
+      setPlace(composerPlace(picked, height, leastHeight, width, bounds(), viewport, prefer, stopAt()));
     };
     fit();
     let frame = 0;
@@ -199,7 +204,7 @@ export function HighlightComposer({ name, pick, anchor, prefer, bounds, stopAt, 
         </div>
         <form className="ask-composer-row" onSubmit={submit}>
           <input ref={field} className="field" aria-label="Your question" placeholder={`Ask a question about ${name}`}
-            value={draft} onChange={(event) => setDraft(withinQuestionLimit(event.target.value))} />
+            value={draft} onChange={(event) => setDraft(questionTyped(event.target, draft))} />
           <button type="submit" className="button-main ask-send" aria-label="Send" disabled={!canAsk}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10.5 5.5L15 10l-4.5 4.5" /></svg>
           </button>

@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
@@ -12,6 +12,7 @@ import { expectRound, pickRound, roundButton } from "../roundPlayer.testing";
 import { ApiError, ownCopy } from "../../api/client";
 import { keepSnapshotNote } from "./keptNote";
 import { LITTLE_HOMIE_LATER, SnapshotNote } from "./SnapshotNote";
+import { RoomContext } from "../../share/room";
 import { MAP_LABEL, PICK_HINT } from "./SnapshotPicker";
 
 // The map picture is loaded. jsdom loads no pictures, so the hook is replaced.
@@ -297,10 +298,21 @@ function openReview(saved?: EvaluationDocument, game = detail) {
   }));
   render(
     <MemoryRouter initialEntries={[`/library${path}`]}>
-      <Routes><Route path="/library/games/:gameId" element={<GameReview />} /></Routes>
+      <Room><Routes><Route path="/library/games/:gameId" element={<GameReview />} /></Routes></Room>
     </MemoryRouter>,
   );
   return { service, user: userEvent.setup() };
+}
+
+/** What the person may do in the game: `role("view")` is someone's Can view, `role("edit")` their Can edit again. */
+let setCanEdit: (canEdit: boolean) => void = () => {};
+const role = (to: "view" | "edit") => act(() => setCanEdit(to === "edit"));
+function Room({ children }: { children: ReactNode }) {
+  const [canEdit, set] = useState(true);
+  useEffect(() => {
+    setCanEdit = set;
+  }, []);
+  return <RoomContext value={{ room: null, canEdit, setRoom: () => {} }}>{children}</RoomContext>;
 }
 
 const camera = () => screen.getByRole("button", { name: "Take a snapshot" });
@@ -1836,6 +1848,58 @@ it("keeps a note that came back when another camera is used", async () => {
   await user.click(screen.getByRole("button", { name: "Snapshot: South players" }));
   expectNorthNote("Rush A");
   await user.click(within(note()).getByRole("button", { name: "Cancel" }));
+});
+
+it("keeps a note put away by Can view when the pencil is used, and opens it again with its words for Can edit", async () => {
+  const { service, user } = openReview();
+  service.rounds[12] = roundWithKill;
+  await writeOnNorth(user, "Do not push B");
+  role("view");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Highlight something to ask about" }));
+  await waitFor(() => expect(screen.getByRole("dialog", { name: "Highlight something to ask about" })).toHaveFocus());
+  await user.keyboard("{Escape}");
+  role("edit");
+  expectNorthNote("Do not push B");
+
+  // Can edit again while a question is being written: the note waits for the question box, then has the keyboard.
+  role("view");
+  await user.click(screen.getByRole("button", { name: "Highlight something to ask about" }));
+  await waitFor(() => expect(screen.getByRole("dialog", { name: "Highlight something to ask about" })).toHaveFocus());
+  await user.keyboard("{Enter}");
+  const question = await screen.findByRole("textbox", { name: "Your question" });
+  role("edit");
+  expect(screen.queryByRole("textbox", { name: "Note" })).not.toBeInTheDocument();
+  await waitFor(() => expect(question).toHaveFocus());
+  await user.keyboard("{Escape}");
+  await waitFor(() => expectNorthNote("Do not push B"));
+});
+
+it("opens a note that came back and was emptied empty again after Can view and Can edit", async () => {
+  const first = openReview();
+  first.service.rounds[12] = roundWithKill;
+  await writeOnNorth(first.user, "Do not push B");
+  // Back, as to the Library, and to the game again.
+  cleanup();
+  const { service, user } = openReview();
+  service.rounds[12] = roundWithKill;
+  await user.clear(within(await waitFor(note)).getByRole("textbox", { name: "Note" }));
+  role("view");
+  role("edit");
+  expect(within(await waitFor(note)).getByRole("textbox", { name: "Note" })).toHaveValue("");
+});
+
+it("shows Evaluation or Ask when its tab is picked while a note is open, and keeps the note with its words", async () => {
+  const { service, user } = openReview();
+  service.rounds[12] = roundWithKill;
+  await writeOnNorth(user, "Hold A");
+  await user.click(screen.getByRole("tab", { name: "Evaluation" }));
+  expect(await screen.findByRole("region", { name: "Evaluation" })).toBeVisible();
+  expect(within(note()).getByRole("textbox", { name: "Note" })).toHaveValue("Hold A");
+  await user.click(screen.getByRole("tab", { name: "Ask little homie" }));
+  expect(await screen.findByPlaceholderText("Ask about this game")).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Evaluation" })).not.toBeInTheDocument();
+  expect(within(note()).getByRole("textbox", { name: "Note" })).toHaveValue("Hold A");
 });
 
 it("draws Astra's placement count at the saved team snapshot's moment", async () => {

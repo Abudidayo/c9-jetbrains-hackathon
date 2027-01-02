@@ -159,8 +159,9 @@ class CursorItem(Strict):
 
     key: str = Field(
         max_length=100,
-        pattern=r"^(block:.+|item:\d+)$",
-        description="`block:{id}` for a block of the evaluation, `item:{n}` for the panel's row n, counted from 0.",
+        pattern=r"^(block:.+|item:\d+(:[0-9a-z]{1,8})?)$",
+        description="`block:{id}` for a block of the evaluation, `item:{n}:{list}` for the panel's row n, counted from "
+        "0, in the list the letters name, so a page showing another list shows no cursor there.",
     )
     x: Annotated[float, Field(ge=0, le=1, description="0 to 1 across it.")]
     y: Annotated[float, Field(ge=0, le=1, description="0 to 1 down it.")]
