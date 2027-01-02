@@ -2486,3 +2486,60 @@ def test_cast_and_undo_net_readings_keep_unmatched_spend_in_cast_frame(starter):
     replay = signed_in_client(root).get(ROUND + "1").json()
     samples = [(p["at"], p["abilities"][0]["charges"]) for p in replay["players"] if p["player_id"] == "kite"]
     assert samples[1:] == [(at, 1)]
+
+
+@pytest.mark.parametrize("bad", [False, -1, 0.25, "5"])
+def test_unreadable_buy_amounts_are_missing(starter, bad):
+    root, feed = starter
+    blue = feed[9]["events"][0]["seriesState"]["games"][0]["teams"][0]
+    blue.update(money=bad, loadoutValue=bad)
+    blue["players"][0].update(money=bad, loadoutValue=bad, currentArmor=bad, ultimatePoints=bad, currentHealth=bad)
+    write_feed(root, feed)
+    client = signed_in_client(root)
+    buy = client.get(GAME + "/stats/economy").json()["buys"][2]
+    for key in ("kind", "credits", "loadout_value"):
+        assert buy[key] is None and buy["missing"][key]
+    player = buy["players"][0]
+    for key in ("credits", "loadout_value", "armor", "ultimate_points"):
+        assert player[key] is None and player["missing"][key]
+    samples = client.get(ROUND + "2").json()["players"]
+    assert all(s["health"] is None for s in samples if s["player_id"] == "kite" and "12:01:35" in s["at"])
+
+
+@pytest.mark.parametrize("bad", [1, "true", "false"])
+def test_only_boolean_true_wins_a_round(starter, bad):
+    root, feed = starter
+    teams = feed[11]["events"][0]["seriesState"]["games"][0]["segments"][1]["teams"]
+    for team in teams:
+        team.update(won=False, winType=None)
+    teams[1]["won"] = bad
+    write_feed(root, feed)
+    result = signed_in_client(root).get(GAME).json()["rounds"][1]
+    assert result["winner_team_id"] is None and result["score_after"] is None
+
+
+def test_killer_and_victim_with_same_id_count_as_a_self_kill(starter):
+    root, feed = starter
+    feed[10]["events"][0]["actor"]["id"] = "kite"
+    write_feed(root, feed)
+    client = signed_in_client(root)
+    assert client.get(ROUND + "2").json()["events"][0]["label"] == "selfkill"
+    heat = client.get(GAME + "/stats/heatmap?team_id=blue").json()["teams"][0]
+    assert (heat["kills"]["total"], heat["deaths"]["total"]) == (0, 1)
+    assert not client.get(GAME + "/stats/duels").json()["pairs"][0]["fights"]
+
+
+@pytest.mark.parametrize(("charge", "ready", "expected"), [(None, True, True), (None, False, False), (0, True, False)])
+def test_replay_uses_recorded_ultimate_readiness_without_a_charge(starter, charge, ready, expected):
+    root, feed = starter
+    player = feed[9]["events"][0]["seriesState"]["games"][0]["teams"][0]["players"][0]
+    player["ultimatePoints"] = 7
+    ultimate = {"id": "blade-storm", "ready": ready}
+    player["abilities"].append(ultimate)
+    if charge is not None:
+        ultimate["charges"] = charge
+    write_feed(root, feed)
+    timers = signed_in_client(root).get(ROUND + "2").json()["abilities"]["ultimates"]
+    timer = next(t for t in timers if t["player_id"] == "kite")
+    span = next(s for s in timer["spans"] if s["points"] == 7)
+    assert span["ready"] is expected

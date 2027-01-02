@@ -484,6 +484,7 @@ NOT_INPUT_FIELDS = {
     "team_id": "a key of the replay's own player state",
     "health": "a key of the replay's own player state",
     "ultimate_points": "a key of the replay's own player state",
+    "ability_ready": "the replay's own flags from ready on abilities without charges",
     "bomb": "searched for in an event type",
     "-!": "marks an undo in an event type",
     "/": "searched for in a game ID",

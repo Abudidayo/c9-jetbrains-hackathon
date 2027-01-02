@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, validate_call
 
 from ..abilities import catalog_ability
-from ..agents import agent_name, name_key
+from ..agents import agent_name, known_agent, name_key
 from ..duels import GameEvidence, collect_duel_evidence, count_duels, names_a_player
 from ..economy import RULE, economy
 from ..heatmap import RULE as HEAT_RULE
@@ -27,7 +27,6 @@ from .ability_count import (
     AbilityCount,
     AbilityScope,
     has_recorded_ability,
-    known_agent,
     recorded_abilities,
     recorded_names,
     rows_of,
@@ -1086,12 +1085,18 @@ class CountTools:
                 {pid: name or listed.get(pid) for (tid, pid), (name, _) in heat.roster.items() if tid == team_id}
             )
             roster.extend(
-                DuelCountPlayer(game_id=game_id, team_id=team_id, player_id=pid, player_name=label, agent=None)
+                DuelCountPlayer(
+                    game_id=game_id,
+                    team_id=team_id,
+                    player_id=pid,
+                    player_name=label,
+                    agent=known_agent(heat.roster.get((team_id, pid), (None, None))[1]),
+                )
                 for pid, label in listed.items()
                 if names_a_player(pid)
             )
             records.update(player_rounds(heat, data, refs, kind, self.find.check_time))
-        _, roster, missing_subject = self._count_player(player, roster, unread)
+        player_id, _, missing_subject = self._count_player(player, roster, unread)
         if missing_subject:
             excluded.extend(exclude(ref, missing_subject) for ref in records)
             records.clear()
@@ -1099,7 +1104,7 @@ class CountTools:
         sample = Sample(rounds=list(records), game_ids=[])
 
         def rows_for(game_ids, scope):
-            return total_rows(records, roster, kind, game_ids, scope, excluded, self.find.check_time)
+            return total_rows(records, roster, kind, game_ids, scope, excluded, self.find.check_time, player_id)
 
         games, by_game, by_opponent, games_without_opponent = self._team_breakdown(
             refs_by_game, selected, sample, rows_for
