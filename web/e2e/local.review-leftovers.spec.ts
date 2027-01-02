@@ -149,9 +149,13 @@ for (const list of ["library", "my-team"] as const) {
     const last = cards(page).last();
     await expect(cards(page)).toHaveCount(total);
     await last.scrollIntoViewIfNeeded();
-    const y = await last.evaluate((card) => card.parentElement!.getBoundingClientRect().top);
+    // Where the card is when it is clicked. On a slow machine the list can still move under it just before.
+    await last.evaluate((card) => card.addEventListener("click", () => {
+      document.body.dataset.openedAt = String(card.parentElement!.getBoundingClientRect().top);
+    }, { once: true }));
     await last.click();
     await expect(page.locator(".review-scoreline")).toBeVisible();
+    const y = await page.evaluate(() => Number(document.body.dataset.openedAt));
     for (let visit = 0; visit < 2; visit += 1) {
       await page.evaluate(() => {
         delete document.body.dataset.firstListScroll;
