@@ -38,17 +38,20 @@ const sam = (change: Partial<LivePerson> = {}): LivePerson => ({
 type Drawn = { id: string; kind: string; colour: string; size: string; points: { x: number; y: number }[]; place?: string };
 let savedDrawings: Drawn[] = [];
 const fetched: string[] = [];
+let down = false;
 
 beforeEach(() => {
   FakeSocket.reset();
   savedDrawings = [];
   fetched.length = 0;
+  down = false;
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     fetched.push(`${options?.method ?? "GET"} ${url}`);
     if (url === `/api${gamePath}`) return Response.json(detail);
     if (url === "/api/rooms/room-1/ticket") return Response.json({ ticket: "ticket-1", url: null });
     if (url === `/api/work${gamePath}/drawings`) {
+      if (down) throw new TypeError("Failed to fetch");
       if (options?.method === "PUT") {
         savedDrawings = JSON.parse(String(options.body)).content;
         return new Response(null, { status: 204, headers: { ETag: `"${savedDrawings.length}"` } });
@@ -360,6 +363,29 @@ it("reads the saved work again when the connection is back, so nothing saved mea
   await waitFor(() => expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(1));
   expect(reads("drawings")).toBe(before.drawings + 1);
   await waitFor(() => expect(reads("evaluation")).toBe(before.evaluation + 1));
+});
+
+it("saves by itself what was drawn while the connection was down, once it is back", async () => {
+  openShared();
+  const socket = await joined([sam()]);
+  const tools = within(await screen.findByRole("toolbar", { name: "Drawing tools" }));
+  await waitFor(() => expect(tools.getByRole("button", { name: "Arrow" })).toBeEnabled());
+  down = true;
+  act(() => socket.drop());
+  fireEvent.click(tools.getByRole("button", { name: "Arrow" }));
+  const surface = screen.getByRole("group", { name: "Drawing area" });
+  vi.spyOn(surface, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+  fireEvent.pointerDown(surface, { pointerId: 1, button: 0, clientX: 100, clientY: 100 });
+  fireEvent.pointerMove(surface, { pointerId: 1, clientX: 200, clientY: 200 });
+  fireEvent.pointerUp(surface, { pointerId: 1, button: 0, clientX: 200, clientY: 200 });
+  expect(await screen.findByText(/^Drawings not saved/)).toBeInTheDocument();
+  expect(savedDrawings).toEqual([]);
+
+  down = false;
+  await waitFor(() => expect(FakeSocket.last).not.toBe(socket), { timeout: 3_000 });
+  send(FakeSocket.last!, { type: "welcome", you: "me", role: "edit", people: [sam()] });
+  await waitFor(() => expect(savedDrawings).toHaveLength(1));
+  await waitFor(() => expect(screen.queryByText(/^Drawings not saved/)).toBeNull());
 });
 
 it("sends this page's drawing while it is made, with its place", async () => {

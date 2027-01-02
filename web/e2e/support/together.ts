@@ -3,33 +3,33 @@ import { evaluationPage, evaluationPanel, openEvaluation, turnOnNoteBar } from "
 import { drawingTools, expectRound, openRounds, pickRound, roundLoaded } from "./roundPlayer";
 import { coach } from "./session";
 
-const sharer = { email: "owner@example.test", password: coach.password };
-const assistant = { email: "assistant@example.test", password: coach.password };
+export const sharer = { email: "owner@example.test", password: coach.password };
+export const assistant = { email: "assistant@example.test", password: coach.password };
 /** Pictures of both screens along the way, when a folder is named. */
 const shotsIn = process.env.E2E_TOGETHER_SHOTS;
 
-async function person(browser: Browser, baseURL: string) {
+export async function person(browser: Browser, baseURL: string) {
   const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   return context.newPage();
 }
 
-async function signInWith({ email, password }: typeof assistant, page: Page) {
+export async function signInWith({ email, password }: typeof assistant, page: Page) {
   if (await page.getByLabel("Email").inputValue() !== email) await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.keyboard.press("Enter");
 }
 
-const bubble = (page: Page, name: string) =>
+export const bubble = (page: Page, name: string) =>
   page.getByRole("group", { name: "People here" }).getByRole("button", { name: new RegExp(name) });
 /** The same person's bubble on the round player, and the page's own handle there. */
 const onPlayer = (page: Page, name: string) =>
   page.getByRole("group", { name: "People in this round" }).getByRole("button", { name: new RegExp(name) });
-const notes = (page: Page) => evaluationPage(page).locator(".evaluation-block textarea");
-const drawn = (page: Page) => page.locator(".review-map .coach-drawings > g:not(.draw-aim)");
+export const notes = (page: Page) => evaluationPage(page).locator(".evaluation-block textarea");
+export const drawn = (page: Page) => page.locator(".review-map .coach-drawings > g:not(.draw-aim)");
 
 /** Draws an arrow on the map, from and to parts of it. */
-async function drawArrow(page: Page, from: [number, number], to: [number, number]) {
+export async function drawArrow(page: Page, from: [number, number], to: [number, number]) {
   await drawingTools(page).getByRole("button", { name: "Arrow", exact: true }).click();
   const board = (await page.locator(".review-map .map-board").boundingBox())!;
   await page.mouse.move(board.x + board.width * from[0], board.y + board.height * from[1]);

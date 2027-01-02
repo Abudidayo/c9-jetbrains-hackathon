@@ -1348,6 +1348,30 @@ describe("refresh", () => {
     expect(service.saves).toHaveLength(saves);
   });
 
+  it("sends by itself what could not be saved, once the service can be reached again", async () => {
+    let down = true;
+    const { service } = openReview({
+      saved: savedEvaluation(everyKind.slice(0, 1)),
+      save: () => down ? Response.json({ detail: "Down." }, { status: 503 }) : new Response(null, { status: 204 }),
+    });
+    const { result } = renderHook(() => useEvaluation(inventedGame.id, true));
+    await waitFor(() => expect(result.current.load.state).toBe("ready"));
+    act(() => result.current.setText("b-heading", "Typed while it was down"));
+    await waitFor(() => expect(result.current.save.state).toBe("failed"));
+    const tries = service.saves.length;
+    // A refresh alone leaves a failed save to Try again.
+    await act(() => result.current.refresh());
+    expect(service.saves).toHaveLength(tries);
+
+    down = false;
+    await act(() => result.current.catchUp());
+    await waitFor(() => expect(result.current.save.state).toBe("saved"));
+    expect(service.saved?.content.blocks[0]).toMatchObject({ text: "Typed while it was down" });
+    // With everything saved it only reads.
+    await act(() => result.current.catchUp());
+    expect(service.saves).toHaveLength(tries + 1);
+  });
+
   it("holds what is waiting for the typing pause when the refresh brings a lock from elsewhere", async () => {
     const { service } = openReview({ saved: savedEvaluation(everyKind.slice(0, 1)) });
     const { result } = renderHook(() => useEvaluation(inventedGame.id, true));

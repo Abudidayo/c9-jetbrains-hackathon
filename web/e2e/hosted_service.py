@@ -19,6 +19,9 @@ def main():
     # Without mail settings no email is sent, and the invite's link is given back instead.
     for name in OUTSIDE_SETTINGS:
         os.environ.pop(name, None)
+    # As on Render, where sessions and shared games are signed with a secret that outlives a restart.
+    if secret := os.environ.get("SCOUTER_E2E_SECRET"):
+        os.environ["SCOUTER_SECRET"] = secret
     app = create_app(hosted=True, auth0=StandInAuth0(), model=StandInModel())
     serve(app)
 

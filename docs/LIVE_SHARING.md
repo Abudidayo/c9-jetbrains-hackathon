@@ -99,7 +99,7 @@ ETag is empty when the work was taken away.
   connection that sends far more, or a message over 64 KB (`sketch`: 200 KB).
 - A page that loses the connection tries again after 1, 2, 4, 8 and then every 15 seconds, with a new ticket. On every
   `welcome` it reads the evaluation and the drawings again and merges, so nothing saved meanwhile is missed, also after
-  a restart that kept someone else's copy.
+  a restart that kept someone else's copy. What it could not save meanwhile goes out then too.
 - Someone with the game open in two tabs is one person: the tab used last counts.
 - The service closes the connection after two and a half minutes with nothing from the page, as a browser lets a tab out
   of sight ping only once a minute, and refuses a page from another site.

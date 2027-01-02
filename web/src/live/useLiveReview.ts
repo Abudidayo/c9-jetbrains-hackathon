@@ -3,7 +3,7 @@ import { getLiveTicket } from "../api/client";
 import type { components } from "../api/schema";
 import type { MapProjection } from "../map/projection";
 import type { ZoomStore } from "../map/zoom";
-import { refreshDrawings } from "../review/draw/useDrawingEditor";
+import { catchUpDrawings, refreshDrawings } from "../review/draw/useDrawingEditor";
 import { useRoom } from "../share/room";
 import type { LiveSpot } from "./messages";
 import { LiveRoom } from "./room";
@@ -57,6 +57,8 @@ export interface LiveReviewState {
   apply: LiveAppliers;
   /** Reads the evaluation again: someone else saved it. */
   refreshEvaluation: () => void;
+  /** The same once the connection is up, and sends what could not be saved while it was not. */
+  catchUpEvaluation: () => void;
 }
 
 type Sent = { spot: LiveSpot; at: number };
@@ -95,10 +97,10 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
     void refreshDrawings(state.gameId).finally(() => requestAnimationFrame(() => live?.clearLandings()));
   });
 
-  // What others saved before this page was connected, or while it was not, came without a word.
+  // While this page was not connected, others may have saved without it hearing, and its own saves may have failed.
   const onArrived = useEffectEvent(() => {
-    state.refreshEvaluation();
-    void refreshDrawings(state.gameId);
+    state.catchUpEvaluation();
+    void catchUpDrawings(state.gameId);
   });
 
   // Someone the owner invited is here, so they have joined: the Share list says so without asking the service.

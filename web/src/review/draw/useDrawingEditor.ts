@@ -174,6 +174,13 @@ export async function refreshDrawings(gameId: string) {
   await Promise.all([...refreshListeners.get(gameId) ?? []].map(refresh => refresh()));
 }
 
+/** As `refreshDrawings`, when the service can be reached again: a save that failed meanwhile goes out by itself. */
+export async function catchUpDrawings(gameId: string) {
+  const state = drawingStates.get(gameId);
+  if (state && failedSaves.has(gameId)) queueSave(gameId, state.latest);
+  else await refreshDrawings(gameId);
+}
+
 export const undoShortcut = "Control+Z Meta+Z";
 // Fields the coach types into keep their own keys. The time slider and the round choices are inputs that aren't typed
 // into, so the drawing shortcuts still work while one has focus.

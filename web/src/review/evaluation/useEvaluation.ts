@@ -545,6 +545,12 @@ export function useEvaluation(gameId: string, active: boolean) {
     if (timer.current === undefined && !running.current) flush();
   }, [flush, gameId, hold]);
 
+  /** As `refresh`, when the service can be reached again: a save that failed meanwhile goes out by itself. */
+  const catchUp = useCallback(async () => {
+    await refresh();
+    if (unsaved.get(gameId)?.state === "failed") flush();
+  }, [flush, gameId, refresh]);
+
   // Back to this tab, the evaluation is read again: another tab may have saved it meanwhile.
   useEffect(() => {
     const visible = () => {
@@ -564,7 +570,7 @@ export function useEvaluation(gameId: string, active: boolean) {
 
   return {
     load, evaluation, save, flush, retryLoad, setTitle, setText, setSnapshotTitle, add, addSnapshot, moveTo, remove,
-    restore, setStatus, addNote, refresh, etag, canEdit,
+    restore, setStatus, addNote, refresh, catchUp, etag, canEdit,
   };
 }
 
