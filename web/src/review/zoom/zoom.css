@@ -1,0 +1,68 @@
+/* The zoom buttons, in the map's top right corner, in the drawing rail's look (D-067). */
+.map-zoom {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-box);
+  background: color-mix(in srgb, var(--color-control) 92%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 0 0 1px var(--color-border), 0 8px 24px rgb(0 0 0 / .45);
+}
+.map-zoom-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: background-color .12s, color .12s;
+}
+.map-zoom-button svg { width: 18px; height: 18px; }
+.map-zoom-button:hover:not(:disabled) { background: var(--color-selected); color: var(--color-ink); }
+.map-zoom-button:disabled { opacity: .3; cursor: default; }
+.map-zoom-button:focus-visible { outline-offset: -2px; }
+@media (max-width: 760px) {
+  .map-zoom { top: 8px; right: 8px; padding: 3px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-zoom-button { transition: none; }
+}
+
+/* Zoomed in, an empty spot of the map can be dragged to move it, so it shows the grab hand. Only then: at the whole map
+   nothing moves, and the arrow stays. */
+.review-map-stage[data-zoomed][data-free] .map-board { cursor: grab; }
+.review-map-stage[data-zoomed] { touch-action: none; }
+.review-map-stage[data-space] .draw-surface[data-active="true"] { cursor: grab; }
+.review-map-stage[data-panning], .review-map-stage[data-panning] * { cursor: grabbing !important; }
+/* Zoomed in, the map fills the whole frame, so the lines above and under it lie on it, each on a dark ground. */
+.review-map-stage[data-zoomed] :is(.map-notices, .review-map-notices) { position: relative; z-index: 1; pointer-events: none; }
+.review-map-stage[data-zoomed] :is(.map-notices, .review-map-notices) > * {
+  pointer-events: auto;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-canvas) 88%, transparent);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-canvas) 88%, transparent);
+}
+/* The heat map's notes and scale sit above and under its board, so the zoomed heat stays in its own box. */
+.heat-board .map-board[data-zoomed] { overflow: hidden; }
+/* On the narrow layout the page scrolls: one finger scrolls it, and two fingers pinch the map. */
+@media (max-width: 760px) {
+  .review-map-stage[data-zoomed] { touch-action: auto; }
+}
+
+/* Zoomed in, the lines of the review's own marks grow gently on screen, as the faces do. */
+.map-view .review-kill-line, .map-view .stats-kill-line { stroke-width: calc(3px * var(--map-mark, 1)); }
+.map-view .heat-square { stroke-width: calc(2px * var(--map-mark, 1)); }
+.map-view .heat-death-point { stroke-width: calc(1.5px * var(--map-mark, 1)); }
+.map-view [data-homie-marks="plan"] [data-drawing="Line"] {
+  stroke-dasharray: calc(14px * var(--map-mark, 1)) calc(10px * var(--map-mark, 1));
+}
+/* On a narrow screen the heat map's warning runs nearly edge to edge, so it keeps clear of the zoom buttons. */
+@media (max-width: 760px) {
+  .review-map .heat-thin { margin-right: 44px; }
+}

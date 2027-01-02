@@ -11,13 +11,14 @@ from pydantic import AfterValidator, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .ability_timers import ability_states
-from .ask_turns import STILL_BUSY, AskTurns, JudgeTurns
+from .ask_turns import STILL_BUSY, AskTurns, JudgeTurns, ask_emails
 from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, Entry, sample_catalog
 from .duels import collect_duel_evidence, count_duels, names_a_player
 from .economy import economy, ultimate_points_needed
 from .feed import read_game
+from .guests import GuestGate, only
 from .harness.answer import Answer, answer_question
 from .harness.local_model import LocalModel
 from .harness.model import HeldModel, ModelUnavailable, QuestionModel
@@ -39,6 +40,9 @@ from .library import (
     validate_timelines,
 )
 from .library_games import LibraryGames, LibraryQuery, query_library
+from .limits import BodyLimit
+from .live import install_live
+from .mail import Mailer
 from .models import (
     BuyKind,
     DuelStats,
@@ -53,9 +57,13 @@ from .models import (
     Timeline,
     UtilityStats,
 )
+from .rooms import HostedRooms, LocalRooms, SharedWork
 from .round_parts import RoundPart
+from .sharing import describe_live_messages, sharing_router
+from .signing import hosted_signer, local_signer
 from .store import DEFAULT_STORE, CoachStore, work_router
 from .teams import teams_router
+from .together import Together, public_url
 from .totals import GameTotals
 from .utility import collect_utility_evidence, count_utility
 
@@ -151,21 +159,41 @@ def create_app(
         },
     )
     # The hosted sample site reads only the invented sample and keeps no coach work, so it opens without sign-in
-    # (DECISIONS D-030). Only asking little homie there needs one. Sign-in is installed before TrustedHost so the host
-    # check stays outermost.
+    # (DECISIONS D-030). Only asking little homie and working on a game together need one there (D-060, D-068).
+    # Sign-in is installed before TrustedHost so the host check stays outermost.
     render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME") if hosted else None
+    # Only on Render is the address of the person's computer in a header nobody else can set (limits.client_ip).
+    app.state.behind_render = bool(render_host)
     store = None
-    if hosted and ask_turns is not None:
+    guests = None
+    if hosted:
+        # Bodies are read whole before they are checked, so the sample site refuses big ones first: a shared game's
+        # routes take up to its two documents, every other route far less. Installed before sign-in, so it runs inside
+        # that gate and nothing is read from someone who isn't signed in on a route that needs it.
+        app.add_middleware(BodyLimit, most=4_500_000, prefix="/rooms", elsewhere=256 * 1024)
         provider = auth0 or Auth0.from_environment()
+        signer, lasting = hosted_signer()
         if provider.configured:
-            install_auth(app, provider, None, secure=bool(render_host))
+            install_auth(
+                app,
+                provider,
+                None,
+                secure=bool(render_host),
+                signer=signer if lasting else None,
+                reserved=ask_emails(),
+            )
         else:
-            # A judge would be told to edit a .env file. Without sign-in the site doesn't take questions.
-            logger.error("Little homie's ask route is off: the Auth0 settings are missing.")
+            # A judge would be told to edit a .env file. Without sign-in the site doesn't take questions, and shared
+            # games answer that sign-in is needed.
+            logger.error("Sign-in, little homie's ask route and sharing are off: the Auth0 settings are missing.")
             ask_turns = None
-    elif not hosted:
+    else:
         store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
-        install_auth(app, auth0 or Auth0.from_environment(), store)
+        # Installed first, so it runs inside the sign-in gate and knows who is signed in.
+        guests = GuestGate()
+        guests.install(app)
+        install_auth(app, auth0 or Auth0.from_environment(), store, is_guest=guests.is_guest)
+        signer = local_signer(store.root)
     allowed_hosts = ["127.0.0.1", "localhost"]
     if render_host:
         allowed_hosts.append(render_host)
@@ -187,6 +215,10 @@ def create_app(
             return hosted_catalog()
         return library.catalog(refresh=refresh)
 
+    def visible(request: Request) -> frozenset[str] | None:
+        """The games this person may see: for someone invited to a game on the coach's service, only theirs."""
+        return guests.visible(request) if guests is not None else None
+
     if ask_turns is not None:
         judge_errors = {
             401: {"model": ErrorResponse, "description": SIGN_IN_REQUIRED},
@@ -207,7 +239,8 @@ def create_app(
             email = http_request.state.coach.email
             with ask_turns.turn(email):
                 with read_lock:
-                    listing = get_catalog(refresh=True)
+                    # Someone invited looks only across the games shared with them.
+                    listing = only(get_catalog(refresh=True), visible(http_request))
                     entry = listing.entries.get(game_id)
                     if entry is None:
                         raise HTTPException(404, "Game not found.")
@@ -235,7 +268,7 @@ def create_app(
             # Little homie does one thing at a time, so a note waits for no question and no question waits for a note.
             with ask_turns.turn(http_request.state.coach.email, busy=STILL_BUSY):
                 with read_lock:
-                    listing = get_catalog(refresh=True)
+                    listing = only(get_catalog(refresh=True), visible(http_request))
                     entry = listing.entries.get(game_id)
                     if entry is None:
                         raise HTTPException(404, "Game not found.")
@@ -297,13 +330,13 @@ def create_app(
         return load_entry(game_id)[1]
 
     @app.get("/games", operation_id="listGames")
-    def list_games() -> GameList:
-        listing = get_catalog(refresh=True)
+    def list_games(request: Request) -> GameList:
+        listing = only(get_catalog(refresh=True), visible(request))
         return GameList(games=[entry.game for entry in listing.entries.values()], unreadable=listing.unreadable)
 
     @app.post("/library/games", operation_id="listLibraryGames")
-    def list_library_games(query: LibraryQuery) -> LibraryGames:
-        return query_library(get_catalog(refresh=True), query, store)
+    def list_library_games(query: LibraryQuery, request: Request) -> LibraryGames:
+        return query_library(only(get_catalog(refresh=True), visible(request)), query, store)
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})
     def get_game(game_id: str) -> GameDetail:
@@ -443,9 +476,33 @@ def create_app(
         return rounds, totals.final
 
     # My team has its own versioned cache and needs to distinguish I/O errors from unreadable feeds.
-    app.include_router(teams_router(get_catalog, read_team_game, read_lock))
+    app.include_router(teams_router(get_catalog, read_team_game, read_lock, visible=visible))
+
+    def game_exists(game_id: str) -> bool:
+        with read_lock:
+            return game_id in get_catalog(refresh=True).entries
+
+    # Working on a game together (D-068). One process and one worker: rooms, tickets and live connections are in its
+    # memory, and on the coach's service the rooms are also kept in the store folder.
+    rooms = HostedRooms(game_exists) if store is None else LocalRooms(store, game_exists)
+    site = public_url()
+    together = Together(
+        rooms,
+        signer,
+        mailer=Mailer.from_environment(),
+        site=site,
+        live_url=f"wss://{render_host}/live" if render_host else None,
+    )
+    app.include_router(sharing_router(together))
+    describe_live_messages(app)
+    # The hosted site's live connection takes pages from its own web app only. Off Render, as in development and the
+    # browser checks, that web app runs on this computer, as the coach's does.
+    own = frozenset({site} if site else ())
+    install_live(app, rooms, together.hub, together.tickets, own, local_pages=not render_host and not (hosted and site))
+    if guests is not None:
+        guests.rooms = rooms
     if store is not None:
-        app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
+        app.include_router(work_router(store, lambda: get_catalog().entries.keys(), SharedWork(rooms)))
     return app
 
 

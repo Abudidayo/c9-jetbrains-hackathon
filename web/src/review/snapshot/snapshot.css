@@ -100,6 +100,7 @@ body.is-snapshot-picking .ask-dock { z-index: 46; }
 
 /* ---- Picking ---- */
 body.is-snapshot-picking, body.is-snapshot-picking * { cursor: crosshair !important; }
+body:is(.is-snapshot-picking, .is-highlighting) .review-map-stage .map-board { touch-action: none; }
 body.is-snapshot-picking .snapshot-hint, body.is-snapshot-picking .snapshot-hint * { cursor: default !important; }
 body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapshot-camera { cursor: pointer !important; }
 /* Little homie's pencil picks with the board's pencil pointer, its tip on the spot. */
@@ -210,20 +211,22 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   font: 500 12px/18px var(--font-sans);
 }
 .snapshot-hint[data-mode="highlight"] button { height: 24px; margin-left: 4px; padding: 0 10px; font-size: 12.5px; }
-.snapshot-hint[data-mode="highlight"][data-problem] { color: var(--color-ink); }
+.snapshot-hint[data-problem], .snapshot-hint[data-problem] > svg { color: var(--color-error); }
 
 /* ---- The note ---- */
 .snapshot-note {
   position: fixed;
   z-index: 50;
   overflow: auto;
+  overscroll-behavior: contain;
   border-radius: var(--radius-box);
   background: var(--color-raised);
-  box-shadow: 0 0 0 1px var(--color-border-strong), 0 18px 48px rgb(0 0 0 / .55);
+  box-shadow: var(--shadow-pop);
+  scroll-padding-bottom: 64px;
   scrollbar-width: thin;
   animation: snapshot-pop .2s ease-out;
 }
-.snapshot-note-body { padding: 14px 16px 16px; }
+.snapshot-note-body { padding: 14px 16px 0; }
 .snapshot-note-head { display: flex; align-items: flex-start; gap: 10px; }
 .snapshot-note-head > div { flex: 1; min-width: 0; }
 .snapshot-eyebrow { display: block; color: var(--color-faint); font: 500 12px/1.4 var(--font-sans); }
@@ -240,9 +243,9 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   font-variant-numeric: tabular-nums;
 }
 .snapshot-clock svg { flex: none; color: var(--color-muted); }
-.snapshot-clock[data-unknown] { color: var(--color-muted); cursor: help; }
+.snapshot-clock[data-unknown] { color: var(--color-muted); cursor: default; }
 .evaluation-snapshot > .snapshot-clock { margin: 0 0 10px; }
-.evaluation-snapshot > .evaluation-snapshot-title + .snapshot-clock { margin-top: -4px; }
+.evaluation-snapshot > .evaluation-snapshot-title + .snapshot-clock { margin-top: 5px; }
 .snapshot-close {
   flex: none;
   display: flex;
@@ -261,7 +264,6 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   position: relative;
   overflow: hidden;
   margin-top: 12px;
-  padding: 10px 12px;
   border-radius: var(--radius-control);
   background: var(--color-canvas);
 }
@@ -276,28 +278,53 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   border: 0;
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
   color: var(--color-ink);
   font: 400 14px/1.45 var(--font-sans);
   transition: background-color .14s;
 }
 .snapshot-note-text:is(:hover, :focus) { background: color-mix(in srgb, var(--color-ink) 9%, transparent); }
 .snapshot-note-text:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.snapshot-note-text[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--color-error); }
 .snapshot-note-text::placeholder { color: var(--color-faint); }
+/* What went wrong keeps its own line above the buttons, in sight with them. */
 .snapshot-note-problem {
   display: flex;
+  flex: 0 0 100%;
   align-items: center;
   gap: 12px;
-  margin: 12px 0 0;
-  color: var(--color-muted);
+  margin: 0;
   font-size: 13px;
 }
-.snapshot-note-problem.is-failed { display: block; color: var(--color-ink); }
-.snapshot-note-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.snapshot-note:has(.snapshot-note-problem) { scroll-padding-bottom: 112px; }
+.snapshot-note-problem.form-error { align-items: flex-start; gap: 7px; }
+/* Save stays in sight, however little of the note fits on the screen. */
+.snapshot-note-foot {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px; /* Clear of the note's focus ring. */
+  padding: 10px 0 16px;
+  background: var(--color-raised);
+}
+/* On a phone its three buttons fit on one line, with room to spare where letters are drawn a little wider (Android). */
+@media (max-width: 480px) {
+  .snapshot-note-foot { gap: 5px; padding-bottom: 12px; }
+  .snapshot-note-foot .snapshot-button { padding-inline: 6px; }
+}
+@media (max-width: 384px) {
+  .snapshot-note-foot .snapshot-button { font-size: 12px; }
+}
 /* Little room beside the pick: the picture is left out, as the pick shows through beside the note. */
 .snapshot-note[data-cramped] .snapshot-preview { display: none; }
-.snapshot-note[data-cramped] .snapshot-note-body { padding: 12px; }
+.snapshot-note[data-cramped] .snapshot-note-body { padding: 12px 12px 0; }
+.snapshot-note[data-cramped] .snapshot-note-foot { padding-block: 8px 12px; }
 .snapshot-note[data-cramped] .snapshot-note-title { font-size: 16px; overflow-wrap: anywhere; }
-.snapshot-note-grow { flex: 1; }
 .snapshot-button {
   display: inline-flex;
   flex: none;
@@ -344,7 +371,8 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 
 /* ---- The picture of a snapshot ---- */
 .snapshot-picture { position: relative; }
-.snapshot-map { margin: -10px -12px; background: var(--color-canvas); container-type: inline-size; }
+:is(.snapshot-preview, .evaluation-snapshot-picture) .snapshot-picture { padding: 10px 12px; }
+.snapshot-map { background: var(--color-canvas); container-type: inline-size; }
 /* The map takes the picture's whole height at the box's own shape, as on the board; the key and the notes follow
    under it, so they never take room from the map. */
 .snapshot-map-frame { position: relative; margin: 0 auto; }
@@ -361,8 +389,8 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
    can. A long key wraps in even lines instead of being cut off at the picture's edges. */
 .snapshot-map-frame .map-notices {
   order: 1;
-  width: calc(100cqw - 24px);
-  margin-inline: calc((100% - 100cqw + 24px) / 2);
+  width: 100cqw;
+  margin-inline: calc((100% - 100cqw) / 2);
   gap: 2px 12px;
 }
 .snapshot-map-frame .map-notices:not(:empty) { padding: 6px 0 8px; }
@@ -377,23 +405,26 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   padding: 6px 12px;
   border: 1px solid var(--color-border-strong);
   background: color-mix(in srgb, var(--color-canvas) 92%, transparent);
-  color: var(--color-muted);
   font-size: 13px;
   text-align: center;
   transform: translate(-50%, -50%);
 }
 /* What a map picture was counted over, and what it leaves out, said under the map so it never covers a mark. */
-.snapshot-counted-over { margin-top: 16px; }
+.snapshot-counted-over { margin-top: 6px; }
 .snapshot-counted-over p { margin: 2px 0 0; color: var(--color-muted); font-size: 12.5px; line-height: 1.4; }
 .snapshot-counted-over p:first-child { color: var(--color-ink); }
 .snapshot-counted { margin: 4px 0 0; color: var(--color-muted); font-size: 12.5px; }
-.snapshot-missing { margin: 0; padding: 18px 4px; color: var(--color-muted); font-size: 13.5px; text-align: center; }
+.snapshot-missing { margin: 0; padding: 18px 4px; font-size: 13.5px; text-align: center; }
+.snapshot-map-note:not(.form-error), .snapshot-missing:not(.form-error) { color: var(--color-muted); }
+.snapshot-picture [role="alert"] { color: var(--color-error); }
+.snapshot-missing.form-error { justify-content: center; text-align: left; }
 .snapshot-heat-player { position: relative; width: min(100%, 300px); margin: 0 auto; border: 0; background: none; padding: 0; }
 .snapshot-heat-player .heat-mini-art svg { background: var(--color-canvas); }
 .snapshot-heat-player .heat-mini-name { margin-top: 6px; padding: 0; }
 .snapshot-picture .economy-team { margin-top: 0; }
 /* A panel of the review drawn in a picture keeps the panel's look, without the room the review's columns give it. */
 .snapshot-panel.review-side { padding: 0; }
+.snapshot-panel .review-roster-team { margin-top: 0; }
 .snapshot-panel .heat-each-head { margin-top: 0; padding-top: 0; border-top: 0; }
 .snapshot-heat-notes .heat-key { margin: 0 0 8px; }
 .snapshot-heat-notes .heat-thin { margin: 0 auto 8px; }

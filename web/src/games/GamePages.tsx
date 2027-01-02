@@ -1,14 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { PageTitle } from "../PageTitle";
+import { usePageTop } from "../usePageTop";
+import { Link, useLocation, useNavigationType } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
-import { LIBRARY_PAGE_SIZE, listLibraryGames, type LibraryQuery } from "../api/client";
+import { ViewBoundary } from "../ViewBoundary";
+import { isHosted, LIBRARY_PAGE_SIZE, listLibraryGames, type LibraryQuery } from "../api/client";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
-import { GameCardPages } from "./MoreOnScroll";
+import { GameCardPages, GameListError } from "./MoreOnScroll";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
 import { homeTeamIn } from "../teams/cloud9";
+import { useTeamChoice } from "../teams/teamChoice";
+import { mapInAddress, teamAddressName, teamInAddress, useGameListAddress } from "./gameListAddress";
+import { useRetryableApi } from "./useRetryableApi";
+import type { Room } from "../share/room";
+import { useLeaveNotice } from "../share/roomNotice";
+import { loadSharedGame, useSharedWithMe } from "../share/sharedGames";
 import { Icon } from "./Icon";
-import { evaluationStatusWords, gameCount, labelText, mapLabel, teamFromKey, teamKey, teamLabels } from "./teamLabels";
+import { evaluationStatusWords, gameCount, mapLabel, teamFromKey, teamKey, teamLabels } from "./teamLabels";
 import "./my-team.css";
 
 interface GamePageProps {
@@ -16,9 +25,10 @@ interface GamePageProps {
   canAddGames?: boolean;
 }
 
-const defaultFilters = { order: "newest" } satisfies Partial<LibraryQuery>;
-type LibraryFilters = Omit<LibraryQuery, "source" | "search" | "offset" | "limit">;
+const clearFilters = { team: undefined, map: undefined, evaluation: undefined, order: undefined };
 type LibrarySearch = Omit<LibraryQuery, "offset" | "limit">;
+type LibraryList = Awaited<ReturnType<typeof listLibraryGames>>;
+type LibraryAnswer = { query: LibrarySearch; team?: string; list: LibraryList };
 const statuses = ["Not started", "In progress", "Done"] as const;
 const evaluations = [["", "All"], ...statuses.map((status) => [status, evaluationStatusWords(status)] as const)] as const;
 
@@ -33,25 +43,69 @@ function AddGameTile() {
   );
 }
 
+/** A game someone else shared, on the hosted site: its own card, opening in their copy. */
+function SharedGameCard({ room, savedTeam }: { room: Room; savedTeam?: string | null }) {
+  const load = useCallback((signal: AbortSignal) => loadSharedGame(room, signal), [room]);
+  const { data } = useApi(load);
+  if (!data) return null;
+  const to = `/library/games/${encodeURIComponent(room.game_id)}?room=${encodeURIComponent(room.id)}`;
+  return (
+    <li>
+      <GameCard game={data.game} status={data.status} coachTeam={homeTeamIn(data.game.teams, savedTeam)}
+        sharedBy={room.owner} to={to} />
+    </li>
+  );
+}
+
+const labelsOf = (teams: LibraryList["teams"]) => teamLabels(teams.filter((team) => team.id), teams);
+
+/** The key of the team the address asks for, when it is one of these teams. */
+function teamKeyInAddress(address: URLSearchParams, teams: LibraryList["teams"]) {
+  const chosen = teamInAddress(address.get("team"), teams, labelsOf(teams));
+  return chosen && teamKey(chosen);
+}
+
 function GameList({ source, canAddGames }: {
   source: LibraryQuery["source"];
   canAddGames?: boolean;
 }) {
-  const [search, setSearch] = useState("");
+  const { address, update } = useGameListAddress();
+  const { key: locationKey } = useLocation();
+  const navigation = useNavigationType();
+  const initialSearch = address.get("search") ?? "";
+  const [draft, setDraft] = useState({ entry: locationKey, value: initialSearch });
+  const search = draft.value;
+  // The address updates in a transition. Keep keystrokes in the box immediately and take the address's search on
+  // Back or when the coach opens Library from the header.
+  if (navigation !== "REPLACE" && draft.entry !== locationKey) {
+    setDraft({ entry: locationKey, value: initialSearch });
+  }
   // The search the service was asked for. It follows the box once typing pauses.
-  const [searched, setSearched] = useState("");
-  const [filters, setFilters] = useState<LibraryFilters>(defaultFilters);
+  const [searched, setSearched] = useState(initialSearch);
   const searchInput = useRef<HTMLInputElement>(null);
-  // The first page of games. The answer keeps the search it was for, so later pages are of the same search.
-  const load = useCallback(async (signal: AbortSignal) => {
-    const query: LibrarySearch = { source, search: searched, ...filters };
-    const list = await listLibraryGames({ ...query, offset: 0, limit: LIBRARY_PAGE_SIZE }, signal);
-    return { query, list };
-  }, [source, searched, filters]);
-  const { data, loading, error } = useApi(load);
-  const [answer, setAnswer] = useState(data);
+  const savedTeam = useTeamChoice();
+  const [answer, setAnswer] = useState<LibraryAnswer | null>(null);
   // Each answer shown starts its cards again from its first page.
   const [answers, setAnswers] = useState(0);
+  const [unfiltered, setUnfiltered] = useState(false);
+  const library = answer?.list;
+  const teams = library?.teams ?? [];
+  const labels = labelsOf(teams);
+  const chosenKey = teamKeyInAddress(address, teams);
+  const map = mapInAddress(address.get("map"), library?.maps ?? []);
+  const evaluation = statuses.find((status) => status === address.get("evaluation"));
+  const order = address.get("order") === "oldest" ? "oldest" : "newest";
+
+  // The answer keeps its query so later pages ask for the same games. It also has the full list of team and map choices,
+  // so a saved address can be checked against the current Library.
+  const load = useCallback(async (signal: AbortSignal) => {
+    const { id, name } = teamFromKey(chosenKey);
+    const query: LibrarySearch = { source, search: searched, team_id: id, team_name: name, map_name: map, evaluation, order };
+    const list = await listLibraryGames({ ...query, offset: 0, limit: LIBRARY_PAGE_SIZE }, signal);
+    return { query, team: chosenKey, list };
+  }, [source, searched, chosenKey, map, evaluation, order]);
+  const { data, loading, error, retry } = useRetryableApi(load);
+  const shared = useSharedWithMe();
 
   useEffect(() => {
     if (search === searched) return;
@@ -59,50 +113,48 @@ function GameList({ source, canAddGames }: {
     return () => window.clearTimeout(timer);
   }, [search, searched]);
 
-  // While the coach types, an answer to an earlier search is already out of date.
+  // The last answer stays on screen while the new one loads, so cards don't flash on every change.
   const waiting = loading || search !== searched;
-  // The last answer stays on screen until the next one is in, so the cards don't flash on every change.
   if (!waiting && data && data !== answer) {
     setAnswer(data);
     setAnswers(answers + 1);
+    // The first answer to a saved address comes before its team and map could be checked, so it has every game. Its
+    // cards wait for the filtered answer.
+    setUnfiltered(teamKeyInAddress(address, data.list.teams) !== data.team
+      || mapInAddress(address.get("map"), data.list.maps) !== data.query.map_name);
   }
-  const library = answer?.list;
-  const labels = teamLabels((library?.teams ?? []).filter((team) => team.id), library?.teams ?? []);
-  // The coach's team comes first on each card and keeps its teal (D-063).
-  const coachTeam = library && homeTeamIn(library.teams, null);
+
   const problem = waiting ? null : error;
-  const shown = problem ? null : library;
-  const teamChosen = filters.team_id != null || filters.team_name != null;
-  const activeFilters = [
-    teamChosen, filters.map_name, filters.evaluation, filters.order === "oldest",
-  ].filter(Boolean).length;
+  const shown = problem || unfiltered ? null : library;
+  const activeFilters = [chosenKey, map, evaluation, order === "oldest"].filter(Boolean).length;
+  // On the hosted site a game someone shared is its own card, first. On the coach's own service the game is already in
+  // the list, so its card gets their bubble.
+  const shownShared = isHosted() && !search && !activeFilters ? shared : [];
+  const sharedCards = shownShared.map((room) => <SharedGameCard key={room.id} room={room} savedTeam={savedTeam.data?.team_id} />);
+  const sharedBy = (gameId: string) => isHosted() ? undefined : shared.find((room) => room.game_id === gameId)?.owner;
   const hasGames = Boolean(library?.total_games);
-  const empty = shown?.total_games === 0 && shown.unreadable_games === 0;
+  const empty = !waiting && shown?.total_games === 0 && shown.unreadable_games === 0;
   const noMatch = hasGames && !waiting && shown?.matching_games === 0;
 
-  // Each choice that is on, as a tag that takes it off again.
-  const teamLabel = teamChosen && library && labels.get(teamKey({ id: filters.team_id ?? "", name: filters.team_name }));
-  const tags: { label: string; remove: Partial<LibraryFilters> }[] = [];
-  if (teamChosen) {
-    tags.push({ label: teamLabel ? labelText(teamLabel) : filters.team_name ?? "Team", remove: { team_id: undefined, team_name: undefined } });
-  }
-  if (filters.map_name) tags.push({ label: mapLabel(filters.map_name), remove: { map_name: undefined } });
-  if (filters.evaluation) tags.push({ label: evaluationStatusWords(filters.evaluation), remove: { evaluation: undefined } });
-  if (filters.order === "oldest") tags.push({ label: "Oldest first", remove: { order: "newest" } });
+  const teamLabel = chosenKey ? address.get("team") : null;
+  const tags: [label: string, key: keyof typeof clearFilters][] = [];
+  if (teamLabel) tags.push([teamLabel, "team"]);
+  if (map) tags.push([mapLabel(map), "map"]);
+  if (evaluation) tags.push([evaluationStatusWords(evaluation), "evaluation"]);
+  if (order === "oldest") tags.push(["Oldest first", "order"]);
 
-  /** The tag goes away with its choice, so the focus moves to the search box beside it. */
-  function removeTag(remove: Partial<LibraryFilters>) {
-    setFilters({ ...filters, ...remove });
+  function changeFilters(filters: Record<string, string | undefined>) {
+    update({ ...filters, search });
+  }
+
+  function removeTag(key: keyof typeof clearFilters) {
+    changeFilters({ [key]: undefined });
     searchInput.current?.focus();
   }
 
-  function reset() {
-    setFilters(defaultFilters);
-  }
-
   function clear() {
-    reset();
-    setSearch("");
+    update({ ...clearFilters, search: undefined });
+    setDraft({ ...draft, value: "" });
     setSearched("");
     searchInput.current?.focus();
   }
@@ -126,15 +178,15 @@ function GameList({ source, canAddGames }: {
           <div className="library-status">
             <p className="library-count text-muted" role="status">
               {waiting ? "Loading games…" : shown && (shown.matching_games === shown.total_games
-                ? gameCount(shown.total_games)
+                ? gameCount(shown.total_games + shownShared.length)
                 : `${shown.matching_games} of ${gameCount(shown.total_games)}`)}
             </p>
             {tags.length > 0 && (
               <ul className="my-team-tags" aria-label="Active filters" role="list">
-                {tags.map((tag) => (
-                  <li key={tag.label}>
-                    <button type="button" aria-label={`Remove ${tag.label}`} onClick={() => removeTag(tag.remove)}>
-                      <span>{tag.label}</span>
+                {tags.map(([label, key]) => (
+                  <li key={key}>
+                    <button type="button" aria-label={`Remove ${label}`} onClick={() => removeTag(key)}>
+                      <span>{label}</span>
                       <Icon name="close" size={12} />
                     </button>
                   </li>
@@ -146,7 +198,7 @@ function GameList({ source, canAddGames }: {
               <button type="button" className="text-link library-clear" onClick={clear}>Clear search and filters</button>
             )}
           </div>
-          <label className="library-search">
+          <label className="library-search field">
             <Icon name="search" />
             <input
               ref={searchInput}
@@ -154,7 +206,11 @@ function GameList({ source, canAddGames }: {
               aria-label="Search games"
               placeholder="Search teams, maps or tournaments"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                const value = event.target.value;
+                setDraft({ ...draft, value });
+                update({ search: value });
+              }}
             />
           </label>
           <TeamDisclosure
@@ -169,27 +225,22 @@ function GameList({ source, canAddGames }: {
                 allTeamsLabel="All teams"
                 teams={library.teams}
                 labels={labels}
-                selectedTeam={teamChosen
-                  ? teamKey({ id: filters.team_id ?? "", name: filters.team_name })
-                  : undefined}
-                onTeam={(key) => {
-                  const chosen = teamFromKey(key);
-                  setFilters({ ...filters, team_id: chosen.id, team_name: chosen.name });
-                }}
+                selectedTeam={chosenKey}
+                onTeam={(key) => changeFilters({ team: teamAddressName(labels, key) })}
                 totalGames={library.total_games}
                 maps={library.maps}
-                map={filters.map_name ?? undefined}
-                onMap={(map_name) => setFilters({ ...filters, map_name })}
-                reset={reset}
+                map={map}
+                onMap={(name) => changeFilters({ map: name })}
+                reset={() => changeFilters(clearFilters)}
                 close={close}
               >
                 <FilterChoices
-                  label="Evaluation" choices={evaluations} selected={filters.evaluation ?? ""}
-                  onSelect={(evaluation) => setFilters({ ...filters, evaluation: evaluation || undefined })}
+                  label="Evaluation" choices={evaluations} selected={evaluation ?? ""}
+                  onSelect={(status) => changeFilters({ evaluation: status || undefined })}
                 />
                 <GameOrderChoices
-                  selected={filters.order ?? "newest"}
-                  onSelect={(order) => setFilters({ ...filters, order })}
+                  selected={order}
+                  onSelect={(next) => changeFilters({ order: next === "oldest" ? next : undefined })}
                 />
               </GameFilterPanel>
             )}
@@ -206,22 +257,28 @@ function GameList({ source, canAddGames }: {
           pageSize={LIBRARY_PAGE_SIZE}
           filtered={shown.matching_games !== shown.total_games}
           className="game-grid"
-          lead={canAddGames && <AddGameTile />}
+          lead={<>{canAddGames && <AddGameTile />}{sharedCards}</>}
           busy={waiting}
           paused={waiting}
-          card={({ game, status }) => <GameCard game={game} status={status} coachTeam={coachTeam} />}
+          query={JSON.stringify(answer.query)}
+          readyToRestore={!savedTeam.loading}
+          card={({ game, status }) => (
+            // The coach's team comes first and keeps its teal (D-063). Who that is depends on who played (D-041).
+            <GameCard game={game} status={status} coachTeam={homeTeamIn(game.teams, savedTeam.data?.team_id)}
+              sharedBy={sharedBy(game.id)} />
+          )}
         />
-      ) : !empty && (canAddGames || (waiting && !library) || problem) && (
+      ) : !empty && (canAddGames || (waiting && !shown) || problem) && (
         <ul className="game-grid" aria-label="Games" role="list" aria-busy={waiting && Boolean(library)}>
           {canAddGames && <AddGameTile />}
-          {waiting && !library && (
+          {waiting && !shown && (
             <li className="library-loading">
               <LoadingPlaceholder variant="cards" label="Loading games" />
             </li>
           )}
-          {problem && <li className="game-list-message" role="alert">{problem.message}</li>}
         </ul>
       )}
+      {problem && <GameListError message={problem.message} onRetry={retry} />}
       {empty && (
         <div className="my-team-empty">
           <strong className="text-ink" role="status">
@@ -229,7 +286,7 @@ function GameList({ source, canAddGames }: {
           </strong>
           {canAddGames && (
             <>
-              <Link to="add" className="my-team-button library-add-button">Add a game</Link>
+              <Link to="add" className="my-team-button button-quiet library-add-button">Add a game</Link>
             </>
           )}
         </div>
@@ -237,7 +294,7 @@ function GameList({ source, canAddGames }: {
       {noMatch && (
         <div className="my-team-empty">
           <p>No games match your search and filters.</p>
-          <button type="button" className="my-team-button" onClick={clear}>Clear search and filters</button>
+          <button type="button" className="my-team-button button-quiet" onClick={clear}>Clear search and filters</button>
         </div>
       )}
     </>
@@ -245,13 +302,16 @@ function GameList({ source, canAddGames }: {
 }
 
 export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
+  usePageTop();
   const source = sampleDataLoaded ? "invented" : "local";
+  const notice = useLeaveNotice();
 
   return (
     <div className="library-page">
-      <title>Library | Team Scouter</title>
+      <PageTitle>Library</PageTitle>
       <h1 className="page-title">Library</h1>
-      <GameList key={source} source={source} canAddGames={canAddGames} />
+      {notice && <p className="library-notice" role="status">{notice}</p>}
+      <ViewBoundary key={source}><GameList source={source} canAddGames={canAddGames} /></ViewBoundary>
     </div>
   );
 }

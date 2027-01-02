@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
+import { droppedWords } from "../evaluation/useEvaluation";
 import { Popover } from "../Popover";
 import { colours, drawTools, isMarker, markerLabelLimit, markerTools, sizes, textLimit } from "./drawings";
 import type { Colour, DrawTool, MarkerTool, Size } from "./drawings";
@@ -33,6 +34,12 @@ function TextEntry({ editor, returnToMap }: { editor: DrawingEditor; returnToMap
   );
 }
 
+/** Where new drawings stay (D-068): on the round on the Replay, else on the tab. */
+function placeWords(place: string | null) {
+  if (place === null) return "Drawings stay on every round and tab.";
+  return place.startsWith("Replay") ? "Drawings stay on this round." : "Drawings stay on this tab.";
+}
+
 /** Up and down move along the rail, as in any toolbar. */
 function moveAlong(event: KeyboardEvent<HTMLDivElement>) {
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -56,6 +63,7 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
   const clearButton = useRef<HTMLButtonElement>(null);
   const markerButton = useRef<HTMLButtonElement>(null);
   const colourButton = useRef<HTMLButtonElement>(null);
+  const editedMarkerLabel = useRef(false);
   const [open, setOpen] = useState<"marker" | "colour" | null>(null);
   const undoOff = !editor.enabled || !editor.canUndo;
   const clearOff = !editor.enabled || !editor.drawings.length;
@@ -90,11 +98,11 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
   const problems = (editor.loading || editor.error || editor.saveError) && <>
     {editor.loading && <LoadingPlaceholder variant="line" className="draw-message" label="Loading drawings..." />}
     {editor.error && <div className="draw-message">
-      <p role="alert">Drawings didn't load. {editor.error.message}</p>
+      <p className="form-error" role="alert">Drawings didn't load. {editor.error.message}</p>
       <button type="button" onClick={editor.retryLoad}>Try loading again</button>
     </div>}
     {editor.saveError && <div className="draw-message">
-      <p role="alert">Drawings not saved. {editor.saveError}</p>
+      <p className="form-error" role="alert">Drawings not saved. {editor.saveError}</p>
       <button type="button" onClick={editor.retrySave}>Try saving again</button>
     </div>}
   </>;
@@ -102,11 +110,14 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
   return (
     <div className="draw-editor">
       <div className="draw-rail" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical"
-        aria-description={editor.enabled ? "Drawings stay on every round and tab." : undefined} onKeyDown={moveAlong}>
+        aria-description={editor.enabled ? placeWords(editor.place) : undefined} onKeyDown={moveAlong}>
         {(["Move", "Pen", "Arrow", "Text"] as const).map(tool)}
         <button ref={markerButton} type="button" className="draw-tool" aria-label="Marker" aria-haspopup="dialog"
           aria-expanded={open === "marker"} aria-pressed={isMarker(editor.tool)} title="Marker" disabled={off}
-          onClick={() => setOpen(open === "marker" ? null : "marker")}>
+          onClick={() => {
+            editedMarkerLabel.current = false;
+            setOpen(open === "marker" ? null : "marker");
+          }}>
           <DrawIcon name={marker} />
         </button>
         {tool("Erase")}
@@ -136,7 +147,10 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
           <div className="draw-picks" role="group" aria-label="Markers">
             {markerTools.map(name => (
               <button key={name} type="button" className="draw-pick" aria-pressed={editor.tool === name}
-                onClick={() => { editor.select(name); close(true); }}>
+                onClick={() => {
+                  editor.select(name, editedMarkerLabel.current ? editor.markerLabel : undefined);
+                  close(true);
+                }}>
                 <DrawIcon name={name} /><span>{name}</span>
               </button>
             ))}
@@ -144,7 +158,10 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
           <label className="draw-label">
             <span>Marker label</span>
             <input value={editor.markerLabel} maxLength={markerLabelLimit} placeholder="Optional"
-              onChange={event => editor.setMarkerLabel(event.target.value)} />
+              onChange={event => {
+                editedMarkerLabel.current = true;
+                editor.setMarkerLabel(event.target.value);
+              }} />
           </label>
         </Popover>
       )}
@@ -160,6 +177,15 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
           </div>
         </Popover>
       )}
+    </div>
+  );
+}
+
+/** Where the tools were, for someone who can only view now and whose last drawings could not be saved. */
+export function DrawingsDropped() {
+  return (
+    <div className="draw-editor">
+      <div className="draw-box"><p className="form-error" role="alert">{droppedWords}</p></div>
     </div>
   );
 }

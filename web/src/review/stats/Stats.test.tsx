@@ -97,11 +97,12 @@ interface Options {
   stats?: components["schemas"]["DuelStats"];
   statsResponse?: () => Response | Promise<Response>;
   timeline?: components["schemas"]["Timeline"];
+  failFirstRound?: boolean;
   savedTeam?: string;
   economyResponse?: () => Response | Promise<Response>;
 }
 
-async function openStatsTab({ detail: shown = detail, stats = duels, statsResponse, timeline, savedTeam, economyResponse }: Options = {}) {
+async function openStatsTab({ detail: shown = detail, stats = duels, statsResponse, timeline, failFirstRound, savedTeam, economyResponse }: Options = {}) {
   const user = userEvent.setup();
   const path = `/games/${encodeURIComponent(gameId)}`;
   const fetchApi = vi.fn(async (url: string) => {
@@ -116,7 +117,15 @@ async function openStatsTab({ detail: shown = detail, stats = duels, statsRespon
     // Stats shows the map with the coach's drawings, as the Replay does. This game has none saved.
     if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url.startsWith(`/api${path}/rounds/`)) {
-      return Response.json(timeline ?? { game_id: gameId, round_number: 12, players: [], events: [], missing: {} });
+      if (failFirstRound) {
+        failFirstRound = false;
+        return Response.json({ detail: "Could not read the round." }, { status: 503 });
+      }
+      const round_number = Number(url.split("/").at(-1));
+      return Response.json({
+        ...(timeline ?? { game_id: gameId, players: [], events: [], missing: {} }),
+        round_number,
+      });
     }
     throw new Error(`Unexpected URL: ${url}`);
   });
@@ -271,8 +280,10 @@ it.each([
 it("shows missing counts in words, never as zero", async () => {
   const { user } = await openStatsTab();
   await user.click(await screen.findByRole("button", { name: /Ana against Unknown player/ }));
+  expect(screen.getByText("Ana vs Unknown player: no fights")).toBeVisible();
   expect(screen.getByText("No fight between Ana and Unknown player was recorded in the 1 round they both played.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: /Ben against Cy/ }));
+  expect(screen.getByText("Ben vs Cy: no data")).toBeVisible();
   expect(screen.getByText("None of the rounds counted recorded both Ben and Cy, so there is nothing to count.")).toBeVisible();
   expect(screen.queryByRole("region", { name: /Ben vs Cy/ })?.querySelector("li")).toBeNull();
 });
@@ -593,7 +604,7 @@ it("chooses a round on the round player from the Economy chart, and follows the 
   expect(screen.getByRole("tab", { name: "Economy", selected: true })).toBeVisible();
 
   // Choosing on the round player moves the chart too, and a trip to the Replay does not ask the service again.
-  await pickRound(user, "Round 12, North");
+  await pickRound(user, "Round 12");
   expect(within(chart).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   await user.click(screen.getByRole("tab", { name: "Stats" }));
@@ -615,14 +626,12 @@ it("rewinds when the coach picks the current Economy column again", async () => 
   expect(slider).toHaveValue("0");
 });
 
-it("keeps the round's winner and the score out of the Economy view, and shows them on the other views", async () => {
+it("keeps the round result out of Economy's picker and shows the score in Replay's details", async () => {
   const { user } = await openStatsTab();
   const closeRounds = () => user.click(roundButton());
-  // Where the result may be seen, the pop-up of rounds says which colour is whose win, the score after the round, and each
-  // round's ending to a screen reader.
+  // The picker names the winner where results are shown. The score belongs to Replay's round details.
   let rounds = await openRounds(user);
   expect(rounds.getByRole("list", { name: "Team colours" })).toHaveTextContent("North won");
-  expect(rounds.getByText("after round 12")).toBeVisible();
   expect(rounds.getByRole("radio", { name: "Round 12, North" })).toHaveAccessibleDescription(/how it ended unavailable/);
   await closeRounds();
 
@@ -631,15 +640,17 @@ it("keeps the round's winner and the score out of the Economy view, and shows th
   expectRound(12);
   rounds = await openRounds(user);
   expect(rounds.queryByRole("list", { name: "Team colours" })).not.toBeInTheDocument();
-  expect(rounds.queryByText(/^after round/)).not.toBeInTheDocument();
-  expect(rounds.getByRole("radio", { name: "Round 12, North" })).not.toHaveAccessibleDescription(/how it ended/);
+  expect(screen.queryByText("Score after")).not.toBeInTheDocument();
+  const neutral = rounds.getByRole("radio", { name: "Round 12" });
+  expect(neutral).not.toHaveAccessibleDescription(/how it ended/);
+  expect(neutral.closest("label")).not.toHaveAttribute("data-team");
   expect(screen.queryByText("Winner")).not.toBeInTheDocument();
   expect(screen.queryByText(/how it ended unavailable/)).not.toBeInTheDocument();
-  await pickRound(user, "Round 13, North");
+  await pickRound(user, "Round 13");
   expectRound(13);
   rounds = await openRounds(user);
   expect(rounds.queryByRole("list", { name: "Team colours" })).not.toBeInTheDocument();
-  expect(rounds.queryByText(/^after round/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Score after")).not.toBeInTheDocument();
   await closeRounds();
 
   await user.click(screen.getByRole("tab", { name: "Duels" }));
@@ -654,9 +665,10 @@ it("keeps the round's winner and the score out of the Economy view, and shows th
   expect(screen.queryByText(/how it ended unavailable/)).not.toBeInTheDocument();
   await closeRounds();
   await user.click(screen.getByRole("tab", { name: "Replay" }));
+  const details = within(screen.getByRole("complementary", { name: "Round details" }));
+  expect(details.getByText("Score after round 13: North 9, South 4")).toHaveClass("sr-only");
   rounds = await openRounds(user);
   expect(rounds.getByRole("list", { name: "Team colours" })).toHaveTextContent("North won");
-  expect(rounds.getByText("after round 13")).toBeVisible();
   expect(rounds.getByRole("radio", { name: "Round 13, North" })).toHaveAccessibleDescription(/how it ended unavailable/);
 });
 
@@ -688,7 +700,7 @@ it("shows the fights of the cell pointed at on the Stats map, and not the Replay
   // The pair, by name. Lines and tags explain themselves.
   expect(map.getByText("Ana vs Cy")).toBeVisible();
   expect(await map.findByRole("img", { name: "Round 12: Ana killed Cy" })).toHaveAttribute("data-team", "coach");
-  expect(map.getAllByRole("img", { name: /^Round 13: / }).map((fight) => fight.getAttribute("aria-label"))).toEqual([
+  expect((await map.findAllByRole("img", { name: /^Round 13: / })).map((fight) => fight.getAttribute("aria-label"))).toEqual([
     "Round 13: Cy killed Ana", "Round 13: Ana killed Cy",
   ]);
   expect(map.getByRole("img", { name: "Round 13: Cy killed Ana" })).toHaveAttribute("data-team", "opponent");
@@ -698,6 +710,17 @@ it("shows the fights of the cell pointed at on the Stats map, and not the Replay
   await user.unhover(cell);
   expect(map.queryByText("Ana vs Cy")).not.toBeInTheDocument();
   expect(map.queryByRole("img")).not.toBeInTheDocument();
+});
+
+it("a successful Economy retry also restores Replay for the same round", async () => {
+  const { user } = await openStatsTab({ failFirstRound: true });
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  await user.click(await map.findByRole("button", { name: "Try again" }));
+  expect(await map.findByText("No kill was recorded in round 12.")).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  expect(screen.getByRole("button", { name: "Play" })).toBeEnabled();
+  expect(screen.queryAllByText("Round 12 didn't load.")).toHaveLength(0);
 });
 
 it("shows every kill of the chosen round on the Economy map, and says which kills have no place", async () => {
@@ -718,6 +741,19 @@ it("shows every kill of the chosen round on the Economy map, and says which kill
   // Dee has no recorded place, so that kill is not drawn and the map says so.
   expect(map.queryByRole("img", { name: "0:20: Ana killed Dee" })).not.toBeInTheDocument();
   expect(map.getByText("1 kill not drawn: where the players were was not recorded.")).toBeVisible();
+});
+
+it("keeps self-kills off the Economy kill map", async () => {
+  const { user } = await openStatsTab({
+    timeline: {
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [],
+      players: [placed("ana", "a", "Ana", "Jett", 100)],
+      events: [{ ...kill(12, 4, "ana", "ana"), label: "selfkill" }],
+    },
+  });
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  expect(await map.findByText("No kill was recorded in round 12.")).toBeVisible();
 });
 
 it("says when no kill was recorded in the chosen round, without a key for kills it cannot show", async () => {
@@ -875,10 +911,12 @@ it("explains a failed Economy request", async () => {
 
 /** The centre of each face of a kill on the map, the killer's first, in the map's board units. */
 function faceCentres(kill: HTMLElement) {
-  return [...kill.querySelectorAll("foreignObject")].reverse().map((face) => ({
-    x: Number(face.getAttribute("x")) + Number(face.getAttribute("width")) / 2,
-    y: Number(face.getAttribute("y")) + Number(face.getAttribute("height")) / 2,
-  }));
+  const killer = kill.querySelector("foreignObject")!;
+  const [x, y] = kill.querySelector(".stats-kill-dead")!.getAttribute("transform")!.match(/-?[\d.]+/g)!.map(Number);
+  return [{
+    x: Number(killer.getAttribute("x")) + Number(killer.getAttribute("width")) / 2,
+    y: Number(killer.getAttribute("y")) + Number(killer.getAttribute("height")) / 2,
+  }, { x, y }];
 }
 
 it("draws a kill where both players were at or before it, never from a place recorded after it", async () => {

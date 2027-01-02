@@ -3,11 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LIBRARY_PAGE_SIZE, saveGameWork, saveMyTeam } from "./api/client";
 import type { components } from "./api/schema";
-import { App } from "./App";
+import { App, AppShell } from "./App";
 import { hostedStartGame } from "./hostedStart";
 import { inventedGame as apiInventedGame, inventedGameList } from "./api/fixtures";
 import { agentPortraitUrl, mapImageUrl } from "./map";
@@ -352,8 +352,26 @@ it("reports a plain saved-team 404 on My team without asking the coach to choose
   expect(screen.queryByRole("heading", { name: "Choose your team" })).not.toBeInTheDocument();
 });
 
-// As on the board (LibA), a card names both teams alike, so the Library doesn't need the coach's saved team.
-it("names both teams on a Library card alike without reading the saved team", async () => {
+it("keeps the top bar and the other pages when a page can't be drawn", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  function Broken(): never { throw new Error("Invented render failure"); }
+  render(
+    <MemoryRouter initialEntries={["/library"]}>
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="library" element={<Broken />} />
+          <Route path="my-team" element={<p>The other page</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent("This view couldn't open.");
+  await userEvent.click(screen.getByRole("link", { name: "My team" }));
+  expect(screen.getByText("The other page")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("names both teams on a Library card when the coach's team is unavailable", async () => {
   replies.set("/api/work/my-team", () => new Response("Not found", { status: 404 }));
   respondWithGames([inventedGame]);
 
@@ -363,7 +381,7 @@ it("names both teams on a Library card alike without reading the saved team", as
   expect(names).toHaveLength(2);
   for (const name of names) expect(name).not.toHaveAttribute("data-side");
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  expect(fetchApi.mock.calls.map(([path]) => path)).not.toContain("/api/work/my-team");
+  expect(fetchApi.mock.calls.map(([path]) => path)).toContain("/api/work/my-team");
 });
 
 it("tabs to both navigation links and opens them with Enter", async () => {
@@ -648,14 +666,10 @@ it("uses the same card and saved status on each page, filtering My team by team 
   await user.click(screen.getByRole("link", { name: "Library" }));
   expect(await screen.findByRole("link", { name: /Drafting.*Practice Green/ })).toBeVisible();
   const libraryCard = screen.getByRole("link", { name: /The Extremely Long Practice Team Name/ });
-  // One card on both pages. This Library has no coach's team, so its card names both teams with no side taken; My team
-  // reads it from the team's side, with the result.
-  expect(myTeamCard.querySelector(".game-versus")).toHaveTextContent(/^vsPRPractice Red.*13-0$/);
-  expect(myTeamCard.querySelector(".game-art")).toHaveAttribute("data-result", "win");
-  expect(libraryCard.querySelector(".game-versus")).toHaveAttribute("data-neutral");
-  expect(libraryCard.querySelector(".game-versus")).toHaveTextContent(/^TEThe Extremely Long Practice Team NamevsPRPractice Red.*13-0$/);
-  expect(libraryCard.querySelector(".game-outcome")).toBeNull();
+  // One card on both pages: the saved team played this game, so both read it from that team's side, with the result.
   for (const card of [myTeamCard, libraryCard]) {
+    expect(card.querySelector(".game-versus")).toHaveTextContent(/^vsPRPractice Red.*13-0$/);
+    expect(card.querySelector(".game-art")).toHaveAttribute("data-result", "win");
     expect(card).toHaveAttribute("data-locked");
     expect(card.querySelector(".game-map-name")).toHaveTextContent("Ascent");
     expect(card.querySelector(".game-meta")).toHaveTextContent("10 Sept 2026");
@@ -1281,7 +1295,7 @@ it("lets a coach pick a Library team on first open and restores that choice on r
   const user = await openApp("/", true);
   expect(await screen.findByRole("heading", { name: "Choose your team" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: blue.name! }));
-  expect(await screen.findByRole("heading", { name: blue.name! })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole("heading", { name: blue.name! })).toHaveFocus());
   const card = (await screen.findByRole("heading", { name: "Practice Player" })).closest("li")!;
   expect(within(card).getByText("2.00")).toBeVisible();
   expect(within(card).getByText("K/D over 1 game")).toHaveAttribute("title", "2 kills, 1 death");
@@ -1370,6 +1384,7 @@ it("treats a name made only of spaces as no name in the picker and heading", asy
   fetchApi.mockImplementation(async (path, options) => {
     if (path === "/api/work/my-team" && options?.method === "PUT") {
       expect(JSON.parse(String(options.body))).toEqual({ team_id: unnamed.id });
+      respond("/work/my-team", { team_id: unnamed.id });
       return new Response(null, { status: 204 });
     }
     return fallback!(path, options);

@@ -38,7 +38,7 @@ three use only the invented practice game (`service/sample`), with invented fiel
 `service/tests/test_missing_inputs.py` replaces Junie's "Missing data shown as zero, empty or confirmed" category.
 It takes away one input of the invented game at a time: every field of the match feed, the ability file and the game
 index, removed, set to null or blanked, and every team, player, game or round result dropped from a full report.
-About 1,150 variants. For each one it asks every route and every Little homie counting tool, and each answer must be:
+About 1,250 variants. For each one it asks every route and every Little homie counting tool, and each answer must be:
 
 - the same as with the full game,
 - an error for that game with a sentence (404, 422 or 503, never a 500), or
@@ -103,7 +103,9 @@ of the app started from this checkout: the hosted sample site (`VITE_SCOUTER_HOS
 `web/e2e/local_service.py` with a stand-in for Auth0 and an invented collection made from the sample in a temporary
 folder. They use ports
 8791, 8792, 5791 and 5792, never the usual 8000 and 5173, so a copy of the app you have running is never read. The
-checks themselves take about 20 seconds on a laptop; most of the job's time is installing.
+checks take about six minutes on a laptop, so GitHub runs them in four parts side by side (`--shard=1/4` and so on).
+GitHub's machines have no map pictures and draw few frames a second, so the checks that need either skip themselves
+there: run them on a laptop with the pictures installed.
 
 ```sh
 cd web
@@ -123,7 +125,8 @@ each failed test (`npx playwright show-trace <trace.zip>`); CI keeps it as the `
 
 Replaces Junie's "Layout overflow, clipping or overlap at some screen sizes" category. `web/e2e/hosted.screens.spec.ts`
 and `web/e2e/local.screens.spec.ts` open every screen: sign in, My team, Library, Add a game, the review's Replay,
-Utility, Stats (Duels and Economy), Heatmap, Ask open and Evaluations, and the snapshot and share dialogs. Each is
+Utility, Stats (Duels and Economy), Heatmap, Ask open and Evaluations, the snapshot dialog, the note bar, the
+evaluation's full page and its "Link copied" notice. Each is
 read at 320, 390, 768, 1024, 1280 and 1640 px, and again with long team and map names and with a full 24-round game
 (both made from the sample inside the test, `web/e2e/support/longNames.ts` and `fullGame.ts`). `web/e2e/support/inspect.ts`
 fails on:
@@ -160,6 +163,14 @@ every page, at a phone width too (D-065). `web/e2e/local.invented.spec.ts` check
 own app: the sample in the collection is invented in the API and can't be added to the Library, whether it is picked
 from its own folder, from a copy of it, or as a single file. To fix a failure, carry `source` from the service to the
 screen, and keep the About button on every page that shows a sample game.
+
+#### Map zoom
+
+`web/e2e/hosted.zoom.spec.ts` checks the map zoom (D-067) at 1440 and 1920 px wide and on a phone: the wheel keeps the
+place under the pointer still, the buttons and keys zoom, dragging moves the map but never out of sight, and the zoom
+stays across tabs, rounds and playback. While zoomed, a drawing lands where it was drawn, the heat map names the square
+under the pointer, and a snapshot box saves exactly its part. To try it by hand, zoom in on Replay at 4x playback, and
+draw, erase and take a snapshot while zoomed.
 
 ### Web and service never drift
 

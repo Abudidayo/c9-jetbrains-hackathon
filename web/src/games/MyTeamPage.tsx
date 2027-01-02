@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { PageTitle } from "../PageTitle";
+import { usePageTop } from "../usePageTop";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
+import { ViewBoundary } from "../ViewBoundary";
 import { cloud9GcIn, cloud9In } from "../teams/cloud9";
-import { TEAM_PAGE_SIZE, getMyTeam, getTeamOverview, isNothingSaved, listLibraryTeams, saveMyTeam, type TeamGameQuery } from "../api/client";
+import { saveTeamChoice, useTeamChoice } from "../teams/teamChoice";
+import { TEAM_PAGE_SIZE, getTeamOverview, listLibraryTeams, type TeamGameQuery } from "../api/client";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
-import { useApi } from "../api/useApi";
 import { Icon } from "./Icon";
 import { agentDisplayName, agentPortraitUrl } from "../map";
 import { TeamDisclosure, TeamEmpty, TeamGames, TeamBadge, TeamName, type LibraryTeam } from "./TeamGames";
@@ -13,6 +16,9 @@ import {
   countOf, gameCount, labelFor, labelText, numberedLabels, teamKey, teamLabels, type TeamLabel,
 } from "./teamLabels";
 import { rosterCoverage } from "./rosterCoverage";
+import { clearTeamGameFilters, teamAddressName, teamInAddress, useGameListAddress } from "./gameListAddress";
+import { GameListError } from "./MoreOnScroll";
+import { useRetryableApi } from "./useRetryableApi";
 import "./my-team.css";
 
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -29,15 +35,6 @@ const formMarks = {
 const shortDate = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium", timeZone: "UTC",
 });
-
-async function readTeamChoice(signal: AbortSignal) {
-  try {
-    return await getMyTeam(signal);
-  } catch (error) {
-    if (isNothingSaved(error)) return null;
-    throw error;
-  }
-}
 
 type HeadingRef = RefObject<HTMLHeadingElement | null>;
 
@@ -132,8 +129,8 @@ function TeamHeader({ team, label, labels, overview, loading, heading, children 
                         data-result={outcome ?? "unknown"}
                         aria-label={description}
                       >
-                        <span aria-hidden="true">{mark}</span>
-                        <span className="my-team-result-tip" aria-hidden="true">{description}</span>
+                        <span className="my-team-result-mark" aria-hidden="true">{mark}</span>
+                        <span className="my-team-result-tip popup-surface" aria-hidden="true">{description}</span>
                       </Link>
                     </li>
                   );
@@ -310,11 +307,11 @@ function useStickyTop(section: RefObject<HTMLElement | null>) {
   }, [section]);
 }
 
-function TeamRoster({ teamId, source, totalGames }: { teamId: string; source: Source; totalGames: number }) {
+function TeamRoster({ totalGames, roster }: { totalGames: number; roster: ReturnType<typeof useTeamRoster> }) {
   const [open, setOpen] = useState<string>();
   const section = useRef<HTMLElement>(null);
   useStickyTop(section);
-  const { overview, error, retry } = useTeamRoster(teamId, source, totalGames);
+  const { overview, error, retry } = roster;
   const names = numberedLabels(
     overview?.players ?? [], (player) => player.id, (player) => ({ name: player.name?.trim() || "Unknown player" }),
   );
@@ -358,14 +355,32 @@ function TeamRoster({ teamId, source, totalGames }: { teamId: string; source: So
         <p className="my-team-roster-empty">{coverage}</p>
       )}
       {canRetry && (
-        <div className="my-team-roster-failed" role={error ? "alert" : undefined}>
+        <div className="my-team-roster-failed">
           {error && (
-            <p>{players ? "The rest of the players could not be loaded." : "Players could not be loaded."} {error.message}</p>
+            <p className="form-notice form-error" role="alert">
+              {players ? "The rest of the players could not be loaded." : "Players could not be loaded."} {error.message}
+            </p>
           )}
-          <button type="button" className="my-team-button" onClick={retry}>Try again</button>
+          <button type="button" className="my-team-button button-quiet" onClick={retry}>Try again</button>
         </div>
       )}
     </section>
+  );
+}
+
+function TeamBody({ overview, labels, source, canAddGames }: {
+  overview: TeamOverview; labels: Map<string, TeamLabel>; source: Source; canAddGames: boolean;
+}) {
+  const total = overview.game_list.total_games;
+  const roster = useTeamRoster(overview.team.id, source, total);
+  // On a narrow screen the players sit above the cards, so their height is needed to put the cards back in view.
+  const players = roster.overview;
+  const readyToRestore = !total || Boolean(roster.error || (players && players.games_checked >= players.game_list.total_games));
+  return (
+    <div className="my-team-body">
+      <TeamRoster totalGames={total} roster={roster} />
+      <TeamGames overview={overview} labels={labels} source={source} canAddGames={canAddGames} readyToRestore={readyToRestore} />
+    </div>
   );
 }
 
@@ -385,7 +400,7 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
       limit: TEAM_PAGE_SIZE, include_players: false,
     }), [current.id, source],
   );
-  const { data, loading, error } = useApi(loadOverview);
+  const { data, loading, error, retry } = useRetryableApi(loadOverview);
   const labels = teamLabels(teams, data?.opponents);
   return (
     // Teal and red mean the coach's team and its opponent, so another team's page shows its results in bone and grey.
@@ -397,29 +412,25 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
         {controls}
       </TeamHeader>
       {loading && <PendingTeam />}
-      {error && <p className="text-muted" role="alert">{error.message}</p>}
-      {data && (
-        // Players come first so a narrow screen shows them above the games; a wide one moves them to the side.
-        <div className="my-team-body" key={current.id}>
-          <TeamRoster teamId={current.id} source={source} totalGames={data.game_list.total_games} />
-          <TeamGames overview={data} labels={labels} source={source} canAddGames={canAddGames} />
-        </div>
-      )}
+      {error && <GameListError message={error.message} onRetry={retry} />}
+      {data && <TeamBody key={current.id} overview={data} labels={labels} source={source} canAddGames={canAddGames} />}
     </div>
   );
 }
 
-export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
+interface MyTeamPageProps {
   sampleDataLoaded: boolean;
   canAddGames?: boolean;
-}) {
+}
+
+function MyTeamContent({ sampleDataLoaded, canAddGames = false }: MyTeamPageProps) {
+  usePageTop();
   const source = sampleDataLoaded ? "invented" : "local";
   const loadTeams = useCallback((signal: AbortSignal) => listLibraryTeams(source, signal), [source]);
-  const directory = useApi(loadTeams);
-  const savedTeam = useApi(readTeamChoice);
-  const [showGc, setShowGc] = useState(false);
-  const [choice, setChoice] = useState<string>();
-  const [preview, setPreview] = useState<LibraryTeam>();
+  const directory = useRetryableApi(loadTeams);
+  const savedTeam = useTeamChoice();
+  const { address, update } = useGameListAddress();
+  const focusChoice = useRef<string>(undefined);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -429,16 +440,28 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   const mainRoster = cloud9In(teams);
   const gcRoster = cloud9GcIn(teams);
   const home = mainRoster ?? gcRoster;
+  const labels = teamLabels(teams);
+  const gcName = gcRoster && teamAddressName(labels, teamKey(gcRoster));
+  const showGc = Boolean(mainRoster && gcName === address.get("roster"));
   const selectedRoster = showGc && gcRoster ? gcRoster : home;
-  const coachTeamId = selectedRoster?.id ?? choice ?? savedTeam.data?.team_id;
+  const coachTeamId = selectedRoster?.id ?? savedTeam.data?.team_id;
 
   // Saving a choice removes the button that made it, so the keyboard carries on from the team's name.
   useEffect(() => {
-    if (choice) heading.current?.focus();
-  }, [choice]);
+    if (focusChoice.current && coachTeamId === focusChoice.current) {
+      focusChoice.current = undefined;
+      heading.current?.focus();
+    }
+  }, [coachTeamId]);
 
-  function show(team?: LibraryTeam) {
-    setPreview(team);
+  function show(team?: LibraryTeam, nextGc = showGc) {
+    const nextRoster = nextGc ? gcRoster : home;
+    const nextId = team?.id ?? nextRoster?.id ?? savedTeam.data?.team_id;
+    update({
+      ...(nextId === current?.id ? {} : clearTeamGameFilters),
+      team: team && teamAddressName(labels, teamKey(team)),
+      roster: nextGc ? gcName : undefined,
+    });
     setSaveError(false);
   }
 
@@ -446,9 +469,10 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
     setSaveError(false);
     setSaving(true);
     try {
-      await saveMyTeam({ team_id: team.id });
-      setChoice(team.id);
-      setPreview(undefined);
+      await saveTeamChoice(team.id);
+      focusChoice.current = team.id;
+      update({ team: undefined });
+      savedTeam.retry();
     } catch {
       setSaveError(true);
     } finally {
@@ -457,12 +481,12 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   }
 
   const coachTeam = teams.find((team) => team.id === coachTeamId);
-  const current = preview ?? coachTeam ?? (coachTeamId && {
-    id: coachTeamId, name: null, missing: { name: "The team is no longer listed in this Library." },
-  });
   const others = teams.filter(team =>
     team.id !== coachTeamId && team.id !== mainRoster?.id && team.id !== gcRoster?.id);
-  const labels = teamLabels(teams);
+  const preview = teamInAddress(address.get("team"), others, labels);
+  const current = preview ?? coachTeam ?? (coachTeamId ? {
+    id: coachTeamId, name: null, missing: { name: "The team is no longer listed in this Library." },
+  } : undefined);
   // Only a saved team that has left the Library isn't on the list.
   const labelOf = (team: LibraryTeam) => labels.get(teamKey(team)) ?? { name: "My team" };
   const isLoading = directory.loading || (!home && savedTeam.loading);
@@ -470,8 +494,8 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
 
   return (
     <div className="my-team">
-      <title>My team | Team Scouter</title>
-      {saveError && <p role="alert" className="my-team-error">Your team choice could not be saved. Try again.</p>}
+      <PageTitle>My team</PageTitle>
+      {saveError && <p role="alert" className="my-team-error form-notice form-error">Your team choice could not be saved. Try again.</p>}
       {isLoading ? (
         <>
           <div className="my-team-header">
@@ -486,14 +510,17 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
       ) : loadError || !current || !coachTeamId ? (
         <>
           <h1 className="page-title">My team</h1>
-          {loadError ? <p role="alert" className="mt-2 text-muted">{loadError.message}</p>
+          {loadError ? <GameListError message={loadError.message} onRetry={() => {
+            if (directory.error) directory.retry();
+            if (savedTeam.error) savedTeam.retry();
+          }} />
             : teams.length > 0 ? (
               <section className="my-team-picker" aria-labelledby="choose-team">
                 <h2 id="choose-team">Choose your team</h2>
                 <ul role="list">
                   {teams.map((team) => (
                     <li key={team.id}>
-                      <button type="button" className="my-team-button" disabled={saving} onClick={() => void choose(team)}>
+                      <button type="button" className="my-team-button button-quiet" disabled={saving} onClick={() => void choose(team)}>
                         <TeamBadge team={team} />
                         <TeamName label={labelOf(team)} />
                       </button>
@@ -518,24 +545,23 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
               <div className="my-team-mine">
                 {mainRoster && gcRoster ? [mainRoster, gcRoster].map(roster => (
                   <button
-                    key={roster.id} type="button" className="my-team-button"
+                    key={roster.id} type="button" className="my-team-button button-quiet"
                     aria-pressed={current.id === roster.id}
-                    onClick={() => {
-                      setShowGc(roster.id === gcRoster.id);
-                      show();
-                    }}
+                    onClick={() => show(undefined, roster.id === gcRoster.id)}
                   >
                     <TeamBadge team={roster} />
                     {/* The board names both rosters in full: Cloud9 and Cloud9 GC. */}
-                    <TeamName label={labelOf(roster)} />
+                    <span className="my-team-button-words"><TeamName label={labelOf(roster)} /></span>
                   </button>
                 )) : (
                   <button
-                    type="button" className="my-team-button"
+                    type="button" className="my-team-button button-quiet"
                     aria-pressed={current.id === coachTeamId} onClick={() => show()}
                   >
                     {coachTeam && <TeamBadge team={coachTeam} />}
-                    {coachTeam ? <TeamName label={labelOf(coachTeam)} /> : "My team"}
+                    <span className="my-team-button-words">
+                      {coachTeam ? <TeamName label={labelOf(coachTeam)} /> : "My team"}
+                    </span>
                   </button>
                 )}
               </div>
@@ -570,7 +596,7 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
               )}
               </div>
               {preview && !home && (
-                <button type="button" className="my-team-button" disabled={saving} onClick={() => void choose(preview)}>
+                <button type="button" className="my-team-button button-quiet" disabled={saving} onClick={() => void choose(preview)}>
                   {saving ? "Saving…" : "Make this my team"}
                 </button>
               )}
@@ -580,4 +606,8 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
       )}
     </div>
   );
+}
+
+export function MyTeamPage(props: MyTeamPageProps) {
+  return <ViewBoundary><MyTeamContent {...props} /></ViewBoundary>;
 }

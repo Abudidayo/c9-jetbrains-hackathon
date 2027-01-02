@@ -1,12 +1,14 @@
 import { isPlacedFromAfar, isToxicScreen } from "../../map/abilities";
-import { useContext, useRef, useState, type KeyboardEvent } from "react";
-import { flushSync } from "react-dom";
+import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { createPortal, flushSync } from "react-dom";
 import type { components } from "../../api/schema";
 import { getMapByName, MapView, type BoardBox, type MapLayer } from "../../map";
 import { AppearanceContext, iconScale } from "../../map/appearance";
 import { abilityStyle } from "../../map/mapTheme";
 import { MAP_SIZE, type MapProjection } from "../../map/projection";
 import { useScreenUnit } from "../../map/useScreenUnit";
+import { AtScale } from "../../map/AtScale";
+import { inSight, useBoardScale, type BoardScale } from "../../map/zoom";
 import { watchLeadSeconds } from "../stats/duelsGrid";
 import { CastDirection } from "./CastDirection";
 import { AbilityIcon } from "./AbilityIcon";
@@ -55,66 +57,105 @@ interface Stack {
 }
 
 function stacksOf(placed: { use: AbilityUse; index: number }[], projection: MapProjection, size: number) {
-  // Marks closer than this cover most of one another, so they are drawn as one mark that lists its uses.
-  const stackDistance = size / 3;
+  // The button and its count badge must have separate hit areas. Keep each stack at its first cast's
+  // recorded point, and keep all of the original places in the list.
+  const hitSize = size + 6;
   const stacks: Stack[] = [];
   for (const item of placed) {
     const { x, y } = projection.project(item.use.cast_position!);
-    const near = stacks.find((stack) => Math.hypot(stack.x - x, stack.y - y) < stackDistance);
+    const near = stacks.find((stack) => Math.abs(stack.x - x) < hitSize && Math.abs(stack.y - y) < hitSize);
     if (near) near.uses.push(item);
     else stacks.push({ key: item.index, x, y, uses: [item] });
   }
   return stacks;
 }
 
+const wholeMap: BoardBox = { x: 0, y: 0, width: MAP_SIZE, height: MAP_SIZE };
+
 /**
- * Where a stack's list sits, in screen pixels from the stack's centre, so that all of it is on the map and the mark
- * that closes it stays in sight: beside the mark, towards the middle of the map, else on the other side, else above
- * or below it, wherever there is more room. A list taller than its most rows or than the room it has scrolls inside
- * its box, so every use stays reachable.
+ * Where a stack's list sits, in screen pixels from the stack's centre, so that all of it is on the map, or on the part
+ * of it in sight when zoomed in (`bounds`, in board units), and the mark that closes it stays in sight: beside the
+ * mark, towards the middle, else on the other side, else above or below it, wherever there is more room. A list taller
+ * than its most rows or than the room it has scrolls inside its box, so every use stays reachable.
  */
-function stackListBox(stack: { x: number; y: number }, markSize: number, count: number, unit: number) {
-  const side = MAP_SIZE / unit;
+function stackListBox(stack: { x: number; y: number }, markSize: number, count: number, unit: number,
+  bounds: BoardBox = wholeMap) {
+  const edge = {
+    left: bounds.x / unit, top: bounds.y / unit,
+    right: (bounds.x + bounds.width) / unit, bottom: (bounds.y + bounds.height) / unit,
+  };
   const centre = { x: stack.x / unit, y: stack.y / unit };
   const radius = markSize / 2 / unit;
-  const width = Math.min(LIST_WIDTH, side - 2 * LIST_GAP);
+  const width = Math.min(LIST_WIDTH, edge.right - edge.left - 2 * LIST_GAP);
   const rows = Math.min(count * LIST_ROW, LIST_MOST_ROWS * LIST_ROW) + LIST_PADDING;
-  const within = (start: number, size: number) => Math.max(LIST_GAP, Math.min(start, side - LIST_GAP - size));
-  // The room between the mark and each edge of the map, less a gap at each end.
+  const withinX = (start: number, size: number) => Math.max(edge.left + LIST_GAP, Math.min(start, edge.right - LIST_GAP - size));
+  const withinY = (start: number, size: number) => Math.max(edge.top + LIST_GAP, Math.min(start, edge.bottom - LIST_GAP - size));
+  // The room between the mark and each edge, less a gap at each end.
   const room = {
-    left: centre.x - radius - 2 * LIST_GAP,
-    right: side - centre.x - radius - 2 * LIST_GAP,
-    above: centre.y - radius - 2 * LIST_GAP,
-    below: side - centre.y - radius - 2 * LIST_GAP,
+    left: centre.x - edge.left - radius - 2 * LIST_GAP,
+    right: edge.right - centre.x - radius - 2 * LIST_GAP,
+    above: centre.y - edge.top - radius - 2 * LIST_GAP,
+    below: edge.bottom - centre.y - radius - 2 * LIST_GAP,
   };
-  const ways = stack.x > MAP_SIZE / 2 ? (["left", "right"] as const) : (["right", "left"] as const);
+  const ways = stack.x > bounds.x + bounds.width / 2 ? (["left", "right"] as const) : (["right", "left"] as const);
   const beside = ways.find((way) => room[way] >= width);
   if (beside) {
-    const height = Math.min(rows, side - 2 * LIST_GAP);
+    const height = Math.min(rows, edge.bottom - edge.top - 2 * LIST_GAP);
     const x = beside === "left" ? centre.x - radius - LIST_GAP - width : centre.x + radius + LIST_GAP;
-    return { x: x - centre.x, y: within(centre.y - radius, height) - centre.y, width, height };
+    return { x: x - centre.x, y: withinY(centre.y - radius, height) - centre.y, width, height };
   }
   const below = room.below >= room.above;
   const height = Math.min(rows, Math.max(below ? room.below : room.above, LIST_ROW + LIST_PADDING));
   const y = below ? centre.y + radius + LIST_GAP : centre.y - radius - LIST_GAP - height;
-  return { x: within(centre.x - width / 2, width) - centre.x, y: within(y, height) - centre.y, width, height };
+  return { x: withinX(centre.x - width / 2, width) - centre.x, y: withinY(y, height) - centre.y, width, height };
 }
 
 const stackId = (key: number) => `utility-stack-${key}`;
-const stackLabel = (ability: AbilityChoice, stack: Stack) => `${ability.info.name}, ${stack.uses.length} uses here`;
+function stackLabel(ability: AbilityChoice, stack: Stack) {
+  const place = placeOfUse(stack.uses[0].use);
+  const samePlace = stack.uses.every(({ use }) => placeOfUse(use) === place);
+  return `${ability.info.name}, ${stack.uses.length} ${samePlace ? "uses here" : "nearby uses"}`;
+}
 
-/** The uses of one stack, each a way into the Replay, beside the mark at the size it has on screen. */
+/** Where `place`, a box drawn on the board, is on screen, from the top left of the map's frame that holds the board. */
+function useFramePlace(place: RefObject<SVGElement | null>) {
+  const [at, setAt] = useState<{ frame: HTMLElement; left: number; top: number }>();
+  useLayoutEffect(() => {
+    const measure = () => {
+      const frame = place.current?.closest<HTMLElement>(".map-view");
+      const box = place.current?.getBoundingClientRect();
+      if (!frame || !box) return;
+      const edge = frame.getBoundingClientRect();
+      const [left, top] = [box.left - edge.left, box.top - edge.top];
+      setAt((now) => now?.frame === frame && now.left === left && now.top === top ? now : { frame, left, top });
+    };
+    measure();
+    const board = place.current?.ownerSVGElement;
+    if (!board || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(board);
+    return () => observer.disconnect();
+  });
+  return at;
+}
+
+/** The uses of one stack, each a way into the Replay, beside the mark at the size it has on screen. The list scrolls, so
+ *  it lies over the board, in the map's frame: inside the board Safari would misplace it (map.css). */
 function StackList({ stack, size, ability, watch, close }: {
   stack: Stack; size: number; ability: AbilityChoice; watch: Watch; close: () => void;
 }) {
-  const anchor = useRef<SVGGElement>(null);
-  const unit = useScreenUnit(anchor);
-  const box = stackListBox(stack, size, stack.uses.length, unit);
+  const place = useRef<SVGRectElement>(null);
+  const unit = useScreenUnit(place);
+  const { visible } = useBoardScale();
+  const box = stackListBox(stack, size, stack.uses.length, unit, visible);
+  // The zoom draws the list again at every step, so it stays beside its mark.
+  const at = useFramePlace(place);
   return (
-    <g ref={anchor} transform={`translate(${stack.x} ${stack.y}) scale(${unit})`}>
-      <foreignObject x={box.x} y={box.y} width={box.width} height={box.height} overflow="visible">
+    <g transform={`translate(${stack.x} ${stack.y}) scale(${unit})`}>
+      <rect ref={place} className="utility-uses-place" x={box.x} y={box.y} width={box.width} height={box.height} fill="none" />
+      {at && createPortal(
         <div id={`${stackId(stack.key)}-list`} className="utility-uses" role="group" aria-label={stackLabel(ability, stack)}
-          style={{ maxHeight: `${box.height}px` }}
+          style={{ left: at.left, top: at.top, width: box.width, maxHeight: `${box.height}px` }}
           onKeyDown={(event) => event.key === "Escape" && close()}>
           {stack.uses.map(({ use, index }) => (
             <button key={index} type="button" aria-label={markLabel(ability, use)}
@@ -122,8 +163,7 @@ function StackList({ stack, size, ability, watch, close }: {
               Round {use.round_number}, {whenText(use)}
             </button>
           ))}
-        </div>
-      </foreignObject>
+        </div>, at.frame)}
     </g>
   );
 }
@@ -157,6 +197,8 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
   const afar = ability ? isPlacedFromAfar(ability.row.ability_id) : false;
   // The stack whose list is open, for the ability it was opened on.
   const [open, setOpen] = useState<{ row: UtilityAbility; key: number }>();
+  // Other marks close it for good, so it doesn't open by itself when the coach comes back to these.
+  if (open && open.row !== ability?.row) setOpen(undefined);
   // Each use keeps its place in the answer as its key: two uses can share a round and a moment. Only the uses with a
   // position are drawn, and while a place is pointed at or kept, only that place's uses.
   const placed = (ability?.row.uses ?? []).map((use, index) => ({ use, index }))
@@ -176,10 +218,12 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
     document.getElementById(stackId(key))?.focus();
   }
 
-  function marks(projection: MapProjection) {
+  function marks(projection: MapProjection, scale: BoardScale) {
     if (!ability) return null;
-    const stacks = stacksOf(placed, projection, size);
-    const opened = open?.row === ability.row ? stacks.find((stack) => stack.key === open.key && stack.uses.length > 1) : undefined;
+    // Zoomed in, a mark grows gently on screen, so uses close together come apart (D-067).
+    const { mark } = scale;
+    const stacks = stacksOf(placed, projection, size * mark);
+    const opened = open && stacks.find((stack) => stack.key === open.key && stack.uses.length > 1);
     return (
       <g className="utility-marks" data-stale={state.stale || undefined} data-afar={afar || undefined}
         style={abilityStyle(ability.info.slot)}>
@@ -188,11 +232,12 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
           const [{ use }] = stack.uses;
           const many = stack.uses.length > 1;
           const expanded = stack === opened;
+          const tabIndex = inSight(scale, stack) ? undefined : -1;
           return (
-            <foreignObject key={stack.key} x={stack.x - size / 2} y={stack.y - size / 2}
-              width={size} height={size} overflow="visible">
+            <foreignObject key={stack.key} x={stack.x / mark - size / 2} y={stack.y / mark - size / 2}
+              width={size} height={size} overflow="visible" transform={mark === 1 ? undefined : `scale(${mark})`}>
               {many ? (
-                <button id={stackId(stack.key)} type="button" className="utility-mark"
+                <button id={stackId(stack.key)} type="button" className="utility-mark" tabIndex={tabIndex}
                   aria-label={`${stackLabel(ability, stack)}. Show them`} title={`${stackLabel(ability, stack)}. Show them`}
                   aria-expanded={expanded} aria-controls={expanded ? `${stackId(stack.key)}-list` : undefined}
                   onClick={() => expanded ? setOpen(undefined) : openList(ability.row, stack.key)}
@@ -201,7 +246,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
                   <span className="utility-mark-count">{stack.uses.length}</span>
                 </button>
               ) : (
-                <button type="button" className="utility-mark"
+                <button type="button" className="utility-mark" tabIndex={tabIndex}
                   aria-label={markLabel(ability, use)} title={markLabel(ability, use)} onClick={() => watchUse(watch, use)}>
                   <AbilityIcon info={ability.info} letters />
                 </button>
@@ -209,7 +254,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
             </foreignObject>
           );
         })}
-        {opened && <StackList stack={opened} size={size} ability={ability} watch={watch} close={() => closeList(opened.key)} />}
+        {opened && <StackList stack={opened} size={size * mark} ability={ability} watch={watch} close={() => closeList(opened.key)} />}
       </g>
     );
   }
@@ -239,7 +284,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
         ? (
           <MapView mapName={game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId="" showPlayers={false}
             region={region} notices={key}>
-            {(projection) => <>{marks(projection)}{children?.(projection)}</>}
+            {(projection) => <><AtScale>{scale => marks(projection, scale)}</AtScale>{children?.(projection)}</>}
           </MapView>
         )
         : <div className="review-map-notices"><p>{game.map ? `No map of ${game.map}` : "Map not recorded"}</p></div>}

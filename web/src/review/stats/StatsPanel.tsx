@@ -1,4 +1,5 @@
 import type { KeyboardEvent, ReactNode, Ref } from "react";
+import { ViewBoundary } from "../../ViewBoundary";
 import { DuelsView } from "./DuelsView";
 import { EconomyView } from "./EconomyView";
 import { statsViewNames, type StatsViewName, type StatsViewProps } from "./useStatsState";
@@ -42,7 +43,9 @@ export function StatsPanel({ ref, inert, ...props }: StatsViewProps & { ref?: Re
       <div id="stats-view" role="tabpanel" aria-labelledby={`stats-tab-${view}`}>
         {/* The switch above names the view on screen. */}
         <h3 className="sr-only">{view}</h3>
-        {statsViews[view](props)}
+        <ViewBoundary key={view} onRetry={view === "Economy" ? props.state.retryEconomy : props.state.retryDuels}>
+          {statsViews[view](props)}
+        </ViewBoundary>
       </div>
     </section>
   );

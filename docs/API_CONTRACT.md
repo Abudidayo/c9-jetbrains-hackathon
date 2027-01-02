@@ -10,22 +10,35 @@ Every route outside the public sign-in, create-account, forgot-password and sess
 local session. Without it the service returns HTTP 401 with `{"detail":"Sign in to use Team Scouter."}`, including
 for game, Library, saved-work and OpenAPI requests. The Vite proxy adds the `/api` prefix on the browser side.
 The hosted sample site (`SCOUTER_HOSTED=1`) opens without signing in (DECISIONS D-030). Only
-[asking little homie](#on-the-hosted-sample-site) there needs a session. When that is set up, the site has
-`/auth/sign-in`, `/auth/session` and `/auth/sign-out`, and never `/auth/create-account` or `/auth/forgot-password`.
-Otherwise it has no `/auth` routes.
+[asking little homie](#on-the-hosted-sample-site) and [working on a game together](#working-on-a-game-together) there
+need a session. With the Auth0 settings it has every `/auth` route, account creation and password reset included
+(D-068), and without them none. Account creation there is limited to 10 tries in 10 minutes and 30 a day for each
+computer, under 50 in 10 minutes and 300 a day for the whole site; password resets to 10 in 10 minutes and 30 a day for
+each computer, under 50 and 500 for the site (429). On Render a computer is told by Cloudflare's `CF-Connecting-IP`,
+which a caller can't set; elsewhere by the connection's own address. No account is made there for an email in
+`SCOUTER_ASK_EMAILS` (403), as sign-up doesn't confirm an email. `POST /invites/open` needs no session anywhere.
+
+Emails must be ASCII: one with other letters is refused as not valid (422), and emails are compared in ASCII lower
+case, so no look-alike letter passes as another.
 
 | Request | Body | Success |
 |---|---|---|
-| `POST /auth/sign-in` | `email`, `password` | 200 with `name` and `email`. Sets the session cookie. |
-| `POST /auth/create-account` | `email`, `password` (at least 8 characters), `team` (1-80 characters) | 200 with the signed-in coach and session cookie. |
+| `POST /auth/sign-in` | `email`, `password` | 200 with `name`, `email` and `guest`. Sets the session cookie. |
+| `POST /auth/create-account` | `email`, `password` (at least 8 characters), `team` or `name` (1-80 characters, one of them) | 200 with the signed-in coach and session cookie. |
 | `POST /auth/forgot-password` | `email` | 200 with a `message` that says to check for a reset link if an account exists. |
-| `GET /auth/session` | None | 200 with `name` and `email`, or 401 when signed out. |
+| `GET /auth/session` | None | 200 with `name`, `email` and `guest`, or 401 when signed out. |
 | `POST /auth/sign-out` | None | 204. Deletes the local session and clears its cookie. |
+
+A coach gives their team, and someone who came by an invite gives their name, which the others in the game see.
+`guest` is true for someone invited to a game on the coach's own computer, who reaches only the games shared with them;
+the web app then shows no My team and no adding games. It is always false on the hosted site.
 
 Sign-in errors carry a plain `detail` string. Wrong credentials return 401, too many attempts return 429,
 invalid fields return 422, and unavailable sign-in or missing settings return 503. The browser's
 `scouter_session` cookie is HttpOnly, SameSite=Strict, valid on `/` for 30 days over local HTTP.
 Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the service retrieves the coach's profile.
+On the hosted site with `SCOUTER_SECRET` the cookie is a signed session instead, so it outlives a restart; signing out
+ends it at once in the running service. Without the secret, hosted sessions are kept in memory and end with the service.
 
 ## Match routes
 
@@ -149,7 +162,7 @@ a reason in `missing.status` and is excluded when a specific evaluation status i
 | `GET /teams?source=local` | `TeamDirectory` with the distinct team IDs and recorded names from readable Library cards |
 | `GET /teams/overview?team_id={team_id}&source=local` | `TeamOverview` with the team, its record, recent form, players, filter options and unfiltered game cards |
 | `GET /teams/games?team_id={team_id}&source=local` | `TeamGames` with matching cards, outcomes and both the matching and total game counts |
-| `GET /teams/lineups?team_id={team_id}&source=local&map_name={map}` | Agent names by game ID for that exact map, only when five distinct agents are known for five players |
+| `GET /teams/lineups?team_id={team_id}&source=local&map_name={map}` | Agent names by game ID for that exact map, only when five distinct agents are known for five players. For someone invited, only the games shared with them |
 
 The overview accepts `limit` (0-100) for cards and `include_players=false` to skip replay reads. In that case ignore
 the player fields. My Team requests the first 12 cards this way and fetches the roster separately with `limit=0`.
@@ -248,6 +261,13 @@ hosted team choice lives in tab memory.
   icon is drawn with a dashed outline while on it. It moves a player only while every sample
   from one place to the next shows them alive with a position, and the next one says whether they are alive. Recorded
   spots and Routes show each player only on the last place recorded for them.
+  `players` holds only changes, so a player who stays in one place has no new sample there. `still` has an entry, with
+  `at` and `player_id`, for each time an event found a living player in the place they were already in. Smooth moves
+  them on from the last such time, so an ability or a kill from that place shows them there, and Recorded spots counts
+  the time since. A report can carry a player's earlier place on, so only three kinds count: the event is about that
+  player (its actor or target), its list of changes names their place, or it is the barrier drop, when the feed reports
+  where everyone is. An event whose time Replay had to give doesn't count. `there` is true. It is null with a reason
+  when one of these events didn't record where the player was: they may have stayed longer than Smooth shows.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
   A kill leaves its victim dead and a respawn brings its player back, even when no report gives that player's status.
   When the player's own report with that event gives another status, the report decides. A player whom only kills,
@@ -310,7 +330,10 @@ hosted team choice lives in tab memory.
   `cast_direction` is the horizontal x/y component of the supplement's interpolated aim vector at the cast. It
   requires a matching position and a usable view with quality `ok`. Otherwise it is null. It gives an estimated
   direction only, never a distance or a landing point. Player movement is not a substitute for aim.
-- A `kill` has `killer_id` and `victim_id`. A `spike` has the feed's `action` and `player_id` when known. The
+- A `kill` has `killer_id` and `victim_id`. Its optional `label` marks a `teamkill` or `selfkill` and is omitted for an
+  ordinary `kill`. Matching nonblank player IDs always mean `selfkill`. The event still records a death, but the
+  Economy map leaves it out of the kills.
+- A `spike` has the feed's `action` and `player_id` when known. The
   feed records the spike being picked up or dropped as it does any other item (`player-pickedUp-item`,
   `player-dropped-item`), and only those of the item with the id `spike` are spike actions.
   `actor_position` is the player's position at the action, never an inferred landing spot for a dropped Spike.
@@ -649,8 +672,8 @@ are added across games. The multi-game route needs at least one `game_id`. How t
 why it draws heat only on the map picture, is DECISIONS D-035.
 
 The response names the `map` the games were played on. One grid is never built from two maps: when the selected games
-are on different maps, or the map of one of them is not recorded, the request returns 422 with
-`Selected games are on different maps`. A filter value that cannot be read (such as `round=0`) also returns 422, with
+are on different maps, the request returns 422 with `Selected games are on different maps`. When the map of one of them
+is not recorded, it returns 422 with `Map not recorded`. A filter value that cannot be read (such as `round=0`) also returns 422, with
 `detail` as a list of the values that could not be read. Both are declared as one `RefusedRequest`, whose `detail` is
 a sentence or that list.
 
@@ -987,8 +1010,13 @@ choices as the tab it is on, never what the panel counted: its picture is the pa
 
 `view` is null for a snapshot saved before the camera kept where it came from (the API before C9-54 had no `view`),
 or for a saved view this version can't read. The evaluation still opens: that snapshot shows its title and note with
-no picture, and saving it back keeps `view` null. A save with any other `view` is still checked. An `economy_team`
-view saved before it kept `moment` reads with `moment` null.
+no picture, and saving it back keeps `view` null. A save with any other `view` is still checked. A `utility_map`,
+`heat_map`, `heat_player`, `duel` or `economy_team` view saved by the first camera, before it kept `moment`, reads
+with `moment` null and keeps its picture and choices; saving it back writes that null.
+
+A snapshot's `drawings` hold up to 200,000 characters written as compact JSON, and 100,000 values. A snapshot saved
+before these limits is saved again as it is, so the rest of the evaluation stays editable; new drawings over either
+limit, or more added to that snapshot, are refused with 422 (D-037).
 
 A block of another kind, a missing field, an extra field or a repeated ID is refused with 422 and the saved
 evaluation is left as it was. Each text (the title, a block's `text`, a snapshot's `title` and `note`) holds up to
@@ -1030,6 +1058,38 @@ the status request still answers, with `null` for that game only, and the match 
 app should surface the error and retry before starting an edit from an empty document.
 
 Removing game work returns 204, including when the game has no saved work. The team selection is global.
+
+A successful drawings `PUT` also returns the new version's `ETag`. Once a game is shared, its drawings and evaluation
+here are the shared game's work: the same files and ETags as `/rooms/{room_id}/...`, and a save on either tells the
+people in it. Whoever signed in without an invite is the coach, as before. Someone invited is a guest: an account that
+came in through an invite, or whose email has one, also one not accepted yet, unless it is the owner of a shared game.
+What a guest reaches is in [LIVE_SHARING.md](LIVE_SHARING.md#what-someone-invited-reaches-on-the-coachs-computer);
+every other route answers them 403. Their questions to little homie are their own: `GET` and `PUT
+/work/games/{game_id}/questions` read and write a list kept for their account, and the coach's list stays where it was.
+
+## Working on a game together
+
+The routes, roles and live messages are in [LIVE_SHARING.md](LIVE_SHARING.md), and the shapes in
+`service/scouter/sharing.py`. Errors carry a plain `detail`:
+
+| Status | When |
+|---|---|
+| 401 | Signed out. On the hosted site too. |
+| 403 | A role that can't do this: a viewer saving, anyone but the owner inviting, changing or removing people, a grant that no longer opens the room, an invite accepted with another email, or someone invited trying to share a game on the coach's service |
+| 404 | A room the person isn't in looks the same as one that isn't there. An invite link that doesn't work. An unknown game. |
+| 412 | Someone else saved first |
+| 413 | On the hosted site, a document over 2 MB, a body over 4.5 MB on the room routes, or over 256 KB on any other |
+| 422 | Inviting your own email, a 21st person, an email that isn't ASCII, a document with more than 300,000 values, or a body that doesn't fit. A token is never repeated in the answer. |
+| 429 | Limits: 20 invite emails a day for each person, one a minute to the same address, 40 a day from one computer and 250 a day for the hosted site, 30 tickets a minute, and on the hosted site 300 shared games, 10 for each owner, 60 from one computer, and 12 MB of work for each owner, 40 MB from one computer and 150 MB in all |
+| 408, 503 | On the hosted site, a body over 64 KB that took more than a minute to arrive, or that came while 12 others, or 4 from the same computer, were on their way |
+
+`POST /rooms/restore` answers a `RestoredRoom`: the `Room`, and `not_taken`, the kinds of work the tab sent that the room
+kept its own copy of, because it is newer or someone saved it since the restart. The tab reads that kind again and
+merges its own into it.
+
+Invite emails are counted only when mail is set up. The invite's link starts with `SCOUTER_PUBLIC_URL`, or else with
+the page's own address when the request's `Origin` is `localhost`, `127.0.0.1` or `[::1]`, or else with
+`http://localhost:5173`. Whether an email has an account is never looked up.
 
 ## Bring a game into the Library
 

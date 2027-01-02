@@ -253,7 +253,7 @@ MAX_COORDINATE = 1_000_000
 class Position(BaseModel):
     # A position that isn't a finite number can't be placed, so it is unreadable, like one given as text. So is one
     # far off any map.
-    model_config = ConfigDict(allow_inf_nan=False)
+    model_config = ConfigDict(allow_inf_nan=False, strict=True)
 
     x: float
     y: float
@@ -283,8 +283,17 @@ class PlayerSample(Observation):
     )
     # The player's ultimate points as the feed recorded them, for the ability timers only (`scouter.ability_timers`).
     _ultimate_points: int | None = PrivateAttr(None)
+    _ability_ready: dict[str, bool] | None = PrivateAttr(None)
     # Whether the feed recorded a readable time for the event behind this sample, for the ability timers only.
     _time_recorded: bool = PrivateAttr(True)
+
+
+class StillThere(Observation):
+    """An event that should say where a living player is, and had not seen them leave the place they were in."""
+
+    at: datetime
+    player_id: str
+    there: Literal[True] | None = Field(description="This event did not record where the player was.")
 
 
 class Cast(Observation):
@@ -308,8 +317,10 @@ class Kill(BaseModel):
     time_recorded: bool = Field(description="Whether the feed recorded a readable time for this event.")
     killer_id: str
     victim_id: str
-    # The feed's own label for the kill. Duels trust it over rosters; it is not part of the API.
-    label: Literal["kill", "teamkill", "selfkill"] = Field("kill", exclude=True)
+    # Keep ordinary kills in the original timeline format. Only exceptions need a label.
+    label: Literal["kill", "teamkill", "selfkill"] = Field(
+        default_factory=lambda: "kill", exclude_if=lambda label: label == "kill"
+    )
     # The gun the kill was made with, for the counts only. None with no `weapon_unknown` is a kill without a gun.
     weapon: str | None = Field(None, exclude=True)
     weapon_unknown: str | None = Field("a kill did not record its weapon", exclude=True)
@@ -504,6 +515,8 @@ class Timeline(Observation):
     game_id: str
     round_number: int
     players: list[PlayerSample] | None = Field(description="No timed player observations were recorded for this round.")
+    # `players` holds only changes, so on its own it can't say how long a player stayed in a place.
+    still: list[StillThere] = Field(default_factory=list)
     events: list[RoundEvent] | None = Field(description="The round event stream was unavailable.")
     # Filled in for the Replay only (`scouter.ability_timers`). The counts don't read it.
     abilities: AbilityStates = Field(default_factory=AbilityStates)

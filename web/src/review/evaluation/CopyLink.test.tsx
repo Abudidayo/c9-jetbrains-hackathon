@@ -1,0 +1,208 @@
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import type { components } from "../../api/schema";
+import { CopyLink } from "./CopyLink";
+import { namesMatch, noMatch, sharedMatch, type SharedMatch } from "./EvaluationShareMatch";
+import { copiedWords, linkLimit, publicLink } from "./publicLink";
+import type { EvaluationBlock } from "./useEvaluation";
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+// An invented game: the coach's team North beat South 13-11 on Ascent on 1 Jan 2030.
+const game = {
+  id: "invented.1", added: true, event: null, stage: null, map: "Ascent", missing: {}, score_scope: "all rounds in this game",
+  source: "invented", started_at: "2030-01-01T18:00:00Z",
+  teams: [
+    { id: "north", name: "North", rounds_won: 13, missing: {} },
+    { id: "south", name: "South", rounds_won: 11, missing: {} },
+  ],
+} satisfies components["schemas"]["Game"];
+const match = sharedMatch(game, "North vs South - Ascent, 1 Jan 2030", "north");
+
+function showCopyLink(blocks: EvaluationBlock[], title = "Practice 🏆", shared: SharedMatch = match) {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  render(<CopyLink evaluation={{ title, blocks, status: "In progress" }} match={shared} />);
+  return writeText;
+}
+
+const sharedLines = (link: string) => JSON.parse(decodeURIComponent(new URL(link).hash.slice(4)));
+const copyLink = () => screen.getByRole("button", { name: "Copy link" });
+const notice = () => screen.getByRole("status");
+
+it("copies the link on one click and says so by the button, with no pop-up", async () => {
+  const write = showCopyLink([
+    { id: "a", kind: "heading", text: "Warm up" },
+    { id: "b", kind: "text", text: "A & B\n#2" },
+  ]);
+  expect(notice()).toBeEmptyDOMElement();
+  fireEvent.click(copyLink());
+  await waitFor(() => expect(notice()).toHaveTextContent("Link copied"));
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  expect(copyLink()).toHaveAttribute("title", "Copy link");
+  expect(sharedLines(write.mock.calls[0][0])).toEqual([["h1", "Practice 🏆"], ["h2", "Warm up"], ["p", "A & B\n#2"]]);
+});
+
+it("lets the notice go after a moment", async () => {
+  vi.useFakeTimers();
+  showCopyLink([{ id: "a", kind: "text", text: "Trade faster" }]);
+  await act(async () => { fireEvent.click(copyLink()); });
+  expect(notice()).toHaveTextContent("Link copied");
+  act(() => vi.advanceTimersByTime(3000));
+  expect(notice()).toBeEmptyDOMElement();
+});
+
+it("says how many notes were left out for naming the match", async () => {
+  const write = showCopyLink([
+    { id: "a", kind: "heading", text: "Warm up" },
+    { id: "b", kind: "text", text: "Recap of north  vs south - ASCENT, 1 Jan 2030" },
+    { id: "c", kind: "text", text: "South's B retake was slow" },
+    { id: "d", kind: "text", text: "North holds B on Ascent with two" },
+  ], "Won 13 - 11");
+  fireEvent.click(copyLink());
+  await waitFor(() => expect(notice()).toHaveTextContent("Link copied, title and 2 notes left out"));
+  expect(write.mock.calls[0][0]).not.toMatch(/South|2030|13/i);
+  expect(sharedLines(write.mock.calls[0][0])).toEqual([
+    ["h1", "Evaluation"], ["h2", "Warm up"], ["p", "North holds B on Ascent with two"],
+  ]);
+});
+
+it("says so in plain words when there is nothing to share", async () => {
+  const write = showCopyLink([], "", noMatch);
+  fireEvent.click(copyLink());
+  await waitFor(() => expect(notice()).toHaveTextContent("Nothing to share yet"));
+  expect(write).not.toHaveBeenCalled();
+
+  cleanup();
+  showCopyLink([{ id: "b", kind: "text", text: "Beat South" }], "");
+  fireEvent.click(copyLink());
+  await waitFor(() => expect(notice()).toHaveTextContent("Nothing to share: it all names the match"));
+});
+
+it("says in red when the text is too long for a link", async () => {
+  const write = showCopyLink([{ id: "a", kind: "text", text: "夏".repeat(4000) }], "Notes");
+  fireEvent.click(copyLink());
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Too long for a link. Shorten the text.");
+  expect(alert).toHaveClass("form-error");
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("offers the link in a field to copy by hand when the browser refuses, until the coach is done", async () => {
+  const write = showCopyLink([], "Notes");
+  write.mockRejectedValueOnce(new Error("Permission denied"));
+  fireEvent.click(copyLink());
+  const field = await screen.findByRole("textbox", { name: "Couldn't copy. Copy it from here:" });
+  expect(field).toHaveAttribute("readonly");
+  expect((field as HTMLInputElement).value).toContain("#v1.");
+  expect(screen.getByText("Couldn't copy. Copy it from here:")).toHaveClass("form-error");
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  expect(copyLink()).toHaveFocus();
+});
+
+it("says what was left out beside a link to copy by hand too", async () => {
+  const write = showCopyLink([
+    { id: "a", kind: "text", text: "Beat South" },
+    { id: "b", kind: "text", text: "Trade faster" },
+  ], "Won 13 - 11");
+  write.mockRejectedValueOnce(new Error("Permission denied"));
+  fireEvent.click(copyLink());
+  expect(await screen.findByRole("alert")).toHaveTextContent("title and 1 note left out");
+});
+
+it("shares only the headings and text the coach wrote, never snapshots, little homie or a note's moment", () => {
+  const shared = publicLink({
+    title: "Practice",
+    status: "In progress",
+    blocks: [
+      { id: "a", kind: "heading", text: "Warm up" },
+      { id: "b", kind: "text", text: "Watch the lurk", moment: { round_number: 7, seconds: 42 } },
+      { id: "c", kind: "little_homie", text: "Generated content" },
+      { id: "d", kind: "snapshot", title: "Round", note: "Caption", note_by_little_homie: false, view: null },
+      { id: "e", kind: "text", text: "   " },
+    ],
+  }, match);
+  if (shared.kind !== "ready") throw new Error("Expected a link");
+  expect(sharedLines(shared.link)).toEqual([["h1", "Practice"], ["h2", "Warm up"], ["p", "Watch the lurk"]]);
+  expect(shared.link).not.toMatch(/round_number|Generated|Caption/);
+});
+
+it("shares a title alone, and heads a link without a title of the coach's own 'Evaluation'", () => {
+  const titleOnly = publicLink({ title: "Retake drills", status: "In progress", blocks: [] }, match);
+  expect(titleOnly.kind === "ready" && sharedLines(titleOnly.link)).toEqual([["h1", "Retake drills"]]);
+  const noTitle = publicLink({ title: "", status: "In progress", blocks: [{ id: "a", kind: "text", text: "Trade" }] }, match);
+  expect(noTitle.kind === "ready" && sharedLines(noTitle.link)).toEqual([["h1", "Evaluation"], ["p", "Trade"]]);
+  expect(noTitle.kind === "ready" && noTitle.titleLeftOut).toBe(false);
+});
+
+it.each([
+  ["the whole match", "North vs South - Ascent, 1 Jan 2030"],
+  ["part of the match", "North vs South - Ascent"],
+  ["the other team", "Retakes against south"],
+  ["the date", "Ascent, 1 January 2030"],
+  ["the date as numbers", "Review 2030-01-01"],
+  ["the score", "Won 13 - 11"],
+])("leaves out a title that names %s", (_, title) => {
+  const shared = publicLink({ title, status: "In progress", blocks: [{ id: "a", kind: "heading", text: "Warm up" }] }, match);
+  if (shared.kind !== "ready") throw new Error("Expected a link");
+  expect(shared.titleLeftOut).toBe(true);
+  expect(shared.link).not.toMatch(/North|South|Ascent|2030|13/i);
+  expect(sharedLines(shared.link)).toEqual([["h1", "Evaluation"], ["h2", "Warm up"]]);
+});
+
+it("keeps the coach's own team and the map in the notes", () => {
+  const shared = publicLink({ title: "", status: "In progress", blocks: [
+    { id: "c", kind: "text", text: "Closed it out 11-13" },
+    { id: "e", kind: "text", text: "North holds B on Ascent with two" },
+    { id: "f", kind: "text", text: "Southpaw stance" },
+  ] }, match);
+  if (shared.kind !== "ready") throw new Error("Expected a link");
+  expect(shared.notesLeftOut).toBe(1);
+  expect(sharedLines(shared.link)).toEqual([["h1", "Evaluation"], ["p", "North holds B on Ascent with two"], ["p", "Southpaw stance"]]);
+});
+
+it("refuses a link over the limit", () => {
+  const shared = publicLink({ title: "Notes", status: "In progress", blocks: [{ id: "a", kind: "text", text: "夏".repeat(4000) }] }, match);
+  expect(shared).toEqual({ kind: "too_long" });
+  expect(linkLimit).toBe(32_000);
+});
+
+it("words the notice in a few words", () => {
+  expect(copiedWords({ notesLeftOut: 0, titleLeftOut: false })).toBe("Link copied");
+  expect(copiedWords({ notesLeftOut: 1, titleLeftOut: false })).toBe("Link copied, 1 note left out");
+  expect(copiedWords({ notesLeftOut: 0, titleLeftOut: true })).toBe("Link copied, title left out");
+});
+
+it("treats both teams as the other team when the coach's team is not known", () => {
+  const unknown = sharedMatch(game, "North vs South - Ascent, 1 Jan 2030", null);
+  expect(namesMatch("North retakes", unknown)).toBe(true);
+  expect(namesMatch("North retakes", match)).toBe(false);
+  expect(namesMatch("Ascent retakes", unknown)).toBe(false);
+});
+
+it("reads a start time without a zone as UTC, whatever the coach's own time zone", () => {
+  for (const zone of ["America/Los_Angeles", "Pacific/Auckland"]) {
+    vi.stubEnv("TZ", zone);
+    for (const time of ["2030-01-01T02:00:00", "2030-01-01T22:00:00"]) {
+      expect(sharedMatch({ ...game, started_at: time }, "", null).names).toContain("2030-01-01");
+    }
+  }
+  vi.unstubAllEnvs();
+});
+
+it("names only the parts of the match that are known", () => {
+  const sparse = sharedMatch({ ...game, started_at: null, teams: [{ ...game.teams[0], rounds_won: null },
+    { ...game.teams[1], name: null }] }, "North vs Unknown team - Ascent", "north");
+  expect(sparse).toEqual({ title: "North vs Unknown team - Ascent", names: [], score: null });
+  expect(namesMatch("North vs Unknown team - Ascent", sparse)).toBe(true);
+  expect(namesMatch("Week 3 at 13-11", sparse)).toBe(false);
+});

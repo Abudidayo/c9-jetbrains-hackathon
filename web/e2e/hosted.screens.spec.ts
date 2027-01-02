@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { useFullGame } from "./support/fullGame";
 import { serviceRequest, useLongNames } from "./support/longNames";
 import { openRounds, openSettings, roundLoaded } from "./support/roundPlayer";
+import { evaluationPanel, openEvaluation, turnOnNoteBar } from "./support/evaluation";
 import { expectPlainWords, sweep } from "./support/sweep";
 
 /**
@@ -85,11 +86,23 @@ const screens: [string, (page: Page) => Promise<void>][] = [
     await page.getByRole("button", { name: /^Snapshot: .* players$/ }).first().click();
     await expect(page.getByRole("dialog").getByRole("button", { name: "Save to Evaluation" })).toBeVisible();
   }],
-  ["Share dialog", async (page) => {
+  ["Note bar", async (page) => {
     await openReview(page);
-    await page.getByRole("tab", { name: "Evaluation" }).click();
-    await page.getByRole("button", { name: "Share", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Share evaluation" })).toBeVisible();
+    await (await turnOnNoteBar(page)).fill("Their lurk goes mid");
+  }],
+  ["Evaluation full page", async (page) => {
+    await openReview(page);
+    const evaluation = await openEvaluation(page);
+    await evaluation.getByRole("button", { name: "Full page" }).click();
+    await expect(evaluationPanel(page)).toHaveAttribute("data-place", "full");
+  }],
+  ["Link copied", async (page) => {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await openReview(page);
+    const evaluation = await openEvaluation(page);
+    await evaluation.getByRole("textbox", { name: "Title", exact: true }).fill("Defense on Ascent");
+    await evaluation.getByRole("button", { name: "Copy link" }).click();
+    await expect(evaluation.getByRole("status").filter({ hasText: "Link copied" })).toBeVisible();
   }],
 ];
 
@@ -106,7 +119,8 @@ for (const [variant, use] of Object.entries(variants)) {
       if (variant === "full 24-round game" && (screen === "Library" || screen === "My team")) continue;
       test(screen, async ({ page }) => {
         await use(page);
-        await sweep(page, `${screen} (${variant})`, () => open(page));
+        // Full page is there from the width of a tablet; a narrower window keeps the evaluation under the map.
+        await sweep(page, `${screen} (${variant})`, () => open(page), screen === "Evaluation full page" ? 768 : 0);
       });
     }
   });

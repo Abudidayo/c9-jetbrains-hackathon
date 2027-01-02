@@ -228,11 +228,13 @@ it("explains loading, a failed round request and a round without positions", asy
   expect(roster.getByText("Loading players for North...")).toBeInTheDocument();
   expect(roster.getByText("Loading players for South...")).toBeInTheDocument();
   finishRequest(Response.json({ detail: "Round not found." }, { status: 404 }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Round 12 didn't load. Round not found.");
+  expect(await roster.findByRole("alert")).toHaveTextContent("Round 12 didn't load.");
+  expect(roster.queryByText("Players not recorded")).not.toBeInTheDocument();
   expect(screen.queryByText("Loading round 12...")).not.toBeInTheDocument();
   expect(roster.queryByRole("status")).not.toBeInTheDocument();
   await pickRound(user, "Round 13, North");
   expect(await screen.findByText("No positions recorded")).toBeVisible();
+  expect(roster.getByText("Players not recorded")).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   // With nobody on the map there are no colours to explain.
   expect(screen.queryByText(/^Teal: /)).not.toBeInTheDocument();
@@ -774,7 +776,7 @@ it("takes the drawing shortcuts from the same places on the other tabs with a ma
   pressed("Arrow");
 });
 
-it("plays, pauses and changes round right after the coach picks a round or clicks the Replay tab", async () => {
+it("plays from the review after a round pick, and Space on the Replay tab selects the tab", async () => {
   const user = openReview(Response.json(detail));
   await waitFor(() => expectRound(12));
   await waitForTimeline();
@@ -794,10 +796,10 @@ it("plays, pauses and changes round right after the coach picks a round or click
 
   await user.click(screen.getByRole("tab", { name: "Stats" }));
   const replay = screen.getByRole("tab", { name: "Replay" });
-  await user.click(replay);
-  expect(replay).toHaveFocus();
+  replay.focus();
   await user.keyboard(" ");
-  expect(playbackButton("Pause")).toBeVisible();
+  expect(replay).toHaveAttribute("aria-selected", "true");
+  expect(playbackButton("Play")).toBeVisible();
   await user.keyboard("[[");
   expectRound(12);
   expect(replay).toHaveFocus();
@@ -1055,8 +1057,8 @@ it("draws a kill over the area names and under the players, and says in the Map 
   fireEvent.change(scrubber(), { target: { value: 4 } });
   const line = within(map).getByRole("img", { name: "Lark killed Fern" });
   expect(line).toHaveAttribute("data-team", "coach");
-  // Its head ends just before Fern's icon, which is 36 map units wide.
-  expect(line.querySelector(".review-kill-head")).toHaveAttribute("transform", expect.stringMatching(/^translate\(-19\D/));
+  // Its head ends just before Fern's icon, which is 48 map units wide.
+  expect(line.querySelector(".review-kill-head")).toHaveAttribute("transform", expect.stringMatching(/^translate\(-25\D/));
   expect(map.querySelector(".map-areas")!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(line.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
@@ -1218,7 +1220,7 @@ it("explains missing kills and spike events beside the slider only when events a
   expect(scrubber()).not.toHaveAccessibleDescription();
 });
 
-it.each(["Replay", "Utility", "Stats", "Heatmap"])("says the kills and spike events are unavailable on %s once the round fails to load", async name => {
+it.each(["Replay", "Utility", "Stats", "Heatmap"])("reports a failed round load in %s", async name => {
   const reason = "The match data can't be read right now.";
   let finishRequest!: (response: Response) => void;
   const pending = new Promise<Response>(resolve => { finishRequest = resolve; });
@@ -1227,9 +1229,12 @@ it.each(["Replay", "Utility", "Stats", "Heatmap"])("says the kills and spike eve
   expect(screen.queryByText("Kills and spike missing")).not.toBeInTheDocument();
 
   finishRequest(Response.json({ detail: reason }, { status: 503 }));
-  const notice = await screen.findByText("Kills and spike missing");
-  expect(notice).toHaveAttribute("title", expect.stringContaining(reason));
-  expect(scrubber()).toHaveAccessibleDescription("Kills and spike missing");
+  const area = name === "Replay" ? screen.getByRole("complementary", { name: "Round details" })
+    : screen.getByRole("region", { name: "Round player" });
+  const notice = await within(area).findByText("Round 12 didn't load.");
+  expect(notice).toHaveClass("form-error");
+  expect(screen.queryByText("Kills and spike missing")).not.toBeInTheDocument();
+  expect(scrubber()).not.toHaveAccessibleDescription();
 
   await pickRound(user, "Round 13, North");
   await waitFor(() => expect(notice).not.toBeInTheDocument());
@@ -1684,6 +1689,13 @@ it("shows the service error when the game is unavailable", async () => {
   expect(screen.queryByRole("radio")).not.toBeInTheDocument();
 });
 
+it("shows someone invited the way to their Library for a game not shared with them, not a Try again", async () => {
+  openReview(Response.json({ detail: "You can only open the games shared with you." }, { status: 403 }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("You can only open the games shared with you.");
+  expect(screen.getByRole("link", { name: "Go to Library" })).toHaveAttribute("href", "/library");
+  expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+});
+
 type WorkDocument = components["schemas"]["WorkDocument"];
 function noDrawings() {
   return Response.json({ detail: "No saved work here yet." }, { status: 404 });
@@ -1770,7 +1782,7 @@ it("changes how the map looks from the settings, the same on every tab with a ma
   expect(player.closest("g")).toHaveAttribute("transform", placeFrom("attacker"));
 
   await press("button", "Large");
-  expect(player.closest("foreignObject")).toHaveAttribute("width", "48");
+  expect(Number(player.closest("foreignObject")!.getAttribute("width"))).toBeCloseTo(62.4);
   await press("button", "Solid");
   expect(map()).toHaveAttribute("data-icon-background", "solid");
   await press("button", "Defender side");
@@ -1828,10 +1840,13 @@ it("lets the coach pick how players move, and remembers the look in this browser
   expect(chosenAppearance().at(-1)).toBe("Defender side");
 });
 
-it("tells a screen reader on the drawing tools that drawings stay on every round and tab, as the board does", async () => {
-  const { tools } = await openEditor();
-  expect(screen.getByRole("toolbar", { name: "Drawing tools" })).toHaveAccessibleDescription("Drawings stay on every round and tab.");
+it("tells a screen reader on the drawing tools that drawings stay on the round, or on the tab (D-068)", async () => {
+  const { tools, user } = await openEditor();
+  const toolbar = () => screen.getByRole("toolbar", { name: "Drawing tools" });
+  expect(toolbar()).toHaveAccessibleDescription("Drawings stay on this round.");
   expect(tools.getByRole("button", { name: "Pen" })).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Utility" }));
+  expect(toolbar()).toHaveAccessibleDescription("Drawings stay on this tab.");
 });
 
 it("closes the settings with the gear, Escape, or a click or the keyboard focus elsewhere", async () => {
@@ -1931,9 +1946,9 @@ it.each([
   await choose("Teal");
   drag(surface, [100, 100], [180, 150], [130, 130]);
   const mark = layer.querySelector(`${element}[data-drawing="${tool}"]`);
-  expect(mark).toHaveAttribute("stroke", "#33d2b4");
+  expect(mark).toHaveAttribute("stroke", "#13ebc9");
   expect(mark).toHaveAttribute("stroke-width", "9");
-  const content = [{ id: expect.any(String), kind: tool, colour: "Teal", size: "Thick", points: expect.any(Array) }];
+  const content = [{ id: expect.any(String), kind: tool, colour: "Teal", size: "Thick", points: expect.any(Array), place: "Replay:12" }];
   await waitFor(() => expect(lastSave(work)?.content).toEqual(content));
   expect(lastSave(work)?.content).toMatchObject([{ points: Array(pointCount).fill(expect.any(Object)) }]);
 });
@@ -2337,7 +2352,7 @@ async function openSavedShapes() {
 it("still draws a saved line, rectangle and circle, though they are no longer tools", async () => {
   const { layer, tools } = await openSavedShapes();
   await waitFor(() => expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument());
-  expect(layer.querySelector('polyline[data-drawing="Line"]')).toHaveAttribute("stroke", "#33d2b4");
+  expect(layer.querySelector('polyline[data-drawing="Line"]')).toHaveAttribute("stroke", "#13ebc9");
   // Saved in game units, so a corner comes back on the board to within rounding.
   const corners = layer.querySelector('polyline[data-drawing="Rectangle"]')!.getAttribute("points")!.split(" ")
     .map(corner => corner.split(",").map(Number));
@@ -3209,15 +3224,17 @@ it("holds the same world coordinates after resizing, seeking and changing round 
   await waitFor(() => expect(lastSave(work)?.content).toEqual([first, { ...first, id: expect.any(String) }]));
   expect((lastSave(work)?.content as { id: string }[])[1].id).not.toBe(first.id);
   fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 15 } });
-  await pickRound(user, "Round 13, North");
   expect(layer.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(2);
-  // Utility and Heatmap show the same drawings on their maps.
+  // A drawing belongs to its round (D-068): round 13, Utility and Heatmap have none of round 12's.
+  const arrows = () => screen.getByRole("group", { name: "Drawing area" }).parentElement!.querySelectorAll('[data-drawing="Arrow"]');
+  await pickRound(user, "Round 13, North");
+  expect(arrows()).toHaveLength(0);
   for (const name of ["Utility", "Heatmap"]) {
     await user.click(screen.getByRole("tab", { name }));
-    expect(screen.getByRole("group", { name: "Drawing area" }).parentElement!.querySelectorAll('[data-drawing="Arrow"]'))
-      .toHaveLength(2);
+    expect(arrows()).toHaveLength(0);
   }
   await user.click(screen.getByRole("tab", { name: "Replay" }));
+  await pickRound(user, "Round 12, North");
   const reopened = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
   for (const line of reopened.querySelectorAll('[data-drawing="Arrow"]')) {
     expect(line).toHaveAttribute("points", drawn);
@@ -3558,7 +3575,6 @@ it("closes the round list on a click but keeps it open on a tap, so the round's 
 const askName = "Ask little homie";
 // What a question from an earlier visit shows in its answer's place, with its button.
 const notKept = "Answer not keptAsk again";
-const askIntro = "Pick a question, or highlight something with the pencil.";
 const suggestions = [
   "How do we get onto B against their setup?",
   "How do they hold A on defense?",
@@ -3625,7 +3641,6 @@ it("opens and closes Ask with both buttons, moves focus, and loads the empty con
   expect(field).toHaveAttribute("maxlength", "500");
   expect(viewPanel).toHaveAttribute("inert");
   expect(within(panel).getByText("About: This game")).toBeVisible();
-  expect(within(panel).getByText(askIntro)).toBeVisible();
   expect(within(panel).getByRole("heading", { name: "Little homie" }))
     .toHaveAttribute("title", "Answers come from counting the rounds of this game. It suggests options; you decide.");
   expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
@@ -3708,7 +3723,7 @@ it.each([
   const { user, put } = openAskReview({ saved: document });
   const { panel, field } = await openAsk(user);
   expect(await within(panel).findByRole("alert")).toHaveTextContent("Earlier questions unreadable");
-  expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
+  expect(within(panel).queryByRole("heading", { name: "Suggested" })).not.toBeInTheDocument();
   expect(field).toHaveAttribute("readonly");
   expect(within(panel).getByRole("button", { name: "Ask" })).toBeDisabled();
   await user.type(field, "Do not overwrite{Enter}");
@@ -3716,7 +3731,7 @@ it.each([
 
   await user.click(within(panel).getByRole("button", { name: "New question" }));
   expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
-  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(within(panel).getByRole("heading", { name: "Suggested" })).toBeVisible();
   expect(field).not.toHaveAttribute("readonly");
   await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ content: [] })));
 });
@@ -3729,7 +3744,7 @@ it("shows a failed load, then retries before letting the coach ask", async () =>
   expect(await within(panel).findByRole("alert")).toHaveTextContent(
     "Earlier questions didn't load. Cannot load the saved work.",
   );
-  expect(within(panel).queryByText(askIntro)).not.toBeInTheDocument();
+  expect(within(panel).queryByRole("heading", { name: "Suggested" })).not.toBeInTheDocument();
   expect(field).toHaveAttribute("readonly");
   expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
   expect(put).not.toHaveBeenCalled();
@@ -3909,7 +3924,7 @@ it("starts a new list with New question when a save finds the saved questions un
   expect(put.mock.calls[0][0].content).toEqual([]);
   expect(service.saved).toEqual(expect.objectContaining({ schema_version: 1, content: [] }));
   await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
-  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(within(panel).getByRole("heading", { name: "Suggested" })).toBeVisible();
   expect(field).not.toHaveAttribute("readonly");
 });
 
@@ -3929,7 +3944,7 @@ it("offers New question again when New question itself finds the saved questions
   await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
   expect(put.mock.calls[0][0].content).toEqual([]);
   await waitFor(() => expect(within(panel).queryByRole("alert")).not.toBeInTheDocument());
-  expect(within(panel).getByText(askIntro)).toBeVisible();
+  expect(within(panel).getByRole("heading", { name: "Suggested" })).toBeVisible();
   expect(within(panel).queryByRole("button", { name: "New question" })).not.toBeInTheDocument();
 });
 

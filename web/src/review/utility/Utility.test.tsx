@@ -64,7 +64,7 @@ const part = (name: "before_plant" | "after_plant", played: number[], used: numb
 // Cy smoked A Site in both rounds and once from somewhere not recorded. Their Paranoia was held and never used.
 const smokes = [
   castAt(12, 20, 5, { x: 6000, y: -6500 }, "A Site"),
-  castAt(13, 40, 25, { x: 6600, y: -6000 }, "A Site"),
+  castAt(13, 40, 25, { x: 6860, y: -6000 }, "A Site"),
   castAt(13, 55, 40, null, null),
 ];
 
@@ -476,7 +476,7 @@ it("shows a player with no known agent as a question mark, named for screen read
 
 it("draws two uses at the same moment as two marks", async () => {
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  const twin = { ...smokes[0], cast_position: { x: 6400, y: -6200 } };
+  const twin = { ...smokes[0], cast_position: { x: 6000, y: -5800 } };
   await openUtilityTab(() => Response.json(withSmoke((row) => ({ ...row, uses: [smokes[0], twin, ...smokes.slice(1)] }))));
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
   expect(marks()).toHaveLength(3);
@@ -549,6 +549,22 @@ it("gathers uses at the same spot into one mark that lists each of them, by mous
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
   expectRound(13);
   expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("37");
+});
+
+it("keeps each recorded place when two cast marks cover each other", async () => {
+  const { unproject } = mapProjection(getMapByName("Ascent")!, "attacker");
+  const uses = [
+    castAt(12, 20, 5, unproject({ x: 500, y: 500 }), "A Site"),
+    castAt(13, 40, 25, unproject({ x: 525, y: 500 }), "A Main"),
+  ];
+  const { user } = await openUtilityTab(() => Response.json(withSmoke((row) => ({ ...row, uses }))));
+  const stack = await screen.findByRole("button", { name: "Dark Cover, 2 nearby uses. Show them" });
+  await user.click(stack);
+  const list = within(screen.getByRole("group", { name: "Dark Cover, 2 nearby uses" })).getAllByRole("button");
+  expect(list.map((use) => use.getAttribute("aria-label"))).toEqual([
+    "Dark Cover, round 12, 0:05 after the barriers dropped, A Site. Watch in the Replay",
+    "Dark Cover, round 13, 0:25 after the barriers dropped, A Main. Watch in the Replay",
+  ]);
 });
 
 it("keeps the keyboard on the places while an open list goes and comes back", async () => {
@@ -720,9 +736,9 @@ function boardOfSize(side: number) {
   });
 }
 
-/** Where the list of a stack sits on the map, in map units. */
-function listBounds(list: HTMLElement) {
-  const object = list.closest("foreignObject")!;
+/** Where the list of the open stack sits on the map, in map units: the board holds its place, as a box not drawn. */
+function listBounds() {
+  const object = document.querySelector(".utility-uses-place")!;
   const [, x, y, unit] = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(object.parentElement!.getAttribute("transform")!)!.map(Number);
   const left = x + Number(object.getAttribute("x")) * unit;
   const top = y + Number(object.getAttribute("y")) * unit;
@@ -743,7 +759,7 @@ it.each([
   await user.click(within(screen.getByRole("region", { name: "Utility map" }))
     .getByRole("button", { name: `Dark Cover, ${count} uses here. Show them` }));
   const list = screen.getByRole("group", { name: `Dark Cover, ${count} uses here` });
-  const bounds = listBounds(list);
+  const bounds = listBounds();
   expect(bounds.left).toBeGreaterThanOrEqual(0);
   expect(bounds.top).toBeGreaterThanOrEqual(0);
   expect(bounds.right).toBeLessThanOrEqual(MAP_SIZE);
@@ -761,29 +777,29 @@ it.each([
 });
 
 it("draws the marks in the icon size the coach picks, and gathers the uses that larger marks would cover", async () => {
-  // Invented: two uses 16 map units apart are two medium marks, and one large one.
+  // Invented: two uses 50 map units apart are two medium marks, and one large one.
   const { unproject } = mapProjection(getMapByName("Ascent")!, "attacker");
-  const uses = [500, 516].map((x, i) => castAt(12 + i, 10, 0, unproject({ x, y: 500 }), "A Site"));
+  const uses = [500, 550].map((x, i) => castAt(12 + i, 10, 0, unproject({ x, y: 500 }), "A Site"));
   const { user } = await openUtilityTab(() => Response.json(withSmoke((row) => ({ ...row, uses }))));
   await screen.findByRole("heading", { name: "Omen Dark Cover" });
   const placeOf = (mark: HTMLElement) =>
     ["x", "y", "width", "height"].map((name) => Number(mark.closest("foreignObject")!.getAttribute(name)));
   const around = (x: number, size: number) =>
     [x - size / 2, 500 - size / 2, size, size].map((number) => expect.closeTo(number, 5));
-  expect(marks().map(placeOf)).toEqual([around(500, MARK_SIZE), around(516, MARK_SIZE)]);
+  expect(marks().map(placeOf)).toEqual([around(500, MARK_SIZE), around(550, MARK_SIZE)]);
 
   const appearance = await openSettings(user);
   await user.click(appearance.getByRole("button", { name: "Small" }));
-  expect(marks().map(placeOf)).toEqual([around(500, MARK_SIZE * 22 / 30), around(516, MARK_SIZE * 22 / 30)]);
+  expect(marks().map(placeOf)).toEqual([around(500, MARK_SIZE * 36 / 48), around(550, MARK_SIZE * 36 / 48)]);
 
   await user.click(appearance.getByRole("button", { name: "Large" }));
   expect(marks()).toHaveLength(0);
   const stack = screen.getByRole("button", { name: "Dark Cover, 2 uses here. Show them" });
-  const large = MARK_SIZE * 40 / 30;
+  const large = MARK_SIZE * 1.3;
   expect(placeOf(stack)).toEqual(around(500, large));
   // The list opens clear of the larger mark.
   await user.click(stack);
-  expect(listBounds(screen.getByRole("group", { name: "Dark Cover, 2 uses here" })).left).toBeGreaterThan(500 + large / 2);
+  expect(listBounds().left).toBeGreaterThan(500 + large / 2);
 
   // A smaller size takes the mark and its list away. When they come back, the focus stays on the setting.
   const sizes = within((await openSettings(user)).getByRole("group", { name: "Agent icons" }));

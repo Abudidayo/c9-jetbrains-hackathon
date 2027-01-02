@@ -6,7 +6,7 @@ the note says. Nothing here saves the note."""
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from itertools import chain, product, zip_longest
 from time import monotonic
 
@@ -177,6 +177,10 @@ def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team
         teams = {player.player_id: player.team_id for player in timeline.roster}
         teams |= {sample.player_id: sample.team_id for sample in timeline.players or []}
         now = {sample.player_id: sample for sample in timeline.players or [] if sample.at <= moment}
+        still: dict[str, list[datetime]] = {}
+        for there in timeline.still:
+            if there.there:
+                still.setdefault(there.player_id, []).append(there.at)
         drawn = list(_drawn_places(timeline.players or []))
         before = {sample.player_id: sample for sample in drawn if sample.at <= moment}
         after = {sample.player_id: sample for sample in reversed(drawn) if sample.at > moment}
@@ -185,9 +189,12 @@ def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team
                 continue
             spots = [last.position]
             to = after.get(player_id)
-            if to is not None:
-                # The Replay moves a player between two recorded places, unless the coach chose recorded spots.
-                way = (moment - last.at) / (to.at - last.at)
+            stood = [at for at in still.get(player_id, []) if last.at < at and (to is None or at < to.at)]
+            if to is not None and not any(at >= moment for at in stood):
+                # The Replay moves a player between two recorded places, once they were last seen in the first, unless
+                # the coach chose recorded spots.
+                left = max([last.at, *stood])
+                way = (moment - left) / (to.at - left)
                 spots.append(
                     Position(
                         x=last.position.x + (to.position.x - last.position.x) * way,

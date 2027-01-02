@@ -1,4 +1,5 @@
-import { createContext, useCallback, useState } from "react";
+import { createContext } from "react";
+import { useStoredChoices } from "../storedChoices";
 import { movements } from "./movement";
 import type { Movement } from "./movement";
 import type { Side } from "./orientation";
@@ -27,8 +28,8 @@ export const defaultAppearance: Appearance = {
 
 export const AppearanceContext = createContext(defaultAppearance);
 
-/** The prototype's icons are 22, 30 and 40 pixels. */
-export const iconScale = { small: 22 / 30, medium: 1, large: 40 / 30 };
+/** Small is 36 map units and Large 62.4, around Medium's 48 (D-066). */
+export const iconScale = { small: 36 / 48, medium: 1, large: 1.3 };
 
 const STORAGE_KEY = "scouter.appearance";
 const choices: { [K in keyof Appearance]: readonly Appearance[K][] } = {
@@ -60,15 +61,4 @@ export function storedAppearance(): Appearance {
 }
 
 /** The coach's look, remembered in this browser. */
-export function useStoredAppearance() {
-  const [appearance, setAppearance] = useState(storedAppearance);
-  const change = useCallback((next: Appearance) => {
-    setAppearance(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Without storage the look still applies for this visit.
-    }
-  }, []);
-  return [appearance, change] as const;
-}
+export const useStoredAppearance = () => useStoredChoices(STORAGE_KEY, storedAppearance);

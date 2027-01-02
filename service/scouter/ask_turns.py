@@ -10,22 +10,29 @@ from typing import Self
 
 from fastapi import HTTPException
 
+from .auth import email_key
+
 STILL_ANSWERING = "Little homie is still answering the last question."
 STILL_BUSY = "Little homie is still busy with the last thing you asked."
+# Someone else on the same machine is asking. It says nothing of who, or what.
+BUSY_ELSEWHERE = "Little homie is busy right now. Try again in a moment."
 NOT_A_JUDGE = "This login can't ask little homie. Sign in with the login you were given for judging."
 DAILY_LIMIT = 200  # All the judges share one login (DECISIONS D-060).
 logger = logging.getLogger("uvicorn.error")
 
 
 class AskTurns:
-    """The coach's own service: one model on their machine, so one question or snapshot note at a time."""
+    """The coach's own service: one model on their machine, so one question or snapshot note at a time. Someone invited
+    to a game there shares that one turn, but is never told what the other person asked, or that it was them."""
+
+    one_at_a_time = True
 
     def __init__(self):
         self._lock = Lock()
         self._asking: set[str] = set()
 
     def _login(self, email: str) -> str:
-        return ""  # Everyone shares the one turn.
+        return email_key(email) or email.strip()
 
     @contextmanager
     def turn(self, email: str, busy: str = STILL_ANSWERING) -> Iterator[None]:
@@ -34,6 +41,8 @@ class AskTurns:
         with self._lock:
             if login in self._asking:
                 raise HTTPException(409, busy)
+            if self.one_at_a_time and self._asking:
+                raise HTTPException(409, BUSY_ELSEWHERE)
             self._asking.add(login)
         try:
             yield
@@ -49,6 +58,8 @@ class JudgeTurns(AskTurns):
     """The hosted sample site (DECISIONS D-060): only the judges' logins, each with one question at a time and a daily
     limit. The counts are in memory, so they start again when the service does."""
 
+    one_at_a_time = False
+
     def __init__(self, emails: frozenset[str], daily_limit: int = DAILY_LIMIT):
         super().__init__()
         self.emails = emails
@@ -58,16 +69,14 @@ class JudgeTurns(AskTurns):
     @classmethod
     def from_environment(cls) -> Self | None:
         """None when the site isn't set up for questions, and then it has no ask route."""
-        emails = frozenset(
-            email.strip().casefold() for email in os.environ.get("SCOUTER_ASK_EMAILS", "").split(",") if email.strip()
-        )
+        emails = ask_emails()
         if not emails or not os.environ.get("OPENAI_API_KEY", "").strip():
             return None
         return cls(emails, _daily_limit(os.environ.get("SCOUTER_ASK_DAILY_LIMIT", "")))
 
     def _login(self, email: str) -> str:
-        login = email.strip().casefold()
-        if login not in self.emails:
+        login = email_key(email)
+        if login is None or login not in {email_key(judge) for judge in self.emails}:
             raise HTTPException(403, NOT_A_JUDGE)
         return login
 
@@ -86,6 +95,12 @@ class JudgeTurns(AskTurns):
                     f"You can ask again from midnight UTC, the start of {again.day} {again:%B}.",
                 )
             self._asked[login] = today, asked + 1
+
+
+def ask_emails() -> frozenset[str]:
+    """The judges' emails from `SCOUTER_ASK_EMAILS`, in the form they are compared in."""
+    found = (email_key(email) for email in os.environ.get("SCOUTER_ASK_EMAILS", "").split(","))
+    return frozenset(email for email in found if email)
 
 
 def _daily_limit(setting: str) -> int:

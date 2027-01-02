@@ -1,4 +1,5 @@
 import type { components } from "../../api/schema";
+import { apiDate } from "../../api/time";
 
 /** What gives the match away, so that it stays out of a public link (DECISIONS D-042). */
 export interface SharedMatch {
@@ -24,7 +25,7 @@ export function sharedMatch(game: components["schemas"]["Game"], title: string, 
   const others = game.teams.some(team => team.id === coachTeamId)
     ? game.teams.filter(team => team.id !== coachTeamId)
     : game.teams;
-  const played = game.started_at ? new Date(game.started_at) : null;
+  const played = game.started_at ? apiDate(game.started_at) : null;
   const days = played && !Number.isNaN(played.getTime())
     ? [day("short").format(played), day("long").format(played), played.toISOString().slice(0, 10)]
     : [];

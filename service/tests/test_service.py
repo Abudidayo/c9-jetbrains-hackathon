@@ -287,6 +287,49 @@ def test_replay_keeps_previous_event_time_when_no_player_state_changes():
     assert (later["at"], later["previous_event_at"]) == (moved, unchanged)
 
 
+def test_replay_says_when_an_event_found_a_player_still_in_place():
+    # Invented round. Wren stays at one place until 12:00:40, and the feed gives that place again in many reports.
+    place = {"position": {"x": 10, "y": 20}}
+    wren, ash = ({"type": "player", "id": player_id} for player_id in ("wren", "ash"))
+    round_data = RoundData(1, started_at="2030-01-01T12:00:00Z")
+
+    def observe(second, kind, *, actor=None, target=None, recorded=True, delta=False, reported=True, **state):
+        teams = [{"id": "north", "players": [{"id": "wren", **place, **state}]}] if reported else []
+        moment = datetime.fromisoformat(f"2030-01-01T12:00:{second:02}Z")
+        event = {"type": kind, "actor": actor or {}, "target": target or {}}
+        reports = ([], teams) if delta else (teams, [])
+        round_data.observe_event(event, moment, *reports, {}, recorded_at=moment if recorded else None)
+
+    observe(0, "game-started-round", alive=True)
+    observe(5, "round-ended-freezetime", alive=True)  # The feed reports everyone as the barriers drop.
+    observe(
+        10, "player-damaged-player", actor=ash, target={"type": "player", "id": "oak"}
+    )  # Not about Wren: carried on.
+    observe(15, "player-damaged-player", actor=ash, target=wren)
+    observe(20, "game-updated-players", delta=True)  # A list of changes that names her place.
+    observe(25, "player-damaged-player", actor=wren, recorded=False)  # Replay had to give this one a time.
+    observe(30, "player-damaged-player", actor=wren)
+    observe(32, "player-damaged-player", actor=ash, target=wren, reported=False)
+    observe(33, "player-damaged-player", actor=wren | {"state": {"game": place}}, reported=False)
+    observe(35, "player-killed-player", actor=ash, target=wren)
+    observe(40, "player-damaged-player", actor=wren, position={"x": 90, "y": 20}, alive=True)
+
+    timeline = round_data.timeline("invented-test").model_dump(mode="json")
+    assert {still["player_id"] for still in timeline["still"]} == {"wren"}
+    assert [(still["at"][-3:-1], still["there"]) for still in timeline["still"]] == [
+        ("05", True),
+        ("15", True),
+        ("20", True),
+        ("30", True),
+        ("32", None),  # About her, but without her place: not known, which isn't the same as gone.
+        ("33", True),  # Only the event's own record of her gives it.
+    ]
+    unknown = next(still for still in timeline["still"] if still["there"] is None)
+    assert unknown["missing"] == {"there": "This event did not record where the player was."}
+    # The samples still hold only what changed.
+    assert [sample["at"][-3:-1] for sample in timeline["players"]] == ["00", "35", "40"]
+
+
 def test_replay_groups_equivalent_event_timestamps():
     # Invented round with an ability update and a move recorded at the same instant.
     start = "2030-01-01T12:00:00Z"
@@ -2486,3 +2529,60 @@ def test_cast_and_undo_net_readings_keep_unmatched_spend_in_cast_frame(starter):
     replay = signed_in_client(root).get(ROUND + "1").json()
     samples = [(p["at"], p["abilities"][0]["charges"]) for p in replay["players"] if p["player_id"] == "kite"]
     assert samples[1:] == [(at, 1)]
+
+
+@pytest.mark.parametrize("bad", [False, -1, 0.25, "5"])
+def test_unreadable_buy_amounts_are_missing(starter, bad):
+    root, feed = starter
+    blue = feed[9]["events"][0]["seriesState"]["games"][0]["teams"][0]
+    blue.update(money=bad, loadoutValue=bad)
+    blue["players"][0].update(money=bad, loadoutValue=bad, currentArmor=bad, ultimatePoints=bad, currentHealth=bad)
+    write_feed(root, feed)
+    client = signed_in_client(root)
+    buy = client.get(GAME + "/stats/economy").json()["buys"][2]
+    for key in ("kind", "credits", "loadout_value"):
+        assert buy[key] is None and buy["missing"][key]
+    player = buy["players"][0]
+    for key in ("credits", "loadout_value", "armor", "ultimate_points"):
+        assert player[key] is None and player["missing"][key]
+    samples = client.get(ROUND + "2").json()["players"]
+    assert all(s["health"] is None for s in samples if s["player_id"] == "kite" and "12:01:35" in s["at"])
+
+
+@pytest.mark.parametrize("bad", [1, "true", "false"])
+def test_only_boolean_true_wins_a_round(starter, bad):
+    root, feed = starter
+    teams = feed[11]["events"][0]["seriesState"]["games"][0]["segments"][1]["teams"]
+    for team in teams:
+        team.update(won=False, winType=None)
+    teams[1]["won"] = bad
+    write_feed(root, feed)
+    result = signed_in_client(root).get(GAME).json()["rounds"][1]
+    assert result["winner_team_id"] is None and result["score_after"] is None
+
+
+def test_killer_and_victim_with_same_id_count_as_a_self_kill(starter):
+    root, feed = starter
+    feed[10]["events"][0]["actor"]["id"] = "kite"
+    write_feed(root, feed)
+    client = signed_in_client(root)
+    assert client.get(ROUND + "2").json()["events"][0]["label"] == "selfkill"
+    heat = client.get(GAME + "/stats/heatmap?team_id=blue").json()["teams"][0]
+    assert (heat["kills"]["total"], heat["deaths"]["total"]) == (0, 1)
+    assert not client.get(GAME + "/stats/duels").json()["pairs"][0]["fights"]
+
+
+@pytest.mark.parametrize(("charge", "ready", "expected"), [(None, True, True), (None, False, False), (0, True, False)])
+def test_replay_uses_recorded_ultimate_readiness_without_a_charge(starter, charge, ready, expected):
+    root, feed = starter
+    player = feed[9]["events"][0]["seriesState"]["games"][0]["teams"][0]["players"][0]
+    player["ultimatePoints"] = 7
+    ultimate = {"id": "blade-storm", "ready": ready}
+    player["abilities"].append(ultimate)
+    if charge is not None:
+        ultimate["charges"] = charge
+    write_feed(root, feed)
+    timers = signed_in_client(root).get(ROUND + "2").json()["abilities"]["ultimates"]
+    timer = next(t for t in timers if t["player_id"] == "kite")
+    span = next(s for s in timer["spans"] if s["points"] == 7)
+    assert span["ready"] is expected

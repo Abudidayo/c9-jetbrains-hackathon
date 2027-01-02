@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
-from .feed import RoundData
+from .feed import SIDES, RoundData
 from .models import (
     GameDetail,
     HeatBounds,
@@ -122,7 +122,9 @@ class GameHeat:
 def shared_map(games: Iterable[GameHeat]) -> str:
     """The one map all the games are on. Games on different maps, or on an unknown map, cannot share a grid."""
     maps = {game.map for game in games}
-    if len(maps) != 1 or None in maps:
+    if None in maps:
+        raise MapMismatch("Map not recorded")
+    if len(maps) != 1:
         raise MapMismatch("Selected games are on different maps")
     return maps.pop()
 
@@ -416,7 +418,7 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
                     continue
                 if query.side is not None:
                     side = heat.sides.get(team_id)
-                    if side is None:
+                    if side not in SIDES:
                         if team_id not in skipped_sides:
                             skipped_sides.add(team_id)
                             excluded.append(

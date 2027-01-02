@@ -242,6 +242,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invites/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Invite
+         * @description Lets the signed-in person in, when the invite is for their email.
+         */
+        post: operations["acceptInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invites/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Invite
+         * @description Reads an invite. The only route here that needs no session: the token is the proof.
+         */
+        post: operations["openInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/library/check": {
         parameters: {
             query?: never;
@@ -321,6 +361,138 @@ export interface paths {
         get: operations["getLibraryImport"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Rooms
+         * @description Every shared game the signed-in person is in, their own first.
+         */
+        get: operations["listRooms"];
+        put?: never;
+        /**
+         * Share Game
+         * @description Shares a game, or returns the signed-in person's share of it when there is one.
+         */
+        post: operations["shareGame"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Room */
+        post: operations["restoreRoom"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/{room_id}/drawings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Room Drawings */
+        get: operations["getRoomDrawings"];
+        /** Save Room Drawings */
+        put: operations["saveRoomDrawings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/{room_id}/evaluation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Room Evaluation */
+        get: operations["getRoomEvaluation"];
+        /** Save Room Evaluation */
+        put: operations["saveRoomEvaluation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/{room_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite Member
+         * @description Invites someone, or sends their invite again. Owner only.
+         */
+        post: operations["inviteMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rooms/{room_id}/members/{member_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Member */
+        delete: operations["removeMember"];
+        options?: never;
+        head?: never;
+        /** Change Member */
+        patch: operations["changeMember"];
+        trace?: never;
+    };
+    "/rooms/{room_id}/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Live Ticket */
+        post: operations["getLiveTicket"];
         delete?: never;
         options?: never;
         head?: never;
@@ -561,7 +733,48 @@ export interface paths {
         trace?: never;
     };
 }
-export type webhooks = Record<string, never>;
+export interface webhooks {
+    "live-from-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * From Page
+         * @description Sent by the web app on the live connection.
+         */
+        post: operations["liveFromPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "live-to-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * To Page
+         * @description Sent by the service on the live connection.
+         */
+        post: operations["liveToPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
 export interface components {
     schemas: {
         /** Ability */
@@ -906,6 +1119,10 @@ export interface components {
              */
             time_recorded: boolean;
         };
+        /** ChangeMember */
+        ChangeMember: {
+            role: components["schemas"]["GivenRole"];
+        };
         /**
          * ChargeSpan
          * @description How an ability with charges stands from `from_at` until the timer's next span. Only `charges` is recorded.
@@ -1059,24 +1276,25 @@ export interface components {
              */
             zero_at: number | null;
         };
-        /** Coach */
-        Coach: {
-            /** Email */
-            email: string;
-            /** Name */
-            name: string;
-        };
         /** CreateAccount */
         CreateAccount: {
             /** Email */
             email: string;
             /**
+             * Name
+             * @description The person's name, as the others in a shared game see it.
+             */
+            name?: string | null;
+            /**
              * Password
              * Format: password
              */
             password: string;
-            /** Team */
-            team: string;
+            /**
+             * Team
+             * @description The coach's team. Left out by someone who came to join a game, who gives their name.
+             */
+            team?: string | null;
         };
         /** DuelExcludedKill */
         DuelExcludedKill: {
@@ -1334,6 +1552,11 @@ export interface components {
         /** @enum {string} */
         EvaluationStatus: "Not started" | "In progress" | "Done";
         /**
+         * FromPage
+         * @description Every message the web app sends.
+         */
+        FromPage: components["schemas"]["Hello"] | components["schemas"]["MySpot"] | components["schemas"]["MyCursor"] | components["schemas"]["MySketch"] | components["schemas"]["MyTyping"] | components["schemas"]["Ping"];
+        /**
          * FuelSpan
          * @description Fuel left from `from_at` until the timer's next span: at least this much, changing by `per_second` (D-061).
          */
@@ -1518,6 +1741,8 @@ export interface components {
             /** Path */
             path: string;
         };
+        /** @enum {string} */
+        GivenRole: "view" | "edit";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1872,6 +2097,16 @@ export interface components {
             kind: "kills" | "deaths";
             rounds: components["schemas"]["HeatScope"];
         };
+        /** Hello */
+        Hello: {
+            /** Ticket */
+            ticket: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "hello";
+        };
         /** ImportJob */
         ImportJob: {
             /**
@@ -1891,6 +2126,56 @@ export interface components {
              */
             status: "checking" | "copying" | "done" | "failed";
         };
+        /**
+         * Invite
+         * @description An invite that was just made.
+         */
+        Invite: {
+            /**
+             * Link
+             * @description Opens the invite. Only for the person invited.
+             */
+            link: string;
+            member: components["schemas"]["Member"];
+            /**
+             * Sent
+             * @description False when no email went out, so the owner passes the link on.
+             */
+            sent: boolean;
+        };
+        /**
+         * InviteDetails
+         * @description What the invite page shows before signing in.
+         */
+        InviteDetails: {
+            /** Email */
+            email: string;
+            /**
+             * Joined
+             * @description True once this email has accepted, so the page lets them straight in.
+             * @default false
+             */
+            joined: boolean;
+            /** Owner */
+            owner: string;
+            role: components["schemas"]["GivenRole"];
+        };
+        /** InviteMember */
+        InviteMember: {
+            /** Email */
+            email: string;
+            role: components["schemas"]["GivenRole"];
+            /**
+             * Send
+             * @description False to get the invite's link again without another email.
+             * @default true
+             */
+            send: boolean;
+        };
+        /** InviteToken */
+        InviteToken: {
+            token: components["schemas"]["Token"];
+        };
         JsonValue: unknown;
         /** Kill */
         Kill: {
@@ -1906,6 +2191,11 @@ export interface components {
              * @enum {string}
              */
             kind: "kill";
+            /**
+             * Label
+             * @enum {string}
+             */
+            label?: "kill" | "teamkill" | "selfkill";
             /**
              * Time Recorded
              * @description Whether the feed recorded a readable time for this event.
@@ -2004,6 +2294,103 @@ export interface components {
             kind: "little_homie";
             text: components["schemas"]["BlockText"];
         };
+        /**
+         * LiveCursor
+         * @description Where someone's pointer is. On the map it is in game coordinates, so it points at the same place for everyone.
+         */
+        LiveCursor: {
+            /**
+             * Over
+             * @enum {string}
+             */
+            over: "map" | "panel" | "player" | "page";
+            /**
+             * X
+             * @description On the map, game coordinates. Elsewhere, 0 to 1 across the part it is over.
+             */
+            x: number;
+            /**
+             * Y
+             * @description On the map, game coordinates. Over the panel, pixels down its content. Elsewhere, 0 to 1 down.
+             */
+            y: number;
+        };
+        /**
+         * LivePerson
+         * @description Someone in the game right now.
+         */
+        LivePerson: {
+            /**
+             * Colour
+             * @description Which of the people colours is theirs, for everyone.
+             */
+            colour: number;
+            cursor: components["schemas"]["LiveCursor"] | null;
+            id: components["schemas"]["MemberId"];
+            /** Name */
+            name: string;
+            role: components["schemas"]["Role"];
+            spot: components["schemas"]["LiveSpot"] | null;
+            /**
+             * Typing
+             * @description The evaluation block they are writing in.
+             */
+            typing: string | null;
+        };
+        /**
+         * LiveSpot
+         * @description Where someone is in the game. Ask little homie is private, so nothing here says it is open.
+         */
+        LiveSpot: {
+            /**
+             * Evaluation
+             * @enum {string}
+             */
+            evaluation: "closed" | "open" | "full";
+            /** @description Whose page this one follows with take control, so following round in a circle never loops. */
+            following?: components["schemas"]["MemberId"] | null;
+            heatmap?: components["schemas"]["HeatChoice"] | null;
+            /** Playing */
+            playing: boolean;
+            round_number: components["schemas"]["RoundNumber"] | null;
+            /** @description The round's clock when this was sent. It runs on from there while playing. */
+            seconds: components["schemas"]["Seconds"];
+            /** Speed */
+            speed: number;
+            stats?: components["schemas"]["LiveStats"] | null;
+            /**
+             * Tab
+             * @enum {string}
+             */
+            tab: "Replay" | "Utility" | "Heatmap" | "Stats";
+            utility?: components["schemas"]["UtilityChoice"] | null;
+            /** @description Null for the whole map. */
+            zoom?: components["schemas"]["LiveZoom"] | null;
+        };
+        /** LiveStats */
+        LiveStats: {
+            pair: components["schemas"]["StatsPair"] | null;
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "Duels" | "Economy";
+        };
+        /**
+         * LiveZoom
+         * @description The part of the map on screen. In game coordinates, as the map can be turned differently for each person.
+         */
+        LiveZoom: {
+            /** Scale */
+            scale: number;
+            /**
+             * X
+             * @description The middle of what is shown, in game coordinates.
+             */
+            x: number;
+            /** Y */
+            y: number;
+        };
         /** @enum {string} */
         Look: "this_game" | "same_map" | "other_maps";
         /**
@@ -2061,10 +2448,95 @@ export interface components {
              */
             shows: "place" | "cast" | "plan";
         };
+        /**
+         * Member
+         * @description Someone on the Share pop-up's list.
+         */
+        Member: {
+            /** Email */
+            email: string;
+            id: components["schemas"]["MemberId"];
+            /**
+             * Joined
+             * @description False while the invite waits to be accepted.
+             */
+            joined: boolean;
+            /**
+             * Name
+             * @description Null until they accept the invite.
+             */
+            name: string | null;
+            role: components["schemas"]["Role"];
+        };
+        /** @description Stays the same in one shared game. */
+        MemberId: string;
+        /**
+         * MembersChanged
+         * @description The Share list changed: someone was invited, changed, taken out or joined. Only the owner is sent this, when
+         *     their tab connects and after each change, so a list open in another of their tabs stays right.
+         */
+        MembersChanged: {
+            /**
+             * Members
+             * @description Everyone in the game, as `Room.members`.
+             */
+            members: components["schemas"]["Member"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "members";
+        };
+        /** MyCursor */
+        MyCursor: {
+            cursor: components["schemas"]["LiveCursor"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "cursor";
+        };
+        /**
+         * MySketch
+         * @description A drawing while it is being made or carried, before it is saved. Editors only.
+         */
+        MySketch: {
+            /** Drawing */
+            drawing: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "sketch";
+        };
+        /** MySpot */
+        MySpot: {
+            spot: components["schemas"]["LiveSpot"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "spot";
+        };
         /** MyTeam */
         MyTeam: {
             /** Team Id */
             team_id: string;
+        };
+        /**
+         * MyTyping
+         * @description The evaluation block being written in, or null. Editors only.
+         */
+        MyTyping: {
+            /** Block */
+            block: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "typing";
         };
         /**
          * NotLookedAt
@@ -2130,6 +2602,79 @@ export interface components {
             rounds_used: components["schemas"]["RoundRef"][];
             /** Use Count */
             use_count: number;
+        };
+        /** PersonCursor */
+        PersonCursor: {
+            cursor: components["schemas"]["LiveCursor"] | null;
+            id: components["schemas"]["MemberId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "cursor";
+        };
+        /**
+         * PersonHere
+         * @description Someone came in, or their name or role changed.
+         */
+        PersonHere: {
+            person: components["schemas"]["LivePerson"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "person";
+        };
+        /** PersonLeft */
+        PersonLeft: {
+            id: components["schemas"]["MemberId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "left";
+        };
+        /** PersonSketch */
+        PersonSketch: {
+            /** Drawing */
+            drawing: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            id: components["schemas"]["MemberId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "sketch";
+        };
+        /** PersonSpot */
+        PersonSpot: {
+            id: components["schemas"]["MemberId"];
+            spot: components["schemas"]["LiveSpot"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "spot";
+        };
+        /** PersonTyping */
+        PersonTyping: {
+            /** Block */
+            block: string | null;
+            id: components["schemas"]["MemberId"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "typing";
+        };
+        /** Ping */
+        Ping: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "ping";
         };
         /**
          * PlaceRule
@@ -2281,6 +2826,14 @@ export interface components {
              */
             weapon: string | null;
         };
+        /** Pong */
+        Pong: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "pong";
+        };
         /** Position */
         Position: {
             /** X */
@@ -2351,6 +2904,96 @@ export interface components {
             /** Team Id */
             team_id: string | null;
         };
+        /**
+         * RestoreRoom
+         * @description Opens a shared game again after the hosted site restarted.
+         */
+        RestoreRoom: {
+            drawings?: components["schemas"]["WorkDocument"] | null;
+            evaluation?: components["schemas"]["EvaluationDocument"] | null;
+            grant: components["schemas"]["Token"];
+            /**
+             * Members
+             * @description The list as the owner last saw it.
+             * @default []
+             */
+            members: components["schemas"]["Member"][];
+        };
+        /**
+         * RestoredRoom
+         * @description A shared game opened again after a restart of the hosted site.
+         */
+        RestoredRoom: {
+            /** Game Id */
+            game_id: string;
+            /** @description A signed note of this person's place in it. The hosted site keeps shared games in memory, so the web app sends it back to open the game again after a restart. */
+            grant: components["schemas"]["Token"];
+            /** Id */
+            id: string;
+            /**
+             * Members
+             * @description Everyone in it. Only the owner sees the list; it is empty for others.
+             */
+            members: components["schemas"]["Member"][];
+            /**
+             * Not Taken
+             * @description The work the tab sent that the shared game kept its own copy of instead, because that copy is newer or someone saved it since the restart. Read it again and merge.
+             */
+            not_taken: components["schemas"]["WorkKind"][];
+            /**
+             * Owner
+             * @description The name of the person who shared it.
+             */
+            owner: string;
+            /** @description What the signed-in person may do. */
+            role: components["schemas"]["Role"];
+        };
+        /** @enum {string} */
+        Role: "owner" | "edit" | "view";
+        /** RoleChanged */
+        RoleChanged: {
+            role: components["schemas"]["Role"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "role";
+        };
+        /**
+         * Room
+         * @description A game someone shared, as the signed-in person sees it.
+         */
+        Room: {
+            /** Game Id */
+            game_id: string;
+            /** @description A signed note of this person's place in it. The hosted site keeps shared games in memory, so the web app sends it back to open the game again after a restart. */
+            grant: components["schemas"]["Token"];
+            /** Id */
+            id: string;
+            /**
+             * Members
+             * @description Everyone in it. Only the owner sees the list; it is empty for others.
+             */
+            members: components["schemas"]["Member"][];
+            /**
+             * Owner
+             * @description The name of the person who shared it.
+             */
+            owner: string;
+            /** @description What the signed-in person may do. */
+            role: components["schemas"]["Role"];
+        };
+        /**
+         * RoomClosed
+         * @description You were taken out of the game. The connection closes after this.
+         */
+        RoomClosed: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "closed";
+        };
         /** Round */
         Round: {
             /** @description The round's start was not recorded, so the time left can't be told. */
@@ -2420,7 +3063,7 @@ export interface components {
         };
         /**
          * RoundMoment
-         * @description The round and moment the round bar was on, so Open in review goes back to them.
+         * @description The round and moment the round bar was on, so a snapshot or a note goes back to them.
          */
         RoundMoment: {
             round_number: components["schemas"]["RoundNumber"];
@@ -2513,6 +3156,16 @@ export interface components {
             sources: string[];
         };
         Seconds: number;
+        /**
+         * ShareGame
+         * @description Starts sharing a game. The hosted site keeps the coach's work in the tab, so it comes along.
+         */
+        ShareGame: {
+            drawings?: components["schemas"]["WorkDocument"] | null;
+            evaluation?: components["schemas"]["EvaluationDocument"] | null;
+            /** Game Id */
+            game_id: string;
+        };
         /** @enum {string} */
         Side: "attacker" | "defender";
         /** SideUsage */
@@ -2539,6 +3192,18 @@ export interface components {
              * Format: password
              */
             password: string;
+        };
+        /** SignedIn */
+        SignedIn: {
+            /** Email */
+            email: string;
+            /**
+             * Guest
+             * @description Someone invited to a game on the coach's own computer, who reaches only the games shared with them. Always false on the hosted site.
+             */
+            guest: boolean;
+            /** Name */
+            name: string;
         };
         /**
          * SnapshotBlock
@@ -2705,6 +3370,28 @@ export interface components {
         StatsPair: {
             col_player_id: components["schemas"]["ViewId"];
             row_player_id: components["schemas"]["ViewId"];
+        };
+        /**
+         * StillThere
+         * @description An event that should say where a living player is, and had not seen them leave the place they were in.
+         */
+        StillThere: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Player Id */
+            player_id: string;
+            /**
+             * There
+             * @description This event did not record where the player was.
+             */
+            there: true | null;
         };
         /** Team */
         Team: {
@@ -2928,7 +3615,22 @@ export interface components {
              * @enum {string}
              */
             kind: "text";
+            /** @description The round and moment the coach was watching when they wrote it in the note bar. */
+            moment?: components["schemas"]["RoundMoment"] | null;
             text: components["schemas"]["BlockText"];
+        };
+        /**
+         * Ticket
+         * @description Lets one live connection open, once and within half a minute.
+         */
+        Ticket: {
+            /** Ticket */
+            ticket: string;
+            /**
+             * Url
+             * @description Where to connect. Null for `/api/live` on the page's own address, as on the coach's computer.
+             */
+            url: string | null;
         };
         /** Timeline */
         Timeline: {
@@ -2963,7 +3665,15 @@ export interface components {
              * @description Each change in what a player did with Astra's stars this round, in time order.
              */
             readonly star_uses: components["schemas"]["StarUses"][];
+            /** Still */
+            still?: components["schemas"]["StillThere"][];
         };
+        /**
+         * ToPage
+         * @description Every message the service sends.
+         */
+        ToPage: components["schemas"]["Welcome"] | components["schemas"]["PersonHere"] | components["schemas"]["PersonLeft"] | components["schemas"]["PersonSpot"] | components["schemas"]["PersonCursor"] | components["schemas"]["PersonSketch"] | components["schemas"]["PersonTyping"] | components["schemas"]["WorkChanged"] | components["schemas"]["RoleChanged"] | components["schemas"]["MembersChanged"] | components["schemas"]["RoomClosed"] | components["schemas"]["Pong"];
+        Token: string;
         /**
          * UltimateSpan
          * @description The ultimate from `from_at` until the timer's next span. Points and ready are recorded.
@@ -3315,6 +4025,41 @@ export interface components {
             type: string;
         };
         ViewId: string;
+        /** Welcome */
+        Welcome: {
+            /**
+             * Name
+             * @description Your own name as the others see it, so everyone's bubbles have the same letters.
+             */
+            name: string;
+            /**
+             * People
+             * @description Everyone else who is here.
+             */
+            people: components["schemas"]["LivePerson"][];
+            role: components["schemas"]["Role"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "welcome";
+            you: components["schemas"]["MemberId"];
+        };
+        /**
+         * WorkChanged
+         * @description Someone saved the evaluation or the drawings. Read them again unless this ETag is already yours.
+         */
+        WorkChanged: {
+            by: components["schemas"]["MemberId"];
+            /** Etag */
+            etag: string;
+            kind: components["schemas"]["WorkKind"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "work";
+        };
         /** WorkDocument */
         WorkDocument: {
             content: components["schemas"]["JsonValue"];
@@ -3326,6 +4071,8 @@ export interface components {
              */
             updated_at: string;
         };
+        /** @enum {string} */
+        WorkKind: "evaluation" | "drawings";
     };
     responses: never;
     parameters: never;
@@ -3354,7 +4101,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Coach"];
+                    "application/json": components["schemas"]["SignedIn"];
                 };
             };
             /** @description Bad Request */
@@ -3368,6 +4115,15 @@ export interface operations {
             };
             /** @description Sign in to use Team Scouter. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3479,7 +4235,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Coach"];
+                    "application/json": components["schemas"]["SignedIn"];
                 };
             };
             /** @description Sign in to use Team Scouter. */
@@ -3521,7 +4277,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Coach"];
+                    "application/json": components["schemas"]["SignedIn"];
                 };
             };
             /** @description Sign in to use Team Scouter. */
@@ -4156,6 +4912,144 @@ export interface operations {
             };
         };
     };
+    acceptInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteToken"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    openInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteToken"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteDetails"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     checkLibraryGame: {
         parameters: {
             query?: never;
@@ -4419,6 +5313,823 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listRooms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"][];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    shareGame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareGame"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description More than the hosted sample site keeps */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restoreRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreRoom"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoredRoom"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description More than the hosted sample site keeps */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getRoomDrawings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkDocument"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    saveRoomDrawings: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+                "if-none-match"?: string | null;
+            };
+            path: {
+                room_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkDocument"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The saved work changed before this save */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description More than the hosted sample site keeps */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getRoomEvaluation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationDocument"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    saveRoomEvaluation: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+                "if-none-match"?: string | null;
+            };
+            path: {
+                room_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluationDocument"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The saved work changed before this save */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description More than the hosted sample site keeps */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    inviteMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteMember"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invite"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    removeMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room_id: string;
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    changeMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room_id: string;
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeMember"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLiveTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            /** @description Sign in to use Team Scouter. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Service unavailable */
@@ -4908,6 +6619,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Someone who can only view this game */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5008,12 +6728,22 @@ export interface operations {
             /** @description Successful Response */
             204: {
                 headers: {
+                    ETag: string;
                     [name: string]: unknown;
                 };
                 content?: never;
             };
             /** @description Sign in to use Team Scouter. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Someone who can only view this game */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5137,6 +6867,15 @@ export interface operations {
             };
             /** @description Sign in to use Team Scouter. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Someone who can only view this game */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5358,6 +7097,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Someone who can only view this game */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5374,6 +7122,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    liveFromPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FromPage"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    liveToPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToPage"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

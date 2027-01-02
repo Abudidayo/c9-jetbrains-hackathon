@@ -1,23 +1,23 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DrawIcon } from "../draw/DrawIcon";
 import { inset } from "../draw/drawingGeometry";
-import { MAP_SIZE } from "../../map/projection";
 import type { MapProjection } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
 import { useScreenUnit } from "../../map/useScreenUnit";
+import { useBoardScale } from "../../map/zoom";
 import { LittleHomie } from "../littleHomie/LittleHomie";
 import type { Mark } from "./homieDrawings";
 import { HomieMarks } from "./HomieMarks";
-import { drawingPose, feet, tag, walkingPose, writingPose } from "./pose";
+import { drawingPose, feet, tag, walkingPose, writingPose, type Bounds } from "./pose";
 import { moveTime, type HomieDrawing, type HomieOut, type HomieWalk } from "./useHomieLayer";
 import "./homie.css";
 
 /** A slightly bent way from one point to the other. It stays on the map, as the points that bend it do. */
-function curve(from: GamePoint, to: GamePoint, unit: number) {
+function curve(from: GamePoint, to: GamePoint, unit: number, bounds: Bounds) {
   const bend = { x: (from.y - to.y) * .22, y: (to.x - from.x) * .22 };
   const by = (along: number, bent: number) => feet({
     x: from.x + (to.x - from.x) * along + bend.x * bent, y: from.y + (to.y - from.y) * along + bend.y * bent,
-  }, unit);
+  }, unit, bounds);
   const [a, b] = [by(.25, 1), by(.7, .6)];
   return Array.from({ length: 25 }, (_, index) => {
     const t = index / 24;
@@ -42,28 +42,31 @@ function HomieOnMap({ state, walk, marks, view }: {
 }) {
   const body = useRef<SVGGElement>(null);
   const unit = useScreenUnit(body);
+  // Zoomed in, it keeps to the part of the map in sight (D-067).
+  const { visible } = useBoardScale();
   const [dock, setDock] = useState<GamePoint | null>(null);
   useLayoutEffect(() => setDock(dockPlace(body.current?.ownerSVGElement)), [unit]);
   const { started } = walk;
   const { from, to, pose } = useMemo(() => {
     // It sets out from the dock, or from the map's right edge when there is none.
-    const from = walk.from ? feet(view.project(walk.from), unit) : dock ?? feet({ x: MAP_SIZE, y: MAP_SIZE / 2 }, unit);
+    const from = walk.from ? feet(view.project(walk.from), unit, visible)
+      : dock ?? feet({ x: visible.x + visible.width, y: visible.y + visible.height / 2 }, unit, visible);
     const mark = inset(view.project(walk.to), 0);
-    const to = feet(mark, unit);
-    const pose = state === "drawing" ? drawingPose(mark, from, marks, walk.count, view, unit)
-      : (state === "writing" && writingPose(marks, view, unit)) || walkingPose(from, to);
+    const to = feet(mark, unit, visible);
+    const pose = state === "drawing" ? drawingPose(mark, from, marks, walk.count, view, unit, visible)
+      : (state === "writing" && writingPose(marks, view, unit, visible)) || walkingPose(from, to);
     return { from, to, pose };
-  }, [state, walk, marks, view, unit, dock]);
+  }, [state, walk, marks, view, unit, dock, visible]);
   useLayoutEffect(() => {
     if (state !== "walking") return;
     const animation = body.current?.animate?.(
-      curve(from, to, unit).map(({ x, y }) => ({ transform: `translate(${x}px, ${y}px) scale(${unit})` })),
+      curve(from, to, unit, visible).map(({ x, y }) => ({ transform: `translate(${x}px, ${y}px) scale(${unit})` })),
       { duration: moveTime, easing: "cubic-bezier(.45, .05, .25, 1)", fill: "forwards" },
     );
     // Another tab's map, or one that was turned, takes the walk up where it is.
     if (animation) animation.currentTime = performance.now() - started;
     return () => animation?.cancel();
-  }, [state, from, to, unit, started]);
+  }, [state, from, to, unit, started, visible]);
   return (
     <g ref={body} className="homie-out" aria-hidden="true" transform={`translate(${pose.at.x} ${pose.at.y}) scale(${unit})`}>
       {/* The spot it stands on, draws at or hangs from is 32 px across and 48 px down its picture. */}

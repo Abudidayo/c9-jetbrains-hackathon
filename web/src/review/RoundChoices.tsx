@@ -7,12 +7,12 @@ import { buyWords, roundBuys } from "./roundBuys";
 import { roundResult } from "./roundResult";
 import { roundHalves } from "./roundHalves";
 import { kindGlow } from "./stats/economy";
+import { RoundPeople } from "../live/TimelinePeople";
 import type { TeamColours } from "./useCoachTeam";
 
 type Economy = components["schemas"]["Economy"];
 type GameDetail = components["schemas"]["GameDetail"];
 type Round = components["schemas"]["Round"];
-type Team = components["schemas"]["Team"];
 
 /** Rounds picked for the Heatmap. Only rounds the team shown played on the side shown can be picked. */
 export interface RoundPicks {
@@ -27,8 +27,8 @@ interface RoundChoicesProps {
   detail: GameDetail;
   colours: TeamColours;
   selected?: number;
-  /** The score after the chosen round. Off where the round's result is kept out of view. */
-  showScore: boolean;
+  /** Names and colours the winner where the result is shown. */
+  showResult: boolean;
   selectRound: (number: number) => void;
   /** Picking rounds for the Heatmap: each round is a check box instead of a choice of one. */
   pick?: RoundPicks;
@@ -36,14 +36,17 @@ interface RoundChoicesProps {
   economy: ApiResult<Economy>;
 }
 
-/** Where a round's buy card goes: over its chip. A tap on a touch screen keeps it until the next tap elsewhere. */
+/** Where a round's buy card goes: by its chip. A tap on a touch screen keeps it until the next tap elsewhere. */
 type OpenCard = CardAnchor & { chip: Element; touch: boolean };
 
-/** Over the rounds, so the halves' names stay in view, and centred on the chip. */
-function cardAt(chip: Element, round: number, note: string | undefined, touch = false): OpenCard {
+/** Clear of the rounds, so the halves' names stay in view, and centred on the chip. */
+function cardAt(chip: Element, round: number, note: string | undefined, touch = false, resized = false): OpenCard {
   const box = chip.getBoundingClientRect();
-  const top = chip.closest(".review-rounds")?.getBoundingClientRect().top ?? box.top;
-  return { round, note, left: box.left, right: box.right, top: Math.min(top, box.top), chip, touch };
+  const list = (chip.closest(".review-pop") ?? chip.closest(".review-rounds"))?.getBoundingClientRect() ?? box;
+  return {
+    round, note, left: box.left, right: box.right, top: Math.min(list.top, box.top), bottom: Math.max(list.bottom, box.bottom),
+    chip, touch, resized,
+  };
 }
 
 function focusVisible(element: Element) {
@@ -72,13 +75,12 @@ function useTouchTap() {
   };
 }
 
-export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showScore, selectRound, pick, economy }: RoundChoicesProps) {
+export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showResult, selectRound, pick, economy }: RoundChoicesProps) {
   const { game, rounds } = detail;
   const id = useId();
   const list = useRef<HTMLFieldSetElement>(null);
   const touch = useTouchTap();
   const coachTeam = game.teams.find((team) => colours.get(team.id) === "coach");
-  const round = rounds?.find((item) => item.number === selected);
   const [card, setCard] = useState<OpenCard | null>(null);
   const buys = economy.data;
   const cardId = `${id}-buys`;
@@ -101,15 +103,21 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
     return () => window.clearTimeout(timer);
   }, [leaving, cardId]);
 
-  // The card is placed on the page, outside the pop-up, so it is never clipped. When anything scrolls or the window
-  // changes size, it moves with its chip. One opened by a tap stays open while scrolling the card itself.
-  const cardOpen = card !== null;
+  // The card lives outside the pop-up. Follow the final position of the pop-up as well as scrolling and resize.
+  const chip = card?.chip;
   useEffect(() => {
-    if (!cardOpen) return;
+    if (!chip) return;
     const hide = () => setCard(null);
-    const follow = (event: Event) => {
-      if (event.target instanceof Element && event.target.id === cardId) return;
-      setCard((open) => open && (open.chip.isConnected ? cardAt(open.chip, open.round, open.note, open.touch) : null));
+    const { innerWidth: width, innerHeight: height } = window;
+    let frame = 0;
+    const follow = (event?: Event) => {
+      if (event?.target instanceof Element && event.target.id === cardId) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setCard(open => {
+        if (open?.chip !== chip) return open;
+        const resized = window.innerWidth !== width || window.innerHeight !== height;
+        return chip.isConnected ? cardAt(chip, open.round, open.note, open.touch, resized) : null;
+      }));
     };
     const tapAway = (event: globalThis.PointerEvent) => {
       if (!(event.target instanceof Element && event.target.closest(".review-round, .round-buy-card"))) hide();
@@ -117,12 +125,17 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
     window.addEventListener("scroll", follow, true);
     window.addEventListener("resize", follow);
     document.addEventListener("pointerdown", tapAway, true);
+    const popup = chip.closest(".review-pop");
+    const moved = new MutationObserver(() => follow());
+    if (popup) moved.observe(popup, { attributes: true, attributeFilter: ["style"] });
     return () => {
+      moved.disconnect();
+      cancelAnimationFrame(frame);
       window.removeEventListener("scroll", follow, true);
       window.removeEventListener("resize", follow);
       document.removeEventListener("pointerdown", tapAway, true);
     };
-  }, [cardOpen, cardId]);
+  }, [chip, cardId]);
 
   // Playback and the [ and ] keys change the round too. Focus on a round button goes along, so the next key starts from
   // the round that is shown.
@@ -141,10 +154,10 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
               <span id={`${id}-${index}`} className="review-half-label">{half.label}</span>
               <div className="review-half-rounds">
                 {half.rounds.map((item) => {
-                  const result = roundResult(item, game.teams);
-                  const winner = result.winner;
+                  const result = showResult ? roundResult(item, game.teams) : undefined;
+                  const winner = result?.winner;
                   const winnerName = winner?.name?.trim() || "winner unknown";
-                  const label = `Round ${item.number}, ${winnerName}`;
+                  const label = showResult ? `Round ${item.number}, ${winnerName}` : `Round ${item.number}`;
                   const checked = selected === item.number;
                   // The kind of round of each team, coach's first (D-057). `data-buy` names the coach's team's kind.
                   const teamBuys = buys?.buys ? roundBuys(buys, item.number, game.teams, colours) : undefined;
@@ -196,7 +209,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                       </label>
                     );
                   }
-                  const description = [showScore ? result.how : undefined, buyText].filter(Boolean).join(". ");
+                  const description = [result?.how, buyText].filter(Boolean).join(". ");
                   return (
                     <label key={item.number} className="review-round" {...cardEvents()}
                       data-team={winner && colours.get(winner.id)} data-buy={buy}>
@@ -205,6 +218,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                         checked={checked} onChange={() => selectRound(item.number)}
                         onClick={checked ? () => selectRound(item.number) : undefined} />
                       <span>{item.number}</span>
+                      <RoundPeople roundNumber={item.number} />
                     </label>
                   );
                 })}
@@ -213,10 +227,9 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
           ))}
         </fieldset>
       ) : <p className="review-rounds-missing">{detail.missing.rounds ?? "No rounds recorded."}</p>}
-      {round && showScore && <RoundScore round={round} teams={game.teams} />}
       {card && createPortal(
         <RoundBuyCard key={card.round} id={cardId} anchor={card} economy={economy} teams={game.teams} colours={colours}
-          onPointerEnter={keepOpen} onPointerLeave={leave} onBlur={close}
+          onPointerEnter={keepOpen} onPointerLeave={leave} onBlur={close} onNoRoom={close}
           returnToChip={() => {
             card.chip.querySelector("input")?.focus({ preventScroll: true });
             close();
@@ -226,23 +239,3 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
     </>
   );
 });
-
-/** The score after a round, as the service counted it. */
-function RoundScore({ round, teams }: { round: Round; teams: Team[] }) {
-  const score = teams.map((team) => ({
-    name: team.name?.trim() || "Team unknown",
-    won: round.score_after?.find((item) => item.team_id === team.id)?.rounds_won,
-  }));
-  const known = score.length === 2 && score.every((team) => team.won !== undefined);
-  return (
-    <p className="review-round-score">
-      {known ? (
-        <>
-          <b aria-hidden="true">{score[0].won} - {score[1].won}</b>
-          <span className="sr-only">{score.map((team) => `${team.name} ${team.won}`).join(", ")}</span>
-        </>
-      ) : <span title={round.missing.score_after}>Score unknown</span>}{" "}
-      <span>after round {round.number}</span>
-    </p>
-  );
-}

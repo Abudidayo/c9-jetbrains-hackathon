@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref, type RefObject } from "react";
+import { keepsWorkInTab } from "../../api/client";
 
 // The prototype's pixel camera, on a 10 by 10 grid: the body, the bump on top, the lens and the flash.
 const body = [
@@ -34,7 +35,7 @@ export function SnapshotCamera({ on, off = false, toggle, ref }: {
   );
 }
 
-// How long "Saved to Evaluation" stays, unless the pointer or the keyboard is on it.
+// How long the confirmation stays, unless the pointer or the keyboard is on it.
 export const toastTime = 4200;
 // The toast's live region is on the page this long before its words, so a screen reader hears them as a change.
 export const sayAfter = 100;
@@ -60,7 +61,9 @@ export function SnapshotToast({ open, done, beside }: {
   // The tab is on screen before the toast is, so where it goes is known when it first shows.
   const [place] = useState<CSSProperties>(() => {
     const tab = beside.current?.getBoundingClientRect();
-    return tab?.width ? { right: window.innerWidth - tab.left + 16, top: tab.top + tab.height / 2 - 22 } : { right: 24, top: 12 };
+    if (!tab?.width) return { right: 24, top: 12 };
+    if (window.matchMedia?.("(max-width: 760px)").matches) return { right: 12, top: Math.max(12, tab.bottom + 6) };
+    return { right: window.innerWidth - tab.left + 16, top: tab.top + tab.height / 2 - 22 };
   });
   const [said, setSaid] = useState(false);
   const latestDone = useRef(done);
@@ -80,7 +83,7 @@ export function SnapshotToast({ open, done, beside }: {
     <div className="snapshot-toast" style={place} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
       <CheckIcon />
-      <span role="status">{said ? "Saved to Evaluation" : ""}</span>
+      <span role="status">{said ? (keepsWorkInTab() ? "Added to Evaluation" : "Saved to Evaluation") : ""}</span>
       <button type="button" onClick={open}>Open</button>
     </div>
   );

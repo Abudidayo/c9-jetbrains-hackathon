@@ -95,8 +95,9 @@
   color: var(--color-muted);
 }
 
+/* As wide as ten results even with fewer of them, so a result's tip always has room for its words. */
 .my-team-recent {
-  min-width: 0;
+  min-width: min(100%, 285px);
 }
 
 /* Each result is a small square with W or L. On a window too narrow for all ten they wrap, never squash. */
@@ -107,7 +108,7 @@
   gap: 5px;
 }
 
-.my-team-form a {
+.my-team-result-mark {
   display: grid;
   place-items: center;
   width: 24px;
@@ -119,27 +120,37 @@
   transition: transform .14s, filter .14s;
 }
 
-.my-team-form a:hover,
-.my-team-form a:focus-visible {
+/* Only the mark lifts, never the link: a box with a transform or filter is what a tip inside it is laid out in, and
+   24px of room broke the tip's words into single letters. */
+.my-team-form a:is(:hover, :focus-visible) .my-team-result-mark {
   filter: brightness(1.12);
   transform: translateY(-2px);
 }
 
-.my-team-form a[data-result="win"] {
+.my-team-form a:focus-visible {
+  outline: none;
+}
+
+.my-team-form a:focus-visible .my-team-result-mark {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.my-team-form a[data-result="win"] .my-team-result-mark {
   background: var(--color-team-coach);
   color: var(--color-accent-ink);
 }
 
-.my-team-form a[data-result="loss"] {
+.my-team-form a[data-result="loss"] .my-team-result-mark {
   background: color-mix(in srgb, var(--color-team-opponent) 16%, transparent);
   color: var(--color-team-opponent);
 }
 
-[data-side="opponent"] .my-team-form a[data-result="win"] {
+[data-side="opponent"] .my-team-form a[data-result="win"] .my-team-result-mark {
   background: var(--color-accent);
 }
 
-[data-side="opponent"] .my-team-form a[data-result="loss"] {
+[data-side="opponent"] .my-team-form a[data-result="loss"] .my-team-result-mark {
   background: color-mix(in srgb, var(--color-ink) 10%, transparent);
   color: var(--color-muted);
 }
@@ -154,9 +165,6 @@
   width: max-content;
   max-width: min(100%, 22rem);
   padding: 6px 10px;
-  border-radius: var(--radius-control);
-  background: var(--color-raised);
-  box-shadow: var(--shadow-pop);
   color: var(--color-ink);
   font: 500 13px/1.35 var(--font-sans);
   overflow-wrap: anywhere;
@@ -195,7 +203,7 @@
   min-width: 0;
 }
 
-.my-team-switch .my-team-button {
+.my-team-switch .my-team-button.button-quiet {
   height: 36px;
   min-height: 0;
   padding: 0 12px;
@@ -204,13 +212,13 @@
   white-space: nowrap;
 }
 
-.my-team-switch .my-team-button:hover {
+.my-team-switch .my-team-button.button-quiet:hover {
   background: color-mix(in srgb, var(--color-ink) 9%, transparent);
   color: var(--color-ink);
 }
 
-.my-team-switch .my-team-button[aria-pressed="true"],
-.my-team-switch .my-team-other > .my-team-button[data-active="true"] {
+.my-team-switch .my-team-button.button-quiet[aria-pressed="true"],
+.my-team-switch .my-team-other > .my-team-button.button-quiet[data-active="true"] {
   background: var(--color-selected);
   color: var(--color-accent);
 }
@@ -231,29 +239,21 @@
 }
 
 /* ---------- buttons ---------- */
-.my-team-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
+.my-team-button.button-quiet {
   min-width: 0;
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: var(--radius-control);
+  padding-inline: 14px;
   background: color-mix(in srgb, var(--color-ink) 6%, transparent);
   color: var(--color-ink);
-  font-size: 14px;
-  font-weight: 600;
   overflow-wrap: anywhere;
-  transition: background-color .14s, color .14s;
+  white-space: normal;
 }
 
-.my-team-button:hover {
+.my-team-button.button-quiet:hover {
   background: color-mix(in srgb, var(--color-ink) 11%, transparent);
 }
 
-.my-team-button[aria-expanded="true"],
-.my-team-button[data-active="true"] {
+.my-team-button.button-quiet[aria-expanded="true"],
+.my-team-button.button-quiet[data-active="true"] {
   background: color-mix(in srgb, var(--color-ink) 13%, transparent);
 }
 
@@ -290,9 +290,6 @@
   top: calc(100% + 8px);
   right: 0;
   max-width: calc(100vw - 2 * var(--shell-gutter));
-  border-radius: var(--radius-box);
-  background: var(--color-raised);
-  box-shadow: var(--shadow-pop);
 }
 
 .my-team-other .my-team-panel {
@@ -823,8 +820,6 @@ button[aria-pressed="true"] > .my-team-option-count {
 
 .my-team-error {
   margin-bottom: 12px;
-  color: var(--color-ink);
-  font-weight: 500;
 }
 
 /* ---------- placeholders while the page loads ---------- */
@@ -968,10 +963,6 @@ button[aria-pressed="true"] > .my-team-option-count {
     justify-content: flex-start;
   }
 
-  .my-team-switch {
-    overflow-x: auto;
-  }
-
   /* The pop-ups line up with the page's edges instead of their button's. */
   .my-team-switcher,
   .my-team-games-bar {
@@ -997,14 +988,25 @@ button[aria-pressed="true"] > .my-team-option-count {
     max-width: none;
   }
 
-  .my-team-switch .my-team-button {
+  .my-team-mine {
+    flex-shrink: 0;
+    max-width: 60%;
+  }
+
+  .my-team-switch .my-team-button.button-quiet {
+    max-width: 100%;
     padding-inline: 10px;
+  }
+
+  .my-team-switch .my-team-button-words {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .my-team-form a,
-  .my-team-button,
+  .my-team-result-mark,
+  .my-team-button.button-quiet,
   .my-team-chips button,
   .my-team-opponent-list button,
   .my-team-other .my-team-chevron,

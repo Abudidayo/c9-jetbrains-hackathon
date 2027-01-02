@@ -1,5 +1,5 @@
 /* The round buy card, face to face: one slim row per pair of players, faces outside, guns in the middle. It stays
-   above the chips so hovering the next one still works, and scrolls inside itself on a short screen. */
+   clear of the chips so hovering the next one still works, and scrolls inside itself on a short screen. */
 .round-buy-card {
   --face: 22px; --ult: 30px; --charges: 54px; --armor: 14px; --gun: 60px; --gap: 7px; --mid: 15px;
   position: fixed;
@@ -9,15 +9,13 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: 8px 10px 9px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-box);
-  background: var(--color-card);
-  box-shadow: 0 16px 40px rgb(0 0 0 / .6);
+  border: 1px solid transparent;
   color: var(--color-muted);
   font-size: 12px;
   line-height: 1.2;
 }
 .round-buy-card:focus-visible { outline: var(--focus-ring); }
+.round-buy-tip { position: fixed; overflow-wrap: anywhere; }
 .round-buy-title { margin: 0; color: var(--color-muted); font: 600 13px/16px var(--font-number); text-align: center; white-space: nowrap; }
 .round-buy-title small { display: block; color: var(--color-faint); font: 500 11px/13px var(--font-sans); }
 .round-buy-blocked { margin: 0 0 6px; color: var(--color-ink); }
@@ -50,6 +48,7 @@
 .round-buy-row:last-child { border-bottom: 0; }
 .round-buy-mid { justify-self: center; width: 1px; height: 100%; background: var(--color-border-strong); }
 .round-buy-side { display: grid; grid-template-columns: var(--face) var(--ult) var(--charges) var(--armor) var(--gun); align-items: center; gap: var(--gap); }
+button.round-buy-side { text-align: left; cursor: pointer; }
 .round-buy-side[data-side="right"] { grid-template-columns: var(--gun) var(--armor) var(--charges) var(--ult) var(--face); }
 .round-buy-side[data-missing] { grid-template-columns: 1fr; }
 .round-buy-side[data-side="right"] :is(.round-buy-missing, .round-buy-ult) { justify-self: end; }
@@ -83,4 +82,22 @@
   .round-buy-head { gap: 6px; }
   .round-buy-team { gap: 5px; }
   .round-buy-logo { display: none; }
+}
+@media (max-width: 420px) {
+  .round-buy-team {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    grid-template-areas: "logo kind" "logo value";
+    align-content: center;
+    justify-items: start;
+    gap: 0 5px;
+  }
+  .round-buy-team[data-side="right"] {
+    grid-template-columns: minmax(0, 1fr) 18px;
+    grid-template-areas: "kind logo" "value logo";
+    justify-items: end;
+  }
+  .round-buy-team .round-buy-logo { display: inline-flex; grid-area: logo; align-self: center; }
+  .round-buy-team .round-buy-kind { grid-area: kind; }
+  .round-buy-team :is(.round-buy-value, .round-buy-missing) { grid-area: value; }
 }

@@ -6,16 +6,22 @@ import {
   checkLibraryGame,
   getEconomy,
   getGame,
+  getGameDuels,
+  getGameHeatmap,
+  getGameUtility,
   getGameWork,
+  getHeatmap,
   getMyTeam,
   getRound,
   getTeamOverview,
+  inviteMember,
   listGames,
   listLibraryGames,
   listLibraryTeams,
   listTeamGames,
   sampleWaiting,
   signIn,
+  saveEvaluation,
   saveGameWork,
   saveMyTeam,
 } from "./client";
@@ -114,6 +120,23 @@ it("loads the economy of one game through the encoded game ID", async () => {
 
   await expect(getEconomy(inventedGame.id)).resolves.toEqual(economy);
   expect(fetchMock).toHaveBeenCalledWith("/api/games/invented%3Apractice%23one/stats/economy", { signal: undefined });
+
+  fetchMock.mockResolvedValueOnce(Response.json({ ...economy, buys: undefined }));
+  await expect(getEconomy(inventedGame.id)).rejects.toThrow("unreadable response");
+  fetchMock.mockResolvedValueOnce(Response.json({ ...economy, buys: null }));
+  await expect(getEconomy(inventedGame.id)).resolves.toMatchObject({ buys: null });
+});
+
+it.each([
+  ["the round", () => getRound(inventedGame.id, 1)],
+  ["the economy", () => getEconomy(inventedGame.id)],
+  ["the duels", () => getGameDuels(inventedGame.id)],
+  ["one game's heatmap", () => getGameHeatmap(inventedGame.id, {})],
+  ["several games' heatmap", () => getHeatmap([inventedGame.id], {})],
+  ["the utility", () => getGameUtility(inventedGame.id, {})],
+] as const)("reports an incomplete answer for %s", async (_name, load) => {
+  fetchMock.mockResolvedValueOnce(Response.json({}));
+  await expect(load()).rejects.toMatchObject({ status: 200, message: expect.stringContaining("unreadable response") });
 });
 
 it.each(["academy/games", "..", "50% & more?"])("sends the team ID %j whole, as a query parameter", async (teamId) => {
@@ -426,6 +449,22 @@ it("gives the same guidance after a network failure", async () => {
   });
 });
 
+// A reload would lose what isn't saved, and someone invited has no service of their own to check.
+it.each(["", "1"])("asks to keep the page open when a shared game's work can't be saved (hosted: %j)", async (hosted) => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", hosted);
+  const save = () => saveEvaluation({ gameId: "game-1", room: "room-1" }, {
+    schema_version: 1, updated_at: "2027-01-02T10:00:00Z", status: "In progress", content: { title: "", blocks: [] },
+  }, null);
+  fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await expect(save()).rejects.toMatchObject({ message: "Could not reach Team Scouter. Keep this page open.", status: null });
+  fetchMock.mockResolvedValueOnce(new Response("Internal Server Error", { status: 500 }));
+  await expect(save()).rejects.toMatchObject({ message: "Could not reach Team Scouter. Keep this page open.", status: 500 });
+  fetchMock.mockResolvedValueOnce(new Response("Internal Server Error", { status: 500 }));
+  await expect(inviteMember("room-1", "assistant@example.test", "edit")).rejects.toMatchObject({
+    message: "Could not reach Team Scouter. Try again in a minute.", status: 500,
+  });
+});
+
 it("reports a malformed successful response as unreadable", async () => {
   fetchMock.mockResolvedValue(new Response("<html></html>"));
 
@@ -546,7 +585,7 @@ it("keeps hosted work in the current tab without using the work API or browser s
   for (const kind of ["evaluation", "drawings", "questions"] as const) {
     await expect(newTab.getGameWork(inventedGame.id, kind)).rejects.toMatchObject({ status: 404, fromService: true });
   }
-  await expect(newTab.getDrawings(inventedGame.id)).rejects.toMatchObject({ status: 404, fromService: true });
+  await expect(newTab.getDrawings(newTab.ownCopy(inventedGame.id))).rejects.toMatchObject({ status: 404, fromService: true });
   await newTab.saveMyTeam({ team_id: "another-invented-team" });
   await newTab.saveGameWork(inventedGame.id, "evaluation", { ...evaluation, status: "In progress" });
   await expect(firstTab.getMyTeam()).resolves.toEqual(team);

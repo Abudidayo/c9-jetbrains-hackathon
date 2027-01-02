@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { getRound } from "../../api/client";
 import type { components } from "../../api/schema";
@@ -9,6 +9,7 @@ import type { Timeline } from "../../map/frame";
 import { playerName } from "../../map/playerDisplay";
 import type { GamePoint } from "../../map/types";
 import { useScreenUnit } from "../../map/useScreenUnit";
+import { useBoardScale } from "../../map/zoom";
 import { clockLabel, roundDuration } from "../roundClock";
 import { shownPair, type StatsMapState } from "./shownPair";
 
@@ -44,7 +45,7 @@ interface Located extends Kill {
 }
 
 type Loaded = { data: Timeline } | { error: string };
-type RoundRequest = { data: Timeline | null; error: Error | null };
+type RoundRequest = { data: Timeline | null; error: Error | null; retry?: () => void };
 /** Reads one round's timeline. */
 export type ReadRound = (round: number, signal: AbortSignal) => Promise<Timeline>;
 
@@ -96,9 +97,12 @@ function useTimelines(gameId: string, wanted: readonly number[], known: { round:
   readRound: ReadRound) {
   const [answers, setAnswers] = useState<{ gameId: string; rounds: ReadonlyMap<number, Loaded> }>(
     { gameId, rounds: new Map() });
-  // Rounds asked for or answered, so a round is read only once.
+  const [retried, setRetried] = useState<{ gameId: string; rounds: ReadonlySet<number> }>();
+  const retriedRounds = retried?.gameId === gameId ? retried.rounds : undefined;
+  const retryKnown = known?.error && retriedRounds?.has(known.round);
+  // Keep successful reads. Only the failed rounds named by a retry need to be read again.
   const asked = useRef(new Set<string>());
-  const key = wanted.filter((round) => round !== known?.round).join(",");
+  const key = wanted.filter((round) => round !== known?.round || retryKnown).join(",");
   const reader = useRef(readRound);
   useLayoutEffect(() => {
     reader.current = readRound;
@@ -132,28 +136,73 @@ function useTimelines(gameId: string, wanted: readonly number[], known: { round:
       controller.abort();
       for (const id of pending) askedNow.delete(id);
     };
-  }, [gameId, key]);
+  }, [gameId, key, retried]);
 
-  return (round: number): Loaded | undefined => {
+  function timelineOf(round: number): Loaded | undefined {
     if (known?.round === round) {
       if (known.data) return { data: known.data };
-      return known.error ? { error: known.error.message } : undefined;
+      if (!retryKnown) return known.error ? { error: known.error.message } : undefined;
     }
     return answers.gameId === gameId ? answers.rounds.get(round) : undefined;
-  };
+  }
+
+  function retry(failed: number[]) {
+    // Replay owns the current round. A snapshot has no player, so it retries here like any other round.
+    const shared = known?.retry ? known.round : undefined;
+    if (shared !== undefined && failed.includes(shared)) known?.retry?.();
+    const rounds = failed.filter(round => round !== shared);
+    if (!rounds.length) return;
+    for (const round of rounds) asked.current.delete(`${gameId}:${round}`);
+    setAnswers((previous) => {
+      if (previous.gameId !== gameId) return previous;
+      const kept = new Map(previous.rounds);
+      for (const round of rounds) kept.delete(round);
+      return { gameId, rounds: kept };
+    });
+    setRetried({ gameId, rounds: new Set([...(retriedRounds ?? []), ...rounds]) });
+  }
+
+  return { timelineOf, retry };
 }
 
+/** The killer's face, in a ring in their team's colour. */
 function Face({ agent, size, at, team }: { agent: string | null; size: number; at: { x: number; y: number }; team?: Colour }) {
   const [broken, setBroken] = useState(false);
   const url = agentPortraitUrl(agent);
+  // Drawn at its own size and scaled as a whole for the zoom, so it grows gently on screen (D-067).
+  const { mark } = useBoardScale();
   return (
-    <foreignObject x={at.x - size / 2} y={at.y - size / 2} width={size} height={size} overflow="visible">
-      <span className="stats-kill-face" data-team={team} data-dead={team ? undefined : true}>
+    <foreignObject x={at.x / mark - size / 2} y={at.y / mark - size / 2} width={size} height={size} overflow="visible"
+      transform={mark === 1 ? undefined : `scale(${mark})`}>
+      <span className="stats-kill-face" data-team={team}>
         {url && !broken
           ? <img src={url} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
-          : (agentDisplayName(agent) ?? "?").slice(0, 2)}
+          : agentLetters(agent)}
       </span>
     </foreignObject>
+  );
+}
+
+const agentLetters = (agent: string | null) => (agentDisplayName(agent) ?? "?").slice(0, 2);
+
+/** The face of the player who died: smaller, grey and faint. All of it is SVG, as Safari misplaces HTML on the map that
+ *  is see-through or filtered (map.css), and only filters SVG through a filter of its own. */
+function DeadFace({ agent, size, at }: { agent: string | null; size: number; at: { x: number; y: number } }) {
+  const [broken, setBroken] = useState(false);
+  const url = agentPortraitUrl(agent);
+  const id = useId();
+  const inside = size / 2 - 2;
+  const { mark } = useBoardScale();
+  return (
+    <g className="stats-kill-dead" transform={`translate(${at.x} ${at.y})${mark === 1 ? "" : ` scale(${mark})`}`}>
+      <circle r={inside + 1} />
+      {url && !broken ? <>
+        <filter id={`${id}-grey`}><feColorMatrix type="saturate" values="0" /></filter>
+        <clipPath id={`${id}-round`}><circle r={inside} /></clipPath>
+        <image href={url} x={-inside} y={-inside} width={inside * 2} height={inside * 2} preserveAspectRatio="xMidYMid slice"
+          filter={`url(#${id}-grey)`} clipPath={`url(#${id}-round)`} onError={() => setBroken(true)} />
+      </> : <text>{agentLetters(agent)}</text>}
+    </g>
   );
 }
 
@@ -171,13 +220,23 @@ type TagPlace = { x: number; y: number; tags: string[]; weight: number };
 
 /**
  * Where the tags go: each at the middle of its line, and tags that would cover each other on screen joined into one at
- * the middle of their lines, so none hides under another. `unit` is board units to one pixel on screen.
+ * the middle of their lines, so none hides under another. One that would reach past the side of the part of the map in
+ * sight (`seen`) moves in, and one wider than that part gets its width. One that is out of sight stays there. `unit` is
+ * board units to one pixel on screen.
  */
-function tagPlaces(marks: { from: { x: number; y: number }; to: { x: number; y: number }; tag: string }[], unit: number) {
+function tagPlaces(marks: { from: { x: number; y: number }; to: { x: number; y: number }; tag: string }[], unit: number,
+  seen: Pick<BoardBox, "x" | "width">) {
+  const room = seen.width / unit - 2 * TAG_GAP;
+  const width = (tags: string[]) => Math.min(tagWidth(tags), room);
+  const inside = ({ x, tags }: TagPlace) => {
+    if (x < seen.x || x > seen.x + seen.width) return x;
+    const reach = (width(tags) / 2 + TAG_GAP) * unit;
+    return Math.min(seen.x + seen.width - reach, Math.max(seen.x + reach, x));
+  };
   const places: TagPlace[] = marks.map(({ from, to, tag }) =>
     ({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, tags: [tag], weight: 1 }));
   const cover = (a: TagPlace, b: TagPlace) =>
-    Math.abs(a.x - b.x) < ((tagWidth(a.tags) + tagWidth(b.tags)) / 2 + TAG_GAP) * unit
+    Math.abs(inside(a) - inside(b)) < ((width(a.tags) + width(b.tags)) / 2 + TAG_GAP) * unit
     && Math.abs(a.y - b.y) < (TAG_HEIGHT + TAG_GAP) * unit;
   // Joining two tags makes a wider one, which can then cover another: join until no two cover each other.
   for (let joined = true; joined;) {
@@ -198,7 +257,7 @@ function tagPlaces(marks: { from: { x: number; y: number }; to: { x: number; y: 
       }
     }
   }
-  return places;
+  return places.map((place) => ({ ...place, x: inside(place), width: width(place.tags) }));
 }
 
 /** Each kill as a line from the killer to the player who died, with its tag in the middle. */
@@ -206,6 +265,7 @@ function KillMarks({ kills, project }: { kills: Located[]; project: (point: Game
   const anchor = useRef<SVGGElement>(null);
   const unit = useScreenUnit(anchor);
   const scale = iconScale[useContext(AppearanceContext).icons];
+  const { mark, visible } = useBoardScale();
   const killer = KILLER_SIZE * scale;
   const victim = VICTIM_SIZE * scale;
   const projected = kills.map((kill) => ({ kill, from: project(kill.from), to: project(kill.to) }));
@@ -215,29 +275,32 @@ function KillMarks({ kills, project }: { kills: Located[]; project: (point: Game
         const length = Math.hypot(to.x - from.x, to.y - from.y);
         const angle = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
         // The line runs between the two faces, and its head touches the face of the player who died.
-        const start = killer / 2;
-        const end = length - victim / 2;
+        const start = killer * mark / 2;
+        const end = length - victim * mark / 2;
+        const head = HEAD_LENGTH * mark;
         return (
           <g key={`${kill.roundNumber}-${kill.at}-${kill.killerId}-${kill.victimId}-${index}`} role="img"
             aria-label={kill.label} data-team={kill.team}>
-            {end - start > HEAD_LENGTH && (
+            {end - start > head && (
               <g transform={`translate(${from.x} ${from.y}) rotate(${angle})`}>
-                <path className="stats-kill-line" d={`M${start} 0H${end - HEAD_LENGTH}`} />
-                <path className="stats-kill-head" d={`M${end} 0l${-HEAD_LENGTH} 5v-10z`} />
+                <path className="stats-kill-line" d={`M${start} 0H${end - head}`} />
+                <path className="stats-kill-head" d={`M${end} 0l${-head} ${5 * mark}v${-10 * mark}z`} />
               </g>
             )}
-            <Face agent={kill.victimAgent} size={victim} at={to} />
+            <DeadFace agent={kill.victimAgent} size={victim} at={to} />
             <Face agent={kill.killerAgent} size={killer} at={from} team={kill.team} />
           </g>
         );
       })}
       {/* Tags are drawn above every face and keep their size on screen, however large the map is drawn. */}
-      {tagPlaces(projected.map(({ kill, from, to }) => ({ from, to, tag: kill.tag })), unit).map((place) => {
-        const width = Math.max(120, tagWidth(place.tags) + 20);
+      {tagPlaces(projected.map(({ kill, from, to }) => ({ from, to, tag: kill.tag })), unit, visible).map(({ x, y, tags, width }) => {
+        const room = Math.max(120, width + 20);
         return (
-          <g key={place.tags.join(",")} transform={`translate(${place.x} ${place.y}) scale(${unit})`} aria-hidden="true">
-            <foreignObject x={-width / 2} y={-11} width={width} height={22} overflow="visible">
-              <span className="stats-kill-tag">{place.tags.join(", ")}</span>
+          <g key={tags.join(",")} transform={`translate(${x} ${y}) scale(${unit})`} aria-hidden="true">
+            <foreignObject x={-room / 2} y={-11} width={room} height={22} overflow="visible">
+              <span className="stats-kill-tag" style={width < tagWidth(tags) ? { width, whiteSpace: "normal" } : undefined}>
+                {tags.join(", ")}
+              </span>
             </foreignObject>
           </g>
         );
@@ -256,7 +319,9 @@ function duelKills(state: StatsMapState, game: Game, rounds: Round[] | null | un
   if (!shown) return { kills: [], hint: "" };
   const { grid, row, col, names } = shown;
   const cell = grid.cell(row, col);
-  if (cell.kind !== "fights" || !cell.fights.length) return { kills: [], hint: `${names}: no fights` };
+  if (cell.kind === "missing") {
+    return { kills: [], hint: `${names}: ${cell.reason === "never_met" ? "no fights" : "no data"}` };
+  }
   const nameOf = (id: string) => playerName((id === row.id ? row : col).name);
   return {
     kills: cell.fights.map((fight) => ({
@@ -273,7 +338,7 @@ function roundKills(round: Round, timeline: Timeline | undefined): Kill[] {
   const roster = timeline?.roster ?? [];
   const nameOf = (id: string) => playerName(roster.find((player) => player.player_id === id)?.name);
   return (timeline?.events ?? []).flatMap((event) => {
-    if (event.kind !== "kill") return [];
+    if (event.kind !== "kill" || event.label === "selfkill") return [];
     const seconds = roundDuration(round.started_at, event.at);
     const time = seconds === null || event.time_recorded === false ? null : clockLabel(seconds);
     return [{
@@ -311,7 +376,7 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
   const fights = duels ? duelKills(state, game, rounds, coachTeamId, opponentTeamId) : undefined;
   const wanted = fights ? [...new Set(fights.kills.map((kill) => kill.roundNumber))].sort((a, b) => a - b)
     : round ? [round.number] : [];
-  const timelineOf = useTimelines(game.id, wanted, round && { round: round.number, ...request },
+  const { timelineOf, retry } = useTimelines(game.id, wanted, round && { round: round.number, ...request },
     readRound ?? ((number, signal) => getRound(game.id, number, signal)));
 
   const roundAnswer = !duels && round ? timelineOf(round.number) : undefined;
@@ -362,7 +427,12 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
     <>
       {hint && !noKills && !killsUnavailable && <span className="review-map-key">{hint}</span>}
       {loading.length > 0 && <LoadingPlaceholder variant="line" label={`Loading ${roundList(loading)}...`} />}
-      {failed.length > 0 && <span role="alert">Could not load {roundList(failed)}. {reasons.join(" ")}</span>}
+      {failed.length > 0 && (
+        <>
+          <span className="form-error" role="alert">Could not load {roundList(failed)}. {reasons.join(" ")}</span>
+          <button type="button" className="button-quiet" onClick={() => retry(failed)}>Try again</button>
+        </>
+      )}
       {killsUnavailable && <span>The kills of round {round?.number} are unavailable.</span>}
       {noKills && <span>No kill was recorded in round {round?.number}.</span>}
       {unplaced > 0 && (

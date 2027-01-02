@@ -303,7 +303,7 @@ it("picks rounds in the player's rounds pop-up, only on the side shown", async (
 
   await user.click(panel.getByRole("button", { name: "All rounds" }));
   expect(screen.queryByRole("dialog", { name: "Pick rounds" })).not.toBeInTheDocument();
-  expect(player.getByRole("button", { name: /^Round 12 of \d+, pick a round$/ })).toBeVisible();
+  expect(player.getByRole("button", { name: /^Round 12(?: of \d+)?, pick a round$/ })).toBeVisible();
   // Off the Replay the time slider stays still, with or without Pick rounds.
   expect(screen.getByRole("slider", { name: "Time in round" })).toBeDisabled();
 });
@@ -948,4 +948,21 @@ describe("death details", () => {
     fireEvent.keyDown(main.querySelector(".heat-board")!, { key: "Escape" });
     expect(main.querySelector(".heat-tip")).toBeNull();
   });
+});
+
+it("says only that the map is not recorded when it isn't, never that the heat map failed", async () => {
+  const { user, asked } = openHeatmap(() => Response.json({ detail: "Map not recorded" }, { status: 422 }),
+    { ...detail, game: { ...detail.game, map: null } });
+  const panel = await heatmapTab(user);
+  await user.click(panel.getByRole("button", { name: "Deaths" }));
+  expect(screen.getByText("Map not recorded", { selector: ".heat-missing" })).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(asked).toHaveLength(0);
+});
+
+it("names no busiest places to a screen reader on a map with no named places", async () => {
+  const { user } = openHeatmap(undefined, { ...detail, game: { ...detail.game, map: "Uncharted" } });
+  await heatmapTab(user);
+  const words = await screen.findByText(/^Heat map of North: 14 moments/, { selector: ".sr-only" });
+  expect(words).not.toHaveTextContent("Busiest places");
 });

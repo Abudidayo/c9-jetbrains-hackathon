@@ -421,8 +421,13 @@ def ultimate_timer(
     needed, needed_from = (seen, "this game") if seen is not None else (from_rules, "rules" if from_rules else None)
     spans: list[UltimateSpan] = []
     for sample in record.samples:
-        held = [a.charges for a in sample.abilities or [] if name_key(a.id) == name_key(ability_id)]
-        ready = (held[0] > 0) if len(held) == 1 and held[0] is not None else None
+        held = [a for a in sample.abilities or [] if name_key(a.id) == name_key(ability_id)]
+        ready = None
+        if len(held) == 1:
+            (ultimate,) = held
+            ready = (
+                ultimate.charges > 0 if ultimate.charges is not None else (sample._ability_ready or {}).get(ultimate.id)
+            )
         span = UltimateSpan(
             from_at=sample.at, time_recorded=sample._time_recorded, points=sample._ultimate_points, ready=ready
         )

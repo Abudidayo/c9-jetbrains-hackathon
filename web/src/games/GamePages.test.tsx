@@ -96,6 +96,28 @@ async function answerLast(response?: Response) {
 const cards = () => within(screen.getByRole("list", { name: "Games" })).queryAllByRole("link", { name: /Invented Cup/ });
 const cardEvents = () => cards().map((card) => card.textContent?.match(/Invented Cup \d+/)?.[0]);
 
+it("takes the saved team's side in a game Cloud9 didn't play, and Cloud9's where it did", async () => {
+  const play = (id: string, [first, second]: [string, string]): Game => ({
+    ...inventedGame, id, source: "local", event: `Invented Cup ${id}`,
+    teams: [{ id: first, name: first, rounds_won: 13, missing: {} }, { id: second, name: second, rounds_won: 9, missing: {} }],
+  });
+  const own = play("1", ["Sentinels", "Paper Rex"]);
+  const home = play("2", ["Paper Rex", "Cloud9"]);
+  const other = fetchApi.getMockImplementation()!;
+  fetchApi.mockImplementation((path, options) => path === "/api/work/my-team"
+    ? Promise.resolve(Response.json({ team_id: "Paper Rex" })) : other(path, options));
+  openLibrary();
+  await answerLast(Response.json({
+    ...libraryPage({ source: "local", search: "", order: "newest", offset: 0, limit: 2 }), matching_games: 2, total_games: 2,
+    games: [own, home].map((game) => ({ game, status: "Not started", missing: {} })),
+    teams: [...own.teams, home.teams[1]].map(({ id, name }) => ({ id, name, games: 1, missing: {} })),
+  }));
+  const shown = () => cards().map((card) => [card.querySelector(".game-outcome")?.textContent, card.querySelector(".game-score")?.getAttribute("title")]);
+  await waitFor(() => expect(shown()).toEqual([
+    ["Lost", "Rounds won in this game: Paper Rex 9, Sentinels 13"], ["Lost", "Rounds won in this game: Cloud9 9, Paper Rex 13"],
+  ]));
+});
+
 it("asks for the first page only and counts every game from the service", async () => {
   openLibrary();
   expect(screen.getByText("Loading games")).toBeInTheDocument();

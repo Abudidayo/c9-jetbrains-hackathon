@@ -8,8 +8,9 @@ snapshots, and can ask little homie, an assistant that answers only from the mat
 every answer.
 
 **Try it:** <https://c9-team-scouter-demo.onrender.com> opens on an invented full match, so there is nothing to install.
-The first visit can take up to a minute while the free server wakes up. Every screen opens without signing in. Only
-asking little homie there needs a sign-in, which the judges get with our entry.
+The first visit can take up to a minute while the free server wakes up. Every screen opens without signing in. Sharing a
+game with someone needs an account, which anyone can create there; asking little homie needs the judges' sign-in, which
+comes with our entry.
 
 What works today:
 
@@ -57,8 +58,16 @@ With uv installed, start the service from the repository root:
 uv run --locked --directory service python server.py
 ```
 
-Open the web app and sign in to see the game list. With no local dataset, the service shows two invented
-games: a short practice drill and a full match. Little homie needs a local model of about 12 GB; the
+Open the web app and sign in to see the game list. Signing in needs an Auth0 application of your own, set up once as
+in [Sign in setup](#sign-in-setup). To look around without one, start the service and the web app as the sample site
+does instead, each in its own terminal:
+
+```sh
+SCOUTER_HOSTED=1 uv run --locked --directory service python server.py
+VITE_SCOUTER_HOSTED=1 VITE_SCOUTER_DEMO=1 npm --prefix web run dev
+```
+
+With no local dataset, the service shows two invented games: a short practice drill and a full match. Little homie needs a local model of about 12 GB; the
 [service README](service/README.md#little-homies-model) says how to get it.
 See [service setup and tests](service/README.md) and the [API contract](docs/API_CONTRACT.md).
 
@@ -97,9 +106,10 @@ Code: MIT (`LICENSE`). The licence does not extend to the hackathon data.
 
 ## Sharing an evaluation
 
-In Evaluations select **Copy public link**. Review the checked text and deselect anything private or based on
-restricted match data. Select **Copy link** to copy a fixed, read-only version. Anyone who gets the URL can read
-it without an account. A copied link cannot be revoked or updated. Select fewer blocks if the link is too long.
+In Evaluations select the **Copy link** icon. It copies a fixed, read-only version at once, and a small notice says
+so. A title or note that names the match is left out, and the notice says how many notes were. Keep private text and
+text based on restricted match data out of the evaluation before copying. Anyone who gets the URL can read it without
+an account. A copied link cannot be revoked or updated. Shorten the text if the link is too long.
 
 Only the selected title, headings and body text are carried in the URL fragment. Snapshots, captions,
 assistant replies and game records remain local. The reader runs entirely in the recipient's browser.

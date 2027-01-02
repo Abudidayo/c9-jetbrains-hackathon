@@ -29,6 +29,8 @@ services:
     buildCommand: >-
       python -m pip install uv==0.13.7 &&
       uv sync --locked --no-dev --python "$PYTHON_VERSION" --directory service
+    # One process with one worker, on one instance: shared games, tickets and live connections live in its memory
+    # (docs/LIVE_SHARING.md). Never scale it out.
     startCommand: uv run --locked --no-dev --no-sync --directory service python server.py
     healthCheckPath: /games
     envVars:
@@ -47,6 +49,18 @@ services:
       - key: AUTH0_CLIENT_ID
         sync: false
       - key: AUTH0_CONNECTION
+        sync: false
+      # Working on a game together (DECISIONS D-068). Sessions, invites and grants are signed with the secret, so they
+      # outlive a restart. Render makes it once and keeps it.
+      - key: SCOUTER_SECRET
+        generateValue: true
+      # Where invite links open.
+      - key: SCOUTER_PUBLIC_URL
+        value: https://c9-team-scouter-demo.onrender.com
+      # Invite emails through Brevo. Without both, no email goes out and the owner copies the link instead.
+      - key: BREVO_API_KEY
+        sync: false
+      - key: SCOUTER_MAIL_FROM
         sync: false
 
 envVarGroups:

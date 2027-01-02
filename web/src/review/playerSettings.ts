@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useStoredChoices } from "../storedChoices";
 
 /** How the coach wants the round player to play, remembered in this browser like the map's look. */
 export interface PlayerSettings {
@@ -10,9 +10,13 @@ export interface PlayerSettings {
   skipBuy: boolean;
   /** The next round plays on its own once a round ends. */
   autoNext: boolean;
+  /** The note bar over the player, to write while you watch. Turned on and off from the player itself. */
+  noteBar: boolean;
 }
 
-export const defaultPlayerSettings: PlayerSettings = { kills: true, abilities: true, skipBuy: true, autoNext: true };
+export const defaultPlayerSettings: PlayerSettings = {
+  kills: true, abilities: true, skipBuy: true, autoNext: true, noteBar: false,
+};
 
 const STORAGE_KEY = "scouter.player";
 
@@ -32,15 +36,4 @@ export function storedPlayerSettings(): PlayerSettings {
   return settings;
 }
 
-export function usePlayerSettings() {
-  const [settings, setSettings] = useState(storedPlayerSettings);
-  const change = useCallback((next: PlayerSettings) => {
-    setSettings(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Without storage the settings still apply for this visit.
-    }
-  }, []);
-  return [settings, change] as const;
-}
+export const usePlayerSettings = () => useStoredChoices(STORAGE_KEY, storedPlayerSettings);

@@ -47,7 +47,7 @@ export function LookedAt({ answer, mapName, choice, askAgain }: Props) {
       </ul>
       {/* A team that isn't in the open game has no rounds to narrow back to. */}
       {games.some(({ this_game }) => this_game) && (
-        <button type="button" className="ask-button" disabled={!askAgain}
+        <button type="button" className="button-quiet button-small ask-button" disabled={!askAgain}
           onClick={() => askAgain?.({ ...choice, look: "this_game" })}>This game only</button>
       )}
     </div>
@@ -66,7 +66,7 @@ export function NotLookedAt({ answer, choice, askAgain }: Omit<Props, "mapName">
           <li key={kind}>
             <span>Not looked at: {text}</span>
             {(look || removed) && (
-              <button type="button" className="ask-button" disabled={!askAgain}
+              <button type="button" className="button-quiet button-small ask-button" disabled={!askAgain}
                 onClick={() => askAgain?.(removed ? { ...choice, leave_out: [] } : { ...choice, look })}>
                 {removed ? "Put back" : kind === "other_maps" ? "Include - weaker evidence" : "Include"}
               </button>

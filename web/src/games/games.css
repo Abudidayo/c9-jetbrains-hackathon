@@ -6,38 +6,29 @@
   gap: 20px 16px;
 }
 
-.game-grid > li,
+.game-grid > li:not(.library-loading),
 .my-team-game-grid > li {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.game-grid:has(.library-loading) {
-  container-type: inline-size;
+/* Give each placeholder its own grid cell, so a second row can't stretch Add a game. */
+.library-loading, .library-loading .loading-placeholder, .library-loading .loading-cards { display: contents; }
+.library-loading .loading-cards > span {
+  height: auto;
+  /* The picture has the same aspect ratio as the card. Leave the card body's height underneath. */
+  padding-bottom: 40.5px;
 }
 
-.library-loading {
-  grid-column: 1 / -1;
-}
-
-/* When two cards and the gap fit, leave the first column for Add a game. */
-@container (min-width: 472px) {
-  .library-loading:not(:first-child) {
-    grid-column-start: 2;
-  }
-}
-
-.library-loading .loading-cards,
 .library-page .game-list-more .loading-cards {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 228px), 1fr));
   gap: 20px 16px;
   padding-block: 0;
 }
 
-.game-list-message {
-  align-self: center;
-  color: var(--color-muted);
+.library-page > .page-title + .game-grid {
+  margin-top: 20px;
 }
 
 /* The count and the choices on at the left; the search and Sort and filter at the right, whose panel lines up with the
@@ -73,23 +64,13 @@
   font-size: 13px;
 }
 
-.library-search {
+.library-search.field {
   display: flex;
   align-items: center;
   gap: 8px;
   width: min(100%, 340px);
   height: 36px;
-  padding: 0 12px;
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
-  box-shadow: inset 0 0 0 1px var(--color-border-strong);
   color: var(--color-faint);
-  transition: background-color .14s;
-}
-
-.library-search:hover,
-.library-search:focus-within {
-  background: color-mix(in srgb, var(--color-ink) 9%, transparent);
 }
 
 .library-search:focus-within {
@@ -258,7 +239,7 @@ a.game-card:focus-visible {
   margin-left: auto;
 }
 
-/* Drafting, in bone with a hairline, quiet beside the result. */
+/* Drafting and Status unavailable share a quiet outline beside the result. */
 .game-evaluation {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 45%, transparent);
   color: var(--color-accent);
@@ -509,7 +490,7 @@ a.game-card[data-locked]:is(:hover, :focus-visible) .game-art-image {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :is(.game-grid, .my-team-game-grid) > li:has(.game-card) {
+  :is(.game-grid, .my-team-game-grid):not([data-returned]) > li:has(.game-card) {
     animation: game-enter .26s ease-out backwards;
     animation-delay: min(385ms, (sibling-index() - 1) * 35ms);
   }
@@ -569,4 +550,11 @@ a.game-card[data-locked]:is(:hover, :focus-visible) .game-art-image {
     overflow: hidden;
     clip-path: inset(50%);
   }
+}
+
+/* Said once on coming back from a shared game the person can no longer open. */
+.library-notice {
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-weight: 500;
 }

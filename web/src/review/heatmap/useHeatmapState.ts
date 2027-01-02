@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import { getGameHeatmap, getHeatmap, type HeatFilters } from "../../api/client";
+import { useContext, useEffect, useState } from "react";
+import { getGameHeatmap, getHeatmap, listGames, type HeatFilters } from "../../api/client";
 import type { components } from "../../api/schema";
+import { SessionContext } from "../../auth/session";
 import type { HeatKind } from "./heatDrawing";
 import { playerName } from "./shown";
 
@@ -66,7 +67,10 @@ export interface HeatmapState {
   pickable: number[];
   togglePick: (roundNumber: number) => void;
   setPicks: (roundNumbers: number[]) => void;
-  /** Other games on the same map, added to this one, for the team shown. Each team keeps its own. */
+  /**
+   * Other games on the same map, added to this one, for the team shown. Each team keeps its own. For someone invited,
+   * only the games shared with them: others added, as by the owner they follow, are left out.
+   */
   otherGames: string[];
   setOtherGames: (gameIds: string[]) => void;
   answer: HeatAnswer;
@@ -100,11 +104,39 @@ const sideOf = (round: Round, teamId: string | undefined): HeatSide | null => {
 };
 
 /**
+ * Whether someone invited to a game on the coach's computer can open each of the games added (docs/LIVE_SHARING.md).
+ * They reach only the games shared with them, so games added that they can't open are never asked for: the picture is
+ * of the others, and says so. Their Library is read again whenever the games added change. `ready` is false while it
+ * is read; until then only the games known to be theirs count.
+ */
+function useCanOpen(guest: boolean, added: string[]) {
+  const asked = guest && added.length ? JSON.stringify(added) : null;
+  const [read, setRead] = useState<{ asked: string; games: ReadonlySet<string> } | null>(null);
+  useEffect(() => {
+    if (asked === null) return;
+    const controller = new AbortController();
+    listGames(controller.signal).then(
+      (list) => new Set(list.games.map((game) => game.id)),
+      // Without their Library nothing added is known to be theirs, so only this game is asked for.
+      () => new Set<string>(),
+    ).then((games) => {
+      if (!controller.signal.aborted) setRead({ asked, games });
+    });
+    return () => controller.abort();
+  }, [asked]);
+  return {
+    ready: asked === null || read?.asked === asked,
+    canOpen: (id: string) => asked === null || Boolean(read?.games.has(id)),
+  };
+}
+
+/**
  * Asks the service once per set of games, side, part of the round and rounds, and keeps each answer for the visit.
  * The answer holds every team, player and layer, so switching between those redraws at once without asking again.
  */
 export function useHeatmapState(gameId: string, rounds: Round[] | null | undefined, coachTeamId: string | undefined,
   active: boolean): HeatmapState {
+  const guest = useContext(SessionContext)?.coach?.guest === true;
   const [teamId, setTeam] = useState(coachTeamId);
   // The player the coach picked. The player shown is this one only while the answer drawn has them.
   const [pickedPlayer, setPlayerId] = useState<string | null>(null);
@@ -123,7 +155,9 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
   const [lastDrawn, setLastDrawn] = useState<{ data: HeatStats; key: string } | null>(null);
 
   const shownTeam = teamId ?? coachTeamId;
-  const otherGames = gamesByTeam[shownTeam ?? ""] ?? [];
+  const added = gamesByTeam[shownTeam ?? ""] ?? [];
+  const { ready, canOpen } = useCanOpen(guest, added);
+  const otherGames = added.filter(canOpen);
   const picking = pickOn && otherGames.length === 0;
   const canPick = (round: Round) => sideOf(round, shownTeam) === side;
   const whyNot = (round: Round) => canPick(round) ? null : sideOf(round, shownTeam) ? "not on the side shown" : "side not recorded";
@@ -140,7 +174,9 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
   };
   // Nothing to ask while Pick rounds is on and no round is picked: the screen asks the coach to pick.
   const waitingForPicks = picking && picked.length === 0;
-  const wanted = active && !waitingForPicks;
+  const asking = active && !waitingForPicks;
+  // A guest's games added are asked for once it is known which they can open.
+  const wanted = asking && ready;
   const key = JSON.stringify([gameIds, filters]);
   const settled = answers.find((answer) => answer.key === key);
 
@@ -175,7 +211,7 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
       ? "data" in settled.result
         ? { data: settled.result.data, stale: false, loading: false, error: null, waitingForPicks, roster }
         : { data: null, stale: false, loading: false, error: settled.result.error, waitingForPicks, roster }
-      : { data: roster, stale: Boolean(roster), loading: wanted, error: null, waitingForPicks, roster };
+      : { data: roster, stale: Boolean(roster), loading: asking, error: null, waitingForPicks, roster };
 
   // The side, part, picked rounds and added games of the answer drawn: the last one while the next is counted.
   const drawnKey = answer.stale && lastDrawn ? lastDrawn.key : key;
@@ -231,7 +267,10 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
     },
     answer,
     drawn,
-    retry: () => setAnswers((previous) => previous.filter((item) => item.key !== key)),
+    retry: () => {
+      setAnswers((previous) => previous.filter((item) => item.key !== key));
+      setLastDrawn((previous) => previous?.key === key ? null : previous);
+    },
     restore: (choice) => {
       const team = choice.team_id ?? coachTeamId ?? "";
       setTeam(choice.team_id ?? coachTeamId);

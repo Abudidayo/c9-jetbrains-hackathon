@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { PageTitle } from "../PageTitle";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
+import { ViewBoundary } from "../ViewBoundary";
 import {
   addLibraryGame, ApiError, checkLibraryGame, getGame, getLibraryImport, getMyTeam, isUnreadableResponse,
   listEvaluationStatuses, listGames, listLibraryTeams,
 } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
+import { homeTeamIn } from "../teams/cloud9";
 import { GameFinder } from "./GameFinder";
 import { GameCard } from "./GameCard";
+import { GameListError } from "./MoreOnScroll";
+import { useRetryableApi } from "./useRetryableApi";
 import "./add-game.css";
 
 type Choice = components["schemas"]["LibraryChoice"];
@@ -60,7 +65,9 @@ function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; 
       <div role="status">
         {state?.phase === "existing" && (
           <>
-            <p>{state.copyProblem ? `In your Library, but its copy can't be opened. ${state.copyProblem}` : "In your Library"}</p>
+            <p className={state.copyProblem ? "form-notice form-error" : undefined}>
+              {state.copyProblem ? `In your Library, but its copy can't be opened. ${state.copyProblem}` : "In your Library"}
+            </p>
             {state.missingRecords && <p>Problem with the saved copy: {state.missingRecords}</p>}
           </>
         )}
@@ -201,8 +208,8 @@ async function recoverAdd(pick: { path: string; game_id: string }, signal: Abort
 
 const localTeams = (signal: AbortSignal) => listLibraryTeams("local", signal);
 
-export function AddGamePage() {
-  const directory = useApi(localTeams);
+function AddGameContent() {
+  const directory = useRetryableApi(localTeams);
   const [importing, setImporting] = useState(false);
   const teams = directory.data?.teams ?? [];
   const showImport = importing || (!directory.loading && !teams.length);
@@ -213,9 +220,15 @@ export function AddGamePage() {
   const input = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const previousStep = useRef(step.kind);
-  const team = useApi(getMyTeam);
+  const team = useRetryableApi(getMyTeam);
+  const coachTeamId = team.data?.team_id;
   const [statusVersion, setStatusVersion] = useState(0);
   const evaluations = useReviewStatuses(statusVersion);
+  // What stopped the games may have stopped the cards' team and statuses too, so they are asked for again with them.
+  function retryCards() {
+    if (team.error) team.retry();
+    if (evaluations.error) setStatusVersion((version) => version + 1);
+  }
   const cardError = [team.error, evaluations.error].find(isUnreadableResponse);
   const busy = [...adds.values()].some(({ phase }) => phase === "checking" || phase === "copying");
   const hasPendingJob = [...adds.values()].some(({ phase }) => phase === "retry-start" || phase === "retry-progress");
@@ -363,7 +376,7 @@ export function AddGamePage() {
 
   return (
     <div className="library-page">
-      <title>Add a game | Team Scouter</title>
+      <PageTitle>Add a game</PageTitle>
       {step.kind === "results" ? (
         <>
           <div className="add-game-results-header">
@@ -392,10 +405,12 @@ export function AddGamePage() {
               const copyProblem = state?.phase === "existing" && state.copyProblem;
               const canOpen = state?.phase === "added" || (state?.phase === "existing" && !copyProblem);
               const defaultStatus = copyProblem ? null : "Not started";
+              const shown = state?.phase === "added" || state?.phase === "existing" ? state.game ?? game : game;
               return (
                 <li key={game.id}>
                   <GameCard
-                    game={state?.phase === "added" || state?.phase === "existing" ? state.game ?? game : game}
+                    game={shown}
+                    coachTeam={homeTeamIn(shown.teams, coachTeamId)}
                     linked={canOpen}
                     status={evaluations.error ? null : (evaluations.data?.[game.id] ?? defaultStatus)}
                   />
@@ -414,17 +429,17 @@ export function AddGamePage() {
           <div className="finder-header">
             <h1 className="page-title">Add a game</h1>
             {step.kind === "pick" && (teams.length > 0 || directory.loading) &&
-              <button className="my-team-button" onClick={() => setImporting(!importing)}>
+              <button className="my-team-button button-quiet" onClick={() => setImporting(!importing)}>
                 {importing ? "Browse games" : "Import a file or folder"}
               </button>}
           </div>
-          {step.kind === "pick" && directory.error && <p role="alert">{directory.error.message}</p>}
+          {step.kind === "pick" && directory.error && <GameListError message={directory.error.message} onRetry={() => { directory.retry(); retryCards(); }} />}
           {step.kind === "pick" && !showImport && (teams.length ?
-            <GameFinder teams={teams} coachTeamId={team.data?.team_id ?? null} statuses={evaluations.data} />
+            <GameFinder teams={teams} coachTeamId={coachTeamId ?? null} statuses={evaluations.data} onRetry={retryCards} />
             : <p role="status">Loading teams…</p>)}
           {step.kind === "pick" && showImport && (
             <>
-              <form className="add-game-pick" onSubmit={findGames}>
+              <form className="add-game-pick" onSubmit={findGames} noValidate>
                 <label htmlFor="game-path">Game file or folder</label>
                 <div className="add-game-path-row">
                   <input
@@ -463,4 +478,8 @@ export function AddGamePage() {
       )}
     </div>
   );
+}
+
+export function AddGamePage() {
+  return <ViewBoundary><AddGameContent /></ViewBoundary>;
 }

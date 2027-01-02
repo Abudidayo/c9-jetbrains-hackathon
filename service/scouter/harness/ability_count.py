@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import Field
 
 from ..abilities import ability_name, catalog_ability
-from ..agents import agent_name, name_key
+from ..agents import known_agent, name_key
 from ..duels import names_a_player
 from ..models import AbilityUse, Observation, Position, RoundRef, UsualTime
 from ..places import MapPlace, faced_place
@@ -90,20 +90,6 @@ def time_text(time: UsualTime, noun: str = "use") -> str:
     return f"{text} in {time.uses_in_range} of {time.uses_timed} timed {unit}"
 
 
-def normalized(evidence: GameEvidence) -> GameEvidence:
-    """Match different spellings of the same ability before asking Utility for its count."""
-    held = {key: {name_key(item) for item in items} for key, items in evidence.held.items()}
-    return replace(
-        evidence,
-        held=held,
-        uses=[
-            use.model_copy(update={"ability_id": name_key(use.ability_id)})
-            for use in evidence.uses
-            if names_a_player(use.player_id)
-        ],
-    )
-
-
 def recorded_names(players: Iterable[DuelCountPlayer]) -> dict[str, str]:
     """Each player's name by ID, from the first game that has one."""
     names: dict[str, str] = {}
@@ -111,11 +97,6 @@ def recorded_names(players: Iterable[DuelCountPlayer]) -> dict[str, str]:
         if name := nonblank_text(player.player_name):
             names.setdefault(player.player_id, name)
     return names
-
-
-def known_agent(recorded: str | None) -> str | None:
-    """The agent's name, or None when the records give none or a blank one."""
-    return (agent_name(recorded) or None) if recorded else None
 
 
 type AgentAbility = tuple[str, str | None, str | None, str]  # team ID, agent, player ID with no agent, ability
@@ -334,16 +315,21 @@ def rows_of(
         all_uses = defaultdict(list)
         for game_id, (evidence, keys) in records.items():
             check_time()
-            view = normalized(evidence)
+            view = replace(
+                evidence,
+                held={key: items.copy() for key, items in evidence.held.items()},
+                uses=[use for use in evidence.uses if names_a_player(use.player_id)],
+            )
             for key in keys:
                 view.held.setdefault(key, set()).update(names)
             for use in view.uses:
                 if (use.team_id, use.player_id, use.agent) in keys:
-                    if use.ability_id in names:
-                        all_uses[use.ability_id].append(located(use, places[game_id]))
+                    if (ability_key := name_key(use.ability_id)) in names:
+                        all_uses[ability_key].append(located(use, places[game_id]))
             for row in count_utility([view], team_id=team_id, part=scope.part).abilities:
-                if (row.team_id, row.player_id, row.agent) in keys and row.ability_id in names:
-                    tallies[row.ability_id].append(row.overall)
+                ability_key = name_key(row.ability_id)
+                if (row.team_id, row.player_id, row.agent) in keys and ability_key in names:
+                    tallies[ability_key].append(row.overall)
 
         # A player's row names one team. An agent's row doesn't when the other team played the agent too.
         both_teams = {

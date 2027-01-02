@@ -4,6 +4,7 @@ import "@fontsource/barlow-condensed/latin-800.css";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { mapImageUrl } from "../map";
+import { OwnerBubble } from "../share/OwnerBubble";
 import { TeamLogo } from "../teams/TeamLogo";
 import { labelText, nameLabel, teamKey, type TeamLabel as PageLabel } from "./teamLabels";
 import "./games.css";
@@ -19,6 +20,10 @@ interface GameCardProps {
   team?: { id: string; name: string | null };
   // In the Library the card reads from the coach's team's side, as on My team (D-063).
   coachTeam?: { id: string; name?: string | null };
+  // Someone else shared this game with the coach: their name, for their bubble on the card.
+  sharedBy?: string;
+  // Where the card opens, when not the game's own review, such as the copy someone shared.
+  to?: string;
 }
 
 type Team = components["schemas"]["Team"];
@@ -97,7 +102,7 @@ function resultOf(own: number | null, opponent: number | null): Outcome {
   return own === null || opponent === null || own === opponent ? null : own > opponent ? "win" : "loss";
 }
 
-export function GameCard({ game, status, outcome, labelOf, linked = true, team, coachTeam }: GameCardProps) {
+export function GameCard({ game, status, outcome, labelOf, linked = true, team, coachTeam, sharedBy, to }: GameCardProps) {
   const date = game.started_at ? apiDate(game.started_at) : null;
   const mapName = game.map?.trim() || null;
   const picture = mapImageUrl(mapName, "card");
@@ -133,6 +138,7 @@ export function GameCard({ game, status, outcome, labelOf, linked = true, team, 
           )}
         </span>
         <span className="game-map-name">{mapName ?? "Unknown map"}</span>
+        {sharedBy !== undefined && <OwnerBubble name={sharedBy} />}
       </span>
       <span className="game-body">
         <Versus
@@ -162,6 +168,6 @@ export function GameCard({ game, status, outcome, labelOf, linked = true, team, 
   );
 
   return linked
-    ? <Link className="game-card" data-locked={locked || undefined} to={`/library/games/${encodeURIComponent(game.id)}`}>{content}</Link>
+    ? <Link className="game-card" data-locked={locked || undefined} to={to ?? `/library/games/${encodeURIComponent(game.id)}`}>{content}</Link>
     : <div className="game-card" data-locked={locked || undefined}>{content}</div>;
 }

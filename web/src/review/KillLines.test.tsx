@@ -72,10 +72,10 @@ it("draws a kill from where the killer stood to where the player died, for five 
   const [line, ...others] = shown(10);
   expect(others).toEqual([]);
   expect(line).toMatchObject({ team: "coach", label: "wren killed moth", opacity: 1, headSize: 1 });
-  // It runs from one portrait to the other, 14 and 19 map units from the two places, on the straight line between them.
-  expect(apart(wren, line.from)).toBeCloseTo(14);
-  expect(apart(line.to, moth)).toBeCloseTo(19);
-  expect(apart(line.from, line.to)).toBeCloseTo(apart(wren, moth) - 33);
+  // It runs from one portrait to the other, 20 and 25 map units from the two places, on the straight line between them.
+  expect(apart(wren, line.from)).toBeCloseTo(20);
+  expect(apart(line.to, moth)).toBeCloseTo(25);
+  expect(apart(line.from, line.to)).toBeCloseTo(apart(wren, moth) - 45);
   // It fades, and stays in place when the killer walks on.
   expect(shown(13)).toEqual([{ ...line, opacity: 0.5 }]);
   expect(shown(14.9)[0].opacity).toBeCloseTo(1 - 4.9 / 6);
@@ -100,31 +100,31 @@ it("colours each line by the killer's team, with several at once", () => {
 });
 
 it("starts and ends at the edges of the faces, which sit on the players' places, when the players stood close", () => {
-  const near = { x: wren.x + 24, y: wren.y + 32 };
+  const near = { x: wren.x + 30, y: wren.y + 40 };
   const players = [sample(0, "wren", "blue", wren), sample(0, "reed", "red", near), sample(0, "moth", "red", moth)];
   const [close, far] = linesAt(10, players, kill(10, "reed", "wren"), kill(10, "wren", "moth"));
   expect(close.team).toBe("opponent");
-  // 40 units apart, a little more than a face is wide.
-  expect(apart(near, close.from)).toBeCloseTo(14);
-  expect(apart(close.to, wren)).toBeCloseTo(19);
+  // 50 units apart, a little more than a face is wide.
+  expect(apart(near, close.from)).toBeCloseTo(20);
+  expect(apart(close.to, wren)).toBeCloseTo(25);
   // A third player close by doesn't change the line.
-  expect(apart(wren, far.from)).toBeCloseTo(14);
-  expect(apart(far.to, moth)).toBeCloseTo(19);
+  expect(apart(wren, far.from)).toBeCloseTo(20);
+  expect(apart(far.to, moth)).toBeCloseTo(25);
 });
 
 it("keeps its head clear of the face of the player who died while that face is on the place of death", () => {
   const gap = (from: Point, to: Point, ...others: Player[]) => apart(to, linesAt(11, [
     sample(0, "wren", "blue", from), sample(0, "moth", "red", to), ...others,
   ], kill(10, "wren", "moth"))[0].to);
-  expect(gap(wren, moth)).toBeCloseTo(19);
+  expect(gap(wren, moth)).toBeCloseTo(25);
   // At the map's edge the face stays on the place too.
-  expect(gap({ x: 480, y: 700 }, { x: 480, y: 1009 })).toBeCloseTo(19);
+  expect(gap({ x: 480, y: 700 }, { x: 480, y: 1009 })).toBeCloseTo(25);
   // Others standing at Moth's place don't move Moth's face.
-  expect(gap(wren, moth, sample(0, "reed", "red", { x: moth.x + 3.2, y: moth.y - 2.4 }))).toBeCloseTo(19);
+  expect(gap(wren, moth, sample(0, "reed", "red", { x: moth.x + 3.2, y: moth.y - 2.4 }))).toBeCloseTo(25);
   // There is no face any more when a later report has no place for Moth.
   expect(gap(wren, moth, sample(11, "moth", "red", null, false))).toBeCloseTo(5);
   // Revived, Moth first stands in the same place and then walks towards Wren. The line still ends where Moth died.
-  expect(gap(wren, moth, sample(11, "moth", "red", moth))).toBeCloseTo(19);
+  expect(gap(wren, moth, sample(11, "moth", "red", moth))).toBeCloseTo(25);
   expect(gap(wren, moth, sample(11, "moth", "red", { x: moth.x - 42, y: moth.y - 56 }))).toBeCloseTo(5);
 });
 
@@ -147,15 +147,15 @@ it("shows the direction with a larger head when the players stood almost on top 
 
 it("runs from one portrait to the other in every icon size", () => {
   const players = [sample(0, "wren", "blue", wren), sample(0, "moth", "red", moth)];
-  for (const [icons, first, last] of [["small", 9.2, 14.2], ["large", 20, 25]] as const) {
+  for (const [icons, first, last] of [["small", 14, 19], ["large", 27.2, 32.2]] as const) {
     const [line] = linesWith(icons, 10, players, kill(10, "wren", "moth"));
     expect(apart(wren, line.from)).toBeCloseTo(first);
     expect(apart(line.to, moth)).toBeCloseTo(last);
   }
-  // At 40 map units large faces overlap, and medium ones don't.
-  const close = [sample(0, "wren", "blue", wren), sample(0, "moth", "red", { x: wren.x + 40, y: wren.y })];
+  // At 52 map units large faces overlap, and medium ones don't.
+  const close = [sample(0, "wren", "blue", wren), sample(0, "moth", "red", { x: wren.x + 52, y: wren.y })];
   expect(apart(wren, linesWith("large", 10, close, kill(10, "wren", "moth"))[0].from)).toBeCloseTo(5);
-  expect(apart(wren, linesAt(10, close, kill(10, "wren", "moth"))[0].from)).toBeCloseTo(14);
+  expect(apart(wren, linesAt(10, close, kill(10, "wren", "moth"))[0].from)).toBeCloseTo(20);
 });
 
 it("draws nothing without both places, or when they are the same", () => {

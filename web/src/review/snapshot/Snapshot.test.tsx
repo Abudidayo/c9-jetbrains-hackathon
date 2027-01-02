@@ -677,7 +677,7 @@ const otherTabsHeading: EvaluationBlock = { id: "h-other", kind: "heading", text
 it("keeps what another tab saved and still saves the snapshot after it, when the evaluation changed in between", async () => {
   const { service, user } = openReview();
   service.beforeSave = () => service.saveElsewhere({
-    schema_version: 1, updated_at: "2030-01-02T12:00:00Z", status: "Done",
+    schema_version: 1, updated_at: "2030-01-02T12:00:00Z", status: "In progress",
     content: { title: "Invented title from another tab", blocks: [otherTabsHeading] },
   });
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
@@ -689,7 +689,7 @@ it("keeps what another tab saved and still saves the snapshot after it, when the
   expect(await screen.findByText("Saved to Evaluation")).toBeVisible();
   // The refused save wrote nothing. The one that followed holds the other tab's work and the snapshot.
   expect(service.saves).toHaveLength(1);
-  expect(service.saved!.status).toBe("Done");
+  expect(service.saved!.status).toBe("In progress");
   expect(service.saved!.content.title).toBe("Invented title from another tab");
   expect(service.saved!.content.blocks.map((block) => block.kind)).toEqual(["heading", "snapshot"]);
   expect(savedSnapshots(service).map((block) => block.note)).toEqual(["Invented note."]);
@@ -746,6 +746,25 @@ it("draws a saved snapshot from the game as it is on each visit, never from an e
   };
   await again.user.click(await screen.findByRole("tab", { name: "Evaluation" }));
   expect(await within(screen.getByRole("region", { name: "Evaluation" })).findByText("2 - 1")).toBeVisible();
+});
+
+it("finds a saved duel's players after the coach's team has changed, and opens it in the review", async () => {
+  // Saved with Cy's team down the side. North is the coach's team now, so Ana is down the side and Cy across the top.
+  const { user } = openReview(savedWith(
+    snapshotBlock("s-duel", "Duels - Cy vs Ana", { kind: "duel", row_player_id: "cy", col_player_id: "ana", moment: null }),
+    snapshotBlock("s-fights", "Map - Ascent, Cy vs Ana fights", {
+      kind: "stats_map", stats: "duels", pair: { row_player_id: "cy", col_player_id: "ana" }, moment: null, region: null, drawings: [],
+    }),
+  ));
+  await user.click(await screen.findByRole("tab", { name: "Evaluation" }));
+  const page = screen.getByRole("region", { name: "Evaluation" });
+  expect(await within(page).findByText("1 - 1")).toBeVisible();
+  await waitFor(() => expect(page.querySelector(".map-board")).toBeInTheDocument());
+  expect(within(page).queryByText(/not in (this game's|the) fights/)).not.toBeInTheDocument();
+  for (const title of ["Duels - Cy vs Ana", "Map - Ascent, Cy vs Ana fights"]) {
+    await openFromEvaluation(user, title);
+    expect(await screen.findByRole("region", { name: /^Ana vs Cy/ })).toBeVisible();
+  }
 });
 
 it("says why a fights map snapshot could not load a round, as the other pictures do", async () => {
@@ -980,7 +999,7 @@ it("opens an Economy snapshot at the moment it was taken", async () => {
     kind: "economy_team", round_number: 13, moment: { round_number: 13, seconds: 30 },
   });
 
-  await pickRound(user, /^Round 12,/);
+  await pickRound(user, "Round 12");
   await user.click(screen.getByRole("tab", { name: "Evaluation" }));
   const block = await within(screen.getByRole("region", { name: "Evaluation" })).findByRole("group", { name: "Snapshot, block 1 of 1" });
   await user.click(within(block).getByRole("button", { name: /^Open in review/ }));
@@ -1306,7 +1325,7 @@ it("takes the Economy map with its kills, not the Replay's players, and opens th
   });
 
   // Elsewhere in the review: round 13 on the Replay.
-  await pickRound(user, /^Round 13,/);
+  await pickRound(user, "Round 13");
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   await user.click(screen.getByRole("tab", { name: "Evaluation" }));
   const block = await within(screen.getByRole("region", { name: "Evaluation" })).findByRole("group", { name: "Snapshot, block 1 of 1" });

@@ -36,7 +36,7 @@ export interface PlayerMotion {
 }
 export interface TrailSpot {
   position: Point;
-  /** Microseconds, when the place was first recorded. Each of a player's places has its own. */
+  /** Microseconds, when the place was last recorded before the player left it. Each of a player's places has its own. */
   time: number;
   /** Seconds since the player left it, or null when the time they reached the next place is not exact. */
   age: number | null;
@@ -159,7 +159,14 @@ export function indexRound(timeline: Timeline) {
     if (!entries.length) starsByPlayer.set(uses.player_id, entries);
     entries.push({ time: timestampMicros(uses.at), value: uses });
   }
-  const paths = new Map([...tracks].map(([id, track]) => [id, pathOf(track)]));
+  const still = new Map<string, number[]>();
+  for (const { player_id, at, there } of timeline.still ?? []) {
+    if (!there) continue; // The event didn't record where they were.
+    const times = still.get(player_id) ?? [];
+    if (!times.length) still.set(player_id, times);
+    times.push(timestampMicros(at));
+  }
+  const paths = new Map([...tracks].map(([id, track]) => [id, pathOf(track, still.get(id) ?? [])]));
   return (at: string | number, movement: Movement = "smooth"): RoundFrame => {
     const time = typeof at === "number" ? at : timestampMicros(at);
     const players: Player[] = [];
@@ -186,15 +193,17 @@ export function indexRound(timeline: Timeline) {
       } else {
         // Only recorded places: the player stays on the last one until the next is recorded.
         players.push(current);
-        // A revival is recorded at the place of death again. It is one place on the trail, so look a little further back.
-        const first = movement === "recorded" ? Math.max(0, index - 2 * TRAIL_SPOTS) : 0;
-        const trail = path.spots.slice(first, index).flatMap((earlier, offset): TrailSpot[] => {
-          const left = path.spots[first + offset + 1];
-          return samePlace(earlier.position, left.position) ? []
-            : [{ position: earlier.position, time: earlier.time, age: age(left) }];
-        });
+        // A place recorded more than once in a row is one place on the trail.
+        const trail: TrailSpot[] = [];
+        for (let at = index - 1; at >= 0 && (movement === "routes" || trail.length < TRAIL_SPOTS); at--) {
+          const [earlier, left] = [path.spots[at], path.spots[at + 1]];
+          if (!samePlace(earlier.position, left.position)) {
+            trail.push({ position: earlier.position, time: earlier.time, age: age(left) });
+          }
+        }
+        trail.reverse();
         motion.set(id, { heading: null, speed: 0, uncertain: false, since: age(spot),
-          trail: movement === "recorded" ? recent(trail).slice(-TRAIL_SPOTS) : trail });
+          trail: movement === "recorded" ? recent(trail) : trail });
       }
     }
     const alive = new Map<string, TeamAlive>();
@@ -225,10 +234,23 @@ function recent(trail: TrailSpot[]) {
 
 const samePlace = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
 
-/** The places recorded for one player, the ways between them, and (worked out when first asked) their facing. */
-function pathOf(track: PlayerEntry[]) {
+/**
+ * The places recorded for one player, the ways between them, and (worked out when first asked) their facing. `still`
+ * are the times they were recorded in the same place again. Such a place is a spot again, as they leave it only then.
+ */
+function pathOf(track: PlayerEntry[], still: number[]) {
   const spots: (Spot & { entry: number })[] = [];
+  let stayed = 0;
+  function stay(until: number, entry: number) {
+    for (; stayed < still.length && still[stayed] < until; stayed++) {
+      const last = spots.at(-1);
+      if (last && last.time < still[stayed]) {
+        spots.push({ time: still[stayed], position: last.position, entry, moves: false, exact: true });
+      }
+    }
+  }
   for (const [entry, { time, value, arrival }] of track.entries()) {
+    stay(time, entry - 1);
     const position = value.position;
     const last = spots.at(-1);
     const before = track[entry - 1]?.value;
@@ -239,6 +261,7 @@ function pathOf(track: PlayerEntry[]) {
     spots.push({ time, position, entry, moves: false,
       exact: Boolean(arrival && samePlace(arrival.position, position)) });
   }
+  stay(Infinity, track.length - 1);
   for (const [index, spot] of spots.entries()) {
     const next = spots[index + 1];
     if (!next) break;

@@ -1,9 +1,9 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Answer, AskRequest } from "../../api/client";
+import { personLeft, type Answer, type AskRequest } from "../../api/client";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
 import { GameReview } from "../GameReview";
@@ -48,7 +48,7 @@ type Reply = (signal: AbortSignal) => Response | Promise<Response>;
 
 /** Opens the review with Ask open. Each question is given to `reply`. */
 async function openAsk(reply: Reply, saved?: { text: string; asked_at: string }[], signIn?: () => Response | Promise<Response>) {
-  const service = { asked: [] as AskRequest[], signals: [] as AbortSignal[], signIns: 0, saved: undefined as unknown };
+  const service = { asked: [] as AskRequest[], signals: [] as AbortSignal[], signIns: 0, saved: undefined as unknown, read: undefined as Promise<void> | undefined };
   const nothing = () => Response.json({ detail: "No saved work here yet." }, { status: 404 });
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     if (url === `/api${path}`) return Response.json(detail);
@@ -66,6 +66,7 @@ async function openAsk(reply: Reply, saved?: { text: string; asked_at: string }[
       return new Response(null, { status: 204 });
     }
     if (url === `/api/work${path}/questions`) {
+      await service.read;
       return saved ? Response.json({ schema_version: 1, updated_at: "2000-01-01T12:00:00Z", content: saved }) : nothing();
     }
     if (url.startsWith("/api/work/")) return nothing();
@@ -304,6 +305,44 @@ it.each(["another question", "counting again"])("signs in once when %s comes whi
   expect([service.signIns, service.asked.length]).toEqual([1, 3]);
 });
 
+it("shows nobody what the person before them asked, and still asks the question they signed in for", async () => {
+  const reply = vi.fn<Reply>(() => Response.json(answer)).mockImplementationOnce(signInFirst)
+    .mockImplementationOnce(() => Response.json(wide)).mockImplementationOnce(signInFirst);
+  const people = ["first@example.test", "second@example.test"];
+  const { service, user, panel, field } = await openHosted(reply, () => Response.json({ name: "Judge", email: people[service.signIns - 1] }));
+  const signInAs = async (email: string) => {
+    await user.type(await within(panel).findByLabelText("Email"), email);
+    await user.type(within(panel).getByLabelText("Password"), "invented password{Enter}");
+  };
+  await user.type(field, `${question}{Enter}`);
+  await signInAs(people[0]);
+  expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
+  // The session ends, and someone else signs in to ask their own question.
+  await user.type(field, "Another one?{Enter}");
+  await signInAs(people[1]);
+  await waitFor(() => expect(service.asked).toHaveLength(4));
+  expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
+  expect(within(panel).getByText("Another one?")).toBeVisible();
+  expect(within(panel).queryByText(question)).not.toBeInTheDocument();
+});
+
+it("starts empty once someone signs out, also in a review opened later", async () => {
+  const { user, panel, field, review } = await openHosted(() => Response.json(answer));
+  await user.type(field, `${question}{Enter}`);
+  expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
+  await user.type(field, "Half a question");
+  act(() => personLeft());
+  expect(within(panel).queryByText(question)).not.toBeInTheDocument();
+  expect(within(panel).queryByText(answer.claims![0].text)).not.toBeInTheDocument();
+  expect(field).toHaveValue("");
+  await user.type(field, "Asked by the next one?{Enter}");
+  expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
+  review.unmount();
+  personLeft();
+  const later = await openAsk(() => Response.json(answer));
+  expect(within(later.panel).queryByText("Asked by the next one?")).not.toBeInTheDocument();
+});
+
 it("asks nothing after a wrong password", async () => {
   const { service, user, panel, field } = await openHosted(signInFirst,
     () => Response.json({ detail: "Wrong email or password." }, { status: 401 }));
@@ -361,7 +400,15 @@ it.each([
     .mockImplementationOnce(() => Response.json({ detail }, { status }));
   const { service, user, panel, field } = await openHosted(reply);
   await user.type(field, `${question}{Enter}`);
-  expect(await within(panel).findByRole("alert")).toHaveTextContent(detail);
+  const notice = await within(panel).findByRole("alert");
+  expect(notice).toHaveTextContent(detail);
+  if (status === 429) {
+    expect(notice).not.toHaveClass("form-error");
+    expect(field).not.toHaveAttribute("aria-invalid");
+  } else {
+    expect(notice).toHaveClass("form-error");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+  }
   expect(within(panel).queryByLabelText("Email")).not.toBeInTheDocument();
   await user.click(within(panel).getByRole("button", { name: "Try again" }));
   expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
@@ -395,4 +442,17 @@ it("tells onAnswer once about each answer that arrives", () => {
   rerender(panel(answer));
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith(answer);
   expect(screen.queryByText(answer.claims![0].text)).not.toBeInTheDocument();
+});
+
+it("stops a question save still reading the previous list when the person leaves", async () => {
+  const { user, field, service } = await openAsk(() => Response.json(answer));
+  let release = () => {};
+  service.read = new Promise<void>(resolve => { release = resolve; });
+  await user.type(field, `${question}{Enter}`);
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/questions"))).toHaveLength(2));
+  await act(async () => {
+    personLeft();
+    release();
+  });
+  expect(service.saved).toBeUndefined();
 });

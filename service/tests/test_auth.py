@@ -17,12 +17,13 @@ from scouter.auth0 import DEFAULT_CONNECTION, NOT_CONFIGURED, OFFLINE, UNAVAILAB
 from scouter.catalog import SAMPLE
 
 HOST = "http://127.0.0.1"
-COACH = {"name": "Practice Coach", "email": EMAIL}
+COACH = {"name": "Practice Coach", "email": EMAIL, "guest": False}
 PUBLIC = {
     ("POST", "/auth/sign-in"),
     ("POST", "/auth/create-account"),
     ("POST", "/auth/forgot-password"),
     ("GET", "/auth/session"),
+    ("POST", "/invites/open"),
 }
 
 
@@ -30,16 +31,28 @@ def local_api(root, provider):
     return TestClient(create_app(SAMPLE, root, auth0=provider), base_url=HOST)
 
 
-def test_hosted_sample_site_needs_no_sign_in(tmp_path):
+def test_hosted_sample_site_reads_need_no_sign_in(tmp_path):
+    # Since D-068 the hosted site has sign-in for working on a game together, but reading the sample needs none.
     hosted = TestClient(create_app(store_dir=tmp_path, hosted=True, auth0=FakeAuth0()), base_url=HOST)
 
     assert hosted.get("/games").status_code == 200
+    assert hosted.get("/auth/session").status_code == 401
+    assert hosted.post("/auth/sign-in", json=DETAILS).status_code == 200
+    assert hosted.get("/auth/session").json() == COACH
+    assert not (tmp_path / "sessions.json").exists()
+    assert not (tmp_path / "secret.key").exists()
+
+
+def test_hosted_sample_site_without_auth0_has_no_sign_in(tmp_path):
+    class Unset:
+        configured = False
+
+    hosted = TestClient(create_app(store_dir=tmp_path, hosted=True, auth0=Unset()), base_url=HOST)
+    assert hosted.get("/games").status_code == 200
     assert hosted.post("/auth/sign-in", json=DETAILS).status_code == 404
-    assert hosted.get("/auth/session").status_code == 404
+    assert hosted.get("/rooms").json() == {"detail": SIGN_IN_REQUIRED}
     schema = hosted.get("/openapi.json").json()
     assert all(not path.startswith("/auth/") for path in schema["paths"])
-    assert all("401" not in op["responses"] for ops in schema["paths"].values() for op in ops.values())
-    assert not (tmp_path / "sessions.json").exists()
 
 
 def test_every_route_is_gated_by_default(tmp_path):
@@ -52,7 +65,7 @@ def test_every_route_is_gated_by_default(tmp_path):
     for route in api.app.routes:
         routes = route.effective_route_contexts() if hasattr(route, "effective_route_contexts") else [route]
         for entry in routes:
-            for method in entry.methods:
+            for method in getattr(entry, "methods", None) or ():  # The live connection checks its own tickets.
                 if (method, entry.path) in PUBLIC:
                     continue
                 path = re.sub(r"\{[^}]+\}", "1", entry.path)
@@ -126,6 +139,19 @@ def transport(tmp_path, monkeypatch):
 
 def reply(body):
     return BytesIO(json.dumps(body).encode())
+
+
+def test_someone_invited_gives_their_name_instead_of_a_team(transport):
+    api, send = transport
+    send.side_effect = [
+        reply({"_id": "assistant"}),
+        reply({"access_token": "invented-token"}),
+        reply({"sub": "assistant", "name": "Practice Assistant", "nickname": "practice", "email": EMAIL}),
+    ]
+    response = api.post("/auth/create-account", json={**DETAILS, "name": " Practice Assistant "})
+    assert response.status_code == 200 and response.json()["name"] == "Practice Assistant"
+    signup = json.loads(send.call_args_list[0].args[0].data)
+    assert signup["name"] == "Practice Assistant" and "user_metadata" not in signup
 
 
 def test_create_account_calls_auth0_then_signs_in(transport, tmp_path):
@@ -223,7 +249,18 @@ def test_unreachable_or_unexpected_provider(transport, failure, message):
     assert response.status_code == 503 and response.json() == {"detail": message}
 
 
-@pytest.mark.parametrize("edit", [{"email": "bad"}, {"team": "   "}, {"team": "x" * 81}, {"password": "short"}])
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"email": "bad"},
+        {"team": "   "},
+        {"team": "x" * 81},
+        {"team": None},
+        {"team": None, "name": "   "},
+        {"name": "x" * 81},
+        {"password": "short"},
+    ],
+)
 def test_inputs_checked_before_provider(transport, edit):
     api, send = transport
     response = api.post("/auth/create-account", json={**DETAILS, "team": "Practice", **edit})

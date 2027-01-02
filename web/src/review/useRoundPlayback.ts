@@ -59,6 +59,8 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
   // coach goes, at the start of a round and on Play.
   const [position, setPosition] = useState(() => ({ ...openingPosition(rounds, address, options.skipBuy), playing: false, jumped: false }));
   const [speed, setSpeed] = useState<Speed>(1);
+  // With take control the clock runs a little faster or slower to catch up with the person followed (D-068).
+  const nudge = useRef(1);
   const [scrubbing, setScrubbing] = useState(false);
   const { index, seconds, playing, jumped } = position;
   const round = rounds?.[index];
@@ -69,13 +71,16 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
   })) ?? [], [rounds]);
   const start = clocks[index]?.start ?? NaN;
   const duration = clocks[index]?.duration ?? null;
+  const [attempt, setAttempt] = useState(0);
   const load = useCallback(async (signal: AbortSignal) => {
+    void attempt; // Give useApi a fresh request for the same round on retry.
     if (number === undefined) return null;
     // A discarded effect (such as Strict Mode's first setup) should not start a request.
     await Promise.resolve();
     signal.throwIfAborted();
     return getRound(gameId, number, signal);
-  }, [gameId, number]);
+  }, [gameId, number, attempt]);
+  const retryRound = () => setAttempt(current => current + 1);
   const request = useApi(load);
   const loaded = request.data !== null;
   const failed = request.error !== null;
@@ -122,6 +127,17 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
       playing: false, jumped: true });
   }
 
+  /** Someone else's moment, with take control: a round, a moment in it, and playing or not. */
+  const follow = useCallback((next: number, at: number, play: boolean) => {
+    const clock = clocks[next];
+    if (!clock || !Number.isFinite(at)) return;
+    setScrubbing(false);
+    const seconds = Math.max(0, clock.duration === null ? at : Math.min(clock.duration, at));
+    setPosition({ index: next, seconds, playing: play && Boolean(clock.duration) && !document.hidden, jumped: true });
+  }, [clocks]);
+
+  const setNudge = useCallback((rate: number) => { nudge.current = rate; }, []);
+
   useEffect(() => {
     const onVisibilityChange = () => { if (document.hidden) pause(); };
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -149,7 +165,7 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
     function tick(now: number) {
       if (document.hidden) return;
       if (previous !== undefined && now > previous) {
-        const step = Math.min((now - previous) / 1000, maxElapsedSeconds) * speed;
+        const step = Math.min((now - previous) / 1000, maxElapsedSeconds) * speed * nudge.current;
         setPosition(current => {
           if (!current.playing || current.index !== index) return current;
           const next = play.current.autoNext ? clocks[index + 1] : undefined;
@@ -170,10 +186,14 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
   }, [clocks, duration, index, loaded, playing, rounds, scrubbing, speed]);
 
   return {
-    index, round, start, duration, seconds, playing, speed, scrubbing, frame, frameAt, request,
+    index, round, start, duration, seconds, playing, speed, scrubbing, frame, frameAt,
+    request: request.error ? { ...request, retry: retryRound } : request,
     // Crowded portraits ease into place only while the clock runs on by itself.
     glide: playing && !scrubbing && !jumped,
-    pause, toggle, selectRound, seek, jumpTo, setScrubbing,
+    pause, toggle, selectRound, seek, jumpTo, setScrubbing, follow,
+    setSpeed: setSpeed as (speed: Speed) => void,
+    setNudge,
+    retryRound,
     /** Slow motion on or off. */
     setSlow: (slow: boolean) => setSpeed(slow ? 0.5 : 1),
     /** Faster, 2x then 4x, then normal speed again. */

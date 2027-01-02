@@ -1,15 +1,15 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { listTeamGames } from "../api/client";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
-import { useApi } from "../api/useApi";
 import { mapImageUrl } from "../map";
 import { homeTeamIn } from "../teams/cloud9";
 import { TeamLogo } from "../teams/TeamLogo";
 import { GameCard } from "./GameCard";
-import { ListEnd } from "./MoreOnScroll";
+import { GameListError, ListEnd } from "./MoreOnScroll";
 import { Icon } from "./Icon";
 import { GameOrderChoices, TeamDisclosure } from "./TeamGames";
+import { useRetryableApi } from "./useRetryableApi";
 import { gameCount, labelFor, labelText, teamLabels } from "./teamLabels";
 import "./my-team.css";
 
@@ -65,16 +65,19 @@ function Choices({ label, items, selected, pick }: {
   </fieldset>;
 }
 
-export function GameFinder({ teams, coachTeamId, statuses }: {
+export function GameFinder({ teams, coachTeamId, statuses, onRetry }: {
   teams: Team[]; coachTeamId: string | null; statuses: Record<string, components["schemas"]["EvaluationStatus"] | null> | null;
+  /** Called with a retry of the games, to ask again for what the page itself couldn't load. */
+  onRetry?: () => void;
 }) {
   const [chosen, setChosen] = useState<string>();
   const home = homeTeamIn(teams, coachTeamId);
   const team = teams.find(t => t.id === chosen) ?? home ?? teams[0];
   const labels = useMemo(() => teamLabels(teams), [teams]);
   const load = useCallback((signal: AbortSignal) => listTeamGames(team.id, { source: "local" }, signal), [team.id]);
-  const { data, loading, error } = useApi(load);
+  const { data, loading, error, retry } = useRetryableApi(load);
   const [open, setOpen] = useState<Choice | null>(null);
+  const triggers = useRef<Partial<Record<Choice, HTMLButtonElement | null>>>({});
   const [map, setMap] = useState<string>();
   const [year, setYear] = useState<string>();
   const [filters, setFilters] = useState<Filters>({});
@@ -101,6 +104,9 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
   const [revealed, setRevealed] = useState({ key: listKey, count: pageSize });
   const count = revealed.key === listKey ? revealed.count : pageSize;
   const name = (entry: Team) => labelText(labelFor(labels, entry));
+  const matchingTeams = open === "team"
+    ? teams.filter((entry) => name(entry).toLowerCase().includes(query.trim().toLowerCase()))
+    : [];
   const backdrop = mapImageUrl(selectedMap ?? null, "card");
 
   function status(id: string) {
@@ -111,6 +117,10 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
     setFilters(next);
   }
   function choose(key: Choice, value: string) {
+    setOpen(null);
+    setQuery("");
+    // Choosing what is chosen already changes nothing, so the filters stay.
+    if (value === { team: team.id, year: selectedYear, map: selectedMap }[key]) return;
     if (key === "team") {
       setChosen(value);
       setYear(undefined);
@@ -118,11 +128,10 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
     } else if (key === "year") setYear(value);
     else setMap(value);
     filter({ order: filters.order });
-    setOpen(null);
-    setQuery("");
   }
   function trigger(key: Choice, text: string) {
-    return <button type="button" aria-expanded={open === key} aria-label={`Choose ${key}, ${text}`}
+    return <button type="button" ref={(button) => { triggers.current[key] = button; }}
+      aria-expanded={open === key} aria-label={`Choose ${key}, ${text}`}
       onClick={() => { setOpen(key === open ? null : key); setQuery(""); }}>
       {key === "team" && <TeamLogo className="finder-logo" name={team.name} />}{text}
       <Icon name="chevron" size={16} className="finder-chevron" />
@@ -130,21 +139,25 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
   }
   // Teal and red belong to the coach's team, so another team's results show in bone and grey.
   return <section className="finder" data-side={team.id === home?.id ? "coach" : "opponent"} onKeyDown={event => {
-    if (event.key === "Escape") setOpen(null);
+    if (!open || event.key !== "Escape") return;
+    event.stopPropagation();
+    setOpen(null);
+    triggers.current[open]?.focus();
   }}>
     <div className="finder-hero">
       {backdrop && <img className="finder-background" src={backdrop} alt="" />}
       <div className="finder-sentence">
         Show me {trigger("team", name(team))} on {trigger("map", selectedMap ?? "Map")} in {trigger("year", selectedYear ?? "Year")}
       </div>
-      <div className="finder-options">
+      <div className="finder-options" data-open={open ?? undefined}>
         {open === "team" && <>
-          {teams.length > 12 && <input type="search" aria-label="Search teams" placeholder="Search teams"
+          {teams.length > 12 && <input className="field" type="search" aria-label="Search teams" placeholder="Search teams"
             value={query} onChange={event => setQuery(event.target.value)} />}
-          {teams.filter(t => name(t).toLowerCase().includes(query.trim().toLowerCase())).map(t =>
+          {matchingTeams.map(t =>
             <button key={t.id} aria-pressed={team.id === t.id} onClick={() => choose("team", t.id)}>
               <TeamLogo className="finder-logo" name={t.name} />{name(t)}
             </button>)}
+          {!matchingTeams.length && <p className="finder-none" role="status">No teams match</p>}
         </>}
         {open === "map" && maps.map(m => <button key={m} aria-pressed={m === selectedMap} onClick={() => choose("map", m)}>
           {mapImageUrl(m, "card") && <img src={mapImageUrl(m, "card")} alt="" />}{m}
@@ -160,7 +173,7 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
       </div>
     </div>
     {loading && <p role="status">Loading games…</p>}
-    {error && <p role="alert">{error.message}</p>}
+    {error && <GameListError message={error.message} onRetry={() => { retry(); onRetry?.(); }} />}
     {data && !games.length && <p role="status">No games for this team.</p>}
     {!!matches.length && <>
       <div className="finder-bar">

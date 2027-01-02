@@ -204,6 +204,11 @@
   font-size: 14px;
 }
 
+/* Give the shared focus outline room inside the scrolling choices. */
+.finder-options[data-open] {
+  padding: 4px;
+}
+
 .finder-options > span {
   margin-right: 20px;
 }
@@ -230,8 +235,7 @@
   color: var(--color-muted);
 }
 
-.finder-options button,
-.finder-options input {
+.finder-options button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -242,6 +246,8 @@
   color: var(--color-ink);
   font-weight: 500;
 }
+
+.finder-options input { height: 36px; }
 
 .finder-options button:hover {
   background: color-mix(in srgb, var(--color-ink) 11%, transparent);
@@ -310,6 +316,8 @@
 }
 
 .finder-tiles button {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   border-radius: var(--radius-box);
   background: var(--color-card);
@@ -329,6 +337,7 @@
 .finder-tiles strong {
   position: relative;
   display: flex;
+  flex: none;
   align-items: flex-end;
   height: 60px;
   padding: 6px 12px;

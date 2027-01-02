@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import type { Answer, AskRequest } from "../../api/client";
+import { personLeftEvent, type Answer, type AskRequest, type PersonLeft } from "../../api/client";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { FormEvent, RefObject, UIEvent } from "react";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
 import type { Mark } from "../homie/HomieMarks";
 import type { SnapshotView } from "../snapshot/snapshotView";
 import { AskSignIn } from "./AskSignIn";
-import { aboutEconomy, onMap, readHighlight, sameHighlight, type Highlight } from "./highlight";
+import { aboutEconomy, highlightedSite, onMap, readHighlight, sameHighlight, type Highlight } from "./highlight";
 import { HomieAnswer } from "./HomieAnswer";
 import { suggestionsFor } from "./suggestions";
 import { questionLimit, type AskAbout, type Question, type useQuestions } from "./useQuestions";
@@ -16,8 +16,6 @@ import "./ask.css";
 const leftAt = new Map<string, number>();
 
 export const askPanelId = "review-ask-panel";
-/** What the panel says before anything is asked, as on the board. */
-export const ASK_INTRO = "Pick a question, or highlight something with the pencil.";
 
 /**
  * What was highlighted, as on the board: a picture of the area of the map beside its name, or the block under its
@@ -79,7 +77,10 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
   const scroll = useRef<HTMLDivElement>(null);
   const answered = useRef<HTMLDivElement>(null);
   const hasConversation = questions.length > 0 || highlight !== null;
-  const suggestions = suggestionsFor(economy || aboutEconomy(highlight), questions);
+  const lastQuestion = questions.at(-1);
+  const lastReply = lastQuestion && work.replyTo(lastQuestion);
+  const questionFailed = !draft && lastReply?.state === "failed" && !lastReply.limited;
+  const suggestions = suggestionsFor(economy || aboutEconomy(highlight), questions, highlightedSite(mapName, highlight));
   // Each question shows what it was asked about: the highlight goes above the first question asked about it, and the
   // one waiting for a question goes last.
   const highlights = questions.map(({ highlight: saved }) => readHighlight(saved));
@@ -130,6 +131,17 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
   // no place of its own, so it is put back when it opens.
   useEffect(() => goToPlace(), [goToPlace, open, revealed, saveError]);
 
+  // What was being typed, and what was highlighted to ask about, goes with whoever signed out.
+  const signedOut = useEffectEvent(() => {
+    clearHighlight();
+    setDraft("");
+  });
+  useEffect(() => {
+    const left = (event: Event) => { if (!(event as PersonLeft).detail.signedIn) signedOut(); };
+    window.addEventListener(personLeftEvent, left);
+    return () => window.removeEventListener(personLeftEvent, left);
+  }, []);
+
   function ask(text: string) {
     const question = text.trim();
     if (!question || !canAsk || asking) return;
@@ -173,8 +185,8 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
       case "failed": return (
         <>
           <div className="ask-message">
-            <p role="alert">{reply.message}</p>
-            <button type="button" className="ask-button" disabled={asking}
+            <p className={reply.limited ? undefined : "form-error"} role="alert">{reply.message}</p>
+            <button type="button" className="button-quiet button-small ask-button" disabled={asking}
               onClick={() => askAgain(question, reply.request)}>Try again</button>
           </div>
           {reply.before && answerTo(question, reply.before)}
@@ -190,7 +202,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
       default: return (
         <div className="ask-message">
           <p>Answer not kept</p>
-          <button type="button" className="ask-button" disabled={asking}
+          <button type="button" className="button-quiet button-small ask-button" disabled={asking}
             onClick={() => askAgain(question, about(highlight))}>Ask again</button>
         </div>
       );
@@ -207,29 +219,28 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
           <span className="ask-context">About: {highlight?.name ?? (economy ? "Economy" : "This game")}</span>
         </div>
         {(hasConversation || unreadable || startOver) && (
-          <button type="button" className="ask-button ask-new" onClick={reset}>
+          <button type="button" className="button-quiet button-small ask-button ask-new" onClick={reset}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" /></svg>
             New question
           </button>
         )}
       </header>
       <div className="ask-body" ref={scroll} onScroll={onScroll}>
-        {canAsk && !hasConversation && <p className="ask-intro">{ASK_INTRO}</p>}
         {loading && <LoadingPlaceholder className="ask-message" label="Loading earlier questions..." variant="rows" />}
         {error && (
           <div className="ask-message">
-            <p role="alert">Earlier questions didn't load. {error.message}</p>
-            <button type="button" className="ask-button" onClick={work.retryLoad}>Try again</button>
+            <p className="form-error" role="alert">Earlier questions didn't load. {error.message}</p>
+            <button type="button" className="button-quiet button-small ask-button" onClick={work.retryLoad}>Try again</button>
           </div>
         )}
-        {unreadable && <p className="ask-message" role="alert">Earlier questions unreadable</p>}
+        {unreadable && <div className="ask-message"><p className="form-error" role="alert">Earlier questions unreadable</p></div>}
         <div role="log" aria-label="Questions and answers">
           {questions.map((question, index) => {
             const { text, asked_at } = question;
             const highlighted = highlights[index];
             const reply = work.replyTo(question);
             return (
-              <Fragment key={`${asked_at}-${index}`}>
+              <Fragment key={`${asked_at} ${text}`}>
                 {highlighted && !sameHighlight(highlighted, highlights[index - 1] ?? null)
                   && <HighlightCard highlight={highlighted} picture={picture} />}
                 <div className="ask-entry" ref={reply?.state === "answered" && reply.answer === latest ? answered : undefined}>
@@ -243,8 +254,8 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
         </div>
         {saveError && (
           <div className="ask-message">
-            <p role="alert">Questions not saved. {saveError}</p>
-            <button type="button" className="ask-button" onClick={work.retrySave}>Try again</button>
+            <p className="form-error" role="alert">Questions not saved. {saveError}</p>
+            <button type="button" className="button-quiet button-small ask-button" onClick={work.retrySave}>Try again</button>
           </div>
         )}
       </div>
@@ -257,10 +268,10 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
         </div>
       )}
       <form className="ask-form" onSubmit={submit}>
-        <input ref={input} aria-label="Ask a question" placeholder={highlight ? `Ask about ${highlight.name}` : "Ask about this game"}
-          maxLength={questionLimit}
+        <input ref={input} className="field" aria-label="Ask a question" placeholder={highlight ? `Ask about ${highlight.name}` : "Ask about this game"}
+          maxLength={questionLimit} aria-invalid={questionFailed || undefined}
           value={draft} readOnly={!canAsk} onChange={event => setDraft(event.target.value)} />
-        <button type="submit" className="ask-send" aria-label="Ask" disabled={!canAsk || asking}>
+        <button type="submit" className="button-main ask-send" aria-label="Ask" disabled={!canAsk || asking}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9" /></svg>
         </button>
       </form>

@@ -3,7 +3,7 @@ import type { GamePoint } from "../../map/types";
 export const drawTools = { Move: "v", Pen: "p", Arrow: "a", Text: "t", Erase: "e" } as const;
 export const markerTools = ["Spike", "Vision", "Danger", "Unsure", "Star", "Flag"] as const;
 // The names are saved with each drawing. Red and Teal are the team colours; Yellow is a soft sand, so it never shouts.
-export const colours = { White: "#ece8e1", Red: "#f4686c", Teal: "#33d2b4", Yellow: "#d8c48e" } as const;
+export const colours = { White: "#ece8e1", Red: "#f4686c", Teal: "#13ebc9", Yellow: "#d8c48e" } as const;
 export const sizes = { Thin: 3, Medium: 5, Thick: 9 } as const;
 
 export type DrawTool = keyof typeof drawTools;
@@ -23,7 +23,11 @@ type DrawingContent = {
   points: Points;
 } & ({ kind: Shape } | { kind: Placement; label: string });
 
-export type Drawing = DrawingContent & { id: string };
+/**
+ * `place` is where it was drawn: `Replay:7` for round 7 on the Replay, else the tab (D-068). A drawing saved before
+ * places has none and shows everywhere, as it did.
+ */
+export type Drawing = DrawingContent & { id: string; place?: string };
 
 export const markerLabelLimit = 24;
 export const textLimit = 80;
@@ -64,7 +68,36 @@ function isDrawingContent(value: unknown): value is DrawingContent {
 }
 
 export function isDrawing(value: unknown): value is Drawing {
-  return isDrawingContent(value) && "id" in value && typeof value.id === "string" && value.id.length > 0;
+  return isDrawingContent(value) && "id" in value && typeof value.id === "string" && value.id.length > 0
+    && (!("place" in value) || (typeof value.place === "string" && value.place.length > 0));
+}
+
+/** Shown at `place`: drawn there, or before drawings had places. Null shows everything. */
+export function shownAt(drawing: Drawing, place: string | null) {
+  return place === null || drawing.place === undefined || drawing.place === place;
+}
+
+/**
+ * The whole list with the part shown at `place` put in place of what it was: the drawings of other places stay as
+ * they are, and in their order. A drawing new to the list gets the place.
+ */
+export function withPlaceShown(all: Drawing[], shown: Drawing[], place: string | null, stamp = true): Drawing[] {
+  if (place === null) return shown;
+  const known = new Set(all.map(drawing => drawing.id));
+  const placed = stamp
+    ? shown.map(drawing => known.has(drawing.id) || drawing.place !== undefined ? drawing : { ...drawing, place })
+    : shown.filter(drawing => shownAt(drawing, place));
+  const result: Drawing[] = [];
+  let added = false;
+  for (const drawing of all) {
+    if (!shownAt(drawing, place)) result.push(drawing);
+    else if (!added) {
+      result.push(...placed);
+      added = true;
+    }
+  }
+  if (!added) result.push(...placed);
+  return result;
 }
 
 function sameDrawing(a: Drawing, b: Drawing) {
@@ -107,6 +140,29 @@ export function mergeDrawings(base: Drawing[], mine: Drawing[], theirs: Drawing[
     if (!before.has(drawing.id) && !local.has(drawing.id)) merged.push(drawing);
   }
   return merged;
+}
+
+/**
+ * `present` with the change from `from` to `to` made on it: the drawings that change between the two take their copy in
+ * `to`, or go where `to` has none, and every other drawing stays as it is now. Undo and Redo use it, so a step changes
+ * only what it changed, never a drawing another place changed since (D-068).
+ */
+export function withChange(present: Drawing[], from: Drawing[], to: Drawing[]): Drawing[] {
+  const before = new Map(from.map(drawing => [drawing.id, drawing]));
+  const after = new Map(to.map(drawing => [drawing.id, drawing]));
+  const changed = new Set([...before.keys(), ...after.keys()].filter(id => !sameCopy(before.get(id), after.get(id))));
+  if (!changed.size) return present;
+  const result = present.filter(drawing => !changed.has(drawing.id));
+  // A drawing put back goes after the one it followed in `to`, so it is drawn in the same order as before.
+  let at = 0;
+  for (const drawing of to) {
+    if (changed.has(drawing.id)) result.splice(at++, 0, drawing);
+    else {
+      const index = result.findIndex(({ id }) => id === drawing.id);
+      if (index >= 0) at = index + 1;
+    }
+  }
+  return result;
 }
 
 export type UnansweredSave = { theirs: Drawing[]; content: Drawing[] };

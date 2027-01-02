@@ -22,7 +22,7 @@ const FACING_STEP = 50_000;
  *  estimated walk over a long time between records still has a way of travel. */
 const STANDING_SPEED = 1;
 
-/** A place recorded for a player, at the time it was first recorded. */
+/** A place recorded for a player, at the time it was recorded. Standing still, they can have the same one again. */
 export interface Spot {
   time: number;
   position: GamePoint;
@@ -63,8 +63,9 @@ export function planStretches(spots: readonly Spot[]): (Stretch | null)[] {
   const plain = spots.map((from, index) => {
     const to = spots[index + 1];
     if (!from.moves || !to) return null;
-    const seconds = (to.time - from.time) / 1_000_000;
     const length = distance(from.position, to.position);
+    if (!length) return null; // They stand still.
+    const seconds = (to.time - from.time) / 1_000_000;
     return { from, to, seconds, distance: length, uncertain: !to.exact || length > RUN_SPEED * seconds };
   });
   // A player keeps their pace through a recorded place when they go on the same way. Otherwise they stop there.

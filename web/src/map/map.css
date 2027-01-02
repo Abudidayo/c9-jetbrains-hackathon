@@ -17,6 +17,9 @@
   height: 100%;
   min-height: 0;
   aspect-ratio: 1;
+  /* Nothing on the map, such as a site's letter, is picked up as text by a drag or a double click. */
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* The minimap painted in the map's colours (mapTheme.ts). A picture that could not be painted is faded as it comes. */
@@ -106,8 +109,9 @@
   }
 }
 
+/* Safari draws HTML inside the board (a foreignObject) in the board's top left corner once it has a layer of its own. So
+   nothing in one is positioned, see-through, filtered or moved with CSS: what needs that is drawn as SVG. */
 .map-player {
-  position: relative;
   display: grid;
   place-items: center;
   width: 100%;
@@ -117,8 +121,10 @@
   border-radius: 50%;
   background: var(--color-selected);
   color: var(--color-ink);
-  cursor: help;
-  font: 600 18px var(--font-number);
+  /* Pointing at a face only shows its card: the plain arrow. The letters are half the face (inline). */
+  cursor: default;
+  font-family: var(--font-number);
+  font-weight: 600;
 }
 
 .map-player img { width: 100%; height: 100%; border-radius: 50%; }
@@ -140,37 +146,46 @@
 .map-death { width: 100%; height: 100%; }
 
 .map-carrier {
-  position: absolute;
-  right: -6px;
-  bottom: -5px;
-  width: 18px;
-  height: 18px;
-  padding: 1px;
+  pointer-events: none;
   filter: drop-shadow(0 1px 2px var(--color-canvas)) drop-shadow(0 0 1px var(--color-canvas));
   color: var(--color-ink);
 }
 
-.map-carrier svg { display: block; width: 100%; height: 100%; }
-
-.map-tip {
+/* The hovered or focused player's card, right beside their face (faceCard.ts). It takes no pointer, so it never
+   flickers or hides the face under it from the mouse. It lies over little homie's dock (31), which would cover it. */
+.map-card {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  z-index: 32;
+  top: 0;
+  left: 0;
+  /* Pictures in one column, as wide as the widest (a gun), so the words line up beside them. */
   display: grid;
-  grid-template-columns: auto auto;
-  align-items: baseline;
-  gap: 1px 8px;
-  max-width: calc(100% - 16px);
-  padding: 8px 10px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 8px;
+  width: max-content;
+  max-width: 240px;
+  padding: 7px 10px 8px;
   border-radius: var(--radius-box);
   background: var(--color-raised);
-  box-shadow: 0 0 0 1px var(--color-border-strong), 0 18px 44px rgb(0 0 0 / .6);
-  font-size: 13px;
+  box-shadow: var(--shadow-pop);
+  color: var(--color-muted);
+  font-size: 12.5px;
+  line-height: 1.3;
   pointer-events: none;
   overflow-wrap: anywhere;
 }
-
-.map-tip small { grid-column: 1 / -1; color: var(--color-muted); }
+.map-card > * { grid-column: 1 / -1; margin: 0; }
+.map-card-name { display: flex; align-items: baseline; gap: 6px; }
+.map-card-name strong { color: var(--color-ink); font-size: 13.5px; font-weight: 600; }
+.map-card-name b { margin-left: auto; padding-left: 8px; color: var(--color-ink); font: 600 13px var(--font-number); white-space: nowrap; }
+.map-card-fact[data-icon="true"] { display: contents; }
+.map-card-fact > span:last-child { color: var(--color-ink); }
+.map-card-icon { display: flex; justify-content: center; align-items: center; height: 16px; color: var(--color-ink); }
+.map-card-icon > :is(svg, img) { width: 16px; height: 16px; }
+/* A gun's picture is long and flat, as in the kill feed, and its own width. */
+.map-card-icon > .map-card-gun { width: auto; max-width: 64px; height: 14px; object-fit: contain; }
+.map-card small { color: var(--color-faint); font-size: 11.5px; }
 .map-notices { order: -1; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 16px; text-align: center; }
 .map-notices:not(:empty) { padding: 8px 10px 4px; }
 .map-notices, .map-missing { color: var(--color-muted); font-size: 12px; }
@@ -184,7 +199,7 @@
   width: 22px;
   height: 22px;
   color: var(--color-faint);
-  cursor: help;
+  cursor: pointer;
   transition: color .15s ease-out;
 }
 .map-notes-button:hover, .map-notes-button[aria-expanded="true"], .map-notes-button:focus-visible { color: var(--color-ink); }

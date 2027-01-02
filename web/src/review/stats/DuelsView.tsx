@@ -2,11 +2,13 @@ import { useEffect, type CSSProperties } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
 import { agentDisplayName, agentPortraitUrl } from "../../map";
-import { buildDuelsGrid, watchSeconds, type Cell, type Contender, type DuelsGrid, type Fight } from "./duelsGrid";
+import { buildDuelsGrid, pairIn, watchSeconds, type Cell, type Contender, type DuelsGrid, type Fight } from "./duelsGrid";
 import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import { TeamName } from "../TeamName";
 import type { TeamColours } from "../useCoachTeam";
+import { StatsLoadError } from "./StatsLoadError";
+import { statsViewport } from "./statsViewport";
 import type { StatsViewProps } from "./useStatsState";
 
 type Team = components["schemas"]["Team"];
@@ -113,10 +115,19 @@ function Face({ player, role, side }: { player: Contender | undefined; role: "ki
 
 /** The board's play button. The name says which round and time it opens, and a tag says "Watch" on hover. */
 function PlayButton({ label, title, onClick }: { label: string; title?: string; onClick: () => void }) {
+  function fitTip(button: HTMLButtonElement) {
+    const tip = button.querySelector<HTMLElement>(".duels-watch-tip");
+    if (!tip) return;
+    const { bottom } = statsViewport(button);
+    const box = button.getBoundingClientRect();
+    tip.toggleAttribute("data-above", box.bottom + 6 + (tip.offsetHeight || box.height) > bottom);
+  }
+
   return (
-    <button type="button" className="duels-watch" aria-label={label} title={title} onClick={onClick}>
+    <button type="button" className="duels-watch" aria-label={label} title={title} onClick={onClick}
+      onPointerEnter={(event) => fitTip(event.currentTarget)} onFocus={(event) => fitTip(event.currentTarget)}>
       <svg width="10" height="11" viewBox="0 0 20 22" aria-hidden="true"><path d="M3 2l15 9-15 9z" fill="currentColor" /></svg>
-      {!title && <span className="duels-watch-tip" aria-hidden="true">Watch</span>}
+      {!title && <span className="duels-watch-tip popup-surface" aria-hidden="true">Watch</span>}
     </button>
   );
 }
@@ -166,13 +177,13 @@ function DuelsGridView({ grid, state, caption, watch, coachTeam, opponentTeam }:
 }) {
   const colours: TeamColours = new Map([[coachTeam.id, "coach"], [opponentTeam.id, "opponent"]]);
   const roundsLeftOut = grid.excludedRounds.length > 0;
-  const { openPair: selected, setOpenPair: setSelected, setPointedPair: point } = state;
+  const { setOpenPair: setSelected, setPointedPair: point } = state;
   // A cell pointed at when the grid goes away is not pointed at any more when the coach comes back.
   useEffect(() => () => point(undefined), [point]);
-  const highlighted = state.pointedPair ?? selected;
-  const row = grid.rows.find((player) => player.id === selected?.row);
-  const col = grid.cols.find((player) => player.id === selected?.col);
+  const { row, col } = pairIn(grid, state.openPair) ?? {};
   const open = row && col ? grid.cell(row, col) : undefined;
+  const selected = row && col && { row: row.id, col: col.id };
+  const highlighted = state.pointedPair ?? selected;
 
   return (
     <>
@@ -298,7 +309,7 @@ function notesFor(grid: DuelsGrid) {
 export function DuelsView({ gameId, rounds, coachTeam, opponentTeam, watch, state }: StatsViewProps) {
   const { loading, error, data } = state.duels;
 
-  if (error) return <p role="alert">{error.message}</p>;
+  if (error) return <StatsLoadError message={error.message} retry={state.retryDuels} />;
   if (loading) return <LoadingPlaceholder label="Loading fights..." variant="rows" />;
   if (!coachTeam || !opponentTeam) return <p>Both teams are needed to show fights.</p>;
 
@@ -327,8 +338,7 @@ const CARD_FIGHTS = 4;
 
 /** One pair of players as a snapshot shows it: who, the score, and their first fights. */
 export function DuelCard({ grid, rowId, colId }: { grid: DuelsGrid; rowId: string; colId: string }) {
-  const row = grid.rows.find((player) => player.id === rowId);
-  const col = grid.cols.find((player) => player.id === colId);
+  const { row, col } = pairIn(grid, { row: rowId, col: colId }) ?? {};
   if (!row || !col) return <p className="snapshot-missing">These two players are not in this game's fights any more.</p>;
   const cell = grid.cell(row, col);
   const fights = cell.kind === "fights" ? cell.fights : [];

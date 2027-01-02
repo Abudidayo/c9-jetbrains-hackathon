@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import { MAP_SIZE } from "../../map/projection";
 import { CameraIcon } from "./PartCamera";
 import { spotBox } from "../ask/highlight";
-import { mapSquare, partOf, screenBox, type Square } from "./snapshotParts";
+import { mapInSight, mapSquare, partOf, screenBox, type Square } from "./snapshotParts";
 import { dragBox, type PartTarget, type Rect } from "./snapshotView";
 
 interface SnapshotPickerProps {
@@ -35,13 +35,16 @@ function PencilIcon() {
     </svg>
   );
 }
-type Drag = { square: Square; from: Point; to: Point };
+type Drag = { pointerId: number; square: Square; from: Point; to: Point };
 
 export const MAP_LABEL = "Map: click for all of it, or drag a box";
 
-/** The map's square as the outline frames it, as on the board, or the whole map section when no map is drawn. */
+/**
+ * The map's square as the outline frames it, as on the board, or the whole map section when no map is drawn. Zoomed in,
+ * it frames the part of the map in sight.
+ */
 function mapOutline(area: HTMLElement | null): Rect | null {
-  const square = mapSquare(area);
+  const square = mapInSight(area);
   if (square) return { left: square.left, top: square.top, right: square.right, bottom: square.bottom };
   const box = area?.getBoundingClientRect();
   return box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom } : null;
@@ -116,8 +119,11 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
   const cancelButton = useRef<HTMLButtonElement>(null);
   const keysId = useId();
   const dragging = useRef<Drag | null>(null);
-  // Where the keyboard is: the map (0), a part (1 and up, in `partsOn` order) or the Cancel button (after the parts).
+  // Where the outline is: the map (0), a part (1 and up, in `partsOn` order) or the Cancel button (after the parts). The
+  // pointer and the keyboard share it, so Enter takes what is outlined and Tab goes on from there.
   const stop = useRef(0);
+  // The pointer is over nothing that can be picked, so nothing is outlined and Enter takes nothing.
+  const offParts = useRef(false);
   const latest = useRef({ mapArea, review, take, cancel, mapLabel, highlighting });
 
   useLayoutEffect(() => {
@@ -167,26 +173,33 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
     function point(event: PointerEvent) {
       const active = dragging.current;
       if (active) {
+        if (event.pointerId !== active.pointerId) return;
         setDrag({ ...active, to: toBoard(active.square, event.clientX, event.clientY) });
         return;
       }
-      if (ui(event.target)) return setShown(null);
-      const part = partOf(elementOf(event.target));
-      if (part) return setShown({ rect: padded(part.element.getBoundingClientRect(), 4), label: part.label });
+      const part = ui(event.target) ? null : partOf(elementOf(event.target));
+      if (part) {
+        stop.current = partsOn(latest.current.review()).indexOf(part.element) + 1;
+        offParts.current = false;
+        return setShown({ rect: padded(part.element.getBoundingClientRect(), 4), label: part.label });
+      }
       // The pencil outlines only the blocks, as on the board: on the map the coach drags a box or clicks a spot.
-      const hole = !latest.current.highlighting && onMap(event.target) && mapHole();
+      const hole = !ui(event.target) && !latest.current.highlighting && onMap(event.target) && mapHole();
+      if (hole) stop.current = 0;
+      offParts.current = !hole;
       setShown(hole ? { rect: hole, label: MAP_LABEL } : null);
     }
 
-    function letGo() {
+    function letGo(event: PointerEvent) {
       const active = dragging.current;
-      if (!active) return;
+      if (!active || event.pointerId !== active.pointerId) return;
       setDrag(null);
       swallowNextClick();
       // A click takes the whole map for a snapshot, and highlights the spot around it for a question.
-      const box = dragBox(active.from, active.to) ?? (latest.current.highlighting ? spotBox(active.from) : null);
+      const end = toBoard(active.square, event.clientX, event.clientY);
+      const box = dragBox(active.from, end) ?? (latest.current.highlighting ? spotBox(active.from) : null);
       if (box) latest.current.take({ part: "map", box }, screenBox(active.square, box), null);
-      else latest.current.take({ part: "map" }, active.square, null);
+      else latest.current.take({ part: "map" }, mapOutline(latest.current.mapArea()) ?? active.square, null);
     }
 
     function press(event: Event) {
@@ -194,14 +207,17 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       event.preventDefault();
       event.stopPropagation();
       if (event.type === "pointerdown") {
+        const { button, pointerId, pointerType, isPrimary, clientX, clientY } = event as PointerEvent;
+        if (button !== 0 || dragging.current) return;
+        if (pointerType === "touch" && (!isPrimary || !elementOf(event.target)?.closest(".map-board"))) return;
         const square = onMap(event.target);
-        if (square && (event as PointerEvent).button === 0 && !partOf(elementOf(event.target))) {
-          const from = toBoard(square, (event as PointerEvent).clientX, (event as PointerEvent).clientY);
-          setDrag({ square, from, to: from });
+        if (square && !partOf(elementOf(event.target))) {
+          const from = toBoard(square, clientX, clientY);
+          setDrag({ pointerId, square, from, to: from });
           setShown(latest.current.highlighting ? null : { rect: mapHole() ?? square, label: MAP_LABEL });
         }
       } else if (event.type === "pointerup") {
-        letGo();
+        letGo(event as PointerEvent);
       } else if (event.type === "click") {
         const part = partOf(elementOf(event.target));
         if (part) latest.current.take(part.target, part.element.getBoundingClientRect(), part.element);
@@ -213,6 +229,7 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       const parts = partsOn(latest.current.review());
       const count = parts.length + 2;
       stop.current = ((at % count) + count) % count;
+      offParts.current = false;
       if (stop.current === count - 1) {
         setShown(null);
         setAnnounced("");
@@ -233,10 +250,19 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       if (part) setShown({ rect: padded(element.getBoundingClientRect(), 4), label: part.label });
     }
 
+    // The page moves under the outline when the window changes size or something scrolls.
+    function follow() {
+      if (dragging.current || offParts.current) return;
+      const part = stop.current ? partOf(partsOn(latest.current.review())[stop.current - 1] ?? null) : null;
+      const rect = part ? padded(part.element.getBoundingClientRect(), 4) : stop.current ? null : mapHole();
+      setShown((now) => now && rect ? { ...now, rect } : now);
+    }
+
     function takeStop() {
+      if (offParts.current) return;
       if (stop.current === 0) {
-        const square = mapSquare(latest.current.mapArea());
-        if (square) latest.current.take({ part: "map" }, square, null);
+        const square = mapOutline(latest.current.mapArea());
+        if (square && mapSquare(latest.current.mapArea())) latest.current.take({ part: "map" }, square, null);
         return;
       }
       const part = partOf(partsOn(latest.current.review())[stop.current - 1] ?? null);
@@ -253,11 +279,19 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       event.stopPropagation();
     }
 
-    const lost = () => setDrag(null);
+    const lost = (event: PointerEvent) => {
+      if (dragging.current?.pointerId === event.pointerId) setDrag(null);
+    };
     document.addEventListener("pointermove", point, true);
     document.addEventListener("pointercancel", lost, true);
     for (const type of blocked) document.addEventListener(type, press, true);
     document.addEventListener("keydown", keys, true);
+    window.addEventListener("resize", follow);
+    document.addEventListener("scroll", follow, true);
+    // The bars above the review can wrap a moment after the window changes, which moves and resizes the review again.
+    const layout = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(follow);
+    const around = latest.current.review();
+    if (around) layout?.observe(around);
     const picking = latest.current.highlighting ? "is-highlighting" : "is-snapshot-picking";
     document.body.classList.add(picking);
     return () => {
@@ -265,11 +299,14 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       document.removeEventListener("pointercancel", lost, true);
       for (const type of blocked) document.removeEventListener(type, press, true);
       document.removeEventListener("keydown", keys, true);
+      window.removeEventListener("resize", follow);
+      document.removeEventListener("scroll", follow, true);
+      layout?.disconnect();
       document.body.classList.remove(picking);
     };
   }, []);
 
-  const hole = shown?.rect ?? (highlighting ? undefined : drag?.square);
+  const hole = shown?.rect ?? (highlighting ? undefined : drag && (mapOutline(mapArea()) ?? drag.square));
   const box = drag && screenBox(drag.square, boxBetween(drag.from, drag.to));
   const label = drag ? (highlighting ? undefined : MAP_LABEL) : shown?.label;
   // The name sits above the outline's top-left corner, as on the board, unless that is off the top of the window.

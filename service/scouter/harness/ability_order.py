@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import Field
 
 from ..abilities import ability_name, catalog_ability
-from ..agents import name_key
+from ..agents import known_agent, name_key
 from ..duels import names_a_player
 from ..models import AbilityUse, Observation, RoundRef
 from ..round_parts import RoundPart
@@ -19,7 +19,6 @@ from .ability_count import (
     UNKNOWN_PLAYER,
     AgentAbility,
     has_recorded_ability,
-    known_agent,
     possible_uses,
     recorded_abilities,
     recorded_names,

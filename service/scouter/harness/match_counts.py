@@ -5,9 +5,10 @@ from typing import Literal
 
 from pydantic import Field
 
+from ..agents import NAMES_BY_KEY, name_key
 from ..duels import names_a_player
 from ..heatmap import GameHeat
-from ..teams import nonblank_text
+from ..teams import nonblank_text, plain_text
 from .ability_count import UNKNOWN_PLAYER
 from .find import exclude, unsure_end
 from .results import CountRow, RoundMention, Sample
@@ -22,6 +23,7 @@ class RoundWinRow(CountRow):
 class KillTotalRow(CountRow):
     team_id: str
     player_id: str
+    player_name: str | None
     kind: KillKind
     total: int | None = Field(
         description="Some records needed for the total are missing, or no round could be counted."
@@ -87,17 +89,33 @@ def player_rounds(heat: GameHeat, data, refs, kind: KillKind, check_time):
     return records
 
 
-def total_rows(records, roster, kind, game_ids, scope, excluded, check_time):
-    members = defaultdict(dict)
-    for member in roster:
-        members[member.team_id, member.player_id][member.game_id] = nonblank_text(member.player_name)
+def total_rows(records, roster, kind, game_ids, scope, excluded, check_time, selected_player):
+    # Resolve names against the whole team before filtering to a single player by ID.
     games = set(game_ids)
+    members = defaultdict(dict)
+    agents = defaultdict(set)
+    for member in roster:
+        if member.game_id in games:
+            key = member.team_id, member.player_id
+            members[key][member.game_id] = nonblank_text(member.player_name)
+            if member.agent:
+                agents[key].add(NAMES_BY_KEY.get(name_key(member.agent)))
+    names = {key: next(filter(None, values.values()), None) for key, values in members.items()}
+    shared = Counter((team, plain_text(name)) for (team, _), name in names.items() if name)
+    played = Counter((team, agent) for (team, _), found in agents.items() for agent in found)
     rows = []
     for (team_id, player_id), names_by_game in members.items():
         check_time()
-        if not names_by_game.keys() & games:
+        if selected_player and player_id != selected_player:
             continue
-        who = next((name for game, name in names_by_game.items() if game in games and name), None)
+        who = names[team_id, player_id]
+        label = who
+        if not who or shared[team_id, plain_text(who)] > 1:
+            found = agents[team_id, player_id]
+            agent = next(iter(found)) if len(found) == 1 else None
+            label = None
+            if agent and played[team_id, agent] == 1:
+                label = f"{who} ({agent})" if who else f"The {agent} player"
         over, hits, left_out = [], [], []
         total = 0  # zero-ok: tally over known rounds, null below when the total cannot be checked
         for ref in scope.rounds:
@@ -120,8 +138,9 @@ def total_rows(records, roster, kind, game_ids, scope, excluded, check_time):
                 team_id=team_id,
                 player_id=player_id,
                 kind=kind,
-                label=who or UNKNOWN_PLAYER,
-                names=[who] if who else [],
+                player_name=who,
+                label=label or UNKNOWN_PLAYER,
+                names=[label] if label else [],
                 count=len(hits) if over else None,
                 out_of=len(over),
                 total=total if over and not incomplete else None,

@@ -1,6 +1,6 @@
 import type { components } from "../../api/schema";
 import { playerName } from "../../map/playerDisplay";
-import { buildDuelsGrid } from "./duelsGrid";
+import { buildDuelsGrid, pairIn } from "./duelsGrid";
 import type { StatsState } from "./useStatsState";
 
 type Game = components["schemas"]["Game"];
@@ -19,8 +19,8 @@ export function shownPair(state: StatsMapState, game: Game, rounds: Round[] | nu
   const data = state.duels.data;
   if (!pair || !data || !coachTeamId || !opponentTeamId) return undefined;
   const grid = buildDuelsGrid(data, rounds, game.id, coachTeamId, opponentTeamId);
-  const row = grid.rows.find((player) => player.id === pair.row);
-  const col = grid.cols.find((player) => player.id === pair.col);
-  if (!row || !col) return undefined;
-  return { pair, grid, row, col, names: `${playerName(row.name)} vs ${playerName(col.name)}` };
+  const players = pairIn(grid, pair);
+  if (!players) return undefined;
+  const { row, col } = players;
+  return { pair: { row: row.id, col: col.id }, grid, row, col, names: `${playerName(row.name)} vs ${playerName(col.name)}` };
 }

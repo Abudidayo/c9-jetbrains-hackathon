@@ -59,8 +59,11 @@ for (const [width, height] of [[1440, 900], [1280, 720], [1000, 800], [390, 800]
       // Pointing at the card lifts the dark a little.
       const dark = () => locked.locator(".game-locked").evaluate((element) => getComputedStyle(element).backgroundImage);
       const resting = await dark();
-      await locked.hover();
-      await expect.poll(dark).not.toBe(resting);
+      // Something above still coming in can move the card from under the pointer, so point again until it takes.
+      await expect(async () => {
+        await locked.hover();
+        await expect.poll(dark, { timeout: 1_000 }).not.toBe(resting);
+      }).toPass({ timeout: 10_000 });
       await page.mouse.move(0, 0);
     }
     await card(page, "My team", true).click();

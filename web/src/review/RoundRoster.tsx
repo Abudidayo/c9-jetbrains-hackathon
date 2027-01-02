@@ -6,9 +6,11 @@ import { abilityInfo, agentAbilities, isStars, type AbilityInfo } from "../map/a
 import { agentDisplayName } from "../map/catalog";
 import type { RoundFrame, StarUses, TeamAlive } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
-import { playerName } from "../map/playerDisplay";
+import { healthNotRecorded, playerName } from "../map/playerDisplay";
+import { spellingKey } from "../map/spelling";
 import { SpikeIcon } from "../map/SpikeIcon";
-import { abilityKey, abilityTimerView, indexAbilityStates, type AbilityNow, type AbilityTimerView } from "./abilityTimers";
+import { abilityTimerView, indexAbilityStates, type AbilityNow, type AbilityTimerView } from "./abilityTimers";
+import { ReviewTip } from "./ReviewTip";
 import { roundResult } from "./roundResult";
 import { PartCamera } from "./snapshot/PartCamera";
 import { snapshotPart } from "./snapshot/snapshotParts";
@@ -22,7 +24,7 @@ type Round = components["schemas"]["Round"];
 type Team = components["schemas"]["Team"];
 type Player = components["schemas"]["PlayerSample"];
 type AbilityStates = components["schemas"]["AbilityStates"];
-// Each ability's timer at the moment shown, by `abilityKey`, and the round's start in microseconds for its clock times.
+// Each ability's timer at the moment shown, by `spellingKey`, and the round's start in microseconds for its clock times.
 type PlayerTimers = { abilities: ReadonlyMap<string, AbilityNow>; time: number; start: number };
 // `left` is how many uses are left, or null when the match data doesn't say.
 type RosterAbility = { id: string; info: AbilityInfo; left: number | null };
@@ -34,7 +36,6 @@ function sideName(side?: string | null) {
   return word === "attack" ? "Attack" : word === "defense" ? "Defense" : "Side unknown";
 }
 
-const key = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 // In the order of the keys a player presses, C, Q, E and X, with the names for an agent nobody knows.
 const abilityKeys = [
   { slot: "Grenade", name: "C ability" }, { slot: "Ability1", name: "Q ability" },
@@ -49,9 +50,9 @@ function recordedAbility(agent: string | null, id: string): AbilityInfo {
   if (isStars(id)) return abilityInfo("Astra", id);
   const named = abilityInfo(agent, id);
   if (named.slot) return named;
-  const known = agentAbilities(agent).find(({ slot }) => key(slot) === key(id));
+  const known = agentAbilities(agent).find(({ slot }) => spellingKey(slot) === spellingKey(id));
   if (known) return abilityInfo(agent, known.name);
-  return { ...unknownAbility, ...abilityKeys.find(({ slot }) => key(slot) === key(id)) };
+  return { ...unknownAbility, ...abilityKeys.find(({ slot }) => spellingKey(slot) === spellingKey(id)) };
 }
 
 // One ability for each key. One that the match data leaves out is shown without a count, or the others would pass for
@@ -89,7 +90,7 @@ function Health({ health, alive, missing }: { health: Player["health"]; alive: P
     : missing.health ?? "The player's health was not recorded.";
   return (
     <span className="review-roster-health" data-unknown={known ? undefined : true} title={title}>
-      {known ? <><b>{health}</b> HP</> : "HP unknown"}
+      {known ? <><b>{health}</b> HP</> : healthNotRecorded}
     </span>
   );
 }
@@ -167,7 +168,7 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, ab
             // Astra's stars show every count left, and beside them how many she placed this round.
             const starItem = isStars(id);
             const ultimate = info.slot === "Ultimate";
-            const timer = !starItem && timers ? abilityTimerView(info.name, timers.abilities.get(abilityKey(id)),
+            const timer = !starItem && timers ? abilityTimerView(info.name, timers.abilities.get(spellingKey(id)),
               timers.time, timers.start, other => recordedAbility(agent, other).name) : null;
             // The ultimate's points or "Ready" from its timer stand in for its count, beside the icon.
             const count = ultimate && timer?.note ? timer.note
@@ -278,9 +279,9 @@ function useAbilityTimers(states: AbilityStates | null | undefined, round: Round
   };
 }
 
-export function RoundRoster({ round, rounds, frame, teams, colours, seconds, hasSamples, loading, abilities }: {
+export function RoundRoster({ round, rounds, frame, teams, colours, seconds, hasSamples, loading, abilities, retry }: {
   round?: Round; rounds?: number; frame: RoundFrame; teams: Team[]; colours: TeamColours;
-  seconds: number; hasSamples: boolean; loading: boolean; abilities?: AbilityStates | null;
+  seconds: number; hasSamples: boolean; loading: boolean; abilities?: AbilityStates | null; retry?: () => void;
 }) {
   const timers = useAbilityTimers(abilities, round, seconds);
   const orderedTeams = useMemo(() => {
@@ -303,12 +304,16 @@ export function RoundRoster({ round, rounds, frame, teams, colours, seconds, has
           <SpikeIcon planted />{spike.site ? `Spike planted on ${spike.site}` : "Spike planted, site unknown"}
         </p>}
       </div>
-      {round && orderedTeams.map(team => (
+      {round && !retry && orderedTeams.map(team => (
         <RosterTeam key={team.id} team={team} round={round} roster={byTeam.get(team.id) ?? []} colours={colours}
           carrier={carrier} alive={alive.get(team.id)} loading={loading} stars={stars} timers={timers} />
       ))}
-      {round && !loading && !players.length && <p className="review-roster-empty">
-        {hasSamples && round.started_at ? "No players yet" : "Players not recorded"}
+      {round && retry && <div className="review-roster-error">
+        <p className="form-error" role="alert">Round {round.number} didn't load.</p>
+        <button type="button" className="button-quiet" onClick={retry}>Try again</button>
+      </div>}
+      {round && !retry && !loading && !players.length && <p className="review-roster-empty">
+        {!hasSamples ? "Players not recorded" : round.started_at ? "No players yet" : "Round start not recorded"}
       </p>}
     </>
   );
@@ -341,11 +346,11 @@ function RoundLine({ round, teams, colours }: { round: Round; teams: Team[]; col
   const result = roundResult(round, teams);
   const how = [result.how.charAt(0).toUpperCase() + result.how.slice(1), result.title].filter(Boolean).join(". ");
   return (
-    <p className="review-roster-line" title={how}>
+    <ReviewTip as="p" className="review-roster-line" round={round.number} text={how}>
       {result.winner
         ? <><span className="review-roster-word" data-team={colours.get(result.winner.id)}>{teamName(result.winner)}</span> won</>
         : result.winnerLabel}
       <span className="sr-only">, {result.how}</span>
-    </p>
+    </ReviewTip>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useContext, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { ApiError, listGames } from "../../api/client";
 import type { components } from "../../api/schema";
@@ -8,6 +8,8 @@ import { AppearanceContext } from "../../map/appearance";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { onFloor, readFloor } from "../../map/floor";
+import { AtScale } from "../../map/AtScale";
+import { inSight, markScale, MapZoomContext } from "../../map/zoom";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import {
   busiestPlaces, busiestText, heatAt, heatGradient, heatStyle, heatTone, plural, thinPicture, unitWord, type HeatKind, type HeatTone,
@@ -114,8 +116,23 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const [pinned, setPinned] = useState<"tap" | "key" | null>(null);
   const press = useRef<{ x: number; y: number } | null>(null);
   const tipId = useId();
+  // Zooming moves every square away from where its details were opened, so they close; pointing opens them again.
+  const zoom = useContext(MapZoomContext);
+  useEffect(() => zoom?.subscribe(() => {
+    setHover(null);
+    setPinned(null);
+  }), [zoom]);
 
   const { teamId, playerId, kind } = state;
+  // Details are for the picture they were opened on. Another one starts with none open.
+  const picture = JSON.stringify([teamId, playerId, kind, state.side, state.part, state.picking, state.picked,
+    state.otherGames]);
+  const [openedOn, setOpenedOn] = useState(picture);
+  if (openedOn !== picture) {
+    setOpenedOn(picture);
+    setHover(null);
+    setPinned(null);
+  }
   const shown = useMemo(() => shownOf(data, { teamId, playerId, kind }, game.teams),
     [data, teamId, playerId, kind, game.teams]);
   const { layer, who } = shown;
@@ -190,6 +207,20 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     setPinned(null);
   }
 
+  // Open details were placed on the map at the size it had, so they close when a turned phone or a window of another
+  // size changes it.
+  const opened = hover !== null;
+  useEffect(() => {
+    const element = board.current;
+    if (!opened || !element || typeof ResizeObserver === "undefined") return;
+    const { clientWidth, clientHeight } = element;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth !== clientWidth || element.clientHeight !== clientHeight) close();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [opened]);
+
   // Point at the heat: the counted square whose drawn glow is under the pointer, the nearest one where glows overlap.
   // Off the floor no heat is drawn, so nothing is answered there. Its tip sits over the square, so moving within one
   // glow changes nothing on screen.
@@ -226,6 +257,9 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const square = (cell: { cell_x: number; cell_y: number }) => view && cellSize !== null ? [[0, 0], [1, 0], [1, 1], [0, 1]]
     .map(([dx, dy]) => view.project({ x: (cell.cell_x + dx) * cellSize, y: (cell.cell_y + dy) * cellSize }))
     .map(({ x, y }) => `${x},${y}`).join(" ") : null;
+  /** The middle of a square of the map on the board. Squares are drawn only on a map with a view and a square size. */
+  const middle = (cell: { cell_x: number; cell_y: number }) =>
+    view!.project({ x: (cell.cell_x + .5) * cellSize!, y: (cell.cell_y + .5) * cellSize! });
 
   const total = layer?.total;
   const message = error ? null
@@ -277,24 +311,25 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
                 {heat}
                 {hover && hovered && <polygon className="heat-square" points={square(hover) ?? ""} />}
                 {deathSquares.length > 0 && layer && (
-                  <g className="heat-targets">
+                  <AtScale>{scale => <g className="heat-targets">
                     {deathSquares.map(cell => {
                       const opened = Boolean(hover && hovered && pinned === "key"
                         && hover.cell_x === cell.cell_x && hover.cell_y === cell.cell_y);
                       const near = map && cellSize !== null && busiestPlaces([cell], cellSize, map.callouts, 1)[0]?.name;
                       return (
                         <polygon key={`${cell.cell_x},${cell.cell_y}`} className="heat-target" points={square(cell) ?? ""}
-                          tabIndex={0} role="button" aria-expanded={opened}
+                          tabIndex={inSight(scale, middle(cell)) ? 0 : -1} role="button" aria-expanded={opened}
                           aria-controls={opened ? tipId : undefined} aria-describedby={opened ? tipId : undefined}
                           aria-label={`${unitWord(cell.count, layer.unit)} in this square${near ? `, near ${near}` : ""}. Show who died`}
                           onKeyDown={event => openFromKeys(event, cell)}
                           onBlur={() => { if (opened) close(); }} />
                       );
                     })}
-                  </g>
+                  </g>}</AtScale>
                 )}
                 {deaths.map(({ x, y }, i) => (
-                  <circle key={i} className="heat-death-point" cx={x} cy={y} r={i === 0 ? 5 : 3} />
+                  <circle key={i} className="heat-death-point" cx={x} cy={y}
+                    r={(i === 0 ? 5 : 3) * markScale(zoom?.get().zoom ?? 1)} />
                 ))}
               </>
             )}>
@@ -306,16 +341,16 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
         {!message && !error && showHeat && pictureMissing && <p className="heat-empty">Heat needs the map picture</p>}
         {error && (
           <div className="heat-empty" role="alert">
-            <p>Heat map didn't load. {error.message}</p>
+            <p className="form-error">Heat map didn't load. {error.message}</p>
             {refused
               ? state.otherGames.length > 0 && (
-                <button type="button" className="heat-retry" onClick={() => state.setOtherGames([])}>Back to this game</button>
+                <button type="button" className="button-quiet button-small heat-retry" onClick={() => state.setOtherGames([])}>Back to this game</button>
               )
-              : <button type="button" className="heat-retry" onClick={state.retry}>Try again</button>}
+              : <button type="button" className="button-quiet button-small heat-retry" onClick={state.retry}>Try again</button>}
           </div>
         )}
         {hover && hovered && layer && (
-          <div className="heat-tip" id={tipId} data-below={hover.below || undefined}
+          <div className="heat-tip popup-surface" id={tipId} data-below={hover.below || undefined}
             style={{ left: `clamp(min(160px, 50%), ${hover.left}px, max(50%, 100% - 160px))`, top: hover.top }}
             aria-hidden={pinned ? undefined : true}>
             {hoveredName && <b>Near {hoveredName}</b>}
@@ -332,7 +367,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
       {showHeat && layer && total ? (
         <p className="sr-only">
           {`Heat map of ${who}: ${words.key}. `}
-          {`Busiest places: ${placesText}.`}
+          {placesText && `Busiest places: ${placesText}.`}
         </p>
       ) : null}
     </div>

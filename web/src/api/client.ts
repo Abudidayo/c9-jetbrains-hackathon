@@ -38,9 +38,19 @@ const sampleNoticeDelay = 3_000;
 const sampleRetryStatuses = new Set([502, 503, 504]);
 const askLost = "The connection was lost before little homie answered. Try again in a minute.";
 const isAsk = (path: string) => path.endsWith("/ask");
-/** What the hosted site says when it can't be reached. A reload would lose a judge's questions, so they aren't told to. */
-const unavailableFor = (path: string) => isAsk(path) ? "Little homie can't be reached right now. Try again in a minute."
-  : path.startsWith("/auth/") ? "Could not sign in. Try again in a minute." : sampleUnavailable;
+const roomCall = /^\/rooms\/([^/?]+)\/([^/?]+)/;
+/**
+ * What the page says when the service can't be reached. A reload would lose a judge's questions, or work in a shared
+ * game that isn't saved yet, so they aren't told to. Someone invited has no service of their own to check either.
+ */
+function unavailableFor(path: string, hosted: boolean) {
+  const shared = roomCall.exec(path)?.[2];
+  if (shared === "evaluation" || shared === "drawings") return "Could not reach Team Scouter. Keep this page open.";
+  if (path.startsWith("/rooms")) return "Could not reach Team Scouter. Try again in a minute.";
+  if (!hosted) return serviceUnavailable;
+  return isAsk(path) ? "Little homie can't be reached right now. Try again in a minute."
+    : path.startsWith("/auth/") ? "Could not sign in. Try again in a minute." : sampleUnavailable;
+}
 
 let waitingRequests = 0;
 const waitingListeners = new Set<() => void>();
@@ -93,7 +103,11 @@ function request<Operation extends keyof operations>(
   path: string,
   options: RequestInit,
 ): Promise<SuccessBody<operations[Operation]["responses"]>>;
-async function request(path: string, options: RequestInit): Promise<unknown> {
+function request(path: string, options: RequestInit): Promise<unknown> {
+  return inRoom(path, options, () => requestOnce(path, options));
+}
+
+async function requestOnce(path: string, options: RequestInit): Promise<unknown> {
   if (!isHosted()) {
     const response = await requestResponse(path, options);
     return response.status === 204 ? undefined : readJson(response, options.signal);
@@ -108,9 +122,6 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
 
   try {
     return await retryHosted(path, options);
-  } catch (error) {
-    if (error instanceof ApiError && error.message === sampleUnavailable) throw new ApiError(unavailableFor(path), error.status);
-    throw error;
   } finally {
     clearTimeout(noticeTimer);
     if (waiting) changeWaitingRequests(-1);
@@ -120,7 +131,7 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
 // The local service's answer, asked for once. The hosted site's calls are tried again in retryHosted instead, and it
 // keeps the coach's own work in the tab, so it never reads that work through here.
 function requestResponse(path: string, options: RequestInit) {
-  return fetchResponse(path, options, isHosted());
+  return inRoom(path, options, () => fetchResponse(path, options, isHosted()));
 }
 
 /**
@@ -147,12 +158,12 @@ async function retryHosted(path: string, options: RequestInit): Promise<unknown>
     }, Math.max(deadline - Date.now(), 0));
     try {
       const response = await fetchResponse(path, { ...options, signal: attempt.signal }, true);
-      return response.status === 204 ? undefined : await readSampleJson(response, attempt.signal);
+      return response.status === 204 ? undefined : await readSampleJson(response, attempt.signal, unavailableFor(path, true));
     } catch (error) {
       signal?.throwIfAborted();
       if (asks && (overdue || (error instanceof ApiError && (error.status === null || error.status === 504)
         && !error.fromService))) throw new ApiError(askLost);
-      if (overdue) throw new ApiError(sampleUnavailable);
+      if (overdue) throw new ApiError(unavailableFor(path, true));
       if (!(error instanceof ApiError) || error.fromService
         || (error.status !== null && !sampleRetryStatuses.has(error.status))) {
         throw error;
@@ -170,13 +181,13 @@ async function retryHosted(path: string, options: RequestInit): Promise<unknown>
 }
 
 /** The answer's JSON. A connection lost while reading it is tried again, like one lost before the answer came. */
-async function readSampleJson(response: Response, signal: AbortSignal) {
+async function readSampleJson(response: Response, signal: AbortSignal, unavailable: string) {
   let text: string;
   try {
     text = await response.text();
   } catch (error) {
     if (signal.aborted) throw error;
-    throw new ApiError(sampleUnavailable);
+    throw new ApiError(unavailable);
   }
   try {
     return JSON.parse(text) as unknown;
@@ -201,24 +212,26 @@ async function waitForRetry(delay: number, signal?: AbortSignal | null) {
 
 async function fetchResponse(path: string, options: RequestInit, hosted: boolean) {
   const { signal } = options;
+  const unavailable = unavailableFor(path, hosted);
   let response: Response;
   try {
     response = await fetch(`/api${path}`, options);
   } catch {
     signal?.throwIfAborted();
-    throw new ApiError(hosted ? sampleUnavailable : serviceUnavailable);
+    throw new ApiError(unavailable);
   }
 
   if (!hosted && response.status === 502) {
-    throw new ApiError(serviceUnavailable, response.status);
+    throw new ApiError(unavailable, response.status);
   }
   if (!response.ok) {
     signal?.throwIfAborted();
-    if (response.status === 401) window.dispatchEvent(new Event(signedOutEvent));
-    const error = await readError(response, signal, hosted);
+    if (response.status === 401 && path !== "/auth/sign-out") window.dispatchEvent(new Event(signedOutEvent));
+    const error = await readError(response, signal, hosted ? unavailable : null);
     signal?.throwIfAborted();
     const detail = error?.detail;
-    let message = hosted ? sampleUnavailable : "The local match service could not answer. Check that it is running, then try again.";
+    let message = unavailable === serviceUnavailable
+      ? "The local match service could not answer. Check that it is running, then try again." : unavailable;
     if (typeof detail === "string" && detail.trim()) {
       message = detail;
     } else if (response.status === 422 && Array.isArray(detail)) {
@@ -237,13 +250,13 @@ async function fetchResponse(path: string, options: RequestInit, hosted: boolean
  * An error answer's JSON, or null when it isn't JSON. On the hosted site a connection lost while it is read is tried
  * again like one lost before any answer came, as the service may still be waking.
  */
-async function readError(response: Response, signal: AbortSignal | null | undefined, hosted: boolean) {
+async function readError(response: Response, signal: AbortSignal | null | undefined, lost: string | null) {
   let text: string;
   try {
     text = await response.text();
   } catch {
     signal?.throwIfAborted();
-    if (hosted) throw new ApiError(sampleUnavailable);
+    if (lost) throw new ApiError(lost);
     return null;
   }
   try {
@@ -570,26 +583,67 @@ export async function getGame(gameId: operations["getGame"]["parameters"]["path"
   return detail;
 }
 
-export function getRound(
+const objectList = (value: unknown): value is Record<string, unknown>[] => Array.isArray(value) && value.every(isRecord);
+const nullableObjects = (value: unknown) => value === null || objectList(value);
+const textList = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === "string");
+const gameScope = (value: unknown) => isRecord(value) && objectList(value.games);
+
+export async function getRound(
   gameId: operations["getRoundTimeline"]["parameters"]["path"]["game_id"],
   roundNumber: operations["getRoundTimeline"]["parameters"]["path"]["round_number"],
   signal?: AbortSignal,
 ) {
-  return request<"getRoundTimeline">(`/games/${encodeURIComponent(gameId)}/rounds/${roundNumber}`, { signal });
+  const timeline = await request<"getRoundTimeline">(`/games/${encodeURIComponent(gameId)}/rounds/${roundNumber}`, { signal });
+  if (!isRecord(timeline) || timeline.game_id !== gameId || timeline.round_number !== roundNumber
+    || !nullableObjects(timeline.players) || !nullableObjects(timeline.events) || !isMissingMap(timeline.missing)
+    || (timeline.roster !== undefined && !objectList(timeline.roster))
+    || (timeline.still !== undefined && !objectList(timeline.still))
+    || (timeline.abilities !== undefined && !isRecord(timeline.abilities))
+    || (timeline.alive !== undefined && !objectList(timeline.alive))
+    || (timeline.star_uses !== undefined && !objectList(timeline.star_uses))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return timeline;
 }
 
-export function getEconomy(
+function isBuy(buy: unknown) {
+  return isRecord(buy) && typeof buy.team_id === "string" && Number.isInteger(buy.round_number)
+    && nullableText(buy.side) && nullableText(buy.kind)
+    && nullableInteger(buy.credits) && nullableInteger(buy.loadout_value)
+    && isMissingMap(buy.missing) && (buy.players === null || (objectList(buy.players) && buy.players.every(player =>
+      typeof player.player_id === "string" && isMissingMap(player.missing)
+      && (player.guns === null || textList(player.guns)) && nullableObjects(player.abilities))));
+}
+
+export async function getEconomy(
   gameId: operations["getEconomy"]["parameters"]["path"]["game_id"],
   signal?: AbortSignal,
 ) {
-  return request<"getEconomy">(`/games/${encodeURIComponent(gameId)}/stats/economy`, { signal });
+  const economy = await request<"getEconomy">(`/games/${encodeURIComponent(gameId)}/stats/economy`, { signal });
+  if (!isRecord(economy) || economy.game_id !== gameId || !isMissingMap(economy.missing)
+    || !textList(economy.team_ids) || !textList(economy.kinds) || typeof economy.counted_over !== "string"
+    || !isRecord(economy.rule) || typeof economy.rule.summary !== "string"
+    || !finite(economy.rule.full_buy_from) || !finite(economy.rule.half_buy_from)
+    || !Array.isArray(economy.rule.pistol_rounds) || !economy.rule.pistol_rounds.every(Number.isInteger)
+    || (economy.buys !== null && (!Array.isArray(economy.buys) || !economy.buys.every(isBuy)))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return economy;
 }
 
-export function getGameDuels(
+export async function getGameDuels(
   gameId: operations["getGameDuels"]["parameters"]["path"]["game_id"],
   signal?: AbortSignal,
 ) {
-  return request<"getGameDuels">(`/games/${encodeURIComponent(gameId)}/stats/duels`, { signal });
+  const duels = await request<"getGameDuels">(`/games/${encodeURIComponent(gameId)}/stats/duels`, { signal });
+  if (!isRecord(duels) || !gameScope(duels.counted_over)
+    || !objectList(duels.excluded_kills) || !objectList(duels.excluded_rounds)
+    || !objectList(duels.rosters) || !duels.rosters.every(roster => objectList(roster.players))
+    || !objectList(duels.pairs) || !duels.pairs.every(pair => textList(pair.player_ids)
+      && objectList(pair.fights) && gameScope(pair.counted_over) && isMissingMap(pair.missing))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return duels;
 }
 
 /** The Heatmap's filters, as the service names them. Each one is left out of the request when it is not set. */
@@ -609,24 +663,44 @@ function heatQuery(filters: HeatFilters, gameIds: string[] = []) {
   return text ? `?${text}` : "";
 }
 
+function heatLayers(row: Record<string, unknown>) {
+  return ["positions", "kills", "deaths"].every(kind => {
+    const layer = row[kind];
+    return layer === null || (isRecord(layer) && objectList(layer.cells) && gameScope(layer.counted_over));
+  });
+}
+
+function checkedHeatmap(heat: components["schemas"]["HeatStats"]) {
+  if (!isRecord(heat) || !textList(heat.game_ids) || typeof heat.map !== "string"
+    || !isRecord(heat.grid) || !isRecord(heat.rule) || !isRecord(heat.filters)
+    || !gameScope(heat.counted_over) || !objectList(heat.excluded_rounds) || !objectList(heat.unassigned_by_kind)
+    || !objectList(heat.teams) || !heat.teams.every(team => heatLayers(team)
+      && objectList(team.players) && team.players.every(heatLayers))
+    || (heat.death_details !== undefined && !objectList(heat.death_details))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return heat;
+}
+
 /** Where players were in one game. Every layer, team and player comes back at once, so those switch without asking again. */
-export function getGameHeatmap(
+export async function getGameHeatmap(
   gameId: operations["getGameHeatmap"]["parameters"]["path"]["game_id"],
   filters: HeatFilters,
   signal?: AbortSignal,
 ) {
-  return request<"getGameHeatmap">(`/games/${encodeURIComponent(gameId)}/stats/heatmap${heatQuery(filters)}`, { signal });
+  return checkedHeatmap(await request<"getGameHeatmap">(
+    `/games/${encodeURIComponent(gameId)}/stats/heatmap${heatQuery(filters)}`, { signal }));
 }
 
 /** The same across several games. The service answers 422 when they are not all on one map. */
-export function getHeatmap(gameIds: string[], filters: HeatFilters, signal?: AbortSignal) {
-  return request<"getHeatmap">(`/stats/heatmap${heatQuery(filters, gameIds)}`, { signal });
+export async function getHeatmap(gameIds: string[], filters: HeatFilters, signal?: AbortSignal) {
+  return checkedHeatmap(await request<"getHeatmap">(`/stats/heatmap${heatQuery(filters, gameIds)}`, { signal }));
 }
 
 type UtilityQuery = NonNullable<operations["getGameUtility"]["parameters"]["query"]>;
 
 /** Where and when each ability was used in one game, counted by the service over the side and part asked for. */
-export function getGameUtility(
+export async function getGameUtility(
   gameId: operations["getGameUtility"]["parameters"]["path"]["game_id"],
   filters: Pick<UtilityQuery, "side" | "part">,
   signal?: AbortSignal,
@@ -635,7 +709,17 @@ export function getGameUtility(
   if (filters.side) query.set("side", filters.side);
   if (filters.part) query.set("part", filters.part);
   const search = query.size ? `?${query}` : "";
-  return request<"getGameUtility">(`/games/${encodeURIComponent(gameId)}/stats/utility${search}`, { signal });
+  const utility = await request<"getGameUtility">(`/games/${encodeURIComponent(gameId)}/stats/utility${search}`, { signal });
+  if (!isRecord(utility) || !gameScope(utility.counted_over) || !isRecord(utility.filters)
+    || !isRecord(utility.rule) || !isRecord(utility.place_rule) || !objectList(utility.players)
+    || !objectList(utility.excluded_rounds) || !objectList(utility.excluded_use_rounds) || !objectList(utility.excluded_uses)
+    || !objectList(utility.abilities) || !utility.abilities.every(row => objectList(row.uses) && objectList(row.sides)
+      && isRecord(row.overall) && objectList(row.overall.places) && objectList(row.overall.parts)
+      && objectList(row.overall.rounds_played) && objectList(row.overall.rounds_used)
+      && objectList(row.overall.rounds_unknown))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return utility;
 }
 
 export type Answer = SuccessBody<operations["askLittleHomie"]["responses"]>;
@@ -657,12 +741,15 @@ export async function askLittleHomie(
   return request<"askLittleHomie">(`/games/${encodeURIComponent(gameId)}/ask`, postJson(question, signal));
 }
 
-/** The hosted sample site: invented games only, where judges sign in to ask little homie and nobody else signs in. */
+/** The hosted sample site: invented games only. Anyone can sign in there to share a game; only judges ask little homie. */
 export function isHosted() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
 }
 
-/** The hosted sample site saves no coach work on the service. Work is kept in this tab's memory and a reload clears it. */
+/**
+ * The hosted sample site saves no coach work on disk. Work is kept in this tab's memory and a reload clears it, unless
+ * the game is shared: then it is in the shared game's memory on the service (D-068).
+ */
 export function keepsWorkInTab() {
   return isHosted();
 }
@@ -738,13 +825,91 @@ export async function saveMyTeam(
   return teamSave;
 }
 
-function gameWorkPath(gameId: string, kind: WorkKind) {
-  return `/work/games/${encodeURIComponent(gameId)}/${kind}`;
+/**
+ * Which copy of a game's work a page reads and saves (docs/LIVE_SHARING.md): the person's own, with `room` null, or
+ * someone else's shared game. Work made in one copy only ever goes to that copy, whenever its save runs.
+ */
+export interface WorkCopy {
+  gameId: string;
+  room: string | null;
+  /** Someone else signed in on this page since: nothing of this copy is sent any more. */
+  closed?: boolean;
+}
+
+export const ownCopy = (gameId: string): WorkCopy => ({ gameId, room: null });
+/** One name for each copy, for what a page keeps of it in memory. */
+export const copyKey = ({ gameId, room }: WorkCopy) => room === null ? `own:${gameId}` : `room:${room}`;
+
+// The person's own shared game for each game: their own work is kept there while they share it.
+const ownRooms = new Map<string, string>();
+// While the first invite is on its way, keep the version it sent as the base for both editors.
+// Their next save goes to the room, or stays in the tab if sharing failed.
+const sharing = new Map<string, Promise<Room>>();
+// Someone else's shared games this page was taken out of. Their work is never read or saved again.
+const closedRooms = new Set<string>();
+const closedListeners = new Set<(copy: WorkCopy) => void>();
+export const goneWords = "Not saved: that game is no longer shared with you.";
+
+/** Keeps the person's own work on a game in their own shared game, or where it always was when null. */
+export function keepOwnWorkIn(gameId: string, roomId: string | null) {
+  if (roomId === null) ownRooms.delete(gameId);
+  else ownRooms.set(gameId, roomId);
+}
+
+/** Someone else's shared game is open: its work can be read and saved. */
+export function openRoomWork(roomId: string) {
+  closedRooms.delete(roomId);
+}
+
+/**
+ * Taken out of someone else's shared game: what this page made there and could not save yet is dropped, and nothing
+ * more is sent there, so it can't land in another copy either.
+ */
+export function closeRoomWork(gameId: string, roomId: string) {
+  closedRooms.add(roomId);
+  closedListeners.forEach((listener) => listener({ gameId, room: roomId }));
+}
+
+/** Told when a copy's work can no longer be saved. */
+export function onCopyClosed(listener: (copy: WorkCopy) => void) {
+  closedListeners.add(listener);
+  return () => { closedListeners.delete(listener); };
+}
+
+// The copies the person here has open or has had open. A save goes out as whoever is signed in by then, so once that is
+// someone else these are closed, and the next person gets copies of their own, also of the very same game.
+const openedCopies = new Map<string, WorkCopy>();
+
+export function reviewCopy(gameId: string, room: string | null): WorkCopy {
+  const copy: WorkCopy = { gameId, room };
+  const key = copyKey(copy);
+  const opened = openedCopies.get(key);
+  if (opened) return opened;
+  openedCopies.set(key, copy);
+  return copy;
+}
+
+export const isCopyClosed = (copy: WorkCopy) => copy.closed || (copy.room !== null && closedRooms.has(copy.room));
+
+/** The shared game a copy's work is in now, or null for the person's own work where it always was. */
+function roomOf(copy: WorkCopy) {
+  if (isCopyClosed(copy)) throw new ApiError(goneWords, 403);
+  return copy.room ?? ownRooms.get(copy.gameId) ?? null;
+}
+
+/** The evaluation and drawings this tab keeps on the hosted site, to start a shared game with. */
+export function workInTab(gameId: string) {
+  return { evaluation: tabDocuments.evaluation.get(gameId) ?? null, drawings: tabDocuments.drawings.get(gameId) ?? null };
+}
+
+function gameWorkPath(copy: WorkCopy, kind: WorkKind) {
+  const room = kind === "questions" ? null : roomOf(copy);
+  return room ? `/rooms/${encodeURIComponent(room)}/${kind}` : `/work/games/${encodeURIComponent(copy.gameId)}/${kind}`;
 }
 
 export async function getGameWork<Kind extends WorkKind>(gameId: string, kind: Kind, signal?: AbortSignal) {
   if (isHosted()) return readTabWork(tabDocuments[kind].get(gameId), signal);
-  return request<WorkReads[Kind]>(gameWorkPath(gameId, kind), { signal });
+  return request<WorkReads[Kind]>(gameWorkPath(ownCopy(gameId), kind), { signal });
 }
 
 export async function saveGameWork<Kind extends WorkKind>(
@@ -755,16 +920,33 @@ export async function saveGameWork<Kind extends WorkKind>(
     tabDocuments[kind].set(gameId, structuredClone(document));
     return;
   }
-  return request<"saveEvaluation" | "saveDrawings" | "saveQuestions">(gameWorkPath(gameId, kind), jsonPut(document, signal));
+  return request<"saveEvaluation" | "saveDrawings" | "saveQuestions">(
+    gameWorkPath(ownCopy(gameId), kind), jsonPut(document, signal),
+  );
+}
+
+/**
+ * Where a copy's evaluation or drawings are: in the tab, for the person's own work on the hosted site, or at the
+ * service's path. The room is read once, so a read or save and what it keeps go to the same place.
+ */
+function workPlace(copy: WorkCopy, kind: "evaluation" | "drawings") {
+  const room = roomOf(copy);
+  return {
+    inTab: isHosted() && room === null,
+    path: room ? `/rooms/${encodeURIComponent(room)}/${kind}` : `/work/games/${encodeURIComponent(copy.gameId)}/${kind}`,
+    room,
+  };
 }
 
 /** The saved evaluation and its version. The version is null on the hosted sample site, where only this tab writes. */
-export async function getEvaluation(gameId: string, signal?: AbortSignal) {
-  if (isHosted()) return { document: readTabWork(tabDocuments.evaluation.get(gameId), signal), etag: null };
-  const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { signal, cache: "no-store" });
+export async function getEvaluation(copy: WorkCopy, signal?: AbortSignal) {
+  const place = workPlace(copy, "evaluation");
+  if (place.inTab) return { document: readTabWork(tabDocuments.evaluation.get(copy.gameId), signal), etag: null };
+  const response = await requestResponse(place.path, { signal, cache: "no-store" });
   const etag = response.headers.get("ETag");
   if (!etag) throw new ApiError("The saved evaluation could not be read.", response.status);
   const document: WorkDocument<"evaluation"> = await readJson(response, signal);
+  keepRoomWork(place.room, "evaluation", document);
   return { document, etag };
 }
 
@@ -772,35 +954,43 @@ export async function getEvaluation(gameId: string, signal?: AbortSignal) {
  * Saves the evaluation over the version it was made from (null when nothing was saved yet) and returns the new
  * version. If it was saved from another tab since, the service answers 412 and nothing is written.
  */
-export async function saveEvaluation(gameId: string, document: WorkDocument<"evaluation">, etag: string | null) {
-  if (isHosted()) {
-    await saveGameWork(gameId, "evaluation", document);
+export async function saveEvaluation(copy: WorkCopy, document: WorkDocument<"evaluation">, etag: string | null) {
+  if (copy.room === null && sharing.has(copy.gameId)) await sharing.get(copy.gameId)?.catch(() => {});
+  const place = workPlace(copy, "evaluation");
+  if (place.inTab) {
+    await saveGameWork(copy.gameId, "evaluation", document);
     return null;
   }
   const options = jsonPut(document);
   const headers = new Headers(options.headers);
   if (etag === null) headers.set("If-None-Match", "*");
   else headers.set("If-Match", etag);
-  const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { ...options, headers });
+  const response = await requestResponse(place.path, { ...options, headers });
+  keepRoomWork(place.room, "evaluation", document);
   return response.headers.get("ETag");
 }
 
-export async function getDrawings(gameId: string, signal?: AbortSignal) {
-  if (isHosted()) return { document: readTabWork(tabDocuments.drawings.get(gameId), signal), etag: null };
-  const response = await requestResponse(gameWorkPath(gameId, "drawings"), { signal, cache: "no-store" });
+export async function getDrawings(copy: WorkCopy, signal?: AbortSignal) {
+  const place = workPlace(copy, "drawings");
+  if (place.inTab) return { document: readTabWork(tabDocuments.drawings.get(copy.gameId), signal), etag: null };
+  const response = await requestResponse(place.path, { signal, cache: "no-store" });
   const etag = response.headers.get("ETag");
   if (!etag) throw new ApiError("The saved drawings for this game could not be read.", response.status);
   const document: WorkDocument<"drawings"> = await readJson(response, signal);
+  keepRoomWork(place.room, "drawings", document);
   return { document, etag };
 }
 
-export function saveDrawings(gameId: string, document: WorkDocument<"drawings">, etag: string | null) {
-  if (isHosted()) return saveGameWork(gameId, "drawings", document);
+export async function saveDrawings(copy: WorkCopy, document: WorkDocument<"drawings">, etag: string | null) {
+  if (copy.room === null && sharing.has(copy.gameId)) await sharing.get(copy.gameId)?.catch(() => {});
+  const place = workPlace(copy, "drawings");
+  if (place.inTab) return saveGameWork(copy.gameId, "drawings", document);
   const options = jsonPut(document);
   const headers = new Headers(options.headers);
   if (etag === null) headers.set("If-None-Match", "*");
   else headers.set("If-Match", etag);
-  return request<"saveDrawings">(gameWorkPath(gameId, "drawings"), { ...options, headers });
+  await request<"saveDrawings">(place.path, { ...options, headers });
+  keepRoomWork(place.room, "drawings", document);
 }
 
 type AuthBody<Operation extends "signIn" | "createAccount" | "forgotPassword"> =
@@ -810,29 +1000,312 @@ function postJson(body: unknown, signal?: AbortSignal): RequestInit {
   return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal };
 }
 
+/** A ticket that opens the live connection of a shared game once, within half a minute (docs/LIVE_SHARING.md). */
+export function getLiveTicket(roomId: string) {
+  return request<"getLiveTicket">(`/rooms/${encodeURIComponent(roomId)}/ticket`, { method: "POST" });
+}
+
 /** Little homie's note on a snapshot of the open game. Nothing is saved by it. */
 export function writeSnapshotNote(gameId: string, body: components["schemas"]["SnapshotNoteRequest"], signal?: AbortSignal) {
   return request<"writeSnapshotNote">(`/games/${encodeURIComponent(gameId)}/snapshot-note`, postJson(body, signal));
 }
 
-export function getSession(signal?: AbortSignal) {
-  return request<"getSession">("/auth/session", { signal });
+export async function getSession(signal?: AbortSignal) {
+  const coach = await request<"getSession">("/auth/session", { signal });
+  // Who was here before someone signed in in another tab isn't who is here now.
+  signal?.throwIfAborted();
+  personHere(coach, false);
+  return coach;
 }
 
 export function signIn(details: AuthBody<"signIn">) {
   const signedIn = request<"signIn">("/auth/sign-in", postJson(details));
   signingIn = signedIn.catch(() => undefined);
-  return signedIn;
+  return announceSignIn(signedIn);
 }
 
 export function createAccount(details: AuthBody<"createAccount">) {
-  return request<"createAccount">("/auth/create-account", postJson(details));
+  return announceSignIn(request<"createAccount">("/auth/create-account", postJson(details)));
 }
 
 export function forgotPassword(details: AuthBody<"forgotPassword">) {
   return request<"forgotPassword">("/auth/forgot-password", postJson(details));
 }
 
-export function signOut() {
-  return request<"signOut">("/auth/sign-out", { method: "POST" });
+// What sends the last changes of each open editor.
+const lastSaves = new Set<() => unknown>();
+// How long signing out waits for them: a service that doesn't answer can't keep someone signed in.
+const lastSaveTime = 3000;
+
+/** Called before someone signs out, while their work can still be saved. Gives back what ends it. */
+export function beforeSignOut(save: () => unknown) {
+  lastSaves.add(save);
+  return () => { lastSaves.delete(save); };
+}
+
+export async function signOut() {
+  await Promise.race([
+    Promise.allSettled([...lastSaves].map((save) => save())).then(evaluationSavesSettled),
+    new Promise((resolve) => setTimeout(resolve, lastSaveTime)),
+  ]);
+  try {
+    await request<"signOut">("/auth/sign-out", { method: "POST" });
+  } catch (error) {
+    // The button still ends the browser session when the service says it has already ended.
+    if (!(error instanceof ApiError && error.status === 401)) throw error;
+  }
+  personLeft();
+}
+
+/**
+ * Told when someone else may be at the page next, so what one person asked little homie never shows to another
+ * (D-068): someone signed out with the button, here or in another tab, or someone else is signed in now. `signedIn`
+ * is true when they signed in on this page: a question waiting for that is theirs. A session that ended forgets
+ * nothing by itself, so the same person can carry on.
+ */
+export const personLeftEvent = "scouter:person-left";
+export type PersonLeft = CustomEvent<{ signedIn: boolean }>;
+
+/** Someone signed out with the button, here or in another tab, or someone else signed in. */
+export function personLeft(signedIn = false) {
+  tabDocuments.questions.clear();
+  window.dispatchEvent(new CustomEvent(personLeftEvent, { detail: { signedIn } }) satisfies PersonLeft);
+}
+
+// Whose work this page holds: whoever signed in on it last, also after they signed out. What was made before anyone
+// signed in goes to the first who does.
+let holder: string | null = null;
+let people = 0;
+const hereListeners = new Set<(email: string) => void>();
+// On the hosted site, what each person who was here left in the tab, for when they are back.
+const leftInTab = new Map<string, { evaluation: Map<string, WorkDocument<"evaluation">>; drawings: Map<string, WorkDocument<"drawings">> }>();
+
+const emailKey = (email: string) => email.trim().toLowerCase();
+
+/** Whether this page holds the work of someone with another email. */
+export const isSomeoneElse = (email: string) => holder !== null && holder !== emailKey(email);
+
+/** Goes up when someone else signs in on this page than before, so what shows a person's work can start again. */
+export const peopleHere = () => people;
+
+/** Told who signed in, each time the page finds out. */
+export function onPersonHere(listener: (email: string) => void) {
+  hereListeners.add(listener);
+  return () => { hereListeners.delete(listener); };
+}
+
+/**
+ * Someone else signed in than whose work this page holds. Nobody sees or sends what isn't theirs: the work in the tab
+ * is put away for its own person, and what wasn't saved yet is dropped.
+ */
+function startFresh(before: string, now: string) {
+  people += 1;
+  for (const copy of openedCopies.values()) {
+    copy.closed = true;
+    closedListeners.forEach((listener) => listener(copy));
+  }
+  openedCopies.clear();
+  ownRooms.clear();
+  sharing.clear();
+  roomWork.clear();
+  const { evaluation, drawings } = tabDocuments;
+  leftInTab.set(before, { evaluation: new Map(evaluation), drawings: new Map(drawings) });
+  evaluation.clear();
+  drawings.clear();
+  const theirs = leftInTab.get(now);
+  theirs?.evaluation.forEach((document, gameId) => evaluation.set(gameId, document));
+  theirs?.drawings.forEach((document, gameId) => drawings.set(gameId, document));
+}
+
+function personHere({ email }: Coach, signedInHere: boolean) {
+  const here = emailKey(email);
+  const before = holder;
+  holder = here;
+  if (before !== null && before !== here) startFresh(before, here);
+  hereListeners.forEach((listener) => listener(here));
+  if (before !== null && before !== here) personLeft(signedInHere);
+}
+
+/**
+ * Told whoever signed in, wherever on the page: on the hosted site little homie's own sign-in and the sign-in page
+ * share one session, so signing in on either makes the other ready.
+ */
+export const signedInEvent = "scouter:signed-in";
+type Coach = components["schemas"]["SignedIn"];
+
+async function announceSignIn(signingIn: Promise<Coach>) {
+  const coach = await signingIn;
+  personHere(coach, true);
+  window.dispatchEvent(new CustomEvent<Coach>(signedInEvent, { detail: coach }));
+  return coach;
+}
+
+// Working on a game together (docs/LIVE_SHARING.md).
+
+type Room = components["schemas"]["Room"];
+type RoomWork = { evaluation: WorkDocument<"evaluation"> | null; drawings: WorkDocument<"drawings"> | null };
+
+/**
+ * What the page does when a shared game's calls say it is gone. The hosted site keeps shared games in memory, so after
+ * it restarts they answer 404 until this tab opens the game again; `restore` does, and says whether it worked. `lost`
+ * is told when the person can no longer open the game.
+ */
+export interface RoomWatch {
+  restore: (roomId: string) => Promise<boolean>;
+  lost: (roomId: string) => void;
+}
+
+let roomWatch: RoomWatch | null = null;
+
+export function watchRooms(watch: RoomWatch | null) {
+  roomWatch = watch;
+}
+
+// The calls that open a shared game. A 404 from the member list can be someone already gone, not the whole game.
+const opensRoom = new Set(["evaluation", "drawings", "ticket"]);
+
+/** Runs a call, and for a shared game's call opens the game again or reports it lost as its answer says. */
+function inRoom<T>(path: string, options: RequestInit, run: () => Promise<T>): Promise<T> {
+  const match = roomCall.exec(path);
+  // Other calls run as they are, without waiting a turn more.
+  return match && roomWatch ? recoverRoom(match, roomWatch, options, run) : run();
+}
+
+async function recoverRoom<T>(match: RegExpExecArray, watch: RoomWatch, options: RequestInit, run: () => Promise<T>) {
+  const roomId = decodeURIComponent(match[1]);
+  const isGone = (error: unknown) => error instanceof ApiError && error.fromService && error.status === 404
+    && !isNothingSaved(error);
+  const report = (error: unknown) => {
+    const reading = !options.method || options.method === "GET";
+    if (opensRoom.has(match[2]) && (isGone(error)
+      || (reading && error instanceof ApiError && error.fromService && error.status === 403))) watch.lost(roomId);
+  };
+  try {
+    return await run();
+  } catch (error) {
+    if (isGone(error) && isHosted() && await watch.restore(roomId)) {
+      try {
+        return await run();
+      } catch (again) {
+        report(again);
+        throw again;
+      }
+    }
+    report(error);
+    throw error;
+  }
+}
+
+// On the hosted site, the last evaluation and drawings this tab read or saved in each shared game, to open it again
+// with after a restart. Kept in memory only, as the tab's own work is.
+const roomWork = new Map<string, RoomWork>();
+
+function keepRoomWork<Kind extends "evaluation" | "drawings">(roomId: string | null, kind: Kind, document: WorkDocument<Kind>) {
+  if (!roomId || !isHosted()) return;
+  const kept = roomWork.get(roomId) ?? { evaluation: null, drawings: null };
+  roomWork.set(roomId, { ...kept, [kind]: structuredClone(document) });
+}
+
+/** The work this tab last had in a shared game, or for the owner only, their own work. */
+export function roomWorkInTab(roomId: string, gameId: string, role: Room["role"]): RoomWork {
+  const own = role === "owner" ? workInTab(gameId) : { evaluation: null, drawings: null };
+  const kept = roomWork.get(roomId);
+  return { evaluation: kept?.evaluation ?? own.evaluation, drawings: kept?.drawings ?? own.drawings };
+}
+
+function isMember(value: unknown) {
+  return isRecord(value) && nonemptyText(value.id) && typeof value.email === "string" && nullableText(value.name)
+    && (value.role === "owner" || value.role === "edit" || value.role === "view") && typeof value.joined === "boolean";
+}
+
+function requireRoom(room: Room) {
+  if (!isRecord(room) || !nonemptyText(room.id) || !nonemptyText(room.game_id) || typeof room.owner !== "string"
+    || !(room.role === "owner" || room.role === "edit" || room.role === "view") || !nonemptyText(room.grant)
+    || !Array.isArray(room.members) || !room.members.every(isMember)) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return room;
+}
+
+const roomPath = (roomId: string) => `/rooms/${encodeURIComponent(roomId)}`;
+
+/** Every shared game the signed-in person is in, their own first. */
+export async function listRooms(signal?: AbortSignal) {
+  const rooms = await request<"listRooms">("/rooms", { signal });
+  if (!Array.isArray(rooms)) throw new ApiError(unreadableResponse, 200);
+  return rooms.map(requireRoom);
+}
+
+/** Shares a game, or gives back the person's share of it. The hosted site's work is in the tab, so it comes along. */
+export async function shareGame(gameId: string) {
+  const pending = sharing.get(gameId);
+  if (pending) return pending;
+  const work = isHosted() ? workInTab(gameId) : { evaluation: null, drawings: null };
+  const start = request<"shareGame">("/rooms", postJson({ game_id: gameId, ...work })).then(requireRoom);
+  if (!isHosted()) return start;
+  sharing.set(gameId, start);
+  try {
+    const room = await start;
+    keepOwnWorkIn(gameId, room.id);
+    return room;
+  } finally {
+    sharing.delete(gameId);
+  }
+}
+
+export async function restoreRoom(body: operations["restoreRoom"]["requestBody"]["content"]["application/json"]) {
+  return requireRoom(await request<"restoreRoom">("/rooms/restore", postJson(body)));
+}
+
+/** Invites someone, or sends their invite again. Without `send` the link comes back and no email goes out. */
+export async function inviteMember(roomId: string, email: string, role: components["schemas"]["GivenRole"], send = true) {
+  const invite = await request<"inviteMember">(`${roomPath(roomId)}/members`, postJson(send ? { email, role } : { email, role, send }));
+  if (!isRecord(invite) || !isMember(invite.member) || !nonemptyText(invite.link) || typeof invite.sent !== "boolean") {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return invite;
+}
+
+export async function changeMember(roomId: string, memberId: string, role: components["schemas"]["GivenRole"]) {
+  return requireRoom(await request<"changeMember">(`${roomPath(roomId)}/members/${encodeURIComponent(memberId)}`, {
+    ...postJson({ role }), method: "PATCH",
+  }));
+}
+
+export async function removeMember(roomId: string, memberId: string) {
+  return requireRoom(await request<"removeMember">(`${roomPath(roomId)}/members/${encodeURIComponent(memberId)}`, {
+    method: "DELETE",
+  }));
+}
+
+/** What an invite says, before signing in. The token is the proof, so it goes in the body, never in an address. */
+export async function openInvite(token: string, signal?: AbortSignal) {
+  const details = await request<"openInvite">("/invites/open", postJson({ token }, signal));
+  if (!isRecord(details) || typeof details.email !== "string" || typeof details.owner !== "string"
+    || (details.role !== "edit" && details.role !== "view")) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return { ...details, joined: details.joined === true };
+}
+
+export async function acceptInvite(token: string) {
+  return requireRoom(await request<"acceptInvite">("/invites/accept", postJson({ token })));
+}
+
+/** How far a shared game's evaluation is, for its card in the Library. */
+export async function getRoomEvaluationStatus(roomId: string, signal?: AbortSignal) {
+  const evaluation = await request<"getRoomEvaluation">(`${roomPath(roomId)}/evaluation`, { signal, cache: "no-store" });
+  if (!isRecord(evaluation) || !evaluationStatuses.has(evaluation.status)) throw new ApiError(unreadableResponse, 200);
+  return evaluation.status;
+}
+
+/**
+ * On the hosted site, makes the work this tab last had in the person's own shared game their own work on that game
+ * again, as when they sign out: it carries on in the tab from where the shared copy was.
+ */
+export function takeRoomWorkHome(gameId: string, roomId: string) {
+  if (!isHosted()) return;
+  const kept = roomWork.get(roomId);
+  if (kept?.evaluation) tabDocuments.evaluation.set(gameId, structuredClone(kept.evaluation));
+  if (kept?.drawings) tabDocuments.drawings.set(gameId, structuredClone(kept.drawings));
 }

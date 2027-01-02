@@ -31,6 +31,8 @@ export interface StatsState {
   setPointedPair: (pair: OpenPair | undefined) => void;
   duels: ApiResult<DuelStats>;
   economy: ApiResult<Economy>;
+  retryDuels?: () => void;
+  retryEconomy?: () => void;
 }
 
 /** What every view inside Stats receives. A new view is one more entry in StatsPanel's list. */
@@ -60,9 +62,10 @@ function useKept<T>(
   failure: string,
   /** A preloaded answer can be requested again once its own view is open. */
   retryOpen?: boolean,
-): ApiResult<T> {
-  const [settled, setSettled] = useState<{ gameId: string; result: ApiResult<T>; retry: boolean }>();
-  const loaded = settled?.gameId === gameId && settled.result.data !== null;
+): [ApiResult<T>, () => void] {
+  const [attempt, setAttempt] = useState(0);
+  const [settled, setSettled] = useState<{ gameId: string; result: ApiResult<T>; retry: boolean; attempt: number }>();
+  const loaded = settled?.gameId === gameId && settled.attempt === attempt && settled.result.data !== null;
   const failed = settled?.gameId === gameId && settled.result.error !== null;
   // Opening Economy during preload keeps the same request. Its first failure starts a distinct
   // attempt if the view is open. A second failure leaves that attempt unchanged until reopening.
@@ -73,7 +76,7 @@ function useKept<T>(
     if (!ask) return;
     const controller = new AbortController();
     const settle = (result: ApiResult<T>) => {
-      if (!controller.signal.aborted) setSettled({ gameId, result, retry });
+      if (!controller.signal.aborted) setSettled({ gameId, result, retry, attempt });
     };
     load(gameId, controller.signal).then(
       (data) => settle({ loading: false, error: null, data }),
@@ -84,23 +87,24 @@ function useKept<T>(
       }),
     );
     return () => controller.abort();
-  }, [ask, gameId, load, failure, retry]);
+  }, [ask, gameId, load, failure, retry, attempt]);
 
-  if (settled?.gameId !== gameId || (ask && retry && !settled.retry)) return loading;
-  return settled.result;
+  const result = settled?.gameId !== gameId || settled.attempt !== attempt || (ask && retry && !settled.retry)
+    ? loading : settled.result;
+  return [result, () => setAttempt((value) => value + 1)];
 }
 
 /**
  * Counts the fights once the Stats tab is first opened. The buys are read once when the game opens, as the round bar's
- * chips glow in each round's kind and its hover card shows them (D-057). The Economy view uses the same answer, so
+ * round buttons show buys on hover (D-057). The Economy view uses the same answer, so
  * neither asks again, however many rounds are hovered.
  */
 export function useStatsState(gameId: string, active: boolean): StatsState {
   const [view, setView] = useState<StatsViewName>("Duels");
   const [openPair, setOpenPair] = useState<OpenPair>();
   const [pointedPair, setPointedPair] = useState<OpenPair>();
-  const duels = useKept(gameId, active, getGameDuels, "The fights could not be loaded.");
+  const [duels, retryDuels] = useKept(gameId, active, getGameDuels, "The fights could not be loaded.");
   // Asked again when the Economy view opens after a failure, as before.
-  const economy = useKept(gameId, true, getEconomy, "The economy could not be loaded.", active && view === "Economy");
-  return { view, setView, openPair, setOpenPair, pointedPair, setPointedPair, duels, economy };
+  const [economy, retryEconomy] = useKept(gameId, true, getEconomy, "The economy could not be loaded.", active && view === "Economy");
+  return { view, setView, openPair, setOpenPair, pointedPair, setPointedPair, duels, economy, retryDuels, retryEconomy };
 }

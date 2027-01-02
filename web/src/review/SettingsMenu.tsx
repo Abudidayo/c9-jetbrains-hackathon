@@ -55,7 +55,7 @@ function Switch({ label, on, turn, note }: { label: string; on: boolean; turn: (
  * and how rounds play, saved as the player's settings. Skip the buy phase needs the round's barrier drop, so it says so
  * on a round that doesn't have one. What a coach rarely changes, and the Map key, open from a line each.
  */
-export function SettingsMenu({ change, keyList, settings, setSettings, slow, setSlow, dropKnown }: {
+export function SettingsMenu({ change, keyList, settings, setSettings, slow, setSlow, dropKnown, noteBar = false }: {
   /** Saves the map's look. Left out when the map is unknown, so there is no map to set up. */
   change?: (value: Appearance) => void;
   /** Where the replay map puts its key, when the Replay is on screen. */
@@ -64,6 +64,8 @@ export function SettingsMenu({ change, keyList, settings, setSettings, slow, set
   slow: boolean; setSlow: (slow: boolean) => void;
   /** Whether the round on screen has a recorded barrier drop. */
   dropKnown: boolean;
+  /** Whether the note bar can be turned on here: on the Replay, for someone who can edit the evaluation. */
+  noteBar?: boolean;
 }) {
   const value = useContext(AppearanceContext);
   const keyId = useId();
@@ -85,6 +87,8 @@ export function SettingsMenu({ change, keyList, settings, setSettings, slow, set
         <Switch label="Skip the buy phase" on={settings.skipBuy && dropKnown} turn={skipBuy => play({ skipBuy })}
           note={dropKnown ? undefined : "No barrier drop recorded this round"} />
         <Switch label="Autoplay next round" on={settings.autoNext} turn={autoNext => play({ autoNext })} />
+        {/* Also on the player beside the gear, except on phones, where this is the way to it. */}
+        {noteBar && <Switch label="Write while you watch" on={settings.noteBar} turn={on => play({ noteBar: on })} />}
       </section>
       {change && (
         <details className="settings-group">

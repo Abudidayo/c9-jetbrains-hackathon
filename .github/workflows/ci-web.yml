@@ -35,9 +35,15 @@ jobs:
       - run: npm run build
 
   browser:
-    name: Browser checks (layout, plain words, invented label)
+    name: Browser checks (${{ matrix.part }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Layout, plain words and the invented label, in four parts side by side. Each runs to its end, so one run names
+    # every check that fails.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: web
@@ -68,12 +74,12 @@ jobs:
         if: steps.chromium.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps --only-shell chromium
       - name: Run the browser checks
-        run: npm run e2e
+        run: npm run e2e -- --shard=${{ matrix.part }}/4
       - name: Keep the report of a failed run
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-checks-report
+          name: browser-checks-report-${{ matrix.part }}
           path: |
             web/playwright-report
             web/test-results

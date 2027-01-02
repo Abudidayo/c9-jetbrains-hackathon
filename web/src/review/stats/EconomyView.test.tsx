@@ -322,6 +322,19 @@ it("draws each team's line at its values' heights on a chart that runs from 0 to
   expect(line("opponent")).toBe("25,50 75,0");
 });
 
+it("shows both teams where they spent the same, so neither line hides the other", () => {
+  open(economy([
+    buy(1, "a", 3900, "pistol"), buy(1, "b", 3900, "pistol"), buy(2, "a", 12000, "half buy"), buy(2, "b", 21000, "full buy"),
+    buy(3, "a", 21000, "full buy"), buy(3, "b", 21000, "full buy"), buy(4, "a", 21000, "full buy"), buy(4, "b", 21100, "full buy"),
+  ]), { roundNumbers: [1, 2, 3, 4] });
+  // Rounds 3 and 4 run together, so the first team's dashes lie over the other's line there. Round 1 is a point only.
+  const shared = [...document.querySelectorAll(".economy-line-shared")];
+  expect(shared.map((line) => [line.getAttribute("data-team"), line.getAttribute("points")])).toEqual([["coach", "62.5,25 87.5,25"]]);
+  expect([...document.querySelectorAll<HTMLElement>(".economy-point[data-shared]")]
+    .map((point) => [point.closest<HTMLElement>(".economy-round")!.dataset.round, point.dataset.team]))
+    .toEqual([["1", "opponent"], ["3", "opponent"], ["4", "opponent"]]);
+});
+
 it("draws a point on each recorded value, as on the board, and names a pistol round in words", () => {
   open(economy([buy(1, "a", null, "pistol"), buy(1, "b", 4000, "pistol"), buy(2, "a", 4000, "eco"), buy(2, "b", 9000, "eco")]),
     { roundNumbers: [1, 2] });
@@ -687,7 +700,7 @@ it("fills the chosen round, never edges it on one side, and never colours a roun
 });
 
 it("shows why a game without round records has no chart", () => {
-  open(economy(null));
+  open(economy(null), { roundNumbers: [] });
   expect(screen.getByText("No round records were available for this game.")).toBeVisible();
   expect(screen.queryByRole("group", { name: "Choose a round on the chart" })).not.toBeInTheDocument();
 });

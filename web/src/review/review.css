@@ -83,7 +83,7 @@
 }
 .game-review [data-team="coach"], .review-match [data-team="coach"] { --team-colour: var(--color-team-coach); }
 .game-review [data-team="opponent"], .review-match [data-team="opponent"] { --team-colour: var(--color-team-opponent); }
-.review-team-error { padding: 6px 16px; color: var(--color-muted); font-size: 13px; }
+.review-team-error { padding: 6px 16px; font-size: 13px; }
 
 /* One row of tabs: the views on the left, Evaluation and Ask little homie on the right. The chosen one is underlined
    in bone; the underline is a straight line under plain text, never along a box. */
@@ -127,18 +127,35 @@
 .review-tab-homie { display: inline-flex; width: 20px; height: 20px; margin-left: -2px; }
 .review-tab-homie svg, .review-tab-homie img { width: 20px; height: 20px; }
 
+/* A system-colour border marks the selection when the browser overrides the fill. */
+@media (forced-colors: active) {
+  .review-tab::after { transition: none; }
+  .review-tab[aria-selected="true"]::after {
+    height: 0;
+    background: none;
+    border-bottom: 2px solid LinkText;
+  }
+}
+
+/* Where the browser picks the colours, what is told by colour alone keeps its own: the round's line, the ability marks
+   and the heat's scale. The white pictures of abilities and guns keep the dark behind them, or they'd be lost. */
+@media (forced-colors: active) {
+  .round-player-bar, .utility-mark, .utility-swatch, .heat-legend i, .utility-icon, .round-buy-gun img, .economy-gun img,
+  .map-card-gun { forced-color-adjust: none; }
+  .round-player-bar, .utility-icon, .round-buy-gun img, .economy-gun img, .map-card-gun { background: var(--color-canvas); }
+}
+
 /* Everything under the tabs: the map with the player under it, and the panel at the right. */
 .review-body { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+/* One width for every panel, the evaluation's too, so opening one never moves the map (D-069). */
 .review-grid {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 336px;
+  grid-template-columns: minmax(0, 1fr) 400px;
   grid-template-rows: minmax(0, 1fr);
   min-height: 300px;
 }
 .review-grid:focus-visible { outline-offset: -3px; }
-/* The evaluation is a page to write on, so its column widens and the map gives way. */
-.review-grid[data-side="Evaluation"] { grid-template-columns: minmax(0, 1fr) clamp(440px, 38vw, 560px); }
 .review-mapcol { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .review-map {
   position: relative;
@@ -187,7 +204,6 @@
 .review-evaluation-side { display: flex; flex-direction: column; }
 /* The tab panels keep their own room inside the column. */
 .review-view-panel > .utility-panel { padding: 16px 16px 24px; }
-/* As wide as the Stats switch reaches out (stats.css), so it meets the panel edges and never widens the page. */
 .review-view-panel > .stats-panel { padding: 0 22px 24px; }
 
 /* The round, then both teams. */
@@ -198,12 +214,14 @@
 .review-roster-score { display: inline-flex; align-items: center; gap: 6px; color: var(--color-faint); font-size: 12px; white-space: nowrap; }
 .review-roster-score b { display: inline-flex; align-items: center; gap: 6px; color: var(--team-colour, var(--color-ink)); font: 600 18px/1 var(--font-number); }
 .review-roster-score i { width: 8px; height: 2px; border-radius: 1px; background: var(--color-faint); }
-.review-roster-line { margin-top: 8px; color: var(--color-muted); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+.review-roster-line, .economy-gun { cursor: default; }
+.review-roster-line { width: fit-content; margin-top: 8px; color: var(--color-muted); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
 .review-roster-word { color: var(--team-colour); font-weight: 600; }
 .review-roster-plant { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--color-ink); font-size: 13px; }
 .review-roster-plant svg, .review-spike-carrier svg { width: 14px; height: 14px; }
 .review-spike-carrier { display: inline-flex; flex: none; color: var(--color-ink); }
 .review-roster-empty { margin-top: 10px; color: var(--color-muted); font-size: 13px; }
+.review-roster-error { display: grid; justify-items: start; gap: 4px; margin-top: 10px; font-size: 13px; }
 
 .review-roster-team { margin-top: 16px; }
 .review-roster-team + .review-roster-team { margin-top: 12px; }
@@ -298,6 +316,7 @@
 }
 .review-abilities li[data-ultimate] b { color: var(--color-muted); font-weight: 500; }
 .review-abilities li[data-ultimate][data-left="true"] b { color: var(--color-accent); font-weight: 600; }
+.review-abilities li[data-ultimate]:is([data-left="false"], [data-left="true"]) b { opacity: 1; }
 /* Astra's stars: the count left, and how many she placed this round beside it. */
 .review-abilities li[data-stars] small {
   color: var(--color-muted);
@@ -347,6 +366,8 @@
 
 /* Dead: dimmed, the ring gone, the row keeps its height. */
 .review-roster-player[data-dead="true"] { --alive: .4; }
+
+.round-player-pop { --hover: color-mix(in srgb, var(--color-ink) 9%, transparent); }
 .review-roster-player[data-dead="true"] .review-roster-portrait > :is(img, span) { filter: grayscale(1); opacity: .45; }
 .review-roster-player[data-dead="true"] strong { color: var(--color-faint); }
 .review-roster-portrait > *, .review-roster-identity strong, .review-abilities li > * {
@@ -363,9 +384,6 @@
   .review-roster-player { padding: 2px 0; }
 }
 
-@media (min-width: 1800px) {
-  .review-grid { grid-template-columns: minmax(0, 1fr) 380px; }
-}
 @media (max-width: 1100px) {
   .review-grid { grid-template-columns: minmax(0, 1fr) 320px; }
   .review-tab { padding: 0 9px; }
@@ -377,7 +395,7 @@
 }
 /* Narrow: the map on top, the player under it, the panel below; the page scrolls. */
 @media (max-width: 760px) {
-  .review-grid, .review-grid[data-side="Evaluation"] { display: block; flex: none; }
+  .review-grid { display: block; flex: none; }
   .review-map { flex: none; height: min(100vw, 62vh); }
   .review-map-stage { inset: 8px 8px 8px 52px; }
   /* The heat map keeps its note above the board and its scale under it, so the map grows to hold all three. */

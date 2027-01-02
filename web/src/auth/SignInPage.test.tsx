@@ -1,14 +1,14 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, useLocation, type InitialEntry } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { recheckAfter } from "./SessionGate";
 
 const coach = { name: "Invented Coach", email: "coach@example.test" };
 const denied = () => Response.json({ detail: "Sign in to use Team Scouter." }, { status: 401 });
-const offline = "No internet connection. Signing in needs the internet. Connect and try again.";
+const offline = "No internet connection. Connect and try again.";
 const resetMessage = "If there is an account for this email, we sent a link to reset the password.";
 const fetchApi = vi.fn<typeof fetch>();
 
@@ -32,10 +32,11 @@ afterEach(() => {
 });
 
 function CurrentPath() {
-  return <output data-testid="path">{useLocation().pathname}</output>;
+  const { pathname, search, hash } = useLocation();
+  return <output data-testid="path">{pathname}{search}{hash}</output>;
 }
 
-function openApp(path: string) {
+function openApp(path: InitialEntry) {
   render(<MemoryRouter initialEntries={[path]}><App sampleDataLoaded /><CurrentPath /></MemoryRouter>);
   return userEvent.setup();
 }
@@ -56,7 +57,7 @@ it.each(["/", "/my-team", "/library", "/library/add", "/library/games/practice",
 );
 
 it.each([false, true])("authenticates and opens My team (create account = %s), then signs out", async (create) => {
-  const user = openApp("/library");
+  const user = openApp("/sign-in");
   const signInTab = await screen.findByRole("button", { name: "Sign in", pressed: true });
   expect(signInTab).toBeVisible();
   if (create) {
@@ -91,6 +92,26 @@ it("redirects a signed-in coach away from sign-in", async () => {
   openApp("/sign-in");
   await waitFor(() => expect(screen.getByRole("heading", { name: "My team" })).toBeVisible());
   expect(screen.getByTestId("path")).toHaveTextContent("/my-team");
+});
+
+it("keeps the requested address through a password reset and account creation", async () => {
+  const user = openApp("/library?team=blue#games");
+  await user.type(await screen.findByRole("textbox", { name: "Email" }), coach.email);
+  await user.click(screen.getByRole("button", { name: "Forgot password?" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(resetMessage);
+  await user.click(screen.getByRole("button", { name: "Create account", pressed: false }));
+  await user.type(screen.getByRole("textbox", { name: "Team name" }), "Practice Blue");
+  await user.type(screen.getByLabelText("Password"), "practice password{Enter}");
+  await waitFor(() => expect(screen.getByTestId("path")).toHaveTextContent("/library?team=blue#games"));
+});
+
+it.each([
+  "https://example.test/library", "//example.test/library", "/\\example.test/library",
+  "/library/..//example.test/library", "/sign-in?again=1", "/library/../%73IGN-IN/",
+])("uses My team when the return address is %s", async (returnTo) => {
+  fetchApi.mockResolvedValueOnce(Response.json(coach));
+  openApp({ pathname: "/sign-in", state: { returnTo } });
+  await waitFor(() => expect(screen.getByTestId("path")).toHaveTextContent("/my-team"));
 });
 
 it("returns to sign-in when a protected request gets a 401", async () => {

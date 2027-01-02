@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getGameUtility } from "../../api/client";
 import type { components } from "../../api/schema";
 import type { ApiResult } from "../../api/useApi";
+import { sameAbility, sameAgent } from "../../map";
 import { sideWord } from "../roundHalves";
 
 export type UtilityStats = components["schemas"]["UtilityStats"];
@@ -68,6 +69,7 @@ export interface UtilityState {
   pointedPlace: string | undefined;
   setPointedPlace: (place: string | undefined) => void;
   stats: ApiResult<UtilityStats>;
+  retry?: () => void;
   /** The answer to show: the one asked for, or the last one while the next is on its way. */
   shown: UtilityStats | null;
   /** The answer shown is the last one, for other filters, while the one asked for is on its way. */
@@ -83,8 +85,8 @@ export function savedPlaceProblem(choice: UtilityChoice | undefined, answer: Uti
   if (!choice?.place) return null;
   const teamId = choice.team_id ?? fallbackTeamId;
   const found = answer.abilities.some((row) => row.team_id === teamId
-    && (!choice.player_id || (row.player_id === choice.player_id && row.agent === choice.agent))
-    && (!choice.ability_id || row.ability_id === choice.ability_id)
+    && (!choice.player_id || (row.player_id === choice.player_id && sameAgent(row.agent, choice.agent)))
+    && (!choice.ability_id || sameAbility(row.ability_id, choice.ability_id))
     && row.overall.places.some((place) => placeKey(place) === choice.place));
   if (found) return null;
   const side = answer.filters.side === "attacker" ? "attack" : "defense";
@@ -102,6 +104,7 @@ const failure = "The ability uses could not be loaded.";
  * game. Leaving before an answer arrives drops the request; coming back asks again, also after an error.
  */
 function useUtilityStats(gameId: string, wanted: boolean, side: Side, part: Part | null, legacy?: UtilityChoice, firstTeamId?: string) {
+  const [attempt, setAttempt] = useState(0);
   const key = `${gameId}|${side}|${part ?? ""}`;
   const [kept, setKept] = useState<{
     gameId: string; results: Map<string, ApiResult<UtilityStats>>; last?: UtilityStats;
@@ -128,7 +131,7 @@ function useUtilityStats(gameId: string, wanted: boolean, side: Side, part: Part
       (cause) => settle({ loading: false, error: cause instanceof Error ? cause : new Error(failure), data: null }),
     );
     return () => controller.abort();
-  }, [wanted, loaded, gameId, key, side, part]);
+  }, [wanted, loaded, gameId, key, side, part, attempt]);
 
   const stats = settled ?? loading;
   const problem = stats.data && savedPlaceProblem(legacy, stats.data, firstTeamId);
@@ -137,7 +140,16 @@ function useUtilityStats(gameId: string, wanted: boolean, side: Side, part: Part
       shown: null, stale: false };
   }
   const shown = stats.data ?? (stats.loading && !legacy ? last ?? null : null);
-  return { side, stats, shown, stale: !stats.data && shown !== null };
+  function retry() {
+    setKept((previous) => {
+      const results = new Map(previous.results);
+      const last = results.get(key)?.data === previous.last ? undefined : previous.last;
+      results.delete(key);
+      return { ...previous, results, last };
+    });
+    setAttempt((value) => value + 1);
+  }
+  return { side, stats, shown, stale: !stats.data && shown !== null, retry };
 }
 
 /**
@@ -155,7 +167,7 @@ export function useUtilityState(gameId: string, active: boolean, rounds: Round[]
   const [pointedPlace, setPointedPlace] = useState<string>();
   const [legacy, setLegacy] = useState<UtilityChoice>();
   const first = utilitySide(pickedSide, rounds, teamId ?? firstTeamId);
-  const { side, stats, shown, stale } = useUtilityStats(gameId, active, first, part, legacy, firstTeamId);
+  const { side, stats, shown, stale, retry } = useUtilityStats(gameId, active, first, part, legacy, firstTeamId);
 
   function keepSide() {
     if (legacy) {
@@ -205,6 +217,6 @@ export function useUtilityState(gameId: string, active: boolean, rounds: Round[]
     part, setPart: (next) => { keepSide(); setPart(next); },
     teamId, setTeamId, player, setPlayer, abilityId, setAbilityId, keepChoices,
     keptPlace, setKeptPlace: (next) => { keepSide(); setKeptPlace(next); },
-    pointedPlace, setPointedPlace, stats, shown, stale, restore,
+    pointedPlace, setPointedPlace, stats, shown, stale, restore, retry,
   };
 }

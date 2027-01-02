@@ -83,7 +83,7 @@ export function roundAxis(...roundLists: readonly (readonly number[])[]) {
 
 /**
  * The three levels, bounded by the rule the service sent and named as every other place names the service's kinds
- * (`kindNames`). Pistol rounds are marked on the points instead.
+ * (`kindNames`). A pistol round is named in the round's card instead.
  */
 export function buyBands(rule: EconomyRule, top: number) {
   return [

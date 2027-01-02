@@ -1,0 +1,6 @@
+/* Zoomed in (D-067): lines drawn in CSS pixels on the map grow gently on screen, as the faces do, and the players'
+   names keep their edge as they keep their size. */
+.map-view .map-names { stroke-width: calc(4px / var(--map-zoom, 1)); }
+.map-view .map-trail line, .map-view .map-route polyline { stroke-width: calc(2px * var(--map-mark, 1)); }
+.map-view .map-trail circle { stroke-width: calc(1px * var(--map-mark, 1)); }
+.map-view .map-plant-wave { stroke-width: calc(2px * var(--map-mark, 1)); }

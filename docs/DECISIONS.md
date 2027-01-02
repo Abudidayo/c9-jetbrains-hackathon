@@ -74,6 +74,8 @@ Which team is the coach's in this build: D-041.
 Changed by Abudi on 2026-12-31 with the new look (D-063): the teal and red are now `#33d2b4` and `#f4686c`, the
 app's accent is bone instead of Cloud9 blue, and the cards may colour the result again, from the coach's side.
 
+Changed by Abudi on 2027-01-01 (D-066): the teal is brighter, `#13ebc9`, so it stands out on the map as much as the red.
+
 ## D-028 The Library includes original and added games - Accepted
 
 Decided by Abudi on 2026-12-08 (C9-62). Every game in the configured match collection appears automatically. A coach
@@ -215,11 +217,18 @@ Proposed on 2026-12-11 (C9-51) and decided by Abudi on 2026-12-14.
   its way, so a card always shows the status the coach just set. Changes that could not be saved, even after the coach
   has left the review, are kept in the tab and offered again when the evaluation is next opened. While a change is
   not saved yet, wherever the coach is in the app, the browser asks before the page closes. A save only replaces the
-  version it was made from: if another tab saved the evaluation in between, the parts this tab didn't change (the
-  title, the blocks, the status) keep the other tab's version.
+  version it was made from: if another tab saved the evaluation in between, the two are put together block by block
+  (`web/src/review/evaluation/mergeEvaluation.ts`). A block changed on one side keeps that change, a text changed on
+  both keeps both sides' words (2027-01-02; the same word put in by both at the same place at once goes in once), a
+  block removed on one side stays removed unless the other side changed it, and new blocks from both sides stay. If the
+  other tab
+  locked it in, nothing of this tab's changes is saved: they stay on the page with "Locked in elsewhere. Your changes
+  are not saved." and one button, **Unlock and save** (2027-01-02). Coming back to the tab reads the evaluation again.
 - **The status is the coach's:** Not started, In progress or Done. It moves to In progress on the first save of an edit
   and never moves to Done by itself. Once the coach has chosen a status, or an evaluation is saved, it only changes
   when the coach changes it. The coach's first choice is saved even when it is the status already shown.
+- **Proposed, for Abudi to confirm:** when an evaluation is Locked in, the note's "Unlock and save" puts it back
+  to Drafting and adds the snapshot in one save. If another tab locks it first, the note waits for that click.
 - **The hosted sample site keeps nothing:** its service has no coach-work routes and takes no writes from visitors
   (D-030). The page keeps the evaluation in the tab's memory and says so: "Kept in this tab only. Reloading the page
   clears it." Nothing is written to browser storage.
@@ -372,6 +381,8 @@ Decided by Abudi on 2026-12-15 ("Keep Cloud9 fixed and let me browse other teams
 
 - When both Cloud9 and Cloud9 GC are available, My team offers both rosters. A switch changes the current
   view without overwriting the coach's saved team. A game with either roster treats that roster as home.
+- Replaced on 2027-01-02 by D-069: Copy link copies at once, with no checklist and no Public title. A title or note
+  that names the match, by the rule below, is left out, and the notice says so. What goes in the link is unchanged.
 - Copy public link shows the coach a checklist of heading and body text. The selected text goes into
   a read-only URL fragment. The reader has no connection to the local service. It neither loads a game nor
   accepts writes. Snapshot titles, images, notes on snapshots, match references, status, team IDs and assistant
@@ -402,6 +413,8 @@ board: "Defender and attacker spawn should always be bottom and up ... never lef
   Main (or its Long and Short when it has no Main) and its Lobby, Mid once, and both spawns, plus Market on Ascent. They
   are picked from the valorant-api.com callouts in `mainAreas` (`web/src/map/callouts.ts`). Everything else that names
   a place (a heat map's busiest places, a snapshot or highlight box, Utility's places) keeps the full callout names.
+  Four names sit off the map in the public data (Summit's attacker spawn, Corrode's A Main and A Lobby, Breeze's A
+  Lobby). `web/src/map/data/callout-fixes.json` puts each in its room, for the map and the match service alike.
 - **Map key:** Abudi, 2026-12-16, removed the lines above the replay map to give it room ("I want the map to feel a
   bit bigger"). The facts moved into the Appearance menu's Map key. On 2026-12-17 Abudi found the key wordy ("too much
   text remove"), so the key is a compact legend: each entry is a small drawing of the mark itself (the team's colour, the
@@ -415,7 +428,7 @@ board: "Defender and attacker spawn should always be bottom and up ... never lef
   place, never spread apart, and with no lines or dots back to a place ("I should not see that ever"). Faces of
   players standing close overlap; the hovered or focused face is drawn on top and the tooltip still names the player.
   Faces are smaller so a group stays readable: 36 map units for Medium (Small and Large keep the prototype's ratios,
-  26.4 and 48), down from 48.
+  26.4 and 48), down from 48. Changed by Abudi on 2027-01-01 (D-066): Medium is 48 again, Small 36 and Large 62.4.
 - **Arrow on a face:** Abudi, 2026-12-16. The feed records no facing or view direction for players, only an aim at a
   cast, so the arrow shows the way the player is moving: the heading Smooth estimates between recorded places, the
   same one the travel cones use. It shows only in Smooth, while the player moves at a tenth of a run or faster on a
@@ -833,8 +846,8 @@ with a slight glow in colors to represent that".
   what both teams took in at barrier drop, the coach's team first, in the team colours of D-027. Each team has its
   side, its kind of round and its value, then a row per player: face, name, agent, main gun and sidearm, armor, the
   abilities held with their charges, and the ultimate. It works when choosing one round and when picking rounds for the
-  Heatmap, where it also says why a round can't be picked. It sits above the chips so the coach can hover or scroll
-  the rows and still reach other rounds. Enter moves focus into the card and Escape returns to the chip. It uses
+  Heatmap, where it also says why a round can't be picked. It sits above the chips, or below them where that has
+  more room, so the coach can hover or scroll the rows and still reach other rounds. Enter moves focus into the card and Escape returns to the chip. It uses
   the "<team> bought" rows of D-032 with the value in the team's line.
 - **No winner in the card:** the card replaces the chip's old tooltip and never says who won the round, so a buy is
   never read as the round's result (D-032). The chip's colour and the line under the bar still say who won.
@@ -1175,3 +1188,84 @@ Decided by Abudi on 2027-01-01, after using the new look (D-063).
 - **Pick rounds opens the round player's own pop-up of rounds,** where many can be chosen. The old tiles are gone, and
   with them the glow of each round's buy (D-057). The buy card still opens on hover.
 - **Duels fits the panel** without scrolling.
+
+## D-066 Agents on the map: bigger, brighter, and their facts beside them - Accepted
+
+Decided by Abudi on 2027-01-01, after using the new look: the faces were "really small", the coach's team was harder
+to see than the opponent, and pointing at a face showed a question mark and a box in the map's top left corner.
+
+- **Bigger faces:** Medium is 48 map units, Small 36 and Large 62.4 (`PORTRAIT_SIZE` and `iconScale`). The spike
+  badge, the letters on a face without a picture, the ring, the arrow, kill lines and Turret marks all follow the face's
+  size. Players standing close overlap, and the one pointed at comes to the front (D-043).
+- **Brighter teal:** `#13ebc9`, the same hue as before, lighter and more colourful. Measured on the map's floor
+  (`#22242a`), the old teal already stood out more than the red by lightness, but its faint marks differed from the
+  floor mostly in lightness, so they read as grey. The new teal's faint ring (30%) and travel cone now differ from
+  the floor in colour at least as much as the red's, and more in lightness. The cone is also drawn stronger for both
+  teams, 26% instead of 19%, as it was still hard to see over the floor. At full strength no teal can be as
+  colourful as the red on a screen, so the full ring makes up for it in lightness. The whole app uses the one teal.
+- **The facts beside the face:** pointing at a face, or reaching it with the keyboard, shows a small card right beside
+  it, never over it and never outside the map: the name and agent, health, the gun held with its picture, and what the
+  player is doing as the data says at that moment: carrying the spike, an ability used in the last 3 seconds (as long
+  as its tag stays on the map), planting or defusing, or dead. A plant or defuse shows from its recorded start until it
+  is done, the player dies, or the game's 4 or 7 seconds have passed, as the feed records no plant let go. What was not
+  recorded is left out, and a missing gun or health is said to be missing. The face's label says the same.
+- **Plain pointer:** pointing at something that only shows information keeps the normal arrow. Nothing on the map can be
+  selected as text.
+
+## D-067 Zooming the map - Accepted
+
+Asked for by Abudi on 2027-01-01.
+
+- **What zooms:** only the map on Replay, Utility, Heatmap and Stats, from 1x to 6x. Every button, panel and the round
+  player stay where they are at the same size.
+- **How:** the wheel and trackpad pinch zoom towards the pointer, and two fingers pinch on a touch screen. The plus,
+  minus and "whole map" buttons sit in the map's top-right corner, and `+`, `-` and `0` do the same. Dragging an empty
+  spot with the Move tool moves the map; with a drawing tool, Space held or the middle button does. The map can't be
+  moved out of sight. On a phone a plain swipe or wheel still scrolls the page; only a pinch, ctrl+wheel or the buttons
+  zoom.
+- **What stays:** the zoom carries over between rounds and tabs of one game and through play, pause and seeking. Another
+  game starts at the whole map, and "View from" keeps the same spot in view.
+- **Sizes:** the map and what is drawn on it to size (heat, spots, a drawing's shape) grow with the zoom. Faces, marks
+  and lines grow more slowly, about as the square root of the zoom, and text stays the same size on screen. A mark stays
+  on its place (D-043).
+- **Snapshots:** a whole-map snapshot is still the whole map, and a box saves exactly the part inside it. Saved
+  snapshots don't zoom.
+
+## D-068 Working on a game together - Accepted
+
+Asked for by Abudi on 2027-01-02. How it works is in `docs/LIVE_SHARING.md`.
+
+- **Share** on an open game: type an email, press Enter, and the invite goes out. Two choices only, Can view and Can
+  edit.
+- **Everyone is where they are.** A drawing belongs to the round it was drawn on, or to its tab outside the Replay, so
+  someone sees it when they go there. Drawings saved before this have no place and show everywhere.
+- **Bubbles and cursors** show who is there: at the top right, on the round player at their moment, and in the list of
+  rounds.
+- **Take control** is the name Abudi gave to following someone: clicking a bubble shows you what they see, and an X on
+  the same bubble ends it. People who can edit can both draw and write meanwhile.
+- **Little homie stays private.** Nobody sees someone else's questions or answers until one is added to the evaluation.
+- **The hosted site now takes new accounts**, so an invited person can sign in. This changes D-060, which allowed none.
+  Asking little homie there is still only for the judges' emails. Shared work there is kept in memory, never on disk.
+- **Real games stay on the coach's computer** (docs/DATA_LICENSING.md). Sharing works between people who use the same
+  service. Sharing a real game with someone on another computer needs the protected site (C9-92).
+- **No new database and no editing library.** Whole documents with ETags, merged by block and drawing ID, already did
+  this between two tabs. The live connection only says that something changed, and carries cursors and places.
+- **Made safe after a review (2027-01-02).** On the coach's computer an account whose email has an invite is a guest,
+  accepted or not, and one gate refuses guests every route not listed for them. After a restart of the hosted site the
+  newest copy of each kind of work wins until someone saves, and the owner's copy replaces what anyone the owner's list
+  no longer lets edit wrote. Limits strangers could use up are counted for each computer, emails are compared in ASCII,
+  bodies, stored work and live connections have caps for each computer too, and saves check the person's place again as
+  they are written.
+
+## D-069 A smaller evaluation, and a note bar - Accepted
+
+Decided by Abudi on 2027-01-02, from five versions: the plain document of today stays ("4 Now").
+
+- **One width for every panel**, 400px, so opening the evaluation no longer pushes the map. An expand button at its top
+  left fills the page and shrinks it back, both animated.
+- **It saves by itself.** No Save button and no "..." menu. Words appear only when a save fails.
+- **Copy link** is one click: the link is copied and a small notice says so. No pop-up and no public title. What the
+  link holds is unchanged (D-042).
+- **Write while you watch**: a one-line note bar over the round player, turned on and off from the player. A note goes
+  into the evaluation with its round and moment, and clicking that goes back to it. An unfinished
+  note is still there after leaving the game and coming back in the same tab.

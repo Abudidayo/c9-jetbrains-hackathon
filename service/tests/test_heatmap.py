@@ -629,7 +629,8 @@ def test_a_player_in_no_counted_round_has_missing_layers_not_zeros(client):
     assert body["counted_over"] == {"games": [{"game_id": GAME, "round_numbers": []}], "round_count": 0}
 
 
-def test_a_round_with_no_recorded_side_is_left_out_of_a_side_filter(drill_root):
+@pytest.mark.parametrize("side", [None, "unknown"])
+def test_a_round_with_no_recorded_side_is_left_out_of_a_side_filter(drill_root, side):
     envelopes = drill()
     for envelope in envelopes:
         event = envelope["events"][0]
@@ -638,7 +639,11 @@ def test_a_round_with_no_recorded_side_is_left_out_of_a_side_filter(drill_root):
             and 100 <= (datetime.fromisoformat(envelope["occurredAt"]) - START).total_seconds() < 200
         )
         if full_state_of_round_two:
-            del event["seriesState"]["games"][0]["teams"][0]["side"]  # blue's side, in round 2 only
+            blue_team = event["seriesState"]["games"][0]["teams"][0]
+            if side is None:
+                del blue_team["side"]
+            else:
+                blue_team["side"] = side
     write_feed(drill_root, envelopes)
     client = signed_in_client(drill_root)
     body = get(client, side="attacker")
@@ -876,8 +881,8 @@ def test_games_on_one_map_share_it_and_a_game_with_no_map_is_refused(drill_root)
     assert get(unknown)["map"] == "Ascent"
     for params in ({"game_id": [SECOND_GAME]}, {"game_id": [GAME, SECOND_GAME]}):
         response = unknown.get(MULTI_PATH, params=params)
-        assert response.status_code == 422 and response.json()["detail"] == "Selected games are on different maps"
-    assert unknown.get(f"/games/{SECOND_GAME}/stats/heatmap").status_code == 422
+        assert response.status_code == 422 and response.json()["detail"] == "Map not recorded"
+    assert unknown.get(f"/games/{SECOND_GAME}/stats/heatmap").json()["detail"] == "Map not recorded"
 
 
 def test_an_unreadable_feed_is_a_503(drill_root):

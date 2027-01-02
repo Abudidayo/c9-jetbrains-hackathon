@@ -60,12 +60,14 @@ export async function expectPlainWords(page: Page, screen: string) {
 /**
  * Checks the screen as it is now at every width, narrowest first, without reloading: the coach resizing the window
  * is part of what is checked. `open` runs first at the narrowest width, so screens that lay out differently when
- * opened small are seen that way too.
+ * opened small are seen that way too. A screen that only exists from some width on, such as the evaluation's full page,
+ * is checked from `from` px up.
  */
-export async function sweep(page: Page, screen: string, open: () => Promise<void>) {
-  await page.setViewportSize({ width: widths[0], height });
+export async function sweep(page: Page, screen: string, open: () => Promise<void>, from = 0) {
+  const checked = widths.filter((width) => width >= from);
+  await page.setViewportSize({ width: checked[0], height });
   await open();
-  for (const width of widths) {
+  for (const width of checked) {
     await page.setViewportSize({ width, height });
     const { problems, texts } = await readPage(page);
     expect.soft(problems.map((problem) => [

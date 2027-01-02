@@ -5,6 +5,7 @@ import { abilityInfo, abilityKeyOrder } from "../../map/abilities";
 import { agentDisplayName } from "../../map/catalog";
 import { agentPortraitUrl, gunPictureUrl } from "../../map/mapImages";
 import { playerName } from "../../map/playerDisplay";
+import { ReviewTip } from "../ReviewTip";
 import { AbilityIcon } from "../utility/AbilityIcon";
 import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
@@ -17,6 +18,8 @@ import {
 } from "./economy";
 import { BuyLevelNames } from "./BuyLevels";
 import { gunPrice } from "./guns";
+import { StatsLoadError } from "./StatsLoadError";
+import { statsViewport } from "./statsViewport";
 import type { StatsViewProps } from "./useStatsState";
 import "./economy.css";
 
@@ -81,7 +84,7 @@ function keyboardFocus(element: HTMLElement) {
 /** The hover card: the round, then each team's value and kind of round. */
 function Tip({ round, ref }: { round: Round; ref: Ref<HTMLSpanElement> }) {
   return (
-    <span className="economy-tip" ref={ref} aria-hidden="true">
+    <span className="economy-tip popup-surface" ref={ref} aria-hidden="true">
       <b>Round {round.number}</b>
       {round.recorded ? round.entries.map((entry) => (
         <span key={entry.team.id} className="economy-tip-row" data-team={entry.colour}>
@@ -100,13 +103,11 @@ function Tip({ round, ref }: { round: Round; ref: Ref<HTMLSpanElement> }) {
  */
 function numbered(rounds: Round[], selectedRound: number | undefined) {
   const last = rounds.at(-1)?.number;
-  const shown = new Set(rounds.map(({ number }) => number).filter((number) => number % 4 === 1));
-  for (const keep of [last, selectedRound]) {
-    if (keep === undefined || !rounds.some(({ number }) => number === keep)) continue;
-    for (const number of [...shown]) if (Math.abs(number - keep) < 2) shown.delete(number);
-    shown.add(keep);
-  }
-  return shown;
+  const important = [selectedRound, last].filter((number): number is number =>
+    number !== undefined && rounds.some((round) => round.number === number));
+  const regular = rounds.map(({ number }) => number).filter((number) =>
+    number % 4 === 1 && important.every((keep) => Math.abs(number - keep) >= 2));
+  return [...new Set([...important, ...regular])];
 }
 
 /**
@@ -130,41 +131,101 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
   const lone = (1 / 3 / rounds.length) * 100;
   const bands = buyBands(rule, top);
   const teams = rounds[0]?.entries ?? [];
+  /** The value both teams stand on in a round, when theirs are too close to tell apart on the chart. */
+  const sharedValue = (entries: Entry[]) => {
+    const [first, second] = entries.map((entry) => entry.buy?.loadout_value ?? null);
+    return first != null && second != null && Math.abs(share(first) - share(second)) < .012 ? first : null;
+  };
   const area = useRef<HTMLDivElement>(null);
+  const plot = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLSpanElement>(null);
-  // The round whose card is open, and where its column's middle is, measured from the left of the chart.
-  const [tip, setTip] = useState<{ round: number; at: number } | null>(null);
+  const [tip, setTip] = useState<HTMLElement | null>(null);
   // A dashed line before the second half and before overtime, where the teams swap sides.
   const swaps = rounds.flatMap(({ number }, index) => index > 0 && (rule.pistol_rounds.includes(number)
     || (isOvertime(number) && !isOvertime(rounds[index - 1].number))) ? [index] : []);
-  const labels = numbered(rounds, selectedRound);
-
-  // The card is centred on its column, then pulled back inside the chart's own box.
   useLayoutEffect(() => {
-    if (!tip || !card.current || !area.current) return;
-    const room = area.current.clientWidth - card.current.offsetWidth;
-    card.current.style.left = `${Math.min(Math.max(tip.at - card.current.offsetWidth / 2, 0), Math.max(room, 0))}px`;
+    const element = plot.current;
+    if (!element) return;
+    const columns = [...element.querySelectorAll<HTMLElement>(".economy-round")];
+    const priority = numbered(rounds, selectedRound);
+
+    function fitLabels() {
+      // Measure the text, not the equal-width buttons. The chosen number gets the first place,
+      // then the last number, then the regular ticks that still have room.
+      const range = document.createRange();
+      const placed: DOMRect[] = [];
+      const labels = new Map(columns.map((column) => [
+        Number(column.dataset.round), column.querySelector<HTMLElement>(".economy-round-number")!,
+      ]));
+      for (const label of labels.values()) label.dataset.hidden = "true";
+      for (const number of priority) {
+        const label = labels.get(number)!;
+        range.selectNodeContents(label);
+        const box = range.getBoundingClientRect?.();
+        if (box && placed.some((other) => box.left < other.right + 2 && box.right > other.left - 2)) continue;
+        delete label.dataset.hidden;
+        if (box) placed.push(box);
+      }
+    }
+
+    fitLabels();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fitLabels);
+    observer?.observe(element);
+    document.fonts?.addEventListener("loadingdone", fitLabels);
+    return () => {
+      observer?.disconnect();
+      document.fonts?.removeEventListener("loadingdone", fitLabels);
+    };
+  }, [rounds, selectedRound]);
+
+  useLayoutEffect(() => {
+    const chart = area.current;
+    const popup = card.current;
+    if (!tip || !chart || !popup) return;
+    function place() {
+      if (!tip || !chart || !popup) return;
+      const box = chart.getBoundingClientRect();
+      const column = tip.getBoundingClientRect();
+      const { top, bottom } = statsViewport(chart);
+      const gap = 4;
+      const below = box.bottom + gap;
+      const above = box.top - gap - popup.offsetHeight;
+      const y = below + popup.offsetHeight <= bottom ? below : Math.max(top, Math.min(above, bottom - popup.offsetHeight));
+      const left = column.left + column.width / 2 - box.left - popup.offsetWidth / 2;
+      popup.style.top = `${y - box.top}px`;
+      popup.style.left = `${Math.min(Math.max(left, 0), Math.max(chart.clientWidth - popup.offsetWidth, 0))}px`;
+    }
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
   }, [tip]);
 
   function showTip(event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) {
     const column = event.currentTarget;
     if (event.type === "focus" && !keyboardFocus(column)) return;
-    const chart = area.current?.getBoundingClientRect();
-    if (!chart) return;
-    const box = column.getBoundingClientRect();
-    setTip({ round: Number(column.dataset.round), at: box.left + box.width / 2 - chart.left });
+    setTip(column);
   }
   const hideTip = (event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) => {
-    const number = Number(event.currentTarget.dataset.round);
-    setTip((open) => open?.round === number ? null : open);
+    const column = event.currentTarget;
+    setTip((open) => open === column ? null : open);
   };
-  const tipRound = tip && rounds.find((round) => round.number === tip.round);
+  const tipRound = tip && rounds.find((round) => round.number === Number(tip.dataset.round));
 
   return (
-    <div className="economy-chart" ref={area}>
+    <div className="economy-chart" ref={area} onKeyDown={(event) => {
+      if (event.key === "Escape" && tip) {
+        event.preventDefault();
+        event.stopPropagation();
+        setTip(null);
+      }
+    }}>
       <BuyLevelNames rule={rule} top={top} />
 
-      <div className="economy-plot">
+      <div className="economy-plot" ref={plot}>
         <svg className="economy-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           {bands.map((band) => (
             <rect key={band.id} className="economy-band" data-band={band.id}
@@ -183,6 +244,12 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
                 : [{ at: x(run[0].index) - lone, point: run[0] }, { at: x(run[0].index) + lone, point: run[0] }])
                 .map(({ at, point }) => `${at},${y(point.buy!.loadout_value!)}`).join(" ")} />
           )))}
+          {/* Where both teams spent the same, their lines are one line in both colours, so neither hides the other. */}
+          {runs(rounds.map((round, index) => ({ index, shared: sharedValue(round.entries) })), ({ shared }) => shared !== null)
+            .filter((run) => run.length > 1).map((run) => (
+              <polyline key={`shared-${run[0].index}`} className="economy-line economy-line-shared" data-team={teams[0].colour}
+                points={run.map(({ index, shared }) => `${x(index)},${y(shared!)}`).join(" ")} />
+            ))}
         </svg>
 
         <div className="economy-columns" role="group" aria-label="Choose a round on the chart">
@@ -193,15 +260,16 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
             const body = (
               <>
                 <span className="economy-round-plot">
-                  {valued && entries.map((entry) => entry.buy?.loadout_value == null ? (
+                  {valued && entries.map((entry, place) => entry.buy?.loadout_value == null ? (
                     // The other team's line runs here, so this team's missing value is marked at the foot of the column.
                     <span key={entry.team.id} className="economy-missing" data-team={entry.colour} />
                   ) : (
                     <span key={entry.team.id} className="economy-point" data-team={entry.colour}
+                      data-shared={(place > 0 && sharedValue(entries) !== null) || undefined}
                       style={{ "--at": share(entry.buy.loadout_value) } as CSSProperties} />
                   ))}
                 </span>
-                <span className="economy-round-number" data-hidden={labels.has(number) ? undefined : true}>{number}</span>
+                <span className="economy-round-number">{number}</span>
               </>
             );
             // The round bar owns the rounds. A round it does not list and nobody recorded has nothing to choose.
@@ -264,16 +332,16 @@ function gunWords(name: string) {
  * The main gun's picture, or its name when the picture is not installed. The sidearm and the prices are on hover. Every
  * player holds at least a Classic, so a gun is never said as none: a list without one is unknown.
  */
-function Guns({ player }: { player: PlayerLoadout }) {
+function Guns({ player, round }: { player: PlayerLoadout; round: number }) {
   const guns = player.guns;
   if (!guns?.length) return <span className="economy-unknown" title={player.missing.guns ?? "No gun was recorded"}>unknown</span>;
   const picture = gunPictureUrl(guns[0]);
   const words = guns.map(gunWords).join(". ");
   return (
-    <span className="economy-gun" title={words}>
+    <ReviewTip className="economy-gun" round={round} text={words}>
       {picture ? <img src={picture} alt="" /> : <span className="economy-gun-name" aria-hidden="true">{guns[0]}</span>}
       <span className="sr-only">{words}</span>
-    </span>
+    </ReviewTip>
   );
 }
 
@@ -351,7 +419,7 @@ function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: 
           <span>{name}<span className="sr-only">, {agent}</span></span>
         </span>
       </th>
-      <td><Guns player={player} /></td>
+      <td><Guns player={player} round={round} /></td>
       <td><Armor armor={player.armor} missing={player.missing.armor} /></td>
       <td><Charges player={player} /></td>
       <td><Ultimate player={player} /></td>
@@ -473,8 +541,11 @@ export function EconomyChart({ economy, buys, teams, gameRounds, selectedRound, 
 function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, selectedRound, selectRound }:
   StatsViewProps & { economy: Economy }) {
   const { buys } = economy;
-  if (!buys) return <p className="economy-hint">{economy.missing.buys ?? "No round records were available for this game."}</p>;
-  if (!buys.length) return <p className="economy-hint">No rounds were recorded for this game.</p>;
+  if (!buys?.length) {
+    const message = gameRounds?.length ? "No buys were recorded for this game."
+      : economy.missing.buys ?? "No rounds were recorded for this game.";
+    return <p className="economy-hint">{message}</p>;
+  }
 
   const teams = economyTeams(coachTeam, opponentTeam);
   if (!teams.length) return <p className="economy-hint">The teams of this game were not recorded.</p>;
@@ -520,7 +591,7 @@ export function EconomyCounted({ economy }: { economy: Economy }) {
 
 export function EconomyView(props: StatsViewProps) {
   const { loading, error, data } = props.state.economy;
-  if (error) return <p role="alert">Could not load the economy. {error.message}</p>;
+  if (error) return <StatsLoadError message={`Could not load the economy. ${error.message}`} retry={props.state.retryEconomy} />;
   if (loading) return <LoadingPlaceholder label="Loading economy..." variant="rows" />;
   return (
     <div className="economy-view">

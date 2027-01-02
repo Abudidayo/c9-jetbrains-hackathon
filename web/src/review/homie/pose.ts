@@ -28,11 +28,15 @@ const nameUnder = ([left, , right, bottom]: Reach): GamePoint => ({ x: (left + r
 
 const within = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
+/** Where little homie keeps to, in board units: the map, or the part of it in sight when the map is zoomed in. */
+export type Bounds = { x: number; y: number; width: number; height: number };
+const wholeMap: Bounds = { x: 0, y: 0, width: MAP_SIZE, height: MAP_SIZE };
+
 /** The place for its feet nearest to `point` where all of it, with its name above its head, is on the map. */
-export function feet(point: GamePoint, unit: number): GamePoint {
+export function feet(point: GamePoint, unit: number, bounds: Bounds = wholeMap): GamePoint {
   return {
-    x: within(point.x, 40 * unit, MAP_SIZE - 40 * unit),
-    y: within(point.y, 68 * unit, MAP_SIZE - 3 * unit),
+    x: within(point.x, bounds.x + 40 * unit, bounds.x + bounds.width - 40 * unit),
+    y: within(point.y, bounds.y + 68 * unit, bounds.y + bounds.height - 3 * unit),
   };
 }
 
@@ -62,16 +66,19 @@ const boxAt = (at: GamePoint, [left, top, right, bottom]: Reach, unit: number): 
  * How it stands with its pencil on the mark: on the side where it and its name are on the map and cover the least of the
  * last `count` marks, which are the ones it is drawing. Otherwise its body stays on the side it came from.
  */
-export function drawingPose(at: GamePoint, cameFrom: GamePoint, marks: Mark[], count: number, view: MapProjection, unit: number): Pose {
+export function drawingPose(at: GamePoint, cameFrom: GamePoint, marks: Mark[], count: number, view: MapProjection, unit: number,
+  bounds: Bounds = wholeMap): Pose {
+  const right = bounds.x + bounds.width;
+  const bottom = bounds.y + bounds.height;
   const ink = drawingsOf(marks, view, unit).slice(-count).flatMap(mark => mark.drawings).flatMap(shape => inkOf(shape, view, unit));
   let best: Pose & { cost: number } = { at, name: { x: 0, y: 0 }, cost: Infinity };
   for (const [side, body] of drawing) {
     for (const { x: middle, y } of [nameOver(body), ...(side?.startsWith("above") ? [] : [nameUnder(body)])]) {
       // Near the map's sides the name moves along, so it stays on the map.
-      const name = { x: within(middle, -at.x / unit, (MAP_SIZE - at.x) / unit - tag.width), y };
+      const name = { x: within(middle, (bounds.x - at.x) / unit, (right - at.x) / unit - tag.width), y };
       const boxes = [boxAt(at, body, unit), boxAt(at, [name.x, name.y, name.x + tag.width, name.y + tag.height], unit)];
-      const off = boxes.reduce((sum, { x, y, width, height }) => sum + Math.max(0, -x) + Math.max(0, -y)
-        + Math.max(0, x + width - MAP_SIZE) + Math.max(0, y + height - MAP_SIZE), 0);
+      const off = boxes.reduce((sum, { x, y, width, height }) => sum + Math.max(0, bounds.x - x) + Math.max(0, bounds.y - y)
+        + Math.max(0, x + width - right) + Math.max(0, y + height - bottom), 0);
       const covered = ink.filter(point => boxes.some(({ x, y, width, height }) =>
         point.x > x && point.x < x + width && point.y > y && point.y < y + height)).length;
       const onLeft = side?.endsWith("left") ?? false;
@@ -83,14 +90,14 @@ export function drawingPose(at: GamePoint, cameFrom: GamePoint, marks: Mark[], c
 }
 
 /** How it hangs from the label it writes: the top of its head under the label's middle, its name under its feet. */
-export function writingPose(marks: Mark[], view: MapProjection, unit: number): Pose | null {
+export function writingPose(marks: Mark[], view: MapProjection, unit: number, bounds: Bounds = wholeMap): Pose | null {
   const label = drawingsOf(marks, view, unit).at(-1)?.drawings[0];
   if (!label || !isLabel(label)) return null;
   const { x, y, width, height } = labelPlate(label, view.project(label.points[0]), unit);
   const name = nameUnder(writing);
   return { name, at: {
-    x: within(x + width / 2, 40 * unit, MAP_SIZE - 40 * unit),
-    y: within(y + height, 0, MAP_SIZE - (name.y + tag.height) * unit),
+    x: within(x + width / 2, bounds.x + 40 * unit, bounds.x + bounds.width - 40 * unit),
+    y: within(y + height, bounds.y, bounds.y + bounds.height - (name.y + tag.height) * unit),
   } };
 }
 

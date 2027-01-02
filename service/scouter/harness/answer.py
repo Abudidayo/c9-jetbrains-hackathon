@@ -290,12 +290,13 @@ class _Question:
         }
         # Each team in the coach's words, never by its id. Two teams with one name are told apart by whose they are.
         spoken = [plain_text(name or "") for name in teams.values()]
+        self.whose = {
+            team_id: f" ({'our' if team_id == runner.coach_team_id else 'the other'} team)"
+            for team_id, name in teams.items()
+            if name and spoken.count(plain_text(name)) > 1
+        }
         self.team_words = {
-            team_id: self.nameless[team_id].lower()
-            if not name
-            else f"{name} ({'our' if team_id == runner.coach_team_id else 'the other'} team)"
-            if spoken.count(plain_text(name)) > 1
-            else name
+            team_id: f"{name}{self.whose.get(team_id, '')}" if name else self.nameless[team_id].lower()
             for team_id, name in teams.items()
         }
         self.places: list[str] = []
@@ -401,8 +402,10 @@ class _Question:
         whats: dict[tuple[str, str], dict[str, None]] = defaultdict(dict)
         for result in self.model_counts:
             totals = result.tool == "kill_totals"
-            if any((row.total if isinstance(row, KillTotalRow) else row.count) is not None for row in result.rows) or (
-                result.sample.rounds and not result.rows
+            problem = self._ranking_problem(result)
+            if not problem and (
+                any((row.total if isinstance(row, KillTotalRow) else row.count) is not None for row in result.rows)
+                or (result.sample.rounds and not result.rows)
             ):
                 continue
             rounds = round_set_for(result, self.runner.results)
@@ -416,6 +419,8 @@ class _Question:
                 why = " ".join(f"{reason.rstrip('.')}." for reason in reasons)
                 wording = "the total could not be checked" if totals else "no round could be counted"
                 whats[why, wording][self._what_was_counted(result, rounds)] = None
+            elif problem:
+                whats[problem, "the total could not be checked"][self._what_was_counted(result, rounds)] = None
         return [f"{'; '.join(counts)}: {wording}. {why}" for (why, wording), counts in whats.items()]
 
     def _left_out(self, refs: list[ExcludedRound], result: CountResult, rounds: RoundSet) -> list[str]:
@@ -482,7 +487,8 @@ class _Question:
 
     def _for_the_coach(self, text: str, team_id: str | None) -> str:
         """The text without a team's id, which the records add to a name two teams share and use when there is none."""
-        text = text.replace(f" (id {team_id})", "")
+        for known in self.team_words:
+            text = text.replace(f" (id {known})", self.whose.get(known, ""))
         if team_id in self.nameless and re.match(rf"{re.escape(team_id)}(?!\w)", text):
             text = self.nameless[team_id] + text.removeprefix(team_id)
         return text
@@ -493,7 +499,7 @@ class _Question:
         by_team = row.names[0] == getattr(row, "team_id", None)
         ticks = jump_to_round(row)
         return AnswerClaim(
-            text=self._for_the_coach(item.claim.text, row.team_id) if by_team else item.claim.text,
+            text=self._for_the_coach(item.claim.text, row.team_id if by_team else None),
             rounds=item.claim.rounds,
             tool=result.tool,
             opens_in=result.opens_in,
@@ -850,6 +856,21 @@ class _Question:
     def _over_other_team(self, result: CountResult, team_id: str) -> bool:
         return round_set_for(result, self.runner.results).team_id != team_id
 
+    def _ranking_problem(self, result: CountResult) -> str | None:
+        """A missing total can change the order. A missing name cannot promote the next player."""
+        if not self.match_question or result.tool != "kill_totals" or not result.rows:
+            return None
+        least = dict(self.match_question.measures).get(result.filters["kind"])
+        if least is None:
+            return None
+        rounds = round_set_for(result, self.runner.results)
+        if any(row.total is None or row.out_of != len(rounds.rounds) for row in result.rows):
+            return "This doesn't compare every player over all these rounds."
+        best = (min if least else max)(row.total for row in result.rows)
+        if not any(row.names for row in result.rows if row.total == best):
+            return "The records don't say which player."
+        return None
+
     def _match_row_problem(self, result: CountResult, row: CountRow) -> str | None:
         intent = self.match_question
         if intent and intent.tool == "rounds_won" != result.tool:
@@ -862,7 +883,9 @@ class _Question:
                     "This row counts whole-round player totals. Use count_kills for a place, part or opponent, "
                     "or weapon_use for a gun."
                 )
-            if intent.player and (not row.names or match_name(row.names[0]) != intent.player):
+            if problem := self._ranking_problem(result):
+                return problem
+            if intent.player and (not row.player_name or match_name(row.player_name) != intent.player):
                 return f"Choose the row for {self.match_player_name}."
         if intent and result.tool == intent.tool:
             rounds = round_set_for(result, self.runner.results)
@@ -1108,6 +1131,14 @@ class _Question:
         if self.match_question:
             requested = list(dict.fromkeys(self._same_total(key, counts) for key in requested))
             tops, missing = self._match_evidence(counts)
+            # A model choosing by name can overlook the leader when only their agent identifies them.
+            # Use that checked row for this count, including any ties below.
+            for group in tops:
+                for key in group:
+                    name, index = key.split(".")
+                    if counts[name].rows[int(index) - 1].player_name is None:
+                        choices = {f"{name}.{i}" for i in range(1, len(counts[name].rows) + 1)}
+                        requested = list(dict.fromkeys(key if pick in choices else pick for pick in requested))
             extra = [
                 key for group in tops if set(requested).intersection(group) for key in group if key not in requested
             ]
@@ -1200,7 +1231,7 @@ class _Question:
             not_looked_at=self.not_looked_at,
             calls=self.calls,
             claims=[self.fact(item) for item in found] if verdict and verdict.passed else [],
-            notes=self._answer_notes(verdict, found) if verdict and verdict.passed else [],
+            notes=self._answer_notes(verdict, found) if verdict and verdict.passed else self._nothing_counted(),
         )
 
 

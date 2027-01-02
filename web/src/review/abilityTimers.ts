@@ -1,5 +1,6 @@
 import type { components } from "../api/schema";
 import { timestampMicros } from "../api/timestamps";
+import { spellingKey } from "../map/spelling";
 import { clockLabel } from "./roundClock";
 
 type States = components["schemas"]["AbilityStates"];
@@ -30,8 +31,6 @@ export type AbilityTimerView = {
   text: string;
 };
 
-export const abilityKey = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
-
 type Timed<T> = { time: number; value: T };
 
 function timed<T extends { from_at: string }>(spans: T[]): Timed<T>[] {
@@ -49,7 +48,7 @@ function latest<T>(entries: Timed<T>[], time: number): T | null {
 
 /**
  * Each player's ability timers, indexed once per round. The returned function gives, at a time in microseconds, each
- * player's abilities by `abilityKey` of the recorded ability id.
+ * player's abilities by `spellingKey` of the recorded ability id.
  */
 export function indexAbilityStates(states: States | null | undefined) {
   const charges = (states?.charges ?? []).map(timer => ({
@@ -63,7 +62,7 @@ export function indexAbilityStates(states: States | null | undefined) {
     const at = (playerId: string, abilityId: string) => {
       const abilities = players.get(playerId) ?? new Map<string, AbilityNow>();
       players.set(playerId, abilities);
-      const key = abilityKey(abilityId);
+      const key = spellingKey(abilityId);
       const now = abilities.get(key) ?? {};
       abilities.set(key, now);
       return now;
@@ -140,7 +139,7 @@ function chargeView(name: string, { timer, span, outUntil }: NonNullable<Ability
 function fuelView(name: string, { timer, span }: NonNullable<AbilityNow["fuel"]>, time: number,
   start: number, nameOf: (id: string) => string): AbilityTimerView | null {
   if (!span) return null;
-  const others = timer.pool.filter(id => abilityKey(id) !== abilityKey(timer.ability_id)).map(nameOf);
+  const others = timer.pool.filter(id => spellingKey(id) !== spellingKey(timer.ability_id)).map(nameOf);
   const shared = others.length ? ` It shares its fuel with ${others.join(" and ")}.` : "";
   if (span.status === "full") return { fuel: 1, text: `Full fuel for ${name}.${shared}` };
   if (span.status === "unknown" || span.fuel_at_least === null || !timer.capacity) {

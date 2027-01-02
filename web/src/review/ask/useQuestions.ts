@@ -1,11 +1,11 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import {
-  ApiError, getGameWork, isNothingSaved, isUnreadableWork, saveGameWork, type AskRequest,
+  ApiError, getGameWork, isNothingSaved, isUnreadableWork, personLeftEvent, saveGameWork, type AskRequest, type PersonLeft,
 } from "../../api/client";
 import { useApi } from "../../api/useApi";
 import type { Highlight } from "./highlight";
 import { homieState } from "./homieState";
-import { useAnswers } from "./useAnswers";
+import { useAnswers, waitsToAsk } from "./useAnswers";
 
 export const questionLimit = 500;
 const questionsVersion = 1;
@@ -41,6 +41,11 @@ type Conversation = {
 const conversations = new Map<string, Conversation>();
 const listeners = new Set<() => void>();
 const unreadable = Symbol("unreadable");
+// Little homie stays private: nobody finds what someone before them asked.
+window.addEventListener(personLeftEvent, () => {
+  conversations.clear();
+  guardLeaving();
+});
 const notReplaced = "The saved questions for this game could not be read, so they were not replaced. Your latest changes are not saved yet.";
 const startOver = `${notReplaced} To start a new list in their place, choose New question.`;
 
@@ -122,6 +127,11 @@ async function loadQuestions(gameId: string, signal: AbortSignal) {
   if (conversations.get(gameId)?.error) return true;
   const saved = await readSaved(gameId, signal);
   signal.throwIfAborted();
+  openConversation(gameId, saved);
+  return true;
+}
+
+function openConversation(gameId: string, saved: Question[] | typeof unreadable) {
   const questions = saved === unreadable ? [] : saved;
   const conversation: Conversation = {
     synced: saved === unreadable ? null : saved, latest: questions, askedHere: [], revision: 0,
@@ -130,7 +140,7 @@ async function loadQuestions(gameId: string, signal: AbortSignal) {
   };
   conversations.set(gameId, conversation);
   update(conversation);
-  return true;
+  return conversation;
 }
 
 // The caller holds the tab lock through the read and the write, so another tab of this browser saves before or after.
@@ -141,6 +151,8 @@ async function saveOver(gameId: string, conversation: Conversation) {
     if (cause instanceof ApiError && (cause.status === null || cause.status === 401 || cause.status === 502)) throw cause;
     throw new Error(notReplaced, { cause });
   });
+  // Signing out drops this conversation even if the read was already on its way.
+  if (conversations.get(gameId) !== conversation) return;
   if (theirs === unreadable && !conversation.replace) {
     // As when the list can't be read on opening, only the coach's New question replaces it.
     conversation.unreadableFound = true;
@@ -204,7 +216,34 @@ export function useQuestions(gameId: string) {
   const view = useSyncExternalStore(subscribe, () => conversations.get(gameId)?.view);
   const shown = data ? view : undefined;
   const canAsk = Boolean(shown && !shown.unreadable);
-  const { asking, latest, replyTo, send, clear } = useAnswers(gameId);
+  const { asking, latest, replyTo, send, clear, forget } = useAnswers(gameId);
+
+  // The open review starts empty for whoever is here next, but for a question they signed in to ask.
+  const startAgain = useEffectEvent(({ detail: { signedIn } }: PersonLeft) => {
+    const asked = (shown?.questions ?? []).filter(forget(signedIn));
+    const conversation = openConversation(gameId, []);
+    if (asked.length === 0) return;
+    conversation.latest = asked;
+    conversation.askedHere = asked;
+    queueSave(gameId, conversation);
+  });
+  useEffect(() => {
+    const left = (event: Event) => startAgain(event as PersonLeft);
+    window.addEventListener(personLeftEvent, left);
+    return () => window.removeEventListener(personLeftEvent, left);
+  }, []);
+
+  // Someone else signed in at a question and the review started again for them: the question gets its answer now.
+  const [waits] = useState(() => waitsToAsk(gameId));
+  const askWaiting = useEffectEvent(() => {
+    for (const question of shown?.questions ?? []) {
+      const reply = replyTo(question);
+      if (reply?.state === "signed-out") void send(question, reply.request);
+    }
+  });
+  useEffect(() => {
+    if (waits && canAsk) askWaiting();
+  }, [waits, canAsk]);
 
   return {
     questions: shown?.questions ?? [],

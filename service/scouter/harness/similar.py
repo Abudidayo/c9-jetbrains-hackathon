@@ -9,14 +9,14 @@ from dataclasses import dataclass, field
 from math import ceil
 
 from ..abilities import ability_name
-from ..agents import name_key
+from ..agents import known_agent, name_key
 from ..heatmap import LEAD_SECONDS, GameHeat, collect_heat_evidence
 from ..models import RoundRef, Side, Spike
 from ..places import MapPlace, places_for_map
 from ..round_parts import RoundPart, round_part
 from ..teams import map_key, nonblank_text
 from ..utility import PLANT_ACTION, GameEvidence, collect_utility_evidence, recorded_side
-from .ability_count import AbilityRow, known_agent
+from .ability_count import AbilityRow
 from .count import HEAT_PART_LABELS, HEAT_ROUND_REASONS, CountTools, heat_area, mention
 from .find import (
     FindTools,
