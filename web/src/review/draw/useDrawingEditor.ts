@@ -324,13 +324,13 @@ async function refreshDrawings(key: string) {
 /**
  * Reads the saved drawings again and merges them in: someone else in a shared game saved them, or the connection is
  * back. A save of this page's that failed for now goes out instead, and merges them in as it saves. Each copy of the
- * game this page has catches up with its own saved drawings.
+ * game this page has catches up with its own saved drawings. Without `resend`, a failed save keeps to its own waits.
  */
-export async function catchUpDrawings(gameId: string) {
+export async function catchUpDrawings(gameId: string, resend = true) {
   for (const read of firstReads.values()) if (read.gameId === gameId) read.again = true;
   const keys = [...drawingStates].filter(([, state]) => state.copy.gameId === gameId).map(([key]) => key);
   await Promise.all(keys.map(async (key) => {
-    retryFailedSave(key);
+    if (resend) retryFailedSave(key);
     // A save on its way can have read, or even saved, before theirs: the drawings are read again once it is done.
     await waitForSaves(key);
     await refreshDrawings(key);

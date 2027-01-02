@@ -45,6 +45,9 @@ it("sends the person's own unsaved drawings only to their own, also while the sh
   await ready(page);
   expect(ids(page.result.current.drawings)).toEqual(["theirs"]);
   expect(page.result.current.saveError).toBeNull();
+  // Reading again while the live connection is down leaves a save that failed to its own waits.
+  await act(() => catchUpDrawings("g-own", false));
+  expect(service.puts).toHaveLength(1);
   // Someone else saved in the shared game: the own save that failed is tried again, at its own place.
   await act(() => catchUpDrawings("g-own"));
   expect(service.puts.map(({ path }) => path)).toEqual([own("g-own"), own("g-own")]);
