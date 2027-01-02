@@ -309,8 +309,8 @@ class Kill(BaseModel):
     time_recorded: bool = Field(description="Whether the feed recorded a readable time for this event.")
     killer_id: str
     victim_id: str
-    # The kill label after identifying self-kills. It is not part of the API.
-    label: Literal["kill", "teamkill", "selfkill"] = Field("kill", exclude=True)
+    # Older timelines have no label. Keep them readable as ordinary kills.
+    label: Literal["kill", "teamkill", "selfkill"] = Field(default_factory=lambda: "kill")
     # The gun the kill was made with, for the counts only. None with no `weapon_unknown` is a kill without a gun.
     weapon: str | None = Field(None, exclude=True)
     weapon_unknown: str | None = Field("a kill did not record its weapon", exclude=True)

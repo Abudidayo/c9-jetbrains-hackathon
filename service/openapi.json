@@ -3513,6 +3513,15 @@
             "title": "Kind",
             "type": "string"
           },
+          "label": {
+            "enum": [
+              "kill",
+              "teamkill",
+              "selfkill"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
           "time_recorded": {
             "description": "Whether the feed recorded a readable time for this event.",
             "title": "Time Recorded",

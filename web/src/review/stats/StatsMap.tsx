@@ -325,7 +325,7 @@ function roundKills(round: Round, timeline: Timeline | undefined): Kill[] {
   const roster = timeline?.roster ?? [];
   const nameOf = (id: string) => playerName(roster.find((player) => player.player_id === id)?.name);
   return (timeline?.events ?? []).flatMap((event) => {
-    if (event.kind !== "kill") return [];
+    if (event.kind !== "kill" || event.label === "selfkill") return [];
     const seconds = roundDuration(round.started_at, event.at);
     const time = seconds === null || event.time_recorded === false ? null : clockLabel(seconds);
     return [{

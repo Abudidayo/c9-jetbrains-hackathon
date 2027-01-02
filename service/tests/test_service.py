@@ -2523,8 +2523,7 @@ def test_killer_and_victim_with_same_id_count_as_a_self_kill(starter):
     feed[10]["events"][0]["actor"]["id"] = "kite"
     write_feed(root, feed)
     client = signed_in_client(root)
-    _, rounds = read_game(catalog(root).entries["practice.1.ascent"])
-    assert rounds[2].timeline("practice.1.ascent").events[0].label == "selfkill"
+    assert client.get(ROUND + "2").json()["events"][0]["label"] == "selfkill"
     heat = client.get(GAME + "/stats/heatmap?team_id=blue").json()["teams"][0]
     assert (heat["kills"]["total"], heat["deaths"]["total"]) == (0, 1)
     assert not client.get(GAME + "/stats/duels").json()["pairs"][0]["fights"]
