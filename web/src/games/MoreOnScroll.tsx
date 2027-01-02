@@ -30,6 +30,15 @@ function useNearEnd<T extends Element>(active: boolean, shown: number, onNear: (
 
 export type ListState = "ready" | "loading" | "failed";
 
+export function GameListError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="game-list-failed">
+      <p className="form-notice form-error" role="alert">{message}</p>
+      <button type="button" className="my-team-button" onClick={onRetry}>Try again</button>
+    </div>
+  );
+}
+
 /**
  * What follows a list of game cards that grows as the coach scrolls: placeholder cards while the next ones load, a
  * way to try again when they couldn't, and a quiet line once every game is shown.
@@ -53,10 +62,7 @@ export function ListEnd({ shown, total, pageSize, state, onMore, filtered = fals
         <LoadingPlaceholder variant="cards" label="Loading more games…" className="game-list-more" />
       )}
       {more && state === "failed" && (
-        <div className="game-list-failed" role="alert">
-          <p>The next games could not be loaded.</p>
-          <button type="button" className="my-team-button" onClick={onMore}>Try again</button>
-        </div>
+        <GameListError message="The next games could not be loaded." onRetry={onMore} />
       )}
       {/* Without a way to watch the scroll, the coach asks for the next games. */}
       {more && state === "ready" && !paused && !canWatch() && (

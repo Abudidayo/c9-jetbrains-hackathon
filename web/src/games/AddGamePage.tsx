@@ -7,6 +7,7 @@ import {
 } from "../api/client";
 import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
+import { homeTeamIn } from "../teams/cloud9";
 import { GameFinder } from "./GameFinder";
 import { GameCard } from "./GameCard";
 import "./add-game.css";
@@ -214,6 +215,8 @@ export function AddGamePage() {
   const heading = useRef<HTMLHeadingElement>(null);
   const previousStep = useRef(step.kind);
   const team = useApi(getMyTeam);
+  const coachTeamId = team.data?.team_id;
+  const coachTeam = homeTeamIn(teams, coachTeamId);
   const [statusVersion, setStatusVersion] = useState(0);
   const evaluations = useReviewStatuses(statusVersion);
   const cardError = [team.error, evaluations.error].find(isUnreadableResponse);
@@ -392,10 +395,12 @@ export function AddGamePage() {
               const copyProblem = state?.phase === "existing" && state.copyProblem;
               const canOpen = state?.phase === "added" || (state?.phase === "existing" && !copyProblem);
               const defaultStatus = copyProblem ? null : "Not started";
+              const shown = state?.phase === "added" || state?.phase === "existing" ? state.game ?? game : game;
               return (
                 <li key={game.id}>
                   <GameCard
-                    game={state?.phase === "added" || state?.phase === "existing" ? state.game ?? game : game}
+                    game={shown}
+                    coachTeam={coachTeam ?? homeTeamIn(shown.teams, coachTeamId)}
                     linked={canOpen}
                     status={evaluations.error ? null : (evaluations.data?.[game.id] ?? defaultStatus)}
                   />
@@ -420,11 +425,11 @@ export function AddGamePage() {
           </div>
           {step.kind === "pick" && directory.error && <p role="alert">{directory.error.message}</p>}
           {step.kind === "pick" && !showImport && (teams.length ?
-            <GameFinder teams={teams} coachTeamId={team.data?.team_id ?? null} statuses={evaluations.data} />
+            <GameFinder teams={teams} coachTeamId={coachTeamId ?? null} statuses={evaluations.data} />
             : <p role="status">Loading teams…</p>)}
           {step.kind === "pick" && showImport && (
             <>
-              <form className="add-game-pick" onSubmit={findGames}>
+              <form className="add-game-pick" onSubmit={findGames} noValidate>
                 <label htmlFor="game-path">Game file or folder</label>
                 <div className="add-game-path-row">
                   <input
