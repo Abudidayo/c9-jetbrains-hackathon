@@ -151,6 +151,8 @@ async function saveOver(gameId: string, conversation: Conversation) {
     if (cause instanceof ApiError && (cause.status === null || cause.status === 401 || cause.status === 502)) throw cause;
     throw new Error(notReplaced, { cause });
   });
+  // Signing out drops this conversation even if the read was already on its way.
+  if (conversations.get(gameId) !== conversation) return;
   if (theirs === unreadable && !conversation.replace) {
     // As when the list can't be read on opening, only the coach's New question replaces it.
     conversation.unreadableFound = true;

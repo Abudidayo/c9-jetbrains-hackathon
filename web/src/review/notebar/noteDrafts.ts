@@ -1,3 +1,4 @@
+import { copyKey, type WorkCopy } from "../../api/client";
 import type { RoundMoment } from "../evaluation/useEvaluation";
 
 /** What the note bar of a game still has in hand. */
@@ -18,11 +19,12 @@ const none: NoteDraft = { text: "", started: null, sent: false };
 const drafts = new Map<string, NoteDraft>();
 const confirmLeave = (event: BeforeUnloadEvent) => event.preventDefault();
 
-export const noteDraft = (gameId: string) => drafts.get(gameId) ?? none;
+export const noteDraft = (copy: WorkCopy) => drafts.get(copyKey(copy)) ?? none;
 
-export function keepNoteDraft(gameId: string, draft: NoteDraft) {
-  if (draft.text.trim() || draft.sent) drafts.set(gameId, draft);
-  else drafts.delete(gameId);
+export function keepNoteDraft(copy: WorkCopy, draft: NoteDraft) {
+  const key = copyKey(copy);
+  if (draft.text.trim() || draft.sent) drafts.set(key, draft);
+  else drafts.delete(key);
   if ([...drafts.values()].some(({ text }) => text.trim())) window.addEventListener("beforeunload", confirmLeave);
   else window.removeEventListener("beforeunload", confirmLeave);
 }

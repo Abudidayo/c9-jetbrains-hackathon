@@ -8,6 +8,7 @@ import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
 import { RoomContext } from "../../share/room";
 import { GameReview } from "../GameReview";
+import { ownCopy } from "../../api/client";
 import { keepNoteDraft } from "../notebar/noteDrafts";
 import { EvaluationPage } from "./EvaluationPage";
 import { useEvaluation } from "./useEvaluation";
@@ -67,7 +68,7 @@ function savedEvaluation(blocks: EvaluationBlock[], status: EvaluationDocument["
 afterEach(() => {
   cleanup();
   // An unfinished note is kept for its game while the page is open.
-  keepNoteDraft(inventedGame.id, { text: "", started: null, sent: false });
+  keepNoteDraft(ownCopy(inventedGame.id), { text: "", started: null, sent: false });
   localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
