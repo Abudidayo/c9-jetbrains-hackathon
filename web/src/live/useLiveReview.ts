@@ -196,6 +196,19 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   const lastApplied = useRef(-Infinity);
   const applyingZoom = useRef(false);
 
+  // Ask stays private. Retry only the skipped evaluation when it closes, without replaying the rest of the spot.
+  const followEvaluation = useEffectEvent((id: string, mode: Evaluation) => {
+    const page = now.current;
+    const seen = evaluationSeen.current;
+    if (seen?.id === id && seen.mode === mode) return;
+    if (page.askOpen && mode !== "closed") {
+      evaluationSeen.current = null;
+      return;
+    }
+    evaluationSeen.current = { id, mode };
+    if (mode !== page.evaluation) page.apply.evaluation(mode);
+  });
+
   /** Puts the review where `spot` is. Only what differs is set, so nothing moves for nothing. */
   const apply = useEffectEvent((id: string, spot: LiveSpot, at: number) => {
     const page = now.current;
@@ -216,12 +229,7 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
     if (spot.utility && spot.tab === "Utility" && !same(spot.utility, page.utility)) set.utility(spot.utility);
     if (spot.heatmap && spot.tab === "Heatmap" && !same(spot.heatmap, page.heatmap)) set.heatmap(spot.heatmap);
     if (spot.stats && spot.tab === "Stats" && !same(spot.stats, page.stats)) set.stats(spot.stats);
-    const seen = evaluationSeen.current;
-    // Ask is private and covers the evaluation, so theirs waits until yours is closed.
-    if ((seen?.id !== id || seen.mode !== spot.evaluation) && (!page.askOpen || spot.evaluation === "closed")) {
-      evaluationSeen.current = { id, mode: spot.evaluation };
-      if (spot.evaluation !== page.evaluation) set.evaluation(spot.evaluation);
-    }
+    followEvaluation(id, spot.evaluation);
     const mine = liveZoomOf(page.zoom.get(), page.projection);
     if (!sameZoom(mine, spot.zoom ?? null, page.projection)) {
       applyingZoom.current = true;
@@ -353,6 +361,7 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
         return;
       }
     }
+    if (!page.askOpen && !evaluationSeen.current) followEvaluation(leader.id, theirs.evaluation);
     // The clocks: a small drift is caught up gently, a large one with a jump.
     if (theirs.tab !== "Replay" || theirs.round_number !== page.roundNumber || !theirs.playing || !page.playing) {
       page.apply.nudge(1);

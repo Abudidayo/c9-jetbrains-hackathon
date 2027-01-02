@@ -287,6 +287,30 @@ it("opens, fills and closes the evaluation with the person followed, and lets yo
   expect(document.querySelector(".live-frame")).toBeInTheDocument();
 });
 
+it.each([null, "ann"])("waits for Ask to close before showing the latest evaluation, with Sam following %s", async (following) => {
+  const user = openShared();
+  // With Ann, three people form a circle. Ann stays put and this page follows Sam.
+  const people = [sam({ spot: spot({ following }) })];
+  if (following) people.push(sam({ id: following, name: "Ann", spot: spot({ following: "me" }) }));
+  const socket = await joined(people);
+  await user.click(bubbleOf("Sam"));
+  await user.click(screen.getByRole("tab", { name: /^Ask/ }));
+  const field = await screen.findByRole("textbox", { name: "Ask a question" });
+  await user.type(field, "Rotate?");
+  for (const evaluation of ["open", "full"] as const) {
+    send(socket, { type: "spot", id: "sam", spot: spot({ following, evaluation, round_number: 13 }) });
+    expect(field).toBeVisible();
+    expect(field).toHaveValue("Rotate?");
+  }
+  expect(roundShown()).toContain("13");
+  await user.click(screen.getByRole("button", { name: "Ask little homie" }));
+  expect(document.querySelector(".review-evaluation-side")).toHaveAttribute("data-place", "full");
+  expect(document.querySelector(".live-frame")).toBeInTheDocument();
+  send(socket, { type: "spot", id: "sam", spot: spot({ following, round_number: 13 }) });
+  await pickRound(user, /^Round 12\b/);
+  expect(document.querySelector(".live-frame")).toBeNull();
+});
+
 it("says which note of the evaluation someone is writing, and tells the others which one this page is in", async () => {
   const user = openShared();
   const socket = await joined([sam()]);
@@ -327,9 +351,11 @@ it("never loops when the person followed follows this page: both stay together",
   expect(new Set(spots.map(({ spot: sent }) => sent.round_number))).toEqual(new Set([12]));
 });
 
-it("ends take control where this page stays in a circle, when it picks a round itself", async () => {
+it.each(["me", "zoe"])("ends take control on a round choice where this page stays in a circle, Sam following %s", async (following) => {
   const user = openShared();
-  const socket = await joined([sam({ spot: spot({ round_number: 13, following: "me" }) })]);
+  const people = [sam({ spot: spot({ round_number: 13, following }) })];
+  if (following === "zoe") people.push(sam({ id: "zoe", name: "Zoe", spot: spot({ following: "me" }) }));
+  const socket = await joined(people);
   await user.click(bubbleOf("Sam"));
   // "me" comes before "sam": this page stays, with the frame, and Sam's follows it.
   await new Promise((resolve) => setTimeout(resolve, 50));
