@@ -143,8 +143,10 @@ export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPl
     const moves = ["scroll", "transitionend", "animationend"] as const;
     moves.forEach((name) => document.addEventListener(name, moved, { capture: true, passive: true }));
     window.addEventListener("resize", schedule);
+    document.fonts?.addEventListener("loadingdone", schedule);
     // The map, its board and the side column change size, and the panel's blocks and rows change place. These parts
     // can come later than the cursors, or be drawn anew, so they are looked for again after each render of the page.
+    // On a phone the page is one column: something above them that grows moves them, and only what holds them grows.
     const sized = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
     const changed = new MutationObserver(schedule);
     let watched: (HTMLElement | null)[] = [];
@@ -156,6 +158,7 @@ export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPl
       sized?.disconnect();
       changed.disconnect();
       for (const part of parts) if (part) sized?.observe(part);
+      for (let holder = side.current?.parentElement; holder; holder = holder.parentElement) sized?.observe(holder);
       if (side.current) changed.observe(side.current, { subtree: true, childList: true, attributes: true, characterData: true });
       schedule();
     };
@@ -169,6 +172,7 @@ export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPl
       stopZoom();
       moves.forEach((name) => document.removeEventListener(name, moved, { capture: true }));
       window.removeEventListener("resize", schedule);
+      document.fonts?.removeEventListener("loadingdone", schedule);
       sized?.disconnect();
       changed.disconnect();
     };

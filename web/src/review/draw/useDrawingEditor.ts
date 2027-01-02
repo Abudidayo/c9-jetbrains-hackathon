@@ -41,6 +41,8 @@ const retries = new Map<string, { timer: ReturnType<typeof setTimeout>; wait: nu
 const failureListeners = new Set<() => void>();
 // First reads on their way, and whether someone else saved meanwhile: the read is then made again once it is in.
 const firstReads = new Map<string, { gameId: string; again: boolean }>();
+// Copies opened with a first read that someone saved after, so they are read again once shown.
+const openedBehind = new Set<string>();
 const rebaseListeners = new Map<string, Set<Rebase>>();
 const refreshListeners = new Map<string, Set<() => Promise<void>>>();
 const noSteps: Steps = { past: [], future: [] };
@@ -88,16 +90,16 @@ async function loadDrawings(copy: WorkCopy, canEdit: boolean, signal: AbortSigna
   firstReads.set(key, read);
   let saved: Drawing[];
   try {
-    do {
-      read.again = false;
-      ({ drawings: saved } = await readSaved(copy, signal));
-      signal.throwIfAborted();
-    } while (read.again);
+    // It opens with this read, however old by then: read over instead, it would never open while others keep saving
+    // faster than the service answers.
+    ({ drawings: saved } = await readSaved(copy, signal));
+    signal.throwIfAborted();
   } finally {
     if (firstReads.get(key) === read) firstReads.delete(key);
   }
   if (unsent) setFailedSave(key);
   drawingStates.set(key, { copy, synced: saved, latest: saved, revision: 0, unanswered: [] });
+  if (read.again) openedBehind.add(key);
   return { drawings: saved, dropped: unsent };
 }
 
@@ -324,13 +326,13 @@ async function refreshDrawings(key: string) {
 /**
  * Reads the saved drawings again and merges them in: someone else in a shared game saved them, or the connection is
  * back. A save of this page's that failed for now goes out instead, and merges them in as it saves. Each copy of the
- * game this page has catches up with its own saved drawings.
+ * game this page has catches up with its own saved drawings. Without `resend`, a failed save keeps to its own waits.
  */
-export async function catchUpDrawings(gameId: string) {
+export async function catchUpDrawings(gameId: string, resend = true) {
   for (const read of firstReads.values()) if (read.gameId === gameId) read.again = true;
   const keys = [...drawingStates].filter(([, state]) => state.copy.gameId === gameId).map(([key]) => key);
   await Promise.all(keys.map(async (key) => {
-    retryFailedSave(key);
+    if (resend) retryFailedSave(key);
     // A save on its way can have read, or even saved, before theirs: the drawings are read again once it is done.
     await waitForSaves(key);
     await refreshDrawings(key);
@@ -388,9 +390,9 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
     const state = drawingStates.get(copyId);
     if (data == null || !state) return;
     let reload: AbortController | undefined;
-    const refresh = async () => {
+    let left = false;
+    const readAgain = async () => {
       if (document.visibilityState === "hidden" || pendingSaves.has(copyId) || failedSaves.has(copyId)) return;
-      reload?.abort();
       const controller = new AbortController();
       reload = controller;
       const revision = state.revision;
@@ -400,6 +402,24 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
         state.synced = saved;
         rebase(copyId, state, base, saved);
       }, () => {}); // A failed reload keeps the drawings on screen; a later save reports any problem.
+    };
+    // One read at a time, made again when asked for meanwhile. Each new one stopping the one before, none would come in
+    // while someone draws faster than the service answers.
+    let asked = false;
+    let reading: Promise<void> | null = null;
+    const refresh = async () => {
+      asked = true;
+      reading ??= (async () => {
+        try {
+          while (asked && !left) {
+            asked = false;
+            await readAgain();
+          }
+        } finally {
+          reading = null;
+        }
+      })();
+      await reading;
     };
     // Every Undo and Redo step takes the other tab's changes, so none brings back a drawing it erased.
     const applyRebase: Rebase = (base, theirs) => {
@@ -422,7 +442,9 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
+    if (openedBehind.delete(copyId)) void refresh();
     return () => {
+      left = true;
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
       listeners.delete(applyRebase);

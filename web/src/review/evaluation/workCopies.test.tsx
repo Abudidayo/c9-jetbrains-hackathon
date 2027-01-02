@@ -107,6 +107,23 @@ it("reads again once its first read is in, when someone else saved while it was 
   await waitFor(() => expect(textOf({ content: page.result.current.evaluation })).toEqual(["First note"]));
 });
 
+it("opens with its first read while others keep saving faster than the service answers", async () => {
+  const path = shared("r-busy");
+  const service = workService({ [path]: evaluation("First note") });
+  const first = service.hold("GET", path);
+  const page = open("g-busy", "r-busy");
+  await waitFor(() => expect(service.asked).toEqual([`GET ${path}`]));
+  service.put(path, evaluation("Second note"));
+  for (let times = 0; times < 3; times += 1) act(() => { void page.result.current.refresh(); });
+  const second = service.hold("GET", path);
+  first();
+  await ready(page);
+  expect(textOf({ content: page.result.current.evaluation })).toEqual(["First note"]);
+  await waitFor(() => expect(service.asked).toHaveLength(2));
+  second();
+  await waitFor(() => expect(textOf({ content: page.result.current.evaluation })).toEqual(["Second note"]));
+});
+
 it("reads again after a first read that found nothing saved, when someone else then saved", async () => {
   const service = workService();
   const release = service.hold("GET", shared("r-empty"));

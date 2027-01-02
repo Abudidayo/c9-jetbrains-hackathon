@@ -45,6 +45,9 @@ it("sends the person's own unsaved drawings only to their own, also while the sh
   await ready(page);
   expect(ids(page.result.current.drawings)).toEqual(["theirs"]);
   expect(page.result.current.saveError).toBeNull();
+  // Reading again while the live connection is down leaves a save that failed to its own waits.
+  await act(() => catchUpDrawings("g-own", false));
+  expect(service.puts).toHaveLength(1);
   // Someone else saved in the shared game: the own save that failed is tried again, at its own place.
   await act(() => catchUpDrawings("g-own"));
   expect(service.puts.map(({ path }) => path)).toEqual([own("g-own"), own("g-own")]);
@@ -127,6 +130,41 @@ it("reads again once its first read is in, when someone else saved while it was 
   await caughtUp;
   await ready(page);
   await waitFor(() => expect(ids(page.result.current.drawings)).toEqual(["first"]));
+});
+
+it("opens with its first read while others keep saving faster than the service answers", async () => {
+  const path = shared("r-busy");
+  const service = workService({ [path]: drawings(line("first")) });
+  const first = service.hold("GET", path);
+  const page = open("g-busy", "r-busy");
+  await waitFor(() => expect(service.asked).toEqual([`GET ${path}`]));
+  service.put(path, drawings(line("first"), line("second")));
+  for (let times = 0; times < 3; times += 1) void catchUpDrawings("g-busy", false);
+  const second = service.hold("GET", path);
+  first();
+  await ready(page);
+  expect(ids(page.result.current.drawings)).toEqual(["first"]);
+  second();
+  await waitFor(() => expect(ids(page.result.current.drawings)).toEqual(["first", "second"]));
+});
+
+it("shows what each read brings while others keep saving faster than the service answers", async () => {
+  const path = shared("r-keeps");
+  const service = workService({ [path]: drawings() });
+  const page = open("g-keeps", "r-keeps");
+  await ready(page);
+  service.put(path, drawings(line("first")));
+  const first = service.hold("GET", path);
+  void catchUpDrawings("g-keeps", false);
+  await waitFor(() => expect(service.asked).toHaveLength(2));
+  // The next save comes while the read of the one before is still on its way.
+  service.put(path, drawings(line("first"), line("second")));
+  const second = service.hold("GET", path);
+  void catchUpDrawings("g-keeps", false);
+  first();
+  await waitFor(() => expect(ids(page.result.current.drawings)).toEqual(["first"]));
+  second();
+  await waitFor(() => expect(ids(page.result.current.drawings)).toEqual(["first", "second"]));
 });
 
 it("gets what someone else saved right after this page's own save, before its answer came", async () => {

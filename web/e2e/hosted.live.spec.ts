@@ -378,6 +378,13 @@ test("nothing of someone's cursor covers the top bar or the words on the tabs", 
   await expect(arrowOf(page, "sam").locator("svg")).toBeVisible();
 });
 
+/** How far someone's arrow is from a point of an element on screen, once it stops gliding. */
+async function tipFrom(page: Page, id: string, element: Locator, x: number, y: number) {
+  const tip = await tipOf(page, id);
+  const box = (await element.boundingBox())!;
+  return Math.hypot(tip.x - box.x - box.width * x, tip.y - box.y - box.height * y);
+}
+
 test("take control goes on as each view settles after it opens", async ({ page }) => {
   const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
   await openShared(page);
@@ -492,6 +499,19 @@ test.describe("on a phone", () => {
     if (shots) await page.screenshot({ path: `${shots}/phone-followed.png` });
     await bubble.tap();
     await expect(page.locator(".live-frame")).toHaveCount(0);
+  });
+
+  test("someone's cursor goes with the row it is on when what is above it grows", async ({ page }) => {
+    const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
+    await openShared(page, "edit", 390, 844);
+    await live.welcome();
+    const row = page.locator(".review-view-panel:not([hidden]) li").first();
+    live.send({ type: "cursor", id: "sam", cursor: { over: "panel", x: .5, y: 90, item: { key: "item:0", x: .5, y: .5 } } });
+    expect(await tipFrom(page, "sam", row, .5, .5)).toBeLessThan(4);
+    const before = (await row.boundingBox())!.y;
+    await page.locator(".round-player").evaluate((player) => { player.style.paddingBottom = "60px"; });
+    expect((await row.boundingBox())!.y).toBeGreaterThan(before + 20);
+    await expect.poll(() => tipFrom(page, "sam", row, .5, .5)).toBeLessThan(4);
   });
 
   test("the way out of take control stays in the frame's corner once the top bar has scrolled away", async ({ page }) => {

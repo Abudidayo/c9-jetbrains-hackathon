@@ -63,6 +63,8 @@ export interface LiveReviewState {
   apply: LiveAppliers;
   /** Reads the evaluation again, as someone else may have saved it, and sends what could not be saved meanwhile. */
   catchUpEvaluation: () => Promise<void>;
+  /** Only reads the evaluation again. */
+  readEvaluation: () => Promise<void>;
 }
 
 type Sent = { spot: LiveSpot; at: number };
@@ -127,9 +129,13 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   });
 
   // While this page was not connected, others may have saved without it hearing, and its own saves may have failed.
-  // It reads the same way every few seconds while the connection can't be made.
-  const catchUp = useEffectEvent(() => Promise.all([state.catchUpEvaluation(), catchUpDrawings(state.gameId)]));
-  const onArrived = useEffectEvent(() => void catchUp());
+  const onArrived = useEffectEvent(() => {
+    void state.catchUpEvaluation();
+    void catchUpDrawings(state.gameId);
+  });
+  // Every few seconds while the connection can't be made, it only reads: a save that failed keeps to its own waits,
+  // which grow.
+  const catchUp = useEffectEvent(() => Promise.all([state.readEvaluation(), catchUpDrawings(state.gameId, false)]));
   // The internet back, or the page back in sight: an evaluation save that failed meanwhile goes out. The drawings try
   // again by themselves.
   const onBack = useEffectEvent(() => {

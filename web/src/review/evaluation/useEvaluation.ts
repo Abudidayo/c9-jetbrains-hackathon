@@ -283,11 +283,8 @@ export function useEvaluation(gameId: string, active: boolean) {
           throw error;
         });
         try {
-          let read;
-          do {
-            caughtUpLate.current = false;
-            read = await readSaved();
-          } while (caughtUpLate.current && !signal.aborted);
+          caughtUpLate.current = false;
+          const read = await readSaved();
           next = read ? fromDocument(read.document) : nothingYet;
           saved.current = { evaluation: read && next, etag: read?.etag ?? null };
           if (read) statusSettled.current = true;
@@ -661,7 +658,7 @@ export function useEvaluation(gameId: string, active: boolean) {
    * typed stays, and a lock from elsewhere holds this page's changes as a save would.
    */
   const refresh = useCallback(async () => {
-    // The first read is still on its way: it is made again once it is in.
+    // The first read is still on its way: the evaluation opens with it, and is read again then.
     if (!loaded.current) {
       caughtUpLate.current = true;
       return;
@@ -681,6 +678,15 @@ export function useEvaluation(gameId: string, active: boolean) {
     })();
     await refreshing.current;
   }, [readAgain]);
+
+  // Its first read opens it, however old by then: read over instead, it would never open while others keep saving
+  // faster than the service answers.
+  const ready = load.state === "ready";
+  useEffect(() => {
+    if (!ready || !caughtUpLate.current) return;
+    caughtUpLate.current = false;
+    void refresh();
+  }, [ready, refresh]);
 
   /**
    * Changed to Can view: what was typed before is sent if the service still takes it. What it doesn't, or what could

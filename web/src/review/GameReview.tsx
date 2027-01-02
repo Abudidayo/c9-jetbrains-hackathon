@@ -849,7 +849,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       view: stats.view, pair: stats.openPair ? { row_player_id: stats.openPair.row, col_player_id: stats.openPair.col } : null,
     } : null,
     zoom: zoom.store, mapStage, projection,
-    catchUpEvaluation: evaluation.catchUp,
+    catchUpEvaluation: evaluation.catchUp, readEvaluation: evaluation.refresh,
     apply: {
       tab: (next) => { if (next !== "Replay") pause(); setTab(next); },
       moment: playback.follow, speed: playback.setSpeed, nudge: playback.setNudge,
