@@ -120,16 +120,25 @@ it("shows the name, agent and weapon by pointer and keyboard, with a portrait fa
   expect(screen.getByRole("tooltip")).toHaveTextContent("MothSageHealth not recordedWeapon unavailable");
 });
 
-it("closes the card of a focused face that goes with its round, and leaves it closed on the next", async () => {
+it("closes the card of a focused face that goes with its round, and gives the next round's face the focus back", async () => {
   const user = userEvent.setup();
-  const { rerender } = render(<MapView {...props} />);
+  const { rerender } = render(<><MapView {...props} /><button>Elsewhere</button></>);
+  const show = (players: typeof props.timeline.players) =>
+    rerender(<><MapView {...props} timeline={{ ...props.timeline, players }} /><button>Elsewhere</button></>);
   await user.tab();
   expect(screen.getByRole("button", { name: /^Wren/ })).toHaveFocus();
   expect(screen.getByRole("tooltip")).toBeInTheDocument();
   // The next round is being read: no faces. Then the same player is on the map again.
-  rerender(<MapView {...props} timeline={{ ...props.timeline, players: [] }} />);
-  rerender(<MapView {...props} />);
-  expect(screen.getByRole("button", { name: /^Wren/ })).not.toHaveFocus();
+  show([]);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  show(props.timeline.players);
+  expect(screen.getByRole("button", { name: /^Wren/ })).toHaveFocus();
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Wren");
+  // A focus that went elsewhere while the round was read stays there.
+  show([]);
+  await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+  show(props.timeline.players);
+  expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
 

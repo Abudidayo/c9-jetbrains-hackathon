@@ -78,8 +78,12 @@ for (const width of [1440, 768, 390]) {
       await page.locator(".duels-grid .duels-cell").first().click();
       const watch = page.locator(".duels-watch:has(.duels-watch-tip)").first();
       // Its tip opens under it, so the row is brought to the middle of the panel first.
-      await watch.evaluate((button) => button.scrollIntoView({ block: "center" }));
-      await watch.hover();
+      // The map above can still be coming in and move the row from under the pointer, so point again until it takes.
+      await expect(async () => {
+        await watch.evaluate((button) => button.scrollIntoView({ block: "center" }));
+        await watch.hover();
+        await expect(watch.locator(".duels-watch-tip")).toBeVisible({ timeout: 1_000 });
+      }).toPass({ timeout: 10_000 });
       await expectReadable(watch.locator(".duels-watch-tip"), "Watch");
       await page.getByRole("tab", { name: "Economy" }).click();
       const columns = page.getByRole("group", { name: "Choose a round on the chart" }).locator(".economy-round");

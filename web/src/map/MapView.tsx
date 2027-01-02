@@ -1,5 +1,5 @@
 import { useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AppearanceContext, iconScale } from "./appearance";
 import { areaLabels, placePlayerNames, playerMarkers, PORTRAIT_SIZE } from "./layout";
@@ -159,11 +159,13 @@ function playerFacts(player: Player, carrier: boolean, doing: readonly PlayerDoi
 }
 
 function Portrait({ player, coach, carrier, doing, uncertain, x, y, size, facing, broken, onError, onHover, onFocus,
-  top = false }: {
+  awaitedRef, top = false }: {
   player: Player; coach: boolean; carrier: boolean; doing?: readonly PlayerDoing[]; uncertain: boolean; x: number;
   y: number; size: number;
   facing: Facing | null; broken: boolean; onError: (url: string) => void;
   onHover: (id: string | null) => void; onFocus: (id: string | null) => void;
+  /** The player whose face went while it had the focus. It takes the focus back when it is drawn again. */
+  awaitedRef: RefObject<string | null>;
   /** A copy drawn over every other face, for the player hovered or focused: seen, but not a second control. */
   top?: boolean;
 }) {
@@ -179,14 +181,29 @@ function Portrait({ player, coach, carrier, doing, uncertain, x, y, size, facing
   // The face is drawn at its own size, then scaled as a whole for the zoom, with what is inside it.
   const scale = useBoardScale();
   const { mark } = scale;
-  // A face that goes while it has the focus, as with the next round, never says it lost it: its card closes with it.
+  // A face that goes while it has the focus, as while the next round loads, never says it lost it: its card closes with
+  // it. The keyboard's place comes back with the same player's face, unless the focus went elsewhere meanwhile.
+  const button = useRef<HTMLButtonElement>(null);
   const focused = useRef(false);
-  const faceGone = useEffectEvent(() => { if (focused.current) onFocus(null); });
-  useEffect(() => () => faceGone(), []);
+  const faceGone = useEffectEvent(() => {
+    if (!focused.current) return;
+    onFocus(null);
+    awaitedRef.current = player.player_id;
+  });
+  const faceBack = useEffectEvent(() => {
+    if (top || awaitedRef.current !== player.player_id) return;
+    awaitedRef.current = null;
+    if (document.activeElement === document.body) button.current?.focus({ preventScroll: true });
+  });
+  useEffect(() => {
+    const face = button.current;
+    faceBack();
+    return () => { if (!face?.isConnected) faceGone(); };
+  }, []);
   return (
     <g transform={`translate(${x} ${y})${mark === 1 ? "" : ` scale(${mark})`}`} className={top ? "map-player-top" : undefined} aria-hidden={top || undefined}>
       <foreignObject x={-size / 2} y={-size / 2} width={size} height={size} overflow="visible">
-        <button type="button" className="map-player" aria-label={label} inert={top}
+        <button ref={button} type="button" className="map-player" aria-label={label} inert={top}
           tabIndex={inSight(scale, { x, y }) ? undefined : -1}
           style={{ padding: player.alive === false ? 0 : ring, fontSize: size / 2 } as CSSProperties}
           data-team={team} data-dead={player.alive === false}
@@ -389,6 +406,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
     });
   }
   const [failedPortraits, setFailedPortraits] = useState<ReadonlySet<string>>(() => new Set());
+  const awaitedRef = useRef<string | null>(null);
   const selectedId = interaction[interaction.last] ?? interaction.hover ?? interaction.focus;
   const selected = players.find(player => player.player_id === selectedId && player.position);
 
@@ -535,7 +553,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
             facing={facingOf(player)}
             broken={failedPortraits.has(agentPortraitUrl(player.agent) ?? "")}
             onError={url => setFailedPortraits(previous => new Set([...previous, url]))}
-            onHover={id => interact("hover", id)} onFocus={id => interact("focus", id)} />)}
+            onHover={id => interact("hover", id)} onFocus={id => interact("focus", id)} awaitedRef={awaitedRef} />)}
         {/* Each portrait's button already says the name. */}
         {nameplates && <g className="map-names" aria-hidden="true" fontSize={nameSize}>
           {names.map(({ id, name, x, y }) => <text key={id} x={x} y={y}>{name}</text>)}

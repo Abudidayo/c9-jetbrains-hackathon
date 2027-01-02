@@ -34,6 +34,24 @@ test("names at spawn stay off other names and faces, and faces stay in place", a
   }
 });
 
+test("the keyboard stays on a player's face when the next round comes in", async ({ page }) => {
+  await page.goto(`${game}?round=7&seconds=15`);
+  await roundLoaded(page);
+  const face = page.getByRole("button", { name: /^Kite, / }).and(page.locator(".map-player:not([inert])"));
+  await face.focus();
+  // The next round takes a moment, and the faces go while it loads.
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route((url) => url.pathname.endsWith("/rounds/8"), async (route) => { await held; await route.continue(); });
+  await page.keyboard.press("]");
+  await expectRound(page, 8);
+  await expect(face).toHaveCount(0);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  answer();
+  await expect(face).toBeFocused();
+  await expect(page.getByRole("tooltip")).toContainText("Kite");
+});
+
 test("a round opens with every player at their own recorded place", async ({ page }) => {
   // The review opens as the barriers drop. Both teams are still at their spawns, each player at a place of their own.
   await page.goto(game);
