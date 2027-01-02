@@ -97,11 +97,12 @@ interface Options {
   stats?: components["schemas"]["DuelStats"];
   statsResponse?: () => Response | Promise<Response>;
   timeline?: components["schemas"]["Timeline"];
+  failFirstRound?: boolean;
   savedTeam?: string;
   economyResponse?: () => Response | Promise<Response>;
 }
 
-async function openStatsTab({ detail: shown = detail, stats = duels, statsResponse, timeline, savedTeam, economyResponse }: Options = {}) {
+async function openStatsTab({ detail: shown = detail, stats = duels, statsResponse, timeline, failFirstRound, savedTeam, economyResponse }: Options = {}) {
   const user = userEvent.setup();
   const path = `/games/${encodeURIComponent(gameId)}`;
   const fetchApi = vi.fn(async (url: string) => {
@@ -116,6 +117,10 @@ async function openStatsTab({ detail: shown = detail, stats = duels, statsRespon
     // Stats shows the map with the coach's drawings, as the Replay does. This game has none saved.
     if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url.startsWith(`/api${path}/rounds/`)) {
+      if (failFirstRound) {
+        failFirstRound = false;
+        return Response.json({ detail: "Could not read the round." }, { status: 503 });
+      }
       const round_number = Number(url.split("/").at(-1));
       return Response.json({
         ...(timeline ?? { game_id: gameId, players: [], events: [], missing: {} }),
@@ -275,8 +280,10 @@ it.each([
 it("shows missing counts in words, never as zero", async () => {
   const { user } = await openStatsTab();
   await user.click(await screen.findByRole("button", { name: /Ana against Unknown player/ }));
+  expect(screen.getByText("Ana vs Unknown player: no fights")).toBeVisible();
   expect(screen.getByText("No fight between Ana and Unknown player was recorded in the 1 round they both played.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: /Ben against Cy/ }));
+  expect(screen.getByText("Ben vs Cy: no data")).toBeVisible();
   expect(screen.getByText("None of the rounds counted recorded both Ben and Cy, so there is nothing to count.")).toBeVisible();
   expect(screen.queryByRole("region", { name: /Ben vs Cy/ })?.querySelector("li")).toBeNull();
 });
@@ -703,6 +710,17 @@ it("shows the fights of the cell pointed at on the Stats map, and not the Replay
   await user.unhover(cell);
   expect(map.queryByText("Ana vs Cy")).not.toBeInTheDocument();
   expect(map.queryByRole("img")).not.toBeInTheDocument();
+});
+
+it("a successful Economy retry also restores Replay for the same round", async () => {
+  const { user } = await openStatsTab({ failFirstRound: true });
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  await user.click(await map.findByRole("button", { name: "Try again" }));
+  expect(await map.findByText("No kill was recorded in round 12.")).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Replay" }));
+  expect(screen.getByRole("button", { name: "Play" })).toBeEnabled();
+  expect(screen.queryAllByText("Round 12 didn't load.")).toHaveLength(0);
 });
 
 it("shows every kill of the chosen round on the Economy map, and says which kills have no place", async () => {

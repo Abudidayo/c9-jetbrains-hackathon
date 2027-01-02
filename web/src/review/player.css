@@ -202,10 +202,13 @@
 }
 .round-player-tip {
   position: absolute;
+  width: max-content;
+  max-width: calc(100% - 16px);
   transform: translateY(-100%);
   white-space: nowrap;
 }
 .round-player-tip-row { display: flex; align-items: center; gap: 12px; }
+.round-player-tip-row > :first-child { white-space: normal; overflow-wrap: anywhere; }
 .round-player-tip b { color: var(--team-colour, var(--color-ink)); font-weight: 600; }
 .round-player-tip-time, .round-player-tip-clock { color: var(--color-faint); font: 500 13px/1 var(--font-number); }
 .round-player-tip-clock { color: var(--color-ink); font-weight: 600; }

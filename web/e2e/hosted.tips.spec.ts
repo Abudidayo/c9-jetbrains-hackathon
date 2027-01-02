@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { roundLoaded } from "./support/roundPlayer";
+import { expectRound, roundLoaded } from "./support/roundPlayer";
 
 /**
  * What opens on pointing at something, measured while it is open: it sits inside the window and every word is whole.
@@ -90,3 +90,38 @@ for (const width of [1440, 768, 390]) {
     });
   });
 }
+
+test.describe("round details on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  for (const item of ["round result", "guns"]) {
+    test(`${item} shows the same detail by tap, hover and keyboard`, async ({ page }) => {
+      await page.goto("/library/games/showmatch.1.ascent");
+      await roundLoaded(page);
+      if (item === "guns") {
+        await page.getByRole("tab", { name: "Stats" }).tap();
+        await page.getByRole("tab", { name: "Economy" }).tap();
+        await page.getByRole("button", { name: /^Round 18\./ }).tap();
+      }
+      const anchor = page.locator(item === "guns" ? ".economy-gun" : ".review-roster-line").first();
+      const words = item === "guns" ? "Phantom, 2,900 credits. Classic, free" : "All of Cloud9 killed";
+      const tip = page.getByRole("tooltip").filter({ hasText: words });
+      await anchor.tap();
+      await expectReadable(tip, item);
+      await page.locator(item === "guns" ? ".economy-round-title" : ".review-roster-round h2").tap();
+      await expect(tip).toBeHidden();
+      await anchor.hover();
+      await expectReadable(tip, item);
+      await expect(anchor).toHaveCSS("cursor", "default");
+      await page.keyboard.press("Escape");
+      await expect(tip).toBeHidden();
+      await page.mouse.move(0, 0);
+      await anchor.focus();
+      await expectReadable(tip, item);
+      if (item === "guns") await page.getByRole("button", { name: /^Round 19\./ }).tap();
+      else await page.keyboard.press("]");
+      await expectRound(page, item === "guns" ? 19 : 2);
+      await expect(tip).toBeHidden();
+    });
+  }
+});

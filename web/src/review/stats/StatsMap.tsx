@@ -45,7 +45,7 @@ interface Located extends Kill {
 }
 
 type Loaded = { data: Timeline } | { error: string };
-type RoundRequest = { data: Timeline | null; error: Error | null };
+type RoundRequest = { data: Timeline | null; error: Error | null; retry?: () => void };
 /** Reads one round's timeline. */
 export type ReadRound = (round: number, signal: AbortSignal) => Promise<Timeline>;
 
@@ -146,7 +146,12 @@ function useTimelines(gameId: string, wanted: readonly number[], known: { round:
     return answers.gameId === gameId ? answers.rounds.get(round) : undefined;
   }
 
-  function retry(rounds: number[]) {
+  function retry(failed: number[]) {
+    // Replay owns the current round. A snapshot has no player, so it retries here like any other round.
+    const shared = known?.retry ? known.round : undefined;
+    if (shared !== undefined && failed.includes(shared)) known?.retry?.();
+    const rounds = failed.filter(round => round !== shared);
+    if (!rounds.length) return;
     for (const round of rounds) asked.current.delete(`${gameId}:${round}`);
     setAnswers((previous) => {
       if (previous.gameId !== gameId) return previous;
@@ -308,7 +313,9 @@ function duelKills(state: StatsMapState, game: Game, rounds: Round[] | null | un
   if (!shown) return { kills: [], hint: "" };
   const { grid, row, col, names } = shown;
   const cell = grid.cell(row, col);
-  if (cell.kind !== "fights" || !cell.fights.length) return { kills: [], hint: `${names}: no fights` };
+  if (cell.kind === "missing") {
+    return { kills: [], hint: `${names}: ${cell.reason === "never_met" ? "no fights" : "no data"}` };
+  }
   const nameOf = (id: string) => playerName((id === row.id ? row : col).name);
   return {
     kills: cell.fights.map((fight) => ({
