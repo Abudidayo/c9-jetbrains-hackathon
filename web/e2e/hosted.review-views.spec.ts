@@ -44,13 +44,13 @@ test("the Watch tip fits at the bottom of a phone", async ({ page }) => {
   await page.locator(".duels-cell:not([disabled])").first().click();
   const watch = page.locator(".duels-watch:has(.duels-watch-tip)").last();
   const tip = watch.locator(".duels-watch-tip");
-  // While the map draws the fights, the panel can still move from under the pointer.
+  // While the map draws the fights, the page can still scroll from under the pointer, which closes the tip again.
   await expect(async () => {
     await atBottom(watch);
     await watch.hover();
     await expect(tip).toBeVisible({ timeout: 500 });
+    await expect(tip).toBeInViewport({ ratio: 1, timeout: 500 });
   }).toPass();
-  await entirelyOnScreen(tip);
 });
 
 test("Tab stays in Select games and Escape returns focus to its button", async ({ page }) => {
