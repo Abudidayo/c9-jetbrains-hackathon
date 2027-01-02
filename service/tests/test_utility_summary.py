@@ -3,6 +3,8 @@
 Only the bundled invented drill, variations of it and invented points are used.
 """
 
+import json
+
 import pytest
 from auth_helpers import signed_in_client
 from test_service import starter as starter
@@ -11,7 +13,7 @@ from test_utility import PATH, ability_of, cast, get_stats, insert_before, ref, 
 
 from scouter.catalog import SAMPLE
 from scouter.models import Position
-from scouter.places import PLACE_RADIUS, MapPlace, nearest_place, place_name, places_for_map
+from scouter.places import NAME_FIXES, PLACE_RADIUS, MapPlace, nearest_place, place_name, places_for_map
 from scouter.utility import usual_time
 
 # --- The usual time -------------------------------------------------------------------------------------------------
@@ -222,3 +224,14 @@ def test_the_contract_has_the_new_fields():
     assert "excluded_use_rounds" in schemas["UtilityStats"]["required"]
     assert set(schemas["PlaceStatus"]["enum"]) == {"named", "elsewhere", "no_position", "no_named_places"}
     assert PATH.endswith("/stats/utility")
+
+
+def test_the_names_the_public_data_has_off_the_map_are_in_their_rooms():
+    fixes = json.loads(NAME_FIXES.read_text())
+    assert fixes
+    for fix in fixes:
+        name = place_name(fix["region"], fix["superRegion"])
+        (place,) = [place for place in places_for_map(fix["map"]) if place.name == name]
+        assert {"x": place.x, "y": place.y} == fix["to"], (fix["map"], name)
+    # So a use in Summit's attacker spawn is there, not elsewhere.
+    assert nearest_place(places_for_map("Summit"), Position(x=1100, y=5600)) == ("Attacker Side Spawn", "named")

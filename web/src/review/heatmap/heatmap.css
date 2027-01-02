@@ -75,9 +75,10 @@
 }
 .heat-retry.button-quiet:hover { border-color: var(--color-border-hover); }
 
+/* Over little homie's dock (31), which would cover it near the map's corner. */
 .heat-tip {
   position: absolute;
-  z-index: 6;
+  z-index: 32;
   display: flex;
   flex-direction: column;
   gap: 3px;

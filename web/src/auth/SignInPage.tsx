@@ -7,7 +7,7 @@ import { useSession } from "./session";
 import { signInFaults, type SignInField as Field } from "./signInFaults";
 import "./sign-in.css";
 
-const offlineMessage = "No internet connection. Signing in needs the internet. Connect and try again.";
+const offlineMessage = "No internet connection. Connect and try again.";
 
 // What the page says under the form. A problem is red, and so are the fields it is about, until the coach types in
 // them. A plain note, such as that a reset link is on its way, is not.

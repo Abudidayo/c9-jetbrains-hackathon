@@ -59,3 +59,25 @@ test("a buy level's name opens the Buy levels card", async ({ page }) => {
   await page.getByRole("button", { name: "Full buy: what it means" }).click();
   await expect(page.getByRole("region", { name: "Buy levels" })).toBeVisible();
 });
+
+test("pointing at one buy level keeps the other two readable", async ({ page }) => {
+  await openEconomy(page, 1440, 900);
+  await page.getByRole("button", { name: "Full buy: what it means" }).hover();
+  const card = page.locator(".buy-levels-card[data-open]");
+  await expect(card).toBeVisible();
+  const least = await card.evaluate(async (element) => {
+    await Promise.all(element.getAnimations({ subtree: true }).map((fade) => fade.finished));
+    const channels = (colour: string) => colour.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+    const light = (colour: number[]) => colour.map(value => value / 255)
+      .map(value => value <= .03928 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+      .reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
+    const ground = channels(getComputedStyle(element).backgroundColor);
+    const contrast = [...element.querySelectorAll<HTMLElement>(".buy-levels-row :is(b, em, small)")].map((words) => {
+      const shown = Number(getComputedStyle(words.closest(".buy-levels-row")!).opacity);
+      const colour = channels(getComputedStyle(words).color).map((value, i) => value * shown + ground[i] * (1 - shown));
+      return (light(colour) + .05) / (light(ground) + .05);
+    });
+    return contrast.length && Math.min(...contrast);
+  });
+  expect(least).toBeGreaterThanOrEqual(4.5);
+});

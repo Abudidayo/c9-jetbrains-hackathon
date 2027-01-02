@@ -28,7 +28,7 @@ import { MapZoomContext } from "../map/zoom";
 import { useMapFloor } from "../map/useMapFloor";
 import { AskPanel } from "./ask/AskPanel";
 import { AskPencil } from "./ask/AskPencil";
-import { aboutEconomy, highlightedPlaces, highlightOf, type Highlight } from "./ask/highlight";
+import { aboutEconomy, highlightedPlaces, highlightedSite, highlightOf, type Highlight } from "./ask/highlight";
 import { HighlightBox } from "./ask/HighlightBox";
 import { HighlightComposer } from "./ask/HighlightComposer";
 import { suggestionsFor } from "./ask/suggestions";
@@ -928,7 +928,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           prefer={highlightStep.prefer} outlined={highlightStep.panel}
           bounds={() => onScreen(reviewBody.current)}
           stopAt={() => mapArea.current?.getBoundingClientRect().right ?? window.innerWidth}
-          suggestions={suggestionsFor(economy || aboutEconomy(highlightStep.picked), questions.questions)}
+          suggestions={suggestionsFor(economy || aboutEconomy(highlightStep.picked), questions.questions,
+            highlightedSite(detail.game.map, highlightStep.picked))}
           canAsk={questions.canAsk && !questions.asking} ask={askAboutHighlight} cancel={cancelHighlight} />
       )}
       {snapshot.step === "note" && (
@@ -966,8 +967,9 @@ function ReviewWithDrawings({ detail, team }: ReviewProps) {
   // The opponent first, the team a coach scouts: the Utility tab opens on the side that team played first.
   const utilityTeam = detail.game.teams.find((item) => item.id !== team.blueTeamId) ?? detail.game.teams[0];
   const utility = useUtilityState(detail.game.id, tab === "Utility", detail.rounds, utilityTeam?.id);
-  // The same for the Heatmap: its filters and the pictures already counted stay for the visit.
-  const heat = useHeatmapState(detail.game.id, detail.rounds, team.blueTeamId, tab === "Heatmap");
+  // The same for the Heatmap: its filters and the pictures already counted stay for the visit. With no map recorded
+  // there is nothing to draw heat on, so none is asked for.
+  const heat = useHeatmapState(detail.game.id, detail.rounds, team.blueTeamId, tab === "Heatmap" && Boolean(detail.game.map));
   const [appearance, setAppearance] = useStoredAppearance();
   return (
     <AppearanceContext value={appearance}>

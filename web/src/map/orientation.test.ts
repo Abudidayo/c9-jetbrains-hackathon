@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withCalloutFixes } from "./calloutFixes";
 import { calloutDisplayName } from "./callouts";
 import { gameToNormalized } from "./coordinates";
 import { getOrientation, rotateNormalized, turnedBack } from "./orientation";
@@ -6,6 +7,8 @@ import type { Rotation, Side } from "./orientation";
 import { mapProjection } from "./projection";
 import type { MapInfo } from "./types";
 import snapshot from "./data/map-metadata.json";
+
+const maps = withCalloutFixes(snapshot.maps);
 
 function spawn(map: MapInfo, name: string) {
   const callout = map.callouts.find((c) => calloutDisplayName(c) === name);
@@ -19,13 +22,13 @@ function viewed(map: MapInfo, side: Side, spawnName: string) {
 }
 
 const mapNamed = (name: string) => {
-  const map = snapshot.maps.find((m) => m.name === name);
+  const map = maps.find((m) => m.name === name);
   if (!map) throw new Error(`${name} missing`);
   return map;
 };
 
 describe("getOrientation", () => {
-  for (const map of snapshot.maps) {
+  for (const map of maps) {
     it(`${map.name}: both views put the spawns top and bottom, the viewer's at the bottom`, () => {
       expect(getOrientation(map, "attacker").derivedFromSpawns).toBe(true);
       for (const side of ["attacker", "defender"] as const) {
@@ -102,7 +105,7 @@ describe("rotateNormalized", () => {
 
   it("brings a point back to the same game spot on every map, from either side", () => {
     const point = { x: 1234, y: -2345 };
-    for (const map of snapshot.maps) {
+    for (const map of maps) {
       for (const side of ["attacker", "defender"] as const) {
         const { project, unproject } = mapProjection(map, side);
         const back = unproject(project(point));

@@ -8,7 +8,7 @@ import { recheckAfter } from "./SessionGate";
 
 const coach = { name: "Invented Coach", email: "coach@example.test" };
 const denied = () => Response.json({ detail: "Sign in to use Team Scouter." }, { status: 401 });
-const offline = "No internet connection. Signing in needs the internet. Connect and try again.";
+const offline = "No internet connection. Connect and try again.";
 const resetMessage = "If there is an account for this email, we sent a link to reset the password.";
 const fetchApi = vi.fn<typeof fetch>();
 

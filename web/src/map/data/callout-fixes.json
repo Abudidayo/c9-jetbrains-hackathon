@@ -1,0 +1,6 @@
+[
+  { "map": "Summit", "superRegion": "Attacker Side", "region": "Spawn", "from": { "x": 1100, "y": -100 }, "to": { "x": 1100, "y": 5900 } },
+  { "map": "Corrode", "superRegion": "A", "region": "Main", "from": { "x": 5933.3, "y": 1225.5 }, "to": { "x": 3943, "y": 1218 } },
+  { "map": "Corrode", "superRegion": "A", "region": "Lobby", "from": { "x": 4333.3, "y": 2600.5 }, "to": { "x": 2786, "y": 2600 } },
+  { "map": "Breeze", "superRegion": "A", "region": "Lobby", "from": { "x": -1250, "y": 3400 }, "to": { "x": 1050, "y": 3400 } }
+]

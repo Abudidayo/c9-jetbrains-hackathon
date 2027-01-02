@@ -90,8 +90,8 @@
 .buy-levels-row i { width: 8px; height: 8px; border-radius: 50%; }
 .buy-levels-row b { color: var(--color-ink); font-size: 13px; font-weight: 600; }
 .buy-levels-row em { color: var(--color-ink); font-size: 12.5px; font-style: normal; }
-/* With one level's name pointed at, the other two fade. */
-.buy-levels-card[data-level] :is(.buy-levels-row, .buy-levels-bar i) { opacity: .35; }
+/* With one level's name pointed at, the other two fade, as far as their words stay readable. */
+.buy-levels-card[data-level] :is(.buy-levels-row, .buy-levels-bar i) { opacity: .7; }
 .buy-levels-card[data-level="full"] :is(.buy-levels-row, .buy-levels-bar i)[data-level="full"],
 .buy-levels-card[data-level="half"] :is(.buy-levels-row, .buy-levels-bar i)[data-level="half"],
 .buy-levels-card[data-level="eco"] :is(.buy-levels-row, .buy-levels-bar i)[data-level="eco"] { opacity: 1; }

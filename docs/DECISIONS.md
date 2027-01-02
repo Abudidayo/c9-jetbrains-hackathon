@@ -412,6 +412,8 @@ board: "Defender and attacker spawn should always be bottom and up ... never lef
   Main (or its Long and Short when it has no Main) and its Lobby, Mid once, and both spawns, plus Market on Ascent. They
   are picked from the valorant-api.com callouts in `mainAreas` (`web/src/map/callouts.ts`). Everything else that names
   a place (a heat map's busiest places, a snapshot or highlight box, Utility's places) keeps the full callout names.
+  Four names sit off the map in the public data (Summit's attacker spawn, Corrode's A Main and A Lobby, Breeze's A
+  Lobby). `web/src/map/data/callout-fixes.json` puts each in its room, for the map and the match service alike.
 - **Map key:** Abudi, 2026-12-16, removed the lines above the replay map to give it room ("I want the map to feel a
   bit bigger"). The facts moved into the Appearance menu's Map key. On 2026-12-17 Abudi found the key wordy ("too much
   text remove"), so the key is a compact legend: each entry is a small drawing of the mark itself (the team's colour, the

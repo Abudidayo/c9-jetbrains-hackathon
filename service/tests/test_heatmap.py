@@ -881,8 +881,8 @@ def test_games_on_one_map_share_it_and_a_game_with_no_map_is_refused(drill_root)
     assert get(unknown)["map"] == "Ascent"
     for params in ({"game_id": [SECOND_GAME]}, {"game_id": [GAME, SECOND_GAME]}):
         response = unknown.get(MULTI_PATH, params=params)
-        assert response.status_code == 422 and response.json()["detail"] == "Selected games are on different maps"
-    assert unknown.get(f"/games/{SECOND_GAME}/stats/heatmap").status_code == 422
+        assert response.status_code == 422 and response.json()["detail"] == "Map not recorded"
+    assert unknown.get(f"/games/{SECOND_GAME}/stats/heatmap").json()["detail"] == "Map not recorded"
 
 
 def test_an_unreadable_feed_is_a_503(drill_root):

@@ -287,13 +287,16 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 .snapshot-note-text:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 .snapshot-note-text[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--color-error); }
 .snapshot-note-text::placeholder { color: var(--color-faint); }
+/* What went wrong keeps its own line above the buttons, in sight with them. */
 .snapshot-note-problem {
   display: flex;
+  flex: 0 0 100%;
   align-items: center;
   gap: 12px;
-  margin: 12px 0 0;
+  margin: 0;
   font-size: 13px;
 }
+.snapshot-note:has(.snapshot-note-problem) { scroll-padding-bottom: 112px; }
 .snapshot-note-problem.form-error { align-items: flex-start; gap: 7px; }
 /* Save stays in sight, however little of the note fits on the screen. */
 .snapshot-note-foot {

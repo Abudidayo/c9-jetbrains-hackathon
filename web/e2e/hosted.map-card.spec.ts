@@ -110,3 +110,32 @@ test("nothing on the map is picked up as text", async ({ page }) => {
   await page.mouse.dblclick(letter.x + letter.width / 2, letter.y + letter.height / 2);
   expect(await page.evaluate(() => getSelection()?.toString() ?? "")).toBe("");
 });
+
+test("little homie never covers a player's card on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/library/games/showmatch.1.ascent?round=1&seconds=30");
+  await roundLoaded(page);
+  await expect(faces(page)).toHaveCount(10);
+  const card = page.locator(".map-card");
+  const homie = page.locator(".ask-opener");
+  let met = 0;
+  // The players stand on one spot, so the keyboard goes through them one by one.
+  for (const face of await faces(page).all()) {
+    await face.focus();
+    await expect(card.locator("strong")).toHaveText((await face.getAttribute("aria-label"))!.split(",")[0]);
+    const [over, under] = await Promise.all([card, homie].map(async element => (await element.boundingBox())!));
+    if (!overlaps(over, under)) continue;
+    met += 1;
+    // The card takes no pointer, so it is asked what lies on top with its own pointer back.
+    expect(await card.evaluate((element, { x, y }) => {
+      element.style.pointerEvents = "auto";
+      const top = document.elementFromPoint(x, y);
+      element.style.pointerEvents = "";
+      return element.contains(top);
+    }, {
+      x: (Math.max(over.x, under.x) + Math.min(over.x + over.width, under.x + under.width)) / 2,
+      y: (Math.max(over.y, under.y) + Math.min(over.y + over.height, under.y + under.height)) / 2,
+    })).toBe(true);
+  }
+  expect(met, "a card reached little homie").toBeGreaterThan(0);
+});

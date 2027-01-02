@@ -6,7 +6,7 @@ import { LittleHomieFace } from "../evaluation/LittleHomieFace";
 import type { Mark } from "../homie/HomieMarks";
 import type { SnapshotView } from "../snapshot/snapshotView";
 import { AskSignIn } from "./AskSignIn";
-import { aboutEconomy, onMap, readHighlight, sameHighlight, type Highlight } from "./highlight";
+import { aboutEconomy, highlightedSite, onMap, readHighlight, sameHighlight, type Highlight } from "./highlight";
 import { HomieAnswer } from "./HomieAnswer";
 import { suggestionsFor } from "./suggestions";
 import { questionLimit, type AskAbout, type Question, type useQuestions } from "./useQuestions";
@@ -80,7 +80,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
   const lastQuestion = questions.at(-1);
   const lastReply = lastQuestion && work.replyTo(lastQuestion);
   const questionFailed = !draft && lastReply?.state === "failed" && !lastReply.limited;
-  const suggestions = suggestionsFor(economy || aboutEconomy(highlight), questions);
+  const suggestions = suggestionsFor(economy || aboutEconomy(highlight), questions, highlightedSite(mapName, highlight));
   // Each question shows what it was asked about: the highlight goes above the first question asked about it, and the
   // one waiting for a question goes last.
   const highlights = questions.map(({ highlight: saved }) => readHighlight(saved));

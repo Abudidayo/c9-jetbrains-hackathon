@@ -665,8 +665,8 @@ are added across games. The multi-game route needs at least one `game_id`. How t
 why it draws heat only on the map picture, is DECISIONS D-035.
 
 The response names the `map` the games were played on. One grid is never built from two maps: when the selected games
-are on different maps, or the map of one of them is not recorded, the request returns 422 with
-`Selected games are on different maps`. A filter value that cannot be read (such as `round=0`) also returns 422, with
+are on different maps, the request returns 422 with `Selected games are on different maps`. When the map of one of them
+is not recorded, it returns 422 with `Map not recorded`. A filter value that cannot be read (such as `round=0`) also returns 422, with
 `detail` as a list of the values that could not be read. Both are declared as one `RefusedRequest`, whose `detail` is
 a sentence or that list.
 

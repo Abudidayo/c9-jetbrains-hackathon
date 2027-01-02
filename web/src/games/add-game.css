@@ -316,6 +316,8 @@
 }
 
 .finder-tiles button {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   border-radius: var(--radius-box);
   background: var(--color-card);
@@ -335,6 +337,7 @@
 .finder-tiles strong {
   position: relative;
   display: flex;
+  flex: none;
   align-items: flex-end;
   height: 60px;
   padding: 6px 12px;

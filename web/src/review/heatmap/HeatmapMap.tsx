@@ -363,7 +363,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
       {showHeat && layer && total ? (
         <p className="sr-only">
           {`Heat map of ${who}: ${words.key}. `}
-          {`Busiest places: ${placesText}.`}
+          {placesText && `Busiest places: ${placesText}.`}
         </p>
       ) : null}
     </div>

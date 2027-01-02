@@ -949,3 +949,20 @@ describe("death details", () => {
     expect(main.querySelector(".heat-tip")).toBeNull();
   });
 });
+
+it("says only that the map is not recorded when it isn't, never that the heat map failed", async () => {
+  const { user, asked } = openHeatmap(() => Response.json({ detail: "Map not recorded" }, { status: 422 }),
+    { ...detail, game: { ...detail.game, map: null } });
+  const panel = await heatmapTab(user);
+  await user.click(panel.getByRole("button", { name: "Deaths" }));
+  expect(screen.getByText("Map not recorded", { selector: ".heat-missing" })).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(asked).toHaveLength(0);
+});
+
+it("names no busiest places to a screen reader on a map with no named places", async () => {
+  const { user } = openHeatmap(undefined, { ...detail, game: { ...detail.game, map: "Uncharted" } });
+  await heatmapTab(user);
+  const words = await screen.findByText(/^Heat map of North: 14 moments/, { selector: ".sr-only" });
+  expect(words).not.toHaveTextContent("Busiest places");
+});

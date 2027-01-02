@@ -71,3 +71,22 @@ test("only a snapshot note with text warns before a reload", async ({ page }) =>
   await page.reload();
   expect(dialogs).toEqual(["beforeunload"]);
 });
+
+test("a phone shows why a snapshot was not saved, right above the buttons", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route(evaluation, (route) => route.request().method() === "PUT"
+    ? route.fulfill({ status: 503, json: { detail: "Saving failed. Try again." } }) : route.fallback());
+  const dialog = await openNote(page);
+  await dialog.getByRole("textbox", { name: "Note" }).fill("Hold mid");
+  const save = dialog.getByRole("button", { name: "Save to Evaluation" });
+  await save.click();
+  const alert = dialog.getByRole("alert");
+  await expect(alert).toHaveText("Not saved: Saving failed. Try again.");
+  expect(await alert.evaluate((element) => {
+    const { left, top, height } = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(left + 40, top + height / 2));
+  })).toBe(true);
+  const [words, button] = await Promise.all([alert, save].map(async (element) => (await element.boundingBox())!));
+  expect(words.y + words.height).toBeLessThanOrEqual(button.y);
+  expect(button.y - words.y - words.height).toBeLessThanOrEqual(12);
+});
