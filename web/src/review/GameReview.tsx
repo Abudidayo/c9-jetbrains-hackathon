@@ -52,7 +52,7 @@ import { SnapshotClock } from "./snapshot/SnapshotClock";
 import { SnapshotPicture, type PictureGame } from "./snapshot/SnapshotPicture";
 import { endPictureVisit, newPictureCache } from "./snapshot/pictureData";
 import { mapSquare, pickedNow, SnapshotContext, type SnapshotControls } from "./snapshot/snapshotParts";
-import { isMapView, type PartTarget, type Rect, type SnapshotView, type Taken } from "./snapshot/snapshotView";
+import { isMapView, visibleViewport, type PartTarget, type Rect, type SnapshotView, type Taken } from "./snapshot/snapshotView";
 import "./snapshot/snapshot.css";
 import { shownPair } from "./stats/shownPair";
 import { StatsMap } from "./stats/StatsMap";
@@ -142,15 +142,14 @@ function notSavedWords(result: Exclude<SnapshotSave, { saved: true }>) {
 
 /** The part of the window the review takes, so the note stays in it. */
 function onScreen(element: HTMLElement | null): Rect {
+  const viewport = visibleViewport();
   const box = element?.getBoundingClientRect();
-  return {
-    // zero-ok: with no review on screen the note keeps to the window's own edges, which start at 0.
-    left: Math.max(0, box?.left ?? 0),
-    // zero-ok: as above, the window's top edge.
-    top: Math.max(0, box?.top ?? 0),
-    right: Math.min(window.innerWidth, box?.right ?? window.innerWidth),
-    bottom: Math.min(window.innerHeight, box?.bottom ?? window.innerHeight),
-  };
+  if (!box) return viewport;
+  const left = Math.max(viewport.left, box.left);
+  const top = Math.max(viewport.top, box.top);
+  const right = Math.min(viewport.right, box.right);
+  const bottom = Math.min(viewport.bottom, box.bottom);
+  return right > left && bottom > top ? { left, top, right, bottom } : viewport;
 }
 
 // Keep the scoreline above the tabs when it would crowd the centred navigation.

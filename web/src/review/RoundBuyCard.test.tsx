@@ -57,12 +57,15 @@ it("puts both teams face to face, the coach's team on the left, and never says w
 it("shows what is missing as missing, with the record's reason, never as zero", () => {
   const card = show(economy(buys));
   const right = card.querySelectorAll(".round-buy-team")[1];
-  expect(within(right as HTMLElement).getByText("Kind unknown")).toHaveAttribute("title", "Invented reason the kind is unknown.");
-  expect(within(right as HTMLElement).getByText("Value not recorded")).toHaveAttribute("title", "Invented reason the value is missing.");
+  const head = within(right as HTMLElement);
+  fireEvent.pointerOver(head.getByText("Kind unknown"));
+  expect(document.querySelector(".round-buy-tip")).toHaveTextContent("Invented reason the kind is unknown.");
+  fireEvent.pointerOver(head.getByText("Value not recorded"));
+  expect(document.querySelector(".round-buy-tip")).toHaveTextContent("Invented reason the value is missing.");
   const bo = card.querySelectorAll(".round-buy-row")[1].querySelector('.round-buy-side[data-side="left"]')!;
-  expect(bo).toHaveTextContent("Bo, Sova. gun not recorded, armor not recorded. Ultimate ready at barrier drop");
+  expect(bo).toHaveAccessibleName("Bo, Sova. gun not recorded, armor not recorded. Ultimate ready at barrier drop");
   const cy = card.querySelectorAll(".round-buy-row")[0].querySelector('.round-buy-side[data-side="right"]')!;
-  expect(cy).toHaveTextContent("Ultimate points not recorded");
+  expect(cy).toHaveAccessibleName(/Ultimate points not recorded/);
   expect(card).not.toHaveTextContent(/\b0\b/);
 });
 
