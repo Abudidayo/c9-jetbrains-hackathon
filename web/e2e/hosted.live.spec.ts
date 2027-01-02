@@ -357,6 +357,18 @@ test("take control goes on as each view settles after it opens", async ({ page }
   }
 });
 
+/** How many frames a second the page draws, over three seconds. */
+const framesASecond = (page: Page) => page.evaluate(() => new Promise<number>((done) => {
+  let frames = 0;
+  const start = performance.now();
+  const count = (now: number) => {
+    frames += 1;
+    if (now - start < 3000) requestAnimationFrame(count);
+    else done(frames / ((now - start) / 1000));
+  };
+  requestAnimationFrame(count);
+}));
+
 test("at 4x with three people moving their cursors the page keeps 60 frames a second", async ({ page }) => {
   const others = ["sam", "lee", "kit"];
   const live = await liveService(page, (mine) => others.map((id, index) => person(id, id, index + 1, { ...mine })));
@@ -371,6 +383,9 @@ test("at 4x with three people moving their cursors the page keeps 60 frames a se
   const area = (await board(page).boundingBox())!;
   const middle = await gamePointUnder(page, live, area.x + area.width / 2, area.y + area.height / 2);
   await page.mouse.move(2, 2);
+  // A slow machine, such as GitHub's, doesn't reach 60 even without the cursors, so it can't say what they cost.
+  const alone = await framesASecond(page);
+  test.skip(alone < 57, `This machine draws ${alone.toFixed(1)} frames a second without the cursors.`);
   // Each sends 20 cursors a second, the most the service passes on, round and round over the map.
   const sending = (async () => {
     for (let tick = 0; tick < 80; tick += 1) {
@@ -382,19 +397,10 @@ test("at 4x with three people moving their cursors the page keeps 60 frames a se
       await page.waitForTimeout(50);
     }
   })();
-  const fps = await page.evaluate(() => new Promise<number>((done) => {
-    let frames = 0;
-    const start = performance.now();
-    const count = (now: number) => {
-      frames += 1;
-      if (now - start < 3000) requestAnimationFrame(count);
-      else done(frames / ((now - start) / 1000));
-    };
-    requestAnimationFrame(count);
-  }));
+  const fps = await framesASecond(page);
   await sending;
   expect(spot.round_number).not.toBeNull();
-  console.log(`frames a second: ${fps.toFixed(1)}`);
+  console.log(`frames a second: ${fps.toFixed(1)}, without the cursors ${alone.toFixed(1)}`);
   expect(fps).toBeGreaterThan(57);
 });
 

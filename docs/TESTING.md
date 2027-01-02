@@ -103,7 +103,9 @@ of the app started from this checkout: the hosted sample site (`VITE_SCOUTER_HOS
 `web/e2e/local_service.py` with a stand-in for Auth0 and an invented collection made from the sample in a temporary
 folder. They use ports
 8791, 8792, 5791 and 5792, never the usual 8000 and 5173, so a copy of the app you have running is never read. The
-checks themselves take about 20 seconds on a laptop; most of the job's time is installing.
+checks take about six minutes on a laptop, so GitHub runs them in four parts side by side (`--shard=1/4` and so on).
+GitHub's machines have no map pictures and draw few frames a second, so the checks that need either skip themselves
+there: run them on a laptop with the pictures installed.
 
 ```sh
 cd web

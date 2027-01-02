@@ -136,7 +136,8 @@ for (const [width, height] of [[1440, 900], [375, 667]]) {
     await page.keyboard.type(email);
     await page.keyboard.press("Enter");
     const row = pop.getByRole("listitem").filter({ hasText: email });
-    await expect(row).toBeVisible();
+    // The row shows while the invite goes out, and is drawn again once it is in.
+    await expect(row.getByRole("button", { name: `Remove ${email}` })).toBeEnabled();
     await shots(page, `long-address-${width}`);
     expect(await pop.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
     const [box, remove] = [(await pop.boundingBox())!, (await row.getByRole("button", { name: `Remove ${email}` }).boundingBox())!];
