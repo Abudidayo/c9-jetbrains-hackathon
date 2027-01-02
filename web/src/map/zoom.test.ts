@@ -62,6 +62,12 @@ describe("keepInRange", () => {
     expect(box.y).toBeCloseTo(0);
   });
 
+  it("shows the view's own square in a box with no size, as a hidden picture has", () => {
+    const box = shownBox(WHOLE_MAP, { width: 0, height: 0 });
+    expect(box).toEqual(viewBoxOf(WHOLE_MAP));
+    expect(onMapPart(shownBox(WHOLE_MAP, { width: 0, height: 300 }))).toEqual({ x: 0, y: 0, width: MAP_SIZE, height: MAP_SIZE });
+  });
+
   it("never moves the map out of sight however far it is dragged", () => {
     let view = zoomAt(WHOLE_MAP, square, 3);
     view = moveBy(view, square, 50_000, -50_000);

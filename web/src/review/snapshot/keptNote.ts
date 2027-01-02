@@ -1,4 +1,5 @@
 import { copyKey, onCopyClosed, type WorkCopy } from "../../api/client";
+import type { SnapshotSave } from "../evaluation/useEvaluation";
 import type { PartTarget, Rect, Taken } from "./snapshotView";
 
 /** A snapshot's note the coach was writing, with what it is of, so it opens again as it was. */
@@ -10,6 +11,8 @@ export interface KeptSnapshotNote {
   note: string;
   /** What little homie put in the box, the last one first. */
   written: string[];
+  /** Its save, while it is on its way, so the note comes back saving and is never saved twice. */
+  saving?: Promise<SnapshotSave>;
 }
 
 /**
@@ -21,10 +24,10 @@ const confirmLeave = (event: BeforeUnloadEvent) => event.preventDefault();
 
 export const keptSnapshotNote = (copy: WorkCopy) => kept.get(copyKey(copy));
 
-/** Keeps the note while it holds text. Null, or a note without text, forgets it. */
+/** Keeps the note while it holds text or is saving. Null, or a note with neither, forgets it. */
 export function keepSnapshotNote(copy: WorkCopy, note: KeptSnapshotNote | null) {
   const key = copyKey(copy);
-  if (note?.note.trim()) kept.set(key, note);
+  if (note?.note.trim() || note?.saving) kept.set(key, note);
   else kept.delete(key);
   if (kept.size) window.addEventListener("beforeunload", confirmLeave);
   else window.removeEventListener("beforeunload", confirmLeave);

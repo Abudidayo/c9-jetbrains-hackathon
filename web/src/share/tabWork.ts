@@ -3,6 +3,7 @@ import {
   samePersonHere, saveDrawings, saveEvaluation, tabWorkFor, tabWorkGiven,
 } from "../api/client";
 import { drawingVersion, mergeDrawings, readDrawings, type Drawing } from "../review/draw/drawings";
+import { keepUnsavedDrawings } from "../review/draw/useDrawingEditor";
 import { mergeBlocks } from "../review/evaluation/mergeEvaluation";
 import { mergeText } from "../review/evaluation/mergeText";
 import {
@@ -111,9 +112,10 @@ async function addDrawings(gameId: string, roomId: string, tab: Drawing[], base:
     try {
       if (!room || !same(content, room)) await saveDrawings(copy, document, read?.etag ?? null);
     } catch (error) {
-      // Too many together: the game still opens, and the tab keeps its own.
-      if (error instanceof ApiError && error.tooBig) return;
-      throw error;
+      if (!(error instanceof ApiError && error.tooBig)) throw error;
+      // Too many together: the game still opens with them all, and says they are not saved.
+      stillHere();
+      keepUnsavedDrawings(copy, room ?? [], content, error);
     }
     stillHere();
     tabWorkGiven(gameId, roomId, { drawings: document });

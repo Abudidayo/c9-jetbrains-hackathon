@@ -219,6 +219,16 @@ function setFailedSave(key: string, message?: string, lasting = false) {
   failureListeners.forEach(listener => listener());
 }
 
+/**
+ * Drawings that `copy` refused as they came from elsewhere, as from the tab on signing in. The review opens with them
+ * and says why they are not saved, as it does for its own saves.
+ */
+export function keepUnsavedDrawings(copy: WorkCopy, saved: Drawing[], drawings: Drawing[], error: unknown) {
+  const key = copyKey(copy);
+  drawingStates.set(key, { copy, synced: saved, latest: drawings, revision: 0, unanswered: [] });
+  setFailedSave(key, failedWords(error), refusedForGood(error));
+}
+
 /** Forgets what this page made in a copy and could not save yet: it is never sent, there or anywhere else. */
 function forgetCopy(key: string) {
   setFailedSave(key);
