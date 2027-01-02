@@ -38,6 +38,8 @@ export const pingEvery = 25_000;
 export const cursorEvery = 50;
 export const sketchEvery = 67;
 const OPEN = 1;
+/** The same person opened the game in more tabs than the service keeps, and this was their oldest. */
+const replaced = 4410;
 
 /** Sends the latest of something at most once per `every` milliseconds, the last one always. */
 class Throttle<T> {
@@ -82,6 +84,7 @@ export class LiveConnection {
   private welcomed = false;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private waitingForReturn = false;
   private readonly cursors = new Throttle<FromPage>(cursorEvery, (message) => this.send(message));
   private readonly sketches = new Throttle<FromPage>(sketchEvery, (message) => this.send(message));
 
@@ -97,6 +100,7 @@ export class LiveConnection {
     this.stopped = true;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
+    this.stopWaiting();
     this.drop();
   }
 
@@ -150,6 +154,31 @@ export class LiveConnection {
     }, delay);
   }
 
+  /**
+   * Connects again once the person is back on this tab. Trying again at once would close another of their tabs, which
+   * would do the same to the next.
+   */
+  private waitForReturn() {
+    this.drop();
+    if (this.stopped || this.waitingForReturn) return;
+    this.waitingForReturn = true;
+    window.addEventListener("focus", this.returned);
+    document.addEventListener("visibilitychange", this.returned);
+  }
+
+  private stopWaiting() {
+    this.waitingForReturn = false;
+    window.removeEventListener("focus", this.returned);
+    document.removeEventListener("visibilitychange", this.returned);
+  }
+
+  private readonly returned = () => {
+    if (document.visibilityState === "hidden") return;
+    this.stopWaiting();
+    this.attempt = 0;
+    void this.connect();
+  };
+
   private async connect() {
     let ticket: LiveTicket;
     try {
@@ -171,7 +200,7 @@ export class LiveConnection {
     this.socket = socket;
     socket.onopen = () => socket.send(JSON.stringify({ type: "hello", ticket: ticket.ticket } satisfies FromPage));
     socket.onmessage = (event) => this.receive(event.data);
-    socket.onclose = () => this.retry();
+    socket.onclose = (event) => (event.code === replaced ? this.waitForReturn() : this.retry());
     socket.onerror = () => this.retry();
   }
 

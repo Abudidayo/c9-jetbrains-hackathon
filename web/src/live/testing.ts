@@ -43,10 +43,10 @@ export class FakeSocket {
     this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(message) }));
   }
 
-  /** The connection drops. */
-  drop() {
+  /** The connection drops, or the service closes it with a code of its own. */
+  drop(code = 1006) {
     this.readyState = 3;
-    this.onclose?.(new CloseEvent("close"));
+    this.onclose?.(new CloseEvent("close", { code }));
   }
 
   of<Type extends FromPage["type"]>(type: Type) {

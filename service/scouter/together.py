@@ -8,12 +8,13 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
 
+from .auth import email_key
 from .auth import signed_in as person
-from .limits import Daily, Window
+from .limits import Daily, Window, client_ip, count_all
 from .live import Hub, Tickets
 from .mail import Mailer
 from .rooms import GRANT_GONE, INVITE_GONE, MemberRecord, RoomRecord, Rooms
-from .sharing import GivenRole, Invite, InviteDetails, Member, RestoreRoom, Room, ShareGame, Ticket
+from .sharing import GivenRole, Invite, InviteDetails, Member, RestoredRoom, RestoreRoom, Room, ShareGame, Ticket
 from .signing import Signer
 
 logger = logging.getLogger("uvicorn.error")
@@ -45,6 +46,7 @@ class Together:
     site: str | None = None
     live_url: str | None = None
     EMAILS_A_DAY = 20
+    EMAILS_A_DAY_FROM_ONE_PLACE = 40
     SITE_EMAILS_A_DAY = 250
 
     def __post_init__(self):
@@ -54,9 +56,18 @@ class Together:
             self.EMAILS_A_DAY, f"You can send up to {self.EMAILS_A_DAY} invites a day. Try again tomorrow."
         )
         self.emails_to_address = Window(1, 60, "Wait a minute before sending this invite again.")
-        # Brevo's free plan sends 300 a day.
+        # Brevo's free plan sends 300 a day. Each computer has a limit of its own under that, so one person with many
+        # accounts can't use up the invites of everyone else.
         self.emails_in_all = (
             Daily(self.SITE_EMAILS_A_DAY, "The sample site has sent all its invites for today. Try again tomorrow.")
+            if self.rooms.hosted
+            else None
+        )
+        self.emails_from_one_place = (
+            Daily(
+                self.EMAILS_A_DAY_FROM_ONE_PLACE,
+                "This computer has sent all the invites it can for today. Try again tomorrow.",
+            )
             if self.rooms.hosted
             else None
         )
@@ -106,14 +117,14 @@ class Together:
             *self.rooms.share(person(request), body.game_id, evaluation=body.evaluation, drawings=body.drawings)
         )
 
-    def restore(self, body: RestoreRoom, request: Request) -> Room:
+    def restore(self, body: RestoreRoom, request: Request) -> RestoredRoom:
         grant = self.signer.read("grant", body.grant)
         if grant is None or not self._well_formed(grant):
             raise HTTPException(403, GRANT_GONE)
-        found = self.rooms.restore(
+        record, member, not_taken = self.rooms.restore(
             grant, person(request), evaluation=body.evaluation, drawings=body.drawings, members=body.members
         )
-        return self.view(*found)
+        return RestoredRoom(**dict(self.view(record, member)), not_taken=not_taken)
 
     def _well_formed(self, note: dict) -> bool:
         keys = ("room", "member", "email", "role")
@@ -137,7 +148,9 @@ class Together:
         limits = []
         mailer = self.mailer if send else None
         if mailer is not None:
-            limits = [(self.emails_by_person, inviter.sub), (self.emails_to_address, email.casefold())]
+            limits = [(self.emails_by_person, inviter.sub), (self.emails_to_address, email_key(email) or email)]
+            if self.emails_from_one_place is not None:
+                limits.append((self.emails_from_one_place, client_ip(request)))
             if self.emails_in_all is not None:
                 limits.append((self.emails_in_all, ""))
             for limit, key in limits:
@@ -145,8 +158,7 @@ class Together:
         record, member = self.rooms.invite(room_id, inviter, email, role)
         token = self.signer.sign("invite", self._signed_place(record, member), INVITE_SECONDS)
         link = f"{self._site(request)}/invite#{token}"
-        for limit, key in limits:
-            limit.count(key)
+        count_all(limits)
         sent = mailer.send_invite(member.email, inviter.name, link) if mailer is not None else False
         listed = Member(id=member.id, email=member.email, name=member.name, role=member.role, joined=member.joined)
         return Invite(member=listed, link=link, sent=sent)

@@ -114,7 +114,7 @@ async function joined(people: LivePerson[] = [sam()]) {
 }
 
 const send = (socket: FakeSocket, message: ToPage) => act(() => socket.receive(message));
-const roundShown = () => screen.getByRole("button", { name: /^Round \d+ of/ }).textContent;
+const roundShown = () => screen.getByRole("button", { name: /^Round \d+.*, pick a round$/ }).textContent;
 const bubbleOf = (name: string) => within(screen.getByTestId("people-slot")).getByRole("button", { name: new RegExp(name) });
 
 it("opens no connection and shows nobody for a game that isn't shared", async () => {
@@ -313,7 +313,7 @@ it("puts bubbles on the timeline at their moment and on their round in the list,
   expect(within(timeline).getAllByRole("button")).toHaveLength(1);
   expect(within(timeline).getByRole("button")).toHaveAccessibleName("Take control: Sam, Round 12");
 
-  await user.click(screen.getByRole("button", { name: /^Round 12 of/ }));
+  await user.click(screen.getByRole("button", { name: "Round 12, pick a round" }));
   const rounds = screen.getByRole("dialog", { name: "Rounds" });
   await user.click(within(rounds).getByRole("button", { name: "Take control: Kim, Round 13" }));
   await waitFor(() => expect(roundShown()).toContain("13"));
@@ -341,6 +341,25 @@ it("shows someone's drawing while they make it, only at the same place, and read
   send(socket, { type: "sketch", id: "sam", drawing: { ...drawing, id: "sam-2", place: "Replay:13" } });
   await new Promise((resolve) => setTimeout(resolve, 30));
   expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(1);
+});
+
+it("reads the saved work again when the connection is back, so nothing saved meanwhile is missed", async () => {
+  openShared();
+  const socket = await joined([sam()]);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("tab", { name: "Evaluation" }));
+  const reads = (kind: string) => fetched.filter((request) => request === `GET /api/work${gamePath}/${kind}`).length;
+  await within(screen.getByRole("region", { name: "Evaluation" })).findByRole("button", { name: "Text" });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  const before = { evaluation: reads("evaluation"), drawings: reads("drawings") };
+  savedDrawings = [{ id: "sam-9", kind: "Arrow", colour: "White", size: "Medium", place: "Replay:12",
+    points: [{ x: 100, y: 100 }, { x: 900, y: 900 }] }];
+  act(() => socket.drop());
+  await waitFor(() => expect(FakeSocket.last).not.toBe(socket), { timeout: 3_000 });
+  send(FakeSocket.last!, { type: "welcome", you: "me", role: "edit", people: [sam()] });
+  await waitFor(() => expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(1));
+  expect(reads("drawings")).toBe(before.drawings + 1);
+  await waitFor(() => expect(reads("evaluation")).toBe(before.evaluation + 1));
 });
 
 it("sends this page's drawing while it is made, with its place", async () => {

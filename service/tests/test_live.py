@@ -5,7 +5,19 @@ import json
 from contextlib import ExitStack
 
 import pytest
-from sharing_helpers import ANALYST, ASSISTANT, COACH, GAME, LOCAL_PAGE, browser, drawings, hosted_app, local_app
+from fastapi.testclient import TestClient
+from sharing_helpers import (
+    ANALYST,
+    ASSISTANT,
+    COACH,
+    GAME,
+    LOCAL_PAGE,
+    PASSWORD,
+    browser,
+    drawings,
+    hosted_app,
+    local_app,
+)
 from sharing_helpers import share_and_join as join
 from starlette.websockets import WebSocketDisconnect
 
@@ -328,3 +340,88 @@ def test_nothing_private_goes_out(site):
     assert "invented|" not in text  # No account ID.
     owner.close()
     editor.close()
+
+
+def test_one_person_keeps_at_most_four_tabs(site):
+    _, coach, _, _ = site
+    room = coach.post("/rooms", json={"game_id": GAME}).json()
+    tabs = [connect(coach, room["id"]) for _ in range(live.TABS_PER_PERSON)]
+    for tab in tabs:
+        assert tab.receive_json()["type"] == "welcome"
+    newest = connect(coach, room["id"])
+    assert newest.receive_json()["type"] == "welcome"
+    # The oldest tab is closed; the others carry on.
+    assert closed_with(tabs[0]) == Close.REPLACED
+    tabs[1].send_json({"type": "ping"})
+    assert next_of(tabs[1], "pong")
+    newest.send_json({"type": "ping"})
+    assert next_of(newest, "pong")
+
+
+def test_connections_waiting_to_say_hello_are_limited(site, monkeypatch):
+    _, coach, _, _ = site
+    monkeypatch.setattr(live, "WAITING_PER_ADDRESS", 2)
+    room = coach.post("/rooms", json={"game_id": GAME}).json()
+    waiting = []
+    for _ in range(2):
+        session = coach.websocket_connect(LIVE)
+        waiting.append(session.__enter__())
+        OPEN.append(session)
+    # A third from the same computer, before the others said hello, isn't let in.
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with coach.websocket_connect(LIVE):
+            pass
+    assert refused.value.code == Close.FULL
+    # Once one has said hello, another may wait.
+    ticket = coach.post(f"/rooms/{room['id']}/ticket").json()["ticket"]
+    waiting[0].send_json({"type": "hello", "ticket": ticket})
+    assert waiting[0].receive_json()["type"] == "welcome"
+    late = connect(coach, room["id"])
+    assert late.receive_json()["type"] == "welcome"
+
+
+def test_the_service_keeps_a_bounded_number_of_connections(site, monkeypatch):
+    _, coach, assistant, _ = site
+    monkeypatch.setattr(live, "MOST_CONNECTIONS", 2)
+    room, _ = join(coach, assistant, ASSISTANT)
+    first, second = connect(coach, room["id"]), connect(assistant, room["id"])
+    assert first.receive_json()["type"] == "welcome" and second.receive_json()["type"] == "welcome"
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with coach.websocket_connect(LIVE):
+            pass
+    assert refused.value.code == Close.FULL
+    second.close()
+    next_of(first, "left")
+    again = connect(assistant, room["id"])
+    assert again.receive_json()["type"] == "welcome"
+
+
+SITE = "https://scouter.example.test"
+
+
+def test_the_hosted_site_takes_only_its_own_pages(monkeypatch):
+    monkeypatch.setenv("SCOUTER_PUBLIC_URL", SITE)
+    app = hosted_app()
+    with browser(app, COACH, origin=SITE) as coach:
+        room = coach.post("/rooms", json={"game_id": GAME}).json()
+        for origin in (LOCAL_PAGE, "http://localhost:5173", "https://elsewhere.example.test"):
+            with pytest.raises(WebSocketDisconnect) as refused:
+                with coach.websocket_connect(LIVE, headers={"origin": origin}) as socket:
+                    socket.receive_json()
+            assert refused.value.code == Close.ORIGIN, origin
+        socket = connect(coach, room["id"], origin=SITE)
+        assert socket.receive_json()["type"] == "welcome"
+        socket.close()
+        close_all()
+    # On Render, without a web address of its own set, no page is taken, not even one on localhost.
+    monkeypatch.delenv("SCOUTER_PUBLIC_URL")
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "scouter-api.example.test")
+    on_render = hosted_app()
+    with TestClient(on_render, base_url="https://scouter-api.example.test") as client:
+        client.post("/auth/sign-in", json={"email": COACH, "password": PASSWORD})
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("wss://scouter-api.example.test/live", headers={"origin": LOCAL_PAGE}) as ws:
+                ws.receive_json()
+    # The coach's own service takes pages on the coach's computer, as before.
+    assert live.allowed_origin("http://localhost:5173", frozenset(), local_pages=True)
+    assert live.allowed_origin(None, frozenset(), local_pages=False)

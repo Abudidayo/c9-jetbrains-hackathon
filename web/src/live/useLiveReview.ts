@@ -95,6 +95,12 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
     void refreshDrawings(state.gameId).finally(() => requestAnimationFrame(() => live?.clearLandings()));
   });
 
+  // What others saved before this page was connected, or while it was not, came without a word.
+  const onArrived = useEffectEvent(() => {
+    state.refreshEvaluation();
+    void refreshDrawings(state.gameId);
+  });
+
   // Someone the owner invited is here, so they have joined: the Share list says so without asking the service.
   const onPeople = useEffectEvent(() => {
     if (shared?.role !== "owner" || !live) return;
@@ -111,7 +117,7 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
 
   useEffect(() => {
     if (!live) return;
-    live.setHooks({ role: onRole, closed: onClosed, work: onWork });
+    live.setHooks({ role: onRole, closed: onClosed, work: onWork, arrived: onArrived });
     const stopPeople = live.subscribe("people", onPeople);
     live.start();
     return () => {

@@ -36,6 +36,8 @@ export interface RoomHooks {
   role?: (role: Role) => void;
   closed?: () => void;
   work?: (kind: WorkKind, etag: string, by: string) => void;
+  /** The connection is up, the first time or again: others may have saved while it was not. */
+  arrived?: () => void;
 }
 
 type Topic = "people" | "cursor" | "sketch" | "follow" | "typing";
@@ -260,6 +262,7 @@ export class LiveRoom {
         if (this.cursor) this.connection.send({ type: "cursor", cursor: this.cursor });
         if (roleChanged) this.hooks.role?.(message.role);
         this.emit("people", "cursor", "sketch", "follow", "typing");
+        this.hooks.arrived?.();
         return;
       }
       case "person":

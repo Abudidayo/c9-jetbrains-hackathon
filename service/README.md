@@ -117,7 +117,7 @@ that already exists, so add them there by hand.
 | Setting | What it is |
 |---|---|
 | `OPENAI_API_KEY` | The team's key. Give its OpenAI project a monthly spend limit with **Enforce a hard limit** turned on. |
-| `SCOUTER_ASK_EMAILS` | The judges' emails, separated by commas. Create each login in Auth0 before adding its email. |
+| `SCOUTER_ASK_EMAILS` | The judges' emails, separated by commas. Create each login in Auth0 before adding its email: the site makes no account for them. |
 | `SCOUTER_ASK_DAILY_LIMIT` | Questions a day for each login. 200 by default. |
 | `SCOUTER_OPENAI_MODEL` | `gpt-6-luna` by default. |
 | `SCOUTER_OPENAI_REASONING` | `low` by default. |
@@ -131,7 +131,8 @@ Without `BREVO_API_KEY` and `SCOUTER_MAIL_FROM` no email is sent and the owner c
 service runs as one process with one worker, and must stay on one instance: shared games, tickets and live connections
 are kept in its memory. The live connection goes straight to the API service at `wss://` its own address, as the static
 site's rewrite is for HTTP only. While someone has a shared game open, its pings every 25 seconds count as visits, so
-the free service doesn't spin down under them.
+the free service doesn't spin down under them. The live connection takes pages from `SCOUTER_PUBLIC_URL` only. Limits for each
+computer read Cloudflare's `CF-Connecting-IP`, which Render's Cloudflare sets on every request.
 
 To turn this on for the existing Render site, after this is merged and the Blueprint syncs:
 

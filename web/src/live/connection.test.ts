@@ -127,6 +127,34 @@ it("tries again when the ticket can't be had", async () => {
   expect(FakeSocket.all).toHaveLength(1);
 });
 
+it("waits for the person to be back on a tab closed for a newer one, instead of taking the place of another", async () => {
+  const { connection, ticket, up } = connect();
+  const socket = await opened();
+  socket.receive(welcome);
+  const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  socket.drop(4410);
+  expect(up).toHaveBeenLastCalledWith(false);
+  await vi.advanceTimersByTimeAsync(600_000);
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(ticket).toHaveBeenCalledTimes(1);
+
+  seen.mockReturnValue("visible");
+  document.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("focus"));
+  expect(ticket).toHaveBeenCalledTimes(2);
+  const again = await opened();
+  expect(again).not.toBe(socket);
+
+  // Closed once more, and the game left: coming back to the tab opens nothing.
+  again.receive(welcome);
+  again.drop(4410);
+  connection.stop();
+  window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(ticket).toHaveBeenCalledTimes(2);
+  seen.mockRestore();
+});
+
 it("stops for good when the person is taken out of the game", async () => {
   const { ticket, messages } = connect();
   const socket = await opened();

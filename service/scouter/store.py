@@ -7,13 +7,14 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Lock
-from typing import Annotated, Literal, Protocol, Self
+from typing import Annotated, ClassVar, Literal, Protocol, Self
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import (
     AfterValidator,
     AwareDatetime,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     JsonValue,
@@ -35,21 +36,60 @@ class MyTeam(BaseModel):
     team_id: Annotated[str, Field(min_length=1)]
 
 
-class WorkDocument(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    schema_version: Annotated[int, Field(strict=True, ge=1)]
-    updated_at: AwareDatetime
-    content: JsonValue
-
-
 TEXT_LIMIT = 20_000
 BLOCK_LIMIT = 500
-# Read with this context, a saved evaluation opens even when it is over today's limits, so the coach can shorten it.
+# Read with this context, saved work opens even when it is over today's limits, so the coach can shorten it.
 STORED = {"stored": True}
+# The most values a document's free-form content holds, counted before it is read any further: every list, object,
+# text, number and true, false or null counts one. Far more than a full board of drawings, and it keeps how much room a
+# parsed document takes in proportion to its size.
+CONTENT_ITEMS = 300_000
+# A snapshot's drawings within their character limit never reach this.
+SNAPSHOT_ITEMS = 100_000
 
 
 def _stored(info: ValidationInfo) -> bool:
     return bool(info.context and info.context.get("stored"))
+
+
+def more_items_than(value: object, most: int) -> bool:
+    """Whether the JSON value holds more than `most` values, counting no further than that."""
+    waiting, seen = [value], 0
+    while waiting:
+        item = waiting.pop()
+        seen += 1
+        if seen > most:
+            return True
+        if isinstance(item, dict):
+            waiting.extend(item.values())
+        elif isinstance(item, list):
+            waiting.extend(item)
+    return False
+
+
+def _few_items(most: int):
+    def check(value: object, info: ValidationInfo) -> object:
+        if not _stored(info) and more_items_than(value, most):
+            raise ValueError(f"This holds more than {most:,} values.")
+        return value
+
+    return check
+
+
+class WorkDocument(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    # None for a document whose content has shapes and limits of its own.
+    content_items: ClassVar[int | None] = CONTENT_ITEMS
+    schema_version: Annotated[int, Field(strict=True, ge=1)]
+    updated_at: AwareDatetime
+    content: JsonValue
+
+    @model_validator(mode="before")
+    @classmethod
+    def few_enough_items(cls, data: object, info: ValidationInfo) -> object:
+        if cls.content_items is not None and isinstance(data, dict) and "content" in data:
+            _few_items(cls.content_items)(data["content"], info)
+        return data
 
 
 def _text_fits(text: str, info: ValidationInfo) -> str:
@@ -116,6 +156,7 @@ def drawings_size(drawings: list[JsonValue]) -> int:
 # A drawing is kept as the web app saved it in the drawings document, which the service keeps opaque too.
 type SnapshotDrawings = Annotated[
     list[JsonValue],
+    BeforeValidator(_few_items(SNAPSHOT_ITEMS)),
     Field(
         max_length=500,
         json_schema_extra={"description": f"Up to {SNAPSHOT_DRAWINGS_LIMIT:,} characters written as compact JSON."},
@@ -403,6 +444,7 @@ class EvaluationContent(BaseModel):
 
 
 class EvaluationDocument(WorkDocument):
+    content_items: ClassVar[int | None] = None
     content: EvaluationContent
     status: EvaluationStatus
 
@@ -451,7 +493,7 @@ def _read_bytes(path: Path) -> bytes | None:
 
 def _parse_document[T: BaseModel](payload: bytes, model: type[T]) -> T:
     try:
-        return model.model_validate_json(payload)
+        return model.model_validate_json(payload, context=STORED)
     except ValidationError:
         raise HTTPException(503, "The saved work could not be read.") from None
 
@@ -541,12 +583,16 @@ class CoachStore:
         if_match: str | None = None,
         if_none_match: str | None = None,
         changed: str = "The saved drawings changed before this save.",
+        allowed: Callable[[], None] | None = None,
     ) -> str:
         """Writes the document and returns its new ETag. With If-Match or If-None-Match, it only replaces the version
-        the save was made from."""
+        the save was made from. `allowed` raises when the person may no longer save; it is asked again at the moment of
+        writing, so someone taken out or made a viewer meanwhile saves nothing."""
         payload = document.model_dump_json().encode()
         try:
             with self._write_lock:
+                if allowed is not None:
+                    allowed()
                 if if_match is not None or if_none_match is not None:
                     current = _read_bytes(path)
                     if (if_match is not None and (current is None or if_match != etag_of(current))) or (
@@ -598,6 +644,9 @@ class WorkAccess(Protocol):
     def saved(self, request: Request, game_id: str, kind: SavedKind, etag: str) -> None:
         """Tells the people working on the game together that it was saved."""
 
+    def games(self, request: Request) -> frozenset[str] | None:
+        """The games this person may see in lists, or None for every game."""
+
 
 class CoachAlone:
     """The coach's service before anything is shared: whoever is signed in is the coach."""
@@ -620,6 +669,9 @@ class CoachAlone:
     def saved(self, request: Request, game_id: str, kind: SavedKind, etag: str) -> None:
         pass
 
+    def games(self, request: Request) -> frozenset[str] | None:
+        return None
+
 
 def work_router(
     store: CoachStore, game_ids: Callable[[], Iterable[str]], access: WorkAccess | None = None
@@ -640,11 +692,14 @@ def work_router(
         store.save(team, document)
 
     @router.get("/evaluation-statuses", operation_id="listEvaluationStatuses")
-    def evaluation_statuses() -> dict[str, EvaluationStatus | None]:
+    def evaluation_statuses(request: Request) -> dict[str, EvaluationStatus | None]:
         """Each game's evaluation status. Null for a game whose saved evaluation could not be read, so one bad file
         never hides the status of the others."""
         statuses: dict[str, EvaluationStatus | None] = {}
+        visible = access.games(request)
         for game_id in game_ids():
+            if visible is not None and game_id not in visible:
+                continue
             try:
                 statuses[game_id] = store.evaluation_status(game_id)
             except HTTPException:
@@ -696,6 +751,7 @@ def work_router(
             if_match=if_match,
             if_none_match=if_none_match,
             changed="The saved evaluation changed before this save.",
+            allowed=lambda: access.may_change(request, game_id),
         )
         access.saved(request, game_id, "evaluation", tag)
 
@@ -730,7 +786,11 @@ def work_router(
     ) -> None:
         access.may_change(request, game_id)
         response.headers["ETag"] = tag = store.save(
-            store.game_dir(game_id) / "drawings.json", document, if_match=if_match, if_none_match=if_none_match
+            store.game_dir(game_id) / "drawings.json",
+            document,
+            if_match=if_match,
+            if_none_match=if_none_match,
+            allowed=lambda: access.may_change(request, game_id),
         )
         access.saved(request, game_id, "drawings", tag)
 

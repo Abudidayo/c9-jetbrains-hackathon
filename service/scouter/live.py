@@ -16,7 +16,7 @@ import logging
 import re
 import secrets
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Hashable, Iterator
 from dataclasses import dataclass, field
 from itertools import count
@@ -26,14 +26,16 @@ from fastapi import FastAPI, WebSocket
 from pydantic import ValidationError
 from starlette.websockets import WebSocketState
 
+from .limits import client_ip
 from .rooms import Rooms
 from .sharing import FromPage, Hello, MyCursor, MySketch, MySpot, MyTyping, Ping, Role, WorkKind
 
 logger = logging.getLogger("uvicorn.error")
 TICKET_SECONDS = 30
 HELLO_SECONDS = 10
-# The page pings every 25 seconds.
-QUIET_SECONDS = 60
+# The page pings every 25 seconds, but a browser runs the timers of a tab out of sight only once a minute, so this
+# leaves room for a late one. A connection that is gone is noticed sooner, by the WebSocket's own pings.
+QUIET_SECONDS = 150
 MESSAGE_BYTES = 64 * 1024
 SKETCH_BYTES = 200 * 1024
 # Messages waiting for one connection that no newer one replaces. Past this it is too slow, and it is closed; the page
@@ -43,6 +45,11 @@ QUEUE_LENGTH = 256
 # dropped: each kind has a bucket that fills at twice its rate and holds three seconds' worth.
 RATES = {"cursor": 20, "sketch": 15, "spot": 10, "typing": 10, "ping": 1}
 COLOURS = 8
+# Tabs one person may have connected to one game. A new one closes the oldest.
+TABS_PER_PERSON = 4
+# Connections the service keeps in all, and those from one address that haven't said hello yet.
+MOST_CONNECTIONS = 400
+WAITING_PER_ADDRESS = 10
 # Not a close code: the page closed the connection, so nothing more is sent.
 GONE = 0
 LOCAL_ORIGIN = re.compile(r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?")
@@ -53,12 +60,14 @@ class Close:
 
     TICKET = 4401  # No ticket, or one that is used, expired or not for this person any more. Get a new one.
     REMOVED = 4403  # Taken out of the game. Don't connect again.
-    QUIET = 4408  # Nothing for a minute.
+    QUIET = 4408  # Nothing for two and a half minutes.
     SLOW = 4409  # Fell too far behind.
     TOO_BIG = 1009
     TOO_FAST = 4429
     UNREADABLE = 1003
     ORIGIN = 4403
+    REPLACED = 4410  # The same person opened the game in more tabs; this, their oldest, was closed.
+    FULL = 1013  # Too many connections. Try again later.
 
 
 class Tickets:
@@ -222,7 +231,13 @@ class Hub:
                 person = room.people[conn.member_id] = Person(conn.member_id, name, role, colour)
                 for other in self._others(room, conn.member_id):
                     other.deliver(None, text({"type": "person", "person": person.public()}))
-            room.connections.setdefault(conn.member_id, []).append(conn)
+            conns = room.connections.setdefault(conn.member_id, [])
+            while len(conns) >= TABS_PER_PERSON:
+                oldest = conns.pop(0)
+                if person.last is oldest:
+                    person.last = None
+                oldest.finish(Close.REPLACED)
+            conns.append(conn)
             people = [other.public() for other in room.people.values() if other.id != conn.member_id]
             conn.deliver(None, text({"type": "welcome", "you": conn.member_id, "role": person.role, "people": people}))
 
@@ -302,23 +317,69 @@ class Hub:
                 conn.finish(Close.REMOVED)
 
 
-def allowed_origin(origin: str | None, public_origin: str | None) -> bool:
-    """A browser always sends its page's address. Without one the ticket alone is the proof, as for any other client."""
+def allowed_origin(origin: str | None, own: frozenset[str], local_pages: bool) -> bool:
+    """A browser always sends its page's address. Without one the ticket alone is the proof, as for any other client.
+    Pages on this computer are allowed only where the web app itself runs on this computer."""
     if origin is None:
         return True
-    return bool(LOCAL_ORIGIN.fullmatch(origin)) or (public_origin is not None and origin == public_origin)
+    return origin in own or (local_pages and bool(LOCAL_ORIGIN.fullmatch(origin)))
 
 
-def install_live(app: FastAPI, rooms: Rooms, hub: Hub, tickets: Tickets, public_origin: str | None) -> None:
+class Doors:
+    """How many connections are open, and how many from each address wait to say hello. Safe from any thread."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self._open = 0
+        self._waiting: Counter[str] = Counter()
+
+    def enter(self, address: str) -> bool:
+        with self._lock:
+            if self._open >= MOST_CONNECTIONS or self._waiting[address] >= WAITING_PER_ADDRESS:
+                return False
+            self._open += 1
+            self._waiting[address] += 1
+            return True
+
+    def greeted(self, address: str) -> None:
+        with self._lock:
+            self._waiting[address] -= 1
+            if self._waiting[address] <= 0:
+                del self._waiting[address]
+
+    def left(self) -> None:
+        with self._lock:
+            self._open -= 1
+
+
+def install_live(
+    app: FastAPI, rooms: Rooms, hub: Hub, tickets: Tickets, own: frozenset[str], *, local_pages: bool
+) -> Doors:
+    doors = Doors()
+
     @app.websocket("/live")
     async def live(websocket: WebSocket):
-        if not allowed_origin(websocket.headers.get("origin"), public_origin):
+        if not allowed_origin(websocket.headers.get("origin"), own, local_pages):
             await websocket.close(Close.ORIGIN)
             return
-        await websocket.accept()
-        conn = await hello(websocket)
-        if conn is None:
+        address = client_ip(websocket)
+        if not doors.enter(address):
+            await websocket.close(Close.FULL)
             return
+        greeted = False
+        try:
+            await websocket.accept()
+            conn = await hello(websocket)
+            doors.greeted(address)
+            greeted = True
+            if conn is not None:
+                await run(websocket, conn)
+        finally:
+            if not greeted:
+                doors.greeted(address)
+            doors.left()
+
+    async def run(websocket: WebSocket, conn: Connection) -> None:
         writer = asyncio.create_task(conn.write())
         reader = asyncio.create_task(listen(websocket, conn))
         try:
@@ -430,3 +491,5 @@ def install_live(app: FastAPI, rooms: Rooms, hub: Hub, tickets: Tickets, public_
                 case _:
                     # Dropped: a viewer drawing or writing, or a spot following someone who isn't in the game.
                     pass
+
+    return doors

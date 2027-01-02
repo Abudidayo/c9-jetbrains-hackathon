@@ -32,23 +32,56 @@ A shared game is a *room* in the code, never on screen. A person has at most one
 - **On the hosted site** the room keeps its own copy in memory, started from what the owner's tab sends. Other rooms for
   the same sample game are separate. Nothing is written to disk.
 - **After a restart of the hosted site** the web app sends its signed `grant` to `/rooms/restore` with the work its tab
-  has. The first editor or owner to arrive fills an empty room; after that the room's own copy wins. Only the owner's
-  member list is taken, once, and anyone not on it is taken out. Someone back before the owner gets in on their grant
-  until then. An invite accepted after a restart starts the room again, empty, in the same way.
-- **Limits on the hosted site:** 20 people a game, 10 shared games for each owner, 300 in all, 2 MB for each document
-  and 150 MB of work in all. A game nobody has used for a day goes.
-- **Someone invited on the coach's computer** reaches only the games they are in, and never changes the coach's team or
-  removes work. Whoever signs in there without an invite is the coach, as before.
+  has. Each kind of work, the evaluation and the drawings, is filled on its own, only by an owner or editor who brings
+  it. Until someone saves that kind after the restart, the newest copy by `updated_at` wins; after a save the room's
+  copy wins. The answer's `not_taken` names what the tab brought that the room didn't take, so the tab reads it again and
+  merges. When the room takes a copy, everyone connected is sent `work`.
+- Only the owner's member list is taken, once, and anyone not on it is taken out. Someone back before the owner gets in
+  on their grant until then, with the role it names. When the owner's list arrives, whatever kind of work someone it no
+  longer lets edit filled or saved since the restart is replaced by the owner's copy, or taken away when the owner's tab
+  has none. An invite accepted after a restart starts the room again, empty, in the same way.
+- **Limits on the hosted site:** 20 people a game, 10 shared games for each owner, 300 in all, 2 MB for each document,
+  300,000 values in its free-form content, and 150 MB of work in all. A body is at most 4.5 MB on the room routes, about
+  two full documents, and 1 MB on the others, and one over 256 KB waits for the one before it to be read.
+- **A game nobody has used for a day is forgotten** on the hosted site, with its work, once nobody has it open. Opening
+  it after that is the same as after a restart: the tabs that still have it bring it back.
+- **Someone invited on the coach's computer** reaches only the games they are in (below). Whoever signs in there
+  without an invite is the coach, as before.
+
+## What someone invited reaches on the coach's computer
+
+A signed-in account is a guest when it came in through an invite, or its email has an invite, also one not yet
+accepted, unless it is the owner of a shared game. One gate in `service/scouter/guests.py` decides, for every route;
+anything not listed here answers 403, so a new route is closed to guests until it is added.
+
+| Route | For a guest |
+| --- | --- |
+| `/auth/session`, `/auth/sign-out`, `/invites/open`, `/invites/accept` | As for anyone |
+| `/rooms` and `/rooms/...` | As for anyone; the rooms check the person's place. A guest can't share a game. |
+| `GET /games`, `POST /library/games`, `GET /work/evaluation-statuses` | Only the games they have joined |
+| `GET /games/{id}`, its rounds and its stats; `GET /stats/...` | Only for games they have joined |
+| `POST /games/{id}/ask` and `/snapshot-note` | Only for games they have joined, and little homie looks only across those |
+| `GET`, `PUT /work/games/{id}/evaluation`, `/drawings` | Only for games they have joined; saves only with Can edit |
+| `GET`, `PUT /work/games/{id}/questions` | Only for games they have joined; a list of their own |
+| `GET /work/my-team` | Yes, so each team has the same colour for everyone |
+
+Everything else, such as `/teams`, adding games to the Library, `PUT /work/my-team` and removing a game's work, is the
+coach's alone. A save checks the person's place again at the moment it is written, so someone taken out or made a viewer
+meanwhile saves nothing.
 
 `/rooms/{id}/evaluation` and `/rooms/{id}/drawings` work like the older routes: whole documents, `ETag`, `If-Match`, and
 412 when someone else saved first. The web app then reads, merges by block or drawing ID, and saves again. Each save
-sends `work` with the new ETag to everyone in the room, and a page that doesn't have that version reads it again.
+sends `work` with the new ETag to everyone in the room, and a page that doesn't have that version reads it again. The
+ETag is empty when the work was taken away.
 
 ## Invites
 
 - The link is `{site}/invite#{token}`. The token is after the `#`, so it never reaches a server log.
 - The token is signed, names the room, the email and the role, and lasts 14 days. Accepting needs a sign-in with that
-  same email. A removed person's token stops working while the room is known.
+  same email, compared in ASCII lower case; an email with other letters is refused. A removed person's token stops
+  working while the room is known.
+- On the hosted site no account is made for a judge's email (`SCOUTER_ASK_EMAILS`), as sign-up doesn't confirm an email.
+  New accounts, password resets and invite emails are counted for each computer, under a higher limit for the site.
 - The email says who invited them and has one button. It never names the match.
 - The email goes out through Brevo's HTTPS API, as the free Render plan blocks SMTP. Without `BREVO_API_KEY` and
   `SCOUTER_MAIL_FROM`, nothing is sent, `sent` is false and the web app copies the link for the owner instead.
@@ -64,11 +97,20 @@ sends `work` with the new ETag to everyone in the room, and a page that doesn't 
   evaluation opening, the zoom. Not on every tick of the clock: `seconds`, `playing` and `speed` are enough to run on.
 - `cursor` goes out at most 20 times a second, `sketch` at most 15, and `ping` every 25 seconds. The service drops a
   connection that sends far more, or a message over 64 KB (`sketch`: 200 KB).
-- A page that loses the connection tries again after 1, 2, 4, 8 and then every 15 seconds, with a new ticket.
+- A page that loses the connection tries again after 1, 2, 4, 8 and then every 15 seconds, with a new ticket. On every
+  `welcome` it reads the evaluation and the drawings again and merges, so nothing saved meanwhile is missed, also after
+  a restart that kept someone else's copy.
 - Someone with the game open in two tabs is one person: the tab used last counts.
-- The service closes the connection after a minute with nothing from the page, and refuses a page from another site.
-  Close codes of its own: 4401 the ticket doesn't work (get a new one), 4403 taken out of the game (don't connect
-  again), 4408 a minute with nothing, 4409 too far behind, 4429 too fast, 1009 too big, 1003 a message it can't read.
+- The service closes the connection after two and a half minutes with nothing from the page, as a browser lets a tab out
+  of sight ping only once a minute, and refuses a page from another site.
+  The hosted site on Render takes only pages from `SCOUTER_PUBLIC_URL`; off Render, and on the coach's computer, pages
+  on this computer are taken too. A connection without an `Origin` has only its ticket to go on, as any other client.
+- One person keeps at most 4 connections in a game: a fifth closes their oldest. The service keeps at most 400 in all,
+  and at most 10 from one computer that haven't said `hello` yet.
+- Close codes of its own: 4401 the ticket doesn't work (get a new one), 4403 taken out of the game (don't connect
+  again), 4408 nothing for too long, 4409 too far behind, 4410 the same person opened more tabs (connect
+  again when the person is back on this one), 4429 too fast, 1009
+  too big, 1003 a message it can't read, 1013 too many connections (try again later).
 - The service runs as one process: rooms, tickets and connections are in its memory.
 - **Little homie is private.** Questions, answers, what the pencil highlights, little homie's marks on the map, and
   whether Ask is open are never sent. An answer reaches others only when it is added to the evaluation. While the
