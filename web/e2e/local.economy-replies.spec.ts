@@ -23,3 +23,17 @@ test("66: an incomplete Economy reply shows a retry and leaves Replay usable", a
   await retry.click();
   await expect(page.locator(".economy-chart-part")).toBeVisible();
 });
+
+test("69: Economy distinguishes missing buys from missing rounds", async ({ page }) => {
+  await signIn(page);
+  await page.route(economyPath, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), buys: [] } });
+  });
+  await page.goto(review);
+  await tab(page, "Stats").click();
+  await tab(page, "Economy").click();
+  await expect(page.getByRole("region", { name: "Round player" })).toBeVisible();
+  const notice = page.getByText("No buys were recorded for this game.", { exact: true });
+  await expect(notice).toBeVisible();
+});
