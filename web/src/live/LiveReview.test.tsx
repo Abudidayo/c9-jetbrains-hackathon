@@ -667,6 +667,32 @@ it("erases a drawing someone is carrying where they carry it, and not where it w
   expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(0);
 });
 
+it("takes a drawing someone is carrying into a snapshot where it shows, not where it was saved", async () => {
+  const user = openShared();
+  const socket = await joined([sam()]);
+  const { surface } = await drawingArea("Arrow");
+  drag(surface, [60, 100], [340, 100]);
+  await waitFor(() => expect(savedDrawings).toHaveLength(1));
+  const [arrow] = savedDrawings;
+  // Sam holds it lower down, and hasn't let go.
+  const held = { ...arrow, points: arrow.points.map(({ x, y }) => ({ x, y: y + 300 })) };
+  send(socket, { type: "sketch", id: "sam", drawing: held });
+  const onMap = () => document.querySelector(".review-map-stage [data-drawing=Arrow]")?.getAttribute("points");
+  await waitFor(() => expect(onMap()).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: "Take a snapshot" }));
+  // A click on the map takes the whole map.
+  const board = document.querySelector(".review-map .map-board")!;
+  vi.spyOn(board, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+  const at = { pointerId: 1, button: 0, clientX: 200, clientY: 200 };
+  fireEvent.pointerDown(board, at);
+  fireEvent.pointerUp(document, at);
+  fireEvent.click(board, at);
+  const dialog = await screen.findByRole("dialog", { name: /^Map - / });
+  await waitFor(() => expect(dialog.querySelector("[data-drawing=Arrow]")).toBeInTheDocument());
+  const [start] = onMap()!.split(" ");
+  expect(dialog.querySelector("[data-drawing=Arrow]")!.getAttribute("points")!.split(" ")[0]).toBe(start);
+});
+
 it("drops a drawing being carried once someone else erased it, and letting go brings nothing back", async () => {
   openShared();
   const socket = await joined([sam()]);

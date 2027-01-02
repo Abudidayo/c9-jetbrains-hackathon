@@ -19,12 +19,13 @@ import type { Appearance } from "../map/appearance";
 import { MAP_SIZE, mapProjection } from "../map/projection";
 import { LiveCursors } from "../live/Cursors";
 import { LiveContext } from "../live/LiveContext";
+import { shownDrawings } from "../live/sketches";
 import { LivePeople } from "../live/People";
 import { placeOf } from "../live/spot";
 import { BlockPeople } from "../live/TimelinePeople";
 import { useLiveReview } from "../live/useLiveReview";
 import { useRoom, useWorkCopy } from "../share/room";
-import { MapZoomContext } from "../map/zoom";
+import { MapZoomContext, WHOLE_MAP } from "../map/zoom";
 import { useMapFloor } from "../map/useMapFloor";
 import { AskPanel } from "./ask/AskPanel";
 import { AskPencil } from "./ask/AskPencil";
@@ -530,7 +531,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     } else return null;
     const square = mapSquare(mapArea.current);
     const unit = square ? MAP_SIZE / square.size : 1;
-    return { mapName: detail.game.map, viewFrom, unit, floor, drawings: editor.drawings, shows };
+    // A drawing someone else is carrying is taken where it shows, not where it was saved.
+    const drawings = shownDrawings(live, editor.place, editor.drawings);
+    return { mapName: detail.game.map, viewFrom, unit, floor, drawings, shows };
   }
 
   function reviewNow() {
@@ -756,6 +759,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     }
     // The round bar goes back to where it was too, on the tabs that keep it.
     if ("moment" in view && view.moment) goTo(view.moment.round_number, view.moment.seconds);
+    // A picture of the map, a box too, opens on the whole map, so what it shows is in sight (D-037).
+    if (isMapView(view)) zoom.store.set(WHOLE_MAP);
     // Only the Replay has a clock, so a round that is playing stops there, as it does when a tab is picked.
     if (next !== "Replay") pause();
     focusTab.current = next;

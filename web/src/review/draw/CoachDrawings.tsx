@@ -13,7 +13,7 @@ import { useLiveRoom, useLiveTopic } from "../../live/LiveContext";
 import { sketchesAt } from "../../live/sketches";
 import { DrawGlyph } from "./DrawIcon";
 import {
-  distance, inset, keepOnMap, labelBox, markerCentre, markerRadius, outline, pickDistance, visionAimAt, visionAngle,
+  distance, inset, keepOnMap, labelBox, labelPlate, markerCentre, markerRadius, outline, pickDistance, visionAimAt, visionAngle,
   visionDragAngle, visionHandleAt, visionHandleRadius, visionPolygon,
 } from "./drawingGeometry";
 import type { Box } from "./drawingGeometry";
@@ -47,7 +47,7 @@ function VisionCone({ points, size, floor, rotation }: {
   );
 }
 
-function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef }: {
+function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef, bounds, shift = 0 }: {
   drawing: Drawing;
   /** A colour of its own in place of the drawing's, for what little homie draws. */
   tint?: string;
@@ -56,6 +56,9 @@ function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef }
   floor: Floor | null;
   rotation: Rotation;
   plateRef: (plate: HTMLElement | null) => void;
+  /** In a picture, the part of the map it shows, which a label keeps inside, and how far down a label is moved. */
+  bounds?: Box;
+  shift?: number;
 }) {
   const points = drawing.points.map(project);
   const [from] = points;
@@ -64,7 +67,9 @@ function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef }
   const { mark } = useBoardScale();
   const stroke = { stroke: colour, strokeWidth: sizes[drawing.size] * mark, fill: "none" };
   if (isLabel(drawing)) {
-    const { x, y, width, height, right, fontSize } = labelBox(drawing, from, unit);
+    const box = labelBox(drawing, from, unit, bounds);
+    const { x, width, height, right, fontSize } = box;
+    const y = box.y + shift;
     const centre = markerCentre(from, unit);
     return (
       <g data-drawing={drawing.kind} color={colour}>
@@ -98,18 +103,58 @@ function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef }
 
 const noPlate = () => {};
 
-/** The coach's drawings as they were, for a snapshot: drawn the same way, with nothing to pick or move. */
-export function StillDrawings({ drawings, view, mapName, tint }: {
-  drawings: Drawing[]; view: MapProjection; mapName: string | null; tint?: string;
+// A picture shows the map smaller than the review does, where the whole map is about this many pixels high. Words and
+// icons shrink with it, down to a size that still reads.
+const LIVE_MAP_HEIGHT = 640;
+const SMALLEST_WORDS = .7;
+
+/** How far down each label moves so that no two cover each other, kept inside `bounds`. */
+function spreadLabels(drawings: Drawing[], project: MapProjection["project"], unit: number, bounds: Box) {
+  const placed: Box[] = [];
+  const moves = new Map<string, number>();
+  const gap = 2 * unit;
+  for (const drawing of drawings) {
+    if (!isLabel(drawing)) continue;
+    const plate = labelPlate(drawing, project(drawing.points[0]), unit, bounds);
+    let shift = 0;
+    for (let tries = 0; tries < placed.length; tries++) {
+      const y = plate.y + shift;
+      const hit = placed.find(other => plate.x < other.x + other.width && plate.x + plate.width > other.x
+        && y < other.y + other.height && y + plate.height > other.y);
+      if (!hit) break;
+      const below = hit.y + hit.height + gap;
+      const above = hit.y - plate.height - gap;
+      const goDown = y + plate.height / 2 >= hit.y + hit.height / 2;
+      const fitsBelow = below + plate.height <= bounds.y + bounds.height;
+      shift = (goDown && fitsBelow) || above < bounds.y ? below - plate.y : above - plate.y;
+    }
+    placed.push({ ...plate, y: plate.y + shift });
+    if (shift) moves.set(drawing.id, shift);
+  }
+  return moves;
+}
+
+/**
+ * The coach's drawings as they were, for a snapshot: drawn the same way, with nothing to pick or move. In a `picture`,
+ * every word shows whole inside it and clear of the others, so none is cut or covered.
+ */
+export function StillDrawings({ drawings, view, mapName, tint, picture = false }: {
+  drawings: Drawing[]; view: MapProjection; mapName: string | null; tint?: string; picture?: boolean;
 }) {
   const anchor = useRef<SVGGElement>(null);
-  const unit = useScreenUnit(anchor);
+  const screenUnit = useScreenUnit(anchor);
   const floor = useMapFloor(mapName);
+  const { visible } = useBoardScale();
+  const unit = picture
+    ? screenUnit * Math.min(1, Math.max(SMALLEST_WORDS, MAP_SIZE / LIVE_MAP_HEIGHT / screenUnit)) : screenUnit;
+  const bounds = picture ? visible : undefined;
+  const moves = useMemo(() => bounds ? spreadLabels(drawings, view.project, unit, bounds) : undefined,
+    [drawings, view.project, unit, bounds]);
   return (
     <g ref={anchor} className="draw-still" pointerEvents="none">
       {drawings.map(drawing => (
         <DrawingMark key={drawing.id} drawing={drawing} tint={tint} project={view.project} unit={unit} floor={floor}
-          rotation={view.rotation} plateRef={noPlate} />
+          rotation={view.rotation} plateRef={noPlate} bounds={bounds} shift={moves?.get(drawing.id)} />
       ))}
     </g>
   );

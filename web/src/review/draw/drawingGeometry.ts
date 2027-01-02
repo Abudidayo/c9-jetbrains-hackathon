@@ -142,29 +142,44 @@ function wrappedLines(label: string, capacity: number) {
   return lines;
 }
 
-export function labelBox(drawing: Drawing & { label: string }, point: GamePoint, unit: number) {
+/**
+ * Where a label is drawn: the box its text may fill, beside its marker or at its point. In a picture of part of the
+ * map, `bounds` is that part: the label is wrapped to its width and moved in from its edges, so it shows whole.
+ */
+export function labelBox(drawing: Drawing & { label: string }, point: GamePoint, unit: number, bounds?: Box) {
   const text = drawing.kind === "Text";
   const anchor = text ? point : markerCentre(point, unit);
   const gap = text ? 0 : (markerRadius + markerGap) * unit;
   const right = anchor.x <= MAP_SIZE / 2;
-  const available = Math.max(0, Math.min(MAP_SIZE, (right ? MAP_SIZE - anchor.x : anchor.x) - gap));
+  const available = Math.max(0, Math.min(MAP_SIZE, bounds?.width ?? MAP_SIZE, (right ? MAP_SIZE - anchor.x : anchor.x) - gap));
   const preferredFont = drawingFontSize(drawing);
   const widthPx = Math.min(available / unit, text ? 220 : 156, 8 + drawing.label.length * preferredFont * labelCharWidth);
   const padding = labelPadding(widthPx);
   const room = widthPx - padding.x;
+  const tallest = Math.min(MAP_SIZE, bounds?.height ?? MAP_SIZE);
   let fontSize = Math.min(preferredFont, room / labelCharWidth);
   let height = 0;
   while (fontSize > 0) {
     const capacity = Math.max(1, Math.floor(room / (fontSize * labelCharWidth)));
     const lines = wrappedLines(drawing.label, capacity);
     height = (padding.y + (lines + 1) * fontSize * labelLineHeight) * unit;
-    if (height <= MAP_SIZE) break;
+    if (height <= tallest) break;
     fontSize *= .9;
   }
   const width = widthPx * unit;
   const x = right ? Math.max(0, anchor.x + gap) : Math.min(MAP_SIZE, anchor.x - gap) - width;
   const y = Math.max(0, Math.min(MAP_SIZE - height, anchor.y - height / 2));
-  return { x, y, width, height, right, fontSize };
+  const box = { x, y, width, height, right, fontSize };
+  if (!bounds || !fontSize) return box;
+  const plate = plateIn(drawing, box, unit);
+  return { ...box, x: x + moveInto(plate.x, plate.width, bounds.x, bounds.width),
+    y: y + moveInto(plate.y, plate.height, bounds.y, bounds.height) };
+}
+
+/** How far to move something from `start`, `size` long, to be inside `room` from `from`, or to start there if it can't. */
+function moveInto(start: number, size: number, from: number, room: number) {
+  if (start < from) return from - start;
+  return start + size > from + room ? Math.max(from - start, from + room - start - size) : 0;
 }
 
 export type Box = { x: number; y: number; width: number; height: number };
@@ -175,8 +190,7 @@ export type Box = { x: number; y: number; width: number; height: number };
 // the width per character is a generous average for the label font.
 const plateCharWidth = .7;
 
-export function labelPlate(drawing: Drawing & { label: string }, anchor: GamePoint, unit: number): Box {
-  const box = labelBox(drawing, anchor, unit);
+function plateIn(drawing: Drawing & { label: string }, box: ReturnType<typeof labelBox>, unit: number): Box {
   if (!box.fontSize) return box;
   const padding = labelPadding(box.width / unit);
   const room = Math.max(1, box.width / unit - padding.x);
@@ -186,6 +200,10 @@ export function labelPlate(drawing: Drawing & { label: string }, anchor: GamePoi
   const width = Math.min(box.width, (Math.min(text, room) + padding.x) * unit);
   const height = Math.min(box.height, (lines * box.fontSize * labelLineHeight + padding.y) * unit);
   return { x: box.right ? box.x : box.x + box.width - width, y: box.y + (box.height - height) / 2, width, height };
+}
+
+export function labelPlate(drawing: Drawing & { label: string }, anchor: GamePoint, unit: number, bounds?: Box): Box {
+  return plateIn(drawing, labelBox(drawing, anchor, unit, bounds), unit);
 }
 
 // How far the point is from what the coach sees of the drawing, or Infinity when it is out of reach.
