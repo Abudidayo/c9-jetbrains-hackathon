@@ -1276,3 +1276,19 @@ Decided by Abudi on 2027-01-02, from five versions: the plain document of today 
 - **Write while you watch**: a one-line note bar over the round player, turned on and off from the player. A note goes
   into the evaluation with its round and moment, and clicking that goes back to it. An unfinished
   note is still there after leaving the game and coming back in the same tab.
+
+## D-070 Clear counting questions are answered without the model - Accepted
+
+Agreed by Jessica on 2027-01-02, to make little homie answer faster. It adds to D-064.
+
+- **Which questions:** how many rounds a team won, and the kills and deaths of one player or of the top players, over
+  the whole open game, a side or a kind of buy. Every word has to be one the code knows (`match_question`).
+- **How:** plain code picks the same counts the model is told to pick, writes the same sentences and puts them through
+  the same checker. So a coach sees no difference except the wait.
+- **When it isn't sure, the model is asked as before:** any other word, a side or a kind of buy that the two readers of
+  the question don't agree on, two teams or two players with one name, no such rounds, or a total that isn't known. The
+  model then also gets what was already counted, and if it has no answer either, the coach still reads why. With a
+  place highlighted, a question about kills or deaths goes to the model too, as it can mean that place.
+- **On the coach's own machine** the local model isn't loaded for these.
+- **On the hosted site** they still count towards a login's daily limit, as the count is taken before the question is
+  read.

@@ -847,6 +847,11 @@ most rounds from there, then where it planted. A count that found nothing is lef
 place and a side. Anything else, such as a summary of a team's buys, a player, two places or what we should do, is an
 ordinary question for the model.
 
+A question that plain code understands word for word is counted and answered without the model too (DECISIONS D-070):
+how many rounds a team won, and the kills and deaths of one player or of the top players, over the whole open game, a
+side or a kind of buy. The answer looks the same as the model's. Any other word, a highlighted place beside a question
+about kills, or a total that isn't known makes it an ordinary question for the model.
+
 An answer that read other games lists each one in `looked_at`, with how many of its rounds were the ones asked about,
 and each claim has a `scope` naming the games and the opponent it was counted over. Claims from other maps are marked
 `weaker`. `not_looked_at` names the games left out, with the `look` to ask again with when they can be included.

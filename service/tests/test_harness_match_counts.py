@@ -14,6 +14,7 @@ from test_service import starter as starter
 from test_service import write_feed
 
 from scouter.catalog import catalog, sample_catalog
+from scouter.harness.answer import _Question
 from scouter.harness.asked_count import match_question
 from scouter.harness.checker import check_draft
 from scouter.harness.draft import Claim, Draft
@@ -23,6 +24,12 @@ from scouter.harness.sentences import claim_rounds, sentence
 from scouter.harness.source import CatalogGameSource
 from scouter.heatmap import HeatQuery, collect_heat_evidence, count_heat
 from scouter.models import Kill
+
+
+@pytest.fixture(autouse=True)
+def asks_the_model(monkeypatch):
+    """Plain code answers most of these questions itself (test_harness_direct.py). Here it can't, so the model does."""
+    monkeypatch.setattr(_Question, "count_directly", lambda _: (None, []))
 
 
 @pytest.fixture
@@ -758,3 +765,17 @@ def test_ranking_does_not_skip_a_leader_without_a_unique_name_or_agent(starter):
     model = ScriptedModel([call("kill_totals", round_set="R3", kind="kills"), ModelTimeout()])
     answer = ask(model, question="Who got the most kills on their team?", source=source, game=GAME_ID)
     assert not answer.claims and any("which player" in note for note in answer.notes)
+
+
+def test_a_comparison_of_both_sides_answers_which_side_won_more():
+    model = ScriptedModel(
+        [
+            call("compare", tool="rounds_won", first="R5", second="R4"),
+            call("write_answer", rows=["C1.1", "C2.1"]),
+        ]
+    )
+    answer = ask(model, question="Did we win more rounds on attack or defense?")
+    assert [fact.text for fact in answer.claims] == [
+        "Cloud9 won 5 of 12 attack rounds.",
+        "Cloud9 won 8 of 10 defense rounds.",
+    ]

@@ -757,13 +757,7 @@
         }
       }
     ],
-    "drafts": [
-      {
-        "rows": [
-          "C1.1"
-        ]
-      }
-    ],
+    "drafts": [],
     "expected_answer": {
       "status": "answered",
       "facts": [
@@ -784,13 +778,7 @@
         }
       }
     ],
-    "drafts": [
-      {
-        "rows": [
-          "C1.1"
-        ]
-      }
-    ],
+    "drafts": [],
     "expected_answer": {
       "status": "answered",
       "facts": [
@@ -805,22 +793,19 @@
     "highlighted": [],
     "expected_calls": [
       {
-        "tool": "compare",
+        "tool": "rounds_won",
         "arguments": {
-          "tool": "rounds_won",
-          "first": "R5",
-          "second": "R4"
+          "round_set": "R5"
+        }
+      },
+      {
+        "tool": "rounds_won",
+        "arguments": {
+          "round_set": "R4"
         }
       }
     ],
-    "drafts": [
-      {
-        "rows": [
-          "C1.1",
-          "C2.1"
-        ]
-      }
-    ],
+    "drafts": [],
     "expected_answer": {
       "status": "answered",
       "facts": [
@@ -838,31 +823,19 @@
       {
         "tool": "kill_totals",
         "arguments": {
-          "round_set": "R3",
+          "round_set": "R6",
           "kind": "kills"
         }
       },
       {
         "tool": "kill_totals",
         "arguments": {
-          "round_set": "R6",
+          "round_set": "R3",
           "kind": "kills"
         }
       }
     ],
-    "drafts": [
-      {
-        "rows": [
-          "C1.2"
-        ]
-      },
-      {
-        "rows": [
-          "C1.1",
-          "C2.1"
-        ]
-      }
-    ],
+    "drafts": [],
     "expected_answer": {
       "status": "answered",
       "facts": [
@@ -885,14 +858,7 @@
         }
       }
     ],
-    "drafts": [
-      {
-        "rows": [
-          "C1.1",
-          "C1.2"
-        ]
-      }
-    ],
+    "drafts": [],
     "expected_answer": {
       "status": "answered",
       "facts": [
@@ -916,13 +882,7 @@
         }
       }
     ],
-    "drafts": [
-      {
-        "rows": [
-          "C1.1"
-        ]
-      }
-    ],
+    "drafts": [],
     "expected_answer": {
       "status": "answered",
       "facts": [
