@@ -1045,6 +1045,11 @@ version adds their own API key (`research/assistant-harness.md`, section 9).
   copy of the app. Everything else on the site still opens without signing in.
 - **Limits:** each login asks one question at a time and up to 200 a day (`SCOUTER_ASK_DAILY_LIMIT`), counted from
   midnight UTC. It was 50 until 2026-12-22, when all the judges got one shared login.
+- **The same question again** gets the same answer straight away. The model isn't asked and it doesn't count towards the
+  day's limit (agreed by Jessica on 2027-01-02). Everything that can change the answer has to be the same: the game, the
+  team, the words, the highlight, the moment on screen and how far to look. Only a whole answer is kept, never one that
+  failed, ran out of time or lost a part, and the newest 200 stay until the service stops. The coach's own service keeps
+  no answers, as a game there can be replaced between two questions.
 - **Nothing is saved.** Sign-ins and the daily counts live in memory, so both start again whenever the service does:
   after a new version, a restart, or the 15 minutes without visitors after which Render's free plan stops it. A judge
   then signs in again. As the daily count can start again too, the firm limit on cost is a monthly spend limit on the

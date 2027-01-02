@@ -11,7 +11,7 @@ from pydantic import AfterValidator, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .ability_timers import ability_states
-from .ask_turns import STILL_BUSY, AskTurns, JudgeTurns, ask_emails
+from .ask_turns import STILL_BUSY, AskTurns, JudgeTurns, KeptAnswers, ask_emails
 from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, Entry, sample_catalog
@@ -25,6 +25,7 @@ from .harness.model import HeldModel, ModelUnavailable, QuestionModel
 from .harness.note import SnapshotNote, SnapshotNoteRequest, write_note
 from .harness.openai_model import OpenAIModel
 from .harness.prompt import Asked
+from .harness.runner import QUESTION_SECONDS
 from .harness.source import CatalogGameSource
 from .heatmap import LAYERS, HeatQuery, MapMismatch, collect_heat_evidence, count_heat, shared_map, unknown_filter
 from .library import (
@@ -220,6 +221,8 @@ def create_app(
         return guests.visible(request) if guests is not None else None
 
     if ask_turns is not None:
+        # A coach's games can be replaced between two questions, so only the sample site keeps answers.
+        kept_answers = KeptAnswers() if hosted else None
         judge_errors = {
             401: {"model": ErrorResponse, "description": SIGN_IN_REQUIRED},
             403: {"model": ErrorResponse},
@@ -249,13 +252,22 @@ def create_app(
                 # The harness reads the game itself and tells the coach when it can't, even mid-question.
                 source = CatalogGameSource(listing)
                 asked = Asked(**dict(request))
+                question = game_id, request.team_id, asked.for_keeping()
+                if kept_answers is not None and (kept := kept_answers.find(question)) is not None:
+                    return kept
                 ask_turns.count(email)
                 try:
                     with HeldModel(question_model) as model:
-                        return answer_question(asked, model, source, game_id, request.team_id, clock=model.clock)
+                        started = model.clock()
+                        answer = answer_question(asked, model, source, game_id, request.team_id, clock=model.clock)
+                        in_time = model.clock() - started < QUESTION_SECONDS
                 except ModelUnavailable as error:
                     logger.exception("Little homie's model could not answer.")
                     raise HTTPException(503, str(error)) from None
+                # An answer finished as the time ran out can be without a note it would otherwise have.
+                if kept_answers is not None and in_time:
+                    kept_answers.keep(question, answer)
+                return answer
 
     if not hosted:
 

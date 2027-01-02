@@ -1,13 +1,14 @@
 """Expose the runner's argument types as OpenAI function schemas."""
 
 import json
-from functools import reduce
+from collections.abc import Sequence
+from functools import lru_cache, reduce
 from inspect import Parameter, signature, unwrap
 from operator import or_
 from types import UnionType
 from typing import Annotated, Literal, get_args, get_origin
 
-from pydantic import ConfigDict, Field, ValidationError, create_model
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 from ..agents import name_key
 from ..places import places_for_map
@@ -75,7 +76,7 @@ MAX_CLAIMS = 5
 MAX_OPTIONS = 3
 
 
-def _choices(names: list[str | None], *, shared: bool = False):
+def _choices(names: Sequence[str | None], *, shared: bool = False):
     if not names or any(not name or not name.strip() for name in names):
         return str
     unique = dict.fromkeys(names)
@@ -133,6 +134,11 @@ def _compact_schema(value):
     return compact
 
 
+@lru_cache(maxsize=128)
+def _parameters(model: type[BaseModel]) -> dict:
+    return _compact_schema(model.model_json_schema())
+
+
 def _argument_error(error: ValidationError, *, prefix: str = "") -> ValueError:
     first = error.errors(include_input=False, include_url=False)[0]
     kind = first["type"]
@@ -154,76 +160,97 @@ def _argument_error(error: ValidationError, *, prefix: str = "") -> ValueError:
     return ValueError(f"Give '{field or 'arguments'}' a value allowed by the tool.")
 
 
+type Names = tuple[str | None, ...]
+
+
+# Building these and their schemas takes longer than most counts, and every question on a game needs the same ones.
+@lru_cache(maxsize=8)
+def _models(
+    names: Names, all_agents: Names, ours: Names, player_names: Names, map_name: str | None, player_totals: bool
+) -> tuple[dict[str, type[BaseModel]], dict[str, type[BaseModel]]]:
+    agents = _choices(all_agents, shared=True)
+    our_agents = _choices(ours, shared=True)
+    player_names = _choices(player_names)
+    map_places = places_for_map(map_name)
+    places = _choices(list(dict.fromkeys(place.name for place in map_places)))
+    enums = dict(
+        team=_choices(names),
+        player=player_names,
+        against=player_names,
+        agent=agents,
+        # Options are only about the coach's own agents.
+        agents=our_agents,
+        area=places,
+        facing=places,
+        plant_site=_choices([place.name for place in map_places if place.region == "Site"], shared=True),
+        gun=_choices(list(GUNS_BY_KEY.values())),
+    )
+    counts = (
+        COUNTS
+        if player_totals
+        else {tool: description for tool, description in COUNTS.items() if tool != "kill_totals"}
+    )
+    functions = {
+        "find_rounds": FindTools.find_rounds,
+        **{tool: getattr(CountTools, tool) for tool in counts},
+        "compare": ToolRunner._compare,
+        "agent_abilities": agent_abilities,
+        # The schemas already list the open map's places and the app names the highlight.
+    }
+    models = {}
+    compare_filters = {}
+    for tool, function in functions.items():
+        fields = _fields(tool, function, enums)
+        if tool in counts:
+            compare_filters[tool] = create_model(
+                f"{tool}_filters", __config__=STRICT, **{k: v for k, v in fields.items() if k != "round_set"}
+            )
+        if tool == "compare":
+            fields["tool"] = (Literal[tuple(counts)], Field(description=ARGUMENTS["tool"]))
+            fields["first"] = (RoundSetName, Field(description=ARGUMENTS["first"]))
+            fields["second"] = (RoundSetName, Field(description=ARGUMENTS["second"]))
+            filters = reduce(or_, compare_filters.values())
+            fields["filters"] = (filters | None, Field(None, description=ARGUMENTS["filters"]))
+        models[tool] = create_model(tool, __config__=STRICT, **fields)
+    option = create_model(
+        "WrittenOption",
+        __config__=STRICT,
+        agent=(
+            our_agents,
+            Field(min_length=1),
+        ),
+        ability=(str, Field(min_length=1, description="Ability name from agent_abilities.")),
+        text=(str, Field(min_length=1, description="One sentence about what this ability can do here.")),
+    )
+    models["write_answer"] = create_model(
+        "write_answer",
+        __config__=STRICT,
+        rows=(
+            list[RowName],
+            Field(default_factory=list, max_length=MAX_CLAIMS, description="Rows to show, such as C1.3."),
+        ),
+        options=(list[option], Field(default_factory=list, max_length=MAX_OPTIONS)),
+        cannot_answer=(bool, Field(False, description="True if the question cannot be answered from this game.")),
+    )
+    return models, compare_filters
+
+
 class ToolList:
     def __init__(self, game: GameRow, coach_team_id: str, teams: dict[str, str | None], *, player_totals: bool = True):
         names = list(teams.values())
         # Other games in the list can hold another team with this name, so the tools get the id of the open game's team.
         self.team_ids = {name: team_id for team_id, name in teams.items() if name and names.count(name) == 1}
         players = game.players or []
-        agents = _choices([player.agent for player in players], shared=True)
-        our_agents = _choices([player.agent for player in players if player.team_id == coach_team_id], shared=True)
-        player_names = _choices([player.player_name for player in players])
-        map_places = places_for_map(game.label.map)
-        places = _choices(list(dict.fromkeys(place.name for place in map_places)))
-        enums = dict(
-            team=_choices(names),
-            player=player_names,
-            against=player_names,
-            agent=agents,
-            # Options are only about the coach's own agents.
-            agents=our_agents,
-            area=places,
-            facing=places,
-            plant_site=_choices([place.name for place in map_places if place.region == "Site"], shared=True),
-            gun=_choices(list(GUNS_BY_KEY.values())),
+        models, compare_filters = _models(
+            tuple(names),
+            tuple(player.agent for player in players),
+            tuple(player.agent for player in players if player.team_id == coach_team_id),
+            tuple(player.player_name for player in players),
+            game.label.map,
+            player_totals,
         )
-        counts = (
-            COUNTS
-            if player_totals
-            else {tool: description for tool, description in COUNTS.items() if tool != "kill_totals"}
-        )
-        functions = {
-            "find_rounds": FindTools.find_rounds,
-            **{tool: getattr(CountTools, tool) for tool in counts},
-            "compare": ToolRunner._compare,
-            "agent_abilities": agent_abilities,
-            # The schemas already list the open map's places and the app names the highlight.
-        }
-        self.models = {}
-        self.compare_filters = {}
-        for tool, function in functions.items():
-            fields = _fields(tool, function, enums)
-            if tool in counts:
-                self.compare_filters[tool] = create_model(
-                    f"{tool}_filters", __config__=STRICT, **{k: v for k, v in fields.items() if k != "round_set"}
-                )
-            if tool == "compare":
-                fields["tool"] = (Literal[tuple(counts)], Field(description=ARGUMENTS["tool"]))
-                fields["first"] = (RoundSetName, Field(description=ARGUMENTS["first"]))
-                fields["second"] = (RoundSetName, Field(description=ARGUMENTS["second"]))
-                filters = reduce(or_, self.compare_filters.values())
-                fields["filters"] = (filters | None, Field(None, description=ARGUMENTS["filters"]))
-            self.models[tool] = create_model(tool, __config__=STRICT, **fields)
-        option = create_model(
-            "WrittenOption",
-            __config__=STRICT,
-            agent=(
-                our_agents,
-                Field(min_length=1),
-            ),
-            ability=(str, Field(min_length=1, description="Ability name from agent_abilities.")),
-            text=(str, Field(min_length=1, description="One sentence about what this ability can do here.")),
-        )
-        self.models["write_answer"] = create_model(
-            "write_answer",
-            __config__=STRICT,
-            rows=(
-                list[RowName],
-                Field(default_factory=list, max_length=MAX_CLAIMS, description="Rows to show, such as C1.3."),
-            ),
-            options=(list[option], Field(default_factory=list, max_length=MAX_OPTIONS)),
-            cannot_answer=(bool, Field(False, description="True if the question cannot be answered from this game.")),
-        )
+        # Copies, as a question can take tools off its own list.
+        self.models, self.compare_filters = models.copy(), compare_filters.copy()
 
     def schemas(self, *, only_write: bool = False) -> list[dict]:
         return [
@@ -232,7 +259,7 @@ class ToolList:
                 "function": {
                     "name": name,
                     "description": DESCRIPTIONS[name],
-                    "parameters": _compact_schema(model.model_json_schema()),
+                    "parameters": _parameters(model),
                 },
             }
             for name, model in self.models.items()

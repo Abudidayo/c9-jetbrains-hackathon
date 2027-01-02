@@ -825,6 +825,9 @@ options, notes or a question to ask instead. A `ran_out` answer can still carry 
 time or steps ran out, and its `message` says it ran out. `left_out` is true when parts of the last draft failed the
 checks and only the parts that passed are shown.
 
+On the hosted site, the same request again gets the same `answered` answer without asking the model, unless a part of it
+was left out. It doesn't count towards the day's limit (DECISIONS D-060).
+
 A question only about first kills or opening duels gets `no_answer` with "I don't count first kills or opening duels."
 Beside another question, that sentence is one of the `notes`.
 

@@ -585,7 +585,7 @@ def test_running_out_of_calls_or_time_shows_only_checked_rows(library):
     assert answer.claims and all(claim.tool == "responses_to" for claim in answer.claims)
     # Out of time before anything was counted.
     ticks = iter(range(0, 100000))
-    answer, _ = ask(library, clock=lambda: next(ticks) / 1000, seconds=0.5)
+    answer, _ = ask(library, clock=lambda: next(ticks), seconds=20)
     assert (answer.status, answer.claims) == ("ran_out", [])
 
 

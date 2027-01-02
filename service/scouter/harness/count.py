@@ -11,15 +11,15 @@ from pydantic import BaseModel, Field, validate_call
 
 from ..abilities import catalog_ability
 from ..agents import agent_name, known_agent, name_key
-from ..duels import GameEvidence, collect_duel_evidence, count_duels, names_a_player
+from ..duels import GameEvidence, count_duels, names_a_player
 from ..economy import RULE, economy
 from ..heatmap import RULE as HEAT_RULE
-from ..heatmap import UNITS, Cell, GameHeat, HeatQuery, collect_heat_evidence, count_heat
+from ..heatmap import UNITS, Cell, GameHeat, HeatQuery, count_heat
 from ..models import BuyKind, DuelFight, Game, HeatLayerKind, RoundRef, Team, TeamBuy
 from ..places import FACED_RULE, MapPlace, known_maps, places_for_map
 from ..round_parts import RoundPart, round_part
 from ..teams import nonblank_text
-from ..utility import PLACE_RULE, collect_utility_evidence, seconds_since, shown
+from ..utility import PLACE_RULE, seconds_since, shown
 from ..utility import RULE as UTILITY_RULE
 from ..weapons import GUNS_BY_KEY
 from .ability_count import (
@@ -34,6 +34,7 @@ from .ability_count import (
 )
 from .ability_order import AbilityOrderCount, pair_rows
 from .find import TEAM_NOT_IN_GAME, FindTools, exclude, game_label, round_ref, side_label, team_name
+from .kept import duel_evidence, heat_evidence, utility_evidence
 from .match_counts import KillKind, player_rounds, round_wins, total_rows, win_rows
 from .results import (
     CountByGame,
@@ -53,10 +54,10 @@ from .spike_count import (
     SpikeAction,
     SpikeCount,
     SpikeSplit,
-    add_listed_players,
     spike_rounds,
     spike_rows,
     unplaced_rounds,
+    with_listed_players,
 )
 from .weapon_count import WEAPON_RULES, WeaponAction, WeaponCount, had_rounds, kill_rounds, weapon_rows
 
@@ -449,7 +450,7 @@ class CountTools:
         game_players: list[DuelCountPlayer] = []
         for game_id, (detail, data, available) in replays.items():
             selected = selected_teams[game_id]
-            heat = collect_heat_evidence(detail, data)
+            heat = heat_evidence(detail, data)
             if available:
                 evidence[game_id] = (heat, available)
             game_players.extend(
@@ -609,12 +610,10 @@ class CountTools:
         evidence = {}
         available = []
         for game_id, (detail, data, refs) in replays.items():
-            game = collect_utility_evidence(
-                detail, data, round_numbers={ref.round_number for ref in refs}, check_time=self.find.check_time
-            )
-            evidence[game_id] = game
+            game = utility_evidence(detail, data, {ref.round_number for ref in refs}, self.find.check_time)
             if listed:
-                add_listed_players(game, {team.id for team in detail.game.teams}, data)
+                game = with_listed_players(game, {team.id for team in detail.game.teams}, data)
+            evidence[game_id] = game
             # A missing agent observation does not make a second roster member when the game names their agent.
             named = {(t, p) for t, p, a in game.roster if known_agent(a)}
             for (tid, pid, character), player_name in (game.roster | game.names).items():
@@ -1075,7 +1074,7 @@ class CountTools:
         for game_id, (detail, data, refs) in replays.items():
             self.find.check_time()
             team_id = selected[game_id].id
-            heat = collect_heat_evidence(detail, data)
+            heat = heat_evidence(detail, data)
             listed = {
                 member.player_id: member.name
                 for info in data.values()
@@ -1441,8 +1440,8 @@ class CountTools:
                 excluded.extend(exclude(ref, problem or "round records not available") for ref in refs)
                 continue
             detail, data = replay
-            game = evidence[game_id] = collect_duel_evidence(
-                detail, data, round_numbers={ref.round_number for ref in refs}, check_time=self.find.check_time
+            game = evidence[game_id] = duel_evidence(
+                detail, data, {ref.round_number for ref in refs}, self.find.check_time
             )
             counted = set(game.scope.round_numbers)
             reasons = {round_.round_number: DUEL_ROUND_REASONS[round_.reason] for round_ in game.excluded_rounds}

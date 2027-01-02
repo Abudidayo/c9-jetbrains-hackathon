@@ -752,7 +752,7 @@ def test_checker_accepts_the_agent_the_counted_player_played(runner, three_areas
             heat.roster[key] = (name, "Sova" if name == "Kite" else "Killjoy")
         return heat
 
-    monkeypatch.setattr(count, "collect_heat_evidence", with_agents)
+    monkeypatch.setattr(count, "heat_evidence", with_agents)
     result = count_in(runner, "position_heat", player="Kite", area="A Site")
     (row,) = result.rows
     assert {player.agent for player in result.game_players} == {"Sova", "Killjoy"}
@@ -777,7 +777,7 @@ def test_an_agent_only_when_the_player_played_it_in_every_game(drill_replay, mon
             heat.roster[key] = (name, agent if name == "Kite" else None)
         return heat
 
-    monkeypatch.setattr(count, "collect_heat_evidence", with_agents)
+    monkeypatch.setattr(count, "heat_evidence", with_agents)
     result = count_in(runner, "position_heat", player="Kite", area="A Site")
     (row,) = result.rows
     assert row.sample.game_count == 2
@@ -807,7 +807,7 @@ def test_a_game_with_no_counted_round_gives_the_count_no_agent(drill_replay, mon
             heat.roster[key] = (name, agent if name == "Kite" else None)
         return heat
 
-    monkeypatch.setattr(count, "collect_heat_evidence", with_agents)
+    monkeypatch.setattr(count, "heat_evidence", with_agents)
     result = count_in(runner, "position_heat", player="Kite", area="A Site", part="after_plant")
     (row,) = result.rows
     assert row.sample.game_ids == [GAME_ID] and {player.agent for player in row.players} == {"Sova"}
@@ -1154,7 +1154,7 @@ def test_an_agent_comes_right_after_the_counted_player(runner, three_areas, monk
             heat.roster[key] = (name, "Sova" if name == "Fern" else "Killjoy")
         return heat
 
-    monkeypatch.setattr(count, "collect_heat_evidence", with_agents)
+    monkeypatch.setattr(count, "heat_evidence", with_agents)
     result = count_in(runner, "count_kills", kind="kills", team="red", player="Fern", area="B Site")
     (row,) = result.rows
     counted = f"in B Site in {row.count} of {row.out_of} rounds, only a few rounds."

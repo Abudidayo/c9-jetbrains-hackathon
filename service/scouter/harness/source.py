@@ -44,7 +44,8 @@ def read_entry(entry: Entry) -> GameReplay:
         return fallback.replay
 
 
-@lru_cache(maxsize=1)
+# Two, so that a look at another game, such as for an agent we played there, doesn't drop the open one.
+@lru_cache(maxsize=2)
 def read_original(version: CopyVersion) -> GameReplay:
     """An original game read through the Library's add checks, as the replay reader reads an added copy, so a game that
     is unfinished, misses rounds or records a round's result twice says so. A game that fails the checks on its rounds
