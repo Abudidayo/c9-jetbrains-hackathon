@@ -517,13 +517,14 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
     drawings: shown, place, setPlace, enabled, tool, select, colour, setColour, size, setSize, markerLabel, setMarkerLabel,
     textPoint: text?.point, setTextPoint, submitText, onKeyDown, commit, undo,
     carry, erasedNote,
+    hasDrawing: (id: string) => all.some(drawing => drawing.id === id),
     setCarry: (next: Carry) => {
       if (next) setErasedNote("");
       setCarry(next);
     },
     // A drawing dropped on the erase area is a normal change, so Undo brings it back.
-    eraseCarried: (drawings: Drawing[], from: Drawing[], erased: Drawing) => {
-      commit(drawings, from);
+    eraseCarried: (drawings: Drawing[], from: Drawing[], erased: Drawing, at: string | null) => {
+      commit(drawings, from, at);
       setErasedNote(`Erased ${describeDrawing(erased)}. Undo brings it back.`);
     },
     canUndo: steps.past.length > 0,

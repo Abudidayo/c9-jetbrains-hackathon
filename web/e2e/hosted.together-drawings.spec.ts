@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { drawingTools, pickRound, roundLoaded } from "./support/roundPlayer";
+import { drawingTools, expectRound, pickRound, roundLoaded } from "./support/roundPlayer";
 import { assistant, drawArrow, drawn, person, sharer, signInWith } from "./support/together";
 
 // Drawing together in one shared game on the hosted site (docs/LIVE_SHARING.md). Each check shares as an owner of its
@@ -135,4 +135,29 @@ test("a drawing someone is carrying is erased where the others see it", async ({
   await roundLoaded(guest);
   await pickRound(guest, 1);
   await expect(drawn(guest)).toHaveCount(1);
+});
+
+test("a drag across a round change stays on the round where it began", async ({ browser, baseURL }) => {
+  const { owner, guest } = await together(browser, baseURL!);
+  await guest.locator(".live-people button").click();
+  await expect(guest.locator(".live-frame")).toBeVisible();
+  await tool(guest, "Arrow");
+  const start = await at(guest, [.3, .3]);
+  const end = await at(guest, [.6, .6]);
+  await guest.mouse.move(start.x, start.y);
+  await guest.mouse.down();
+  await guest.mouse.move(end.x, end.y);
+  await expect(drawn(owner)).toHaveCount(1);
+  await pickRound(owner, 2);
+  await expectRound(guest, 2);
+  await guest.mouse.move(end.x + 20, end.y);
+  await expect(drawn(guest)).toHaveCount(0);
+  await guest.mouse.up();
+  await expect(drawn(guest)).toHaveCount(0);
+  await expect(drawingTools(guest).getByRole("button", { name: "Undo" })).toBeDisabled();
+  await pickRound(owner, 1);
+  await expectRound(guest, 1);
+  await expect(drawn(guest)).toHaveCount(1);
+  await drawingTools(guest).getByRole("button", { name: "Undo" }).click();
+  await expect(drawn(guest)).toHaveCount(0);
 });
