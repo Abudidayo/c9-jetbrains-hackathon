@@ -219,8 +219,9 @@ Proposed on 2026-12-11 (C9-51) and decided by Abudi on 2026-12-14.
   not saved yet, wherever the coach is in the app, the browser asks before the page closes. A save only replaces the
   version it was made from: if another tab saved the evaluation in between, the two are put together block by block
   (`web/src/review/evaluation/mergeEvaluation.ts`). A block changed on one side keeps that change, a text changed on
-  both keeps both sides' words (2027-01-02), a block removed on one side stays removed unless the other side changed
-  it, and new blocks from both sides stay. If the other tab
+  both keeps both sides' words (2027-01-02; the same word put in by both at the same place at once goes in once), a
+  block removed on one side stays removed unless the other side changed it, and new blocks from both sides stay. If the
+  other tab
   locked it in, nothing of this tab's changes is saved: they stay on the page with "Locked in elsewhere. Your changes
   are not saved." and one button, **Unlock and save** (2027-01-02). Coming back to the tab reads the evaluation again.
 - **The status is the coach's:** Not started, In progress or Done. It moves to In progress on the first save of an edit

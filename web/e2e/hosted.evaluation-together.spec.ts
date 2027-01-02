@@ -46,25 +46,26 @@ test("two people typing in the same note at the same time both keep their words"
   await openEvaluation(guest);
   await expect(note(guest)).toHaveValue("First note");
 
+  // Each types words of their own. A word both put in at the same place at the same moment goes in once (`mergeText`).
   await Promise.all([caretAt(owner), caretAt(guest)]);
   await Promise.all([
     owner.keyboard.type(" plus A words", { delay: 40 }),
-    guest.keyboard.type(" plus B words", { delay: 40 }),
+    guest.keyboard.type(" with B notes", { delay: 40 }),
   ]);
   for (const page of [owner, guest]) {
     await expect(note(page)).toHaveValue(/plus A words/);
-    await expect(note(page)).toHaveValue(/plus B words/);
+    await expect(note(page)).toHaveValue(/with B notes/);
   }
   await expect.poll(async () => [await note(owner).inputValue(), await note(guest).inputValue()])
-    .toEqual(["First note plus A words plus B words", "First note plus A words plus B words"]);
+    .toEqual(["First note plus A words with B notes", "First note plus A words with B notes"]);
 
   // The owner's caret stays after their own words, and moves along when the guest's words come in before it.
   await caretAt(guest, "start");
   await guest.keyboard.type("Guest: ");
-  await expect(note(owner)).toHaveValue("Guest: First note plus A words plus B words");
+  await expect(note(owner)).toHaveValue("Guest: First note plus A words with B notes");
   await owner.keyboard.type(" then A");
-  await expect(note(guest)).toHaveValue("Guest: First note plus A words then A plus B words");
-  await expect(note(owner)).toHaveValue("Guest: First note plus A words then A plus B words");
+  await expect(note(guest)).toHaveValue("Guest: First note plus A words then A with B notes");
+  await expect(note(owner)).toHaveValue("Guest: First note plus A words then A with B notes");
 
   // While the guest types, their bubble is beside the note and the owner can still remove it. What the guest is
   // typing brings it back.

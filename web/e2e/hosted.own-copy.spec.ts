@@ -59,9 +59,17 @@ test("taken out while typing in a shared game, the person's own evaluation keeps
   await notes(guest).last().click();
   await guest.keyboard.press("End");
   const member = room.members.find(({ email }) => email === assistant.email)!;
+  // On a slow machine the pause can end first. Their save then waits on its way until they are out.
+  let release = () => {};
+  const out = new Promise<void>(resolve => { release = resolve; });
+  await guest.route(`**/rooms/${room.id}/evaluation`, async route => {
+    if (route.request().method() === "PUT") await out;
+    await route.continue();
+  });
   await guest.keyboard.type(" - wait until 20s");
   const removed = await owner.request.delete(`/api/rooms/${room.id}/members/${member.id}`);
   expect(removed.ok()).toBe(true);
+  release();
   await expect(guest.getByText("That game is no longer shared with you.")).toBeVisible();
   await guest.waitForTimeout(1_000);
 
