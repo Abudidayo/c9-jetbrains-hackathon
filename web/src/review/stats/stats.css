@@ -159,6 +159,15 @@
 }
 /* With only one or two opponents they still take a fair share of the width, so the team's name fits over them. */
 .duels-col { width: max(clamp(36px, 14cqi, 54px), 46cqi / var(--duels-cols, 5)); }
+/* With substitutes, leave room for the row portrait and name before sharing out the rest, including the 3px gaps. */
+.duels-grid:has(.duels-col:nth-child(7)) {
+  .duels-col { width: min(54px, (100cqi - 71px) / var(--duels-cols) - 3px); }
+  @container (max-width: 330px) {
+    .duels-cell { padding-inline: 0; }
+    .duels-of { letter-spacing: -.2px; }
+    .duels-score, .duels-of { font-family: var(--font-display); overflow-wrap: anywhere; }
+  }
+}
 .duels-grid th { padding: 0; color: var(--color-ink); font-weight: 400; }
 .duels-grid thead th { padding-bottom: 2px; text-align: center; vertical-align: bottom; }
 .duels-grid tbody th { text-align: left; }
