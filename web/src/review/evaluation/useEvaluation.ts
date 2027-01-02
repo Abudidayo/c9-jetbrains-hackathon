@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError, beforeSignOut, copyKey, evaluationSavesSettled, getEvaluation, goneWords, isCopyClosed, isNothingSaved, onCopyClosed,
-  saveEvaluation, trackEvaluationSave,
+  saveEvaluation, trackEvaluationSave, type WorkCopy,
 } from "../../api/client";
 import { blockLimit, snapshotDrawingCount, textLimit } from "../../api/limits";
 import type { components } from "../../api/schema";
@@ -68,7 +68,7 @@ function texts({ title, blocks }: Evaluation) {
 const tooLong = (evaluation: Evaluation) => texts(evaluation).some(text => characters(text) > textLimit);
 
 /** What stops an evaluation from being saved as it is, in the coach's words. An earlier save can be over a limit. */
-function overLimit(evaluation: Evaluation) {
+export function overLimit(evaluation: Evaluation) {
   if (tooLong(evaluation)) return shorten;
   const over = evaluation.blocks.length - blockLimit;
   return over > 0 ? tooManyBlocks(over) : null;
@@ -137,6 +137,17 @@ function allSaved(key: string) {
 // Taken out of someone else's shared game, or someone else signed in: what could not be saved is dropped.
 onCopyClosed((copy) => allSaved(copyKey(copy)));
 
+/**
+ * Changes to a copy made outside the review that its saved evaluation (`saved`) does not take: the next time the copy
+ * opens they are offered, with why they were refused, or held until the coach unlocks it there.
+ */
+export function keepUnsaved(copy: WorkCopy, evaluation: Evaluation, saved: Saved, refused: string | null) {
+  const key = copyKey(copy);
+  unsaved.set(key, refused ? { evaluation, saved, state: "refused", message: refused }
+    : { evaluation, saved, state: "held", message: heldWords });
+  changedUnsaved(key);
+}
+
 const nothingYet: Evaluation = { title: "", blocks: [], status: "Not started" };
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
@@ -145,7 +156,7 @@ function mergeSaved(mine: Evaluation, { evaluation, unanswered }: Saved, theirs:
   return mergeEvaluations(mine, evaluation, theirs, statusChosen, unanswered);
 }
 
-function fromDocument(document: { content: { title: string; blocks: EvaluationBlock[] }; status: EvaluationStatus }) {
+export function fromDocument(document: { content: { title: string; blocks: EvaluationBlock[] }; status: EvaluationStatus }) {
   return { title: document.content.title, blocks: document.content.blocks, status: document.status };
 }
 
@@ -162,7 +173,7 @@ const longestRetry = 60_000;
 const snapshotIds = new WeakMap<SnapshotView, string>();
 
 let fallbackId = 0;
-function newBlockId() {
+export function newBlockId() {
   return globalThis.crypto?.randomUUID?.() ?? `block-${Date.now()}-${++fallbackId}`;
 }
 
@@ -184,6 +195,12 @@ const tooBig = "The evaluation is too big. Shorten or remove something.";
 const refusedVersion = "The local match service would not take this version. Your next change is tried again.";
 export const heldWords = "Locked in elsewhere. Your changes are not saved.";
 export const droppedWords = "Not saved: you can only view now.";
+
+/** Why the service would refuse the same document again, in the coach's words. Null when trying again may save it. */
+export function refusedWords(error: unknown) {
+  if (!(error instanceof ApiError)) return null;
+  return error.tooBig ? tooBig : error.status === 422 ? refusedVersion : null;
+}
 
 type Load = { state: "loading" } | { state: "ready" } | { state: "failed"; message: string };
 
@@ -352,11 +369,9 @@ export function useEvaluation(gameId: string, active: boolean) {
             }
           }
           if (isCopyClosed(copy)) return gone();
-          // The same document would be refused again, so it is not offered as is.
-          const large = error instanceof ApiError && error.tooBig;
-          const refused = large || (error instanceof ApiError && error.status === 422);
+          const refused = refusedWords(error);
           const state = refused ? "refused" : "failed";
-          const message = large ? tooBig : refused ? refusedVersion : plainMessage(error, notSaved);
+          const message = refused ?? plainMessage(error, notSaved);
           unsaved.set(key, { evaluation: latest.current, saved: saved.current, state, message });
           setSave({ state, message });
           return;

@@ -14,6 +14,8 @@ type Evaluation = LiveSpot["evaluation"];
 
 /** How far apart two clocks may run before the follower jumps to the leader's moment, in seconds. */
 export const jumpOver = .5;
+/** Two paused moments closer than this are the same, in seconds. */
+const sameMoment = .001;
 /** A move counts as the person's own only soon after they pressed, clicked, scrolled or typed. */
 const ownMoveWithin = 1_000;
 /** At most this many spots a second: a drag of the timeline or the map sends the latest of them. */
@@ -44,6 +46,8 @@ export interface LiveReviewState {
   seconds: number;
   duration: number | null;
   playing: boolean;
+  /** Playing, and the clock runs now: not while the round loads or the time slider is dragged. */
+  running: boolean;
   speed: number;
   evaluation: Evaluation;
   askOpen: boolean;
@@ -60,21 +64,27 @@ export interface LiveReviewState {
 }
 
 type Sent = { spot: LiveSpot; at: number };
-/** The page as it was on the render before, by this page's clock. */
-type Before = { spot: LiveSpot; at: number };
+/** The page as it was on the render before, by this page's clock, with play or pause as the person set it. */
+type Before = { spot: LiveSpot; running: boolean; at: number };
 type Applied = { id: string; at: number };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+/** Whether the Replay went to another moment of the same round since the render before, not by its clock running. */
+function seeked(previous: Before, spot: LiveSpot, clock: number, duration: number | null) {
+  const was = previous.spot;
+  const expected = momentNow({ ...was, playing: previous.running }, previous.at, clock, duration);
+  return spot.tab === "Replay" && was.tab === "Replay" && was.round_number === spot.round_number
+    && Math.abs(spot.seconds - expected) > jumpOver;
+}
+
 /** Whether the page went somewhere since the render before: another tab, round, filter, play or pause, speed, or a
  * seek on the Replay. Run by the person, as take control moved nothing. */
-function movedItself(previous: Before, spot: LiveSpot, clock: number) {
+function movedItself(previous: Before, spot: LiveSpot, clock: number, duration: number | null) {
   const was = previous.spot;
-  const expected = momentNow(was, previous.at, clock);
   return was.tab !== spot.tab || was.round_number !== spot.round_number || was.playing !== spot.playing
     || playerSpeed(was.speed) !== playerSpeed(spot.speed) || !same(was.utility, spot.utility)
-    || !same(was.heatmap, spot.heatmap) || !same(was.stats, spot.stats)
-    || (spot.tab === "Replay" && Math.abs(spot.seconds - expected) > 1);
+    || !same(was.heatmap, spot.heatmap) || !same(was.stats, spot.stats) || seeked(previous, spot, clock, duration);
 }
 
 function boardSize(stage: HTMLElement | null) {
@@ -160,7 +170,7 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   const sent = useRef<Sent | null>(null);
   const spotTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const spotOf = (from: LiveReviewState): LiveSpot => ({
-    tab: from.tab, round_number: from.roundNumber, seconds: Math.max(0, from.seconds), playing: from.playing,
+    tab: from.tab, round_number: from.roundNumber, seconds: Math.max(0, from.seconds), playing: from.running,
     speed: from.speed, evaluation: from.evaluation, utility: from.utility ?? null, heatmap: from.heatmap ?? null,
     stats: from.stats ?? null, zoom: liveZoomOf(from.zoom.get(), from.projection), following: live?.following ?? null,
   });
@@ -191,8 +201,8 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   // so you can add to it while you follow, and it only moves again when theirs does.
   const evaluationSeen = useRef<{ id: string; mode: Evaluation } | null>(null);
   const lastInput = useRef(-Infinity);
-  // When take control last moved this page. What settles after that, such as a view's own filters as it opens, is no
-  // move of the person's, unless they did something since.
+  // When take control, or the page itself, last moved this page. What settles after that, such as a view's own filters
+  // as it opens, or the pause as the page is hidden, is no move of the person's, unless they did something since.
   const lastApplied = useRef(-Infinity);
   const applyingZoom = useRef(false);
 
@@ -219,8 +229,9 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
       : page.rounds?.findIndex((round) => round.number === spot.round_number) ?? -1;
     const duration = index === page.roundIndex ? page.duration : null;
     const moment = momentNow(spot, at, performance.now(), duration);
+    // Paused, both show the very same moment: a player is alive on both screens or on neither.
     if (index >= 0 && (index !== page.roundIndex || spot.playing !== page.playing
-      || Math.abs(moment - page.seconds) > jumpOver)) {
+      || Math.abs(moment - page.seconds) > (spot.playing ? jumpOver : sameMoment))) {
       set.moment(index, moment, spot.playing);
       lastJump.current = performance.now();
     }
@@ -282,12 +293,12 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
       live.stopControl();
     };
     document.addEventListener("keydown", escape);
-    // Back on the page, the review goes where the person followed is now.
+    // Back on the page, the review goes where the person followed is now. Hidden, the page pauses by itself.
     const visible = () => {
       if (document.visibilityState === "visible") {
         applied.current = null;
         follow();
-      }
+      } else lastApplied.current = performance.now();
     };
     document.addEventListener("visibilitychange", visible);
     return () => {
@@ -326,20 +337,23 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
     const page = now.current;
     const place = placeOf(page.tab, page.roundNumber);
     live.setHere({ place, tab: page.tab, roundNumber: page.roundNumber, evaluation: page.evaluation, askOpen: page.askOpen });
-    const spot = spotOf(page);
+    const sending = spotOf(page);
     const last = sent.current;
     const clock = performance.now();
-    if (!last || spotKey(last.spot) !== spotKey(spot)
-      || Math.abs(momentNow(last.spot, last.at, clock) - spot.seconds) > .35) sendSpot();
+    // Paused, any other moment goes out: the others show this very moment.
+    if (!last || spotKey(last.spot) !== spotKey(sending)
+      || Math.abs(momentNow(last.spot, last.at, clock) - sending.seconds) > (sending.playing ? .35 : 0)) sendSpot();
 
+    // The person's moves are told by play and pause as they set them, not by a round that is still loading.
+    const spot = { ...sending, playing: page.playing };
     const leader = live.leader();
     const previous = before.current;
-    before.current = { spot, at: clock };
+    before.current = { spot, running: sending.playing, at: clock };
     const own = clock - lastInput.current < ownMoveWithin && lastInput.current > lastApplied.current;
     if (!leader?.spot) {
       // Taking control of someone in a circle where this page is the one that stays: a move of its own ends it here
       // too, as for everyone else.
-      if (live.following && previous && own && movedItself(previous, spot, clock)) live.stopControl();
+      if (live.following && previous && own && movedItself(previous, spot, clock, page.duration)) live.stopControl();
       page.apply.nudge(1);
       return;
     }
@@ -351,11 +365,11 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
       const sameTab = spot.tab === theirs.tab;
       const duration = page.roundNumber === theirs.round_number ? page.duration : null;
       const drift = Math.abs(spot.seconds - momentNow(theirs, leader.spotAt, clock, duration));
-      const driftBefore = Math.abs(previous.spot.seconds - momentNow(theirs, leader.spotAt, clock, duration));
+      // Going to another moment yourself, even one second, away from theirs.
       if (moved((s) => s.tab) || moved((s) => s.round_number) || moved((s) => s.playing)
         || moved((s) => playerSpeed(s.speed))
         || (sameTab && moved((s) => s.utility)) || (sameTab && moved((s) => s.heatmap)) || (sameTab && moved((s) => s.stats))
-        || (spot.tab === "Replay" && drift > 1 && driftBefore <= 1 && clock - lastJump.current > 300)) {
+        || (seeked(previous, spot, clock, page.duration) && drift > sameMoment && clock - lastJump.current > 300)) {
         live.stopControl();
         page.apply.nudge(1);
         return;

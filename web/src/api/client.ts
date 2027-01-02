@@ -1096,8 +1096,18 @@ export function personLeft(signedIn = false) {
 let holder: string | null = null;
 let people = 0;
 const hereListeners = new Set<(email: string) => void>();
+
+type TabWork = ReturnType<typeof workInTab>;
+/** The person's own work on a game as the tab last gave it to their shared game, or took it back from there. */
+type Given = TabWork & { roomId: string };
+// On the hosted site, for each game. What the tab has beyond it was made outside the shared game, signed out or before
+// signing in, and is added to it when the person is back in it.
+const given = new Map<string, Given>();
+const sameWork = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 // On the hosted site, what each person who was here left in the tab, for when they are back.
-const leftInTab = new Map<string, { evaluation: Map<string, WorkDocument<"evaluation">>; drawings: Map<string, WorkDocument<"drawings">> }>();
+const leftInTab = new Map<string, {
+  evaluation: Map<string, WorkDocument<"evaluation">>; drawings: Map<string, WorkDocument<"drawings">>; given: Map<string, Given>;
+}>();
 
 const emailKey = (email: string) => email.trim().toLowerCase();
 
@@ -1128,12 +1138,14 @@ function startFresh(before: string, now: string) {
   sharing.clear();
   roomWork.clear();
   const { evaluation, drawings } = tabDocuments;
-  leftInTab.set(before, { evaluation: new Map(evaluation), drawings: new Map(drawings) });
+  leftInTab.set(before, { evaluation: new Map(evaluation), drawings: new Map(drawings), given: new Map(given) });
   evaluation.clear();
   drawings.clear();
+  given.clear();
   const theirs = leftInTab.get(now);
   theirs?.evaluation.forEach((document, gameId) => evaluation.set(gameId, document));
   theirs?.drawings.forEach((document, gameId) => drawings.set(gameId, document));
+  theirs?.given.forEach((work, gameId) => given.set(gameId, work));
 }
 
 function personHere({ email }: Coach, signedInHere: boolean) {
@@ -1266,6 +1278,7 @@ export async function shareGame(gameId: string) {
   try {
     const room = await start;
     keepOwnWorkIn(gameId, room.id);
+    given.set(gameId, { roomId: room.id, ...structuredClone(work) });
     return room;
   } finally {
     sharing.delete(gameId);
@@ -1333,4 +1346,32 @@ export function takeRoomWorkHome(gameId: string, roomId: string) {
   const kept = roomWork.get(roomId);
   if (kept?.evaluation) tabDocuments.evaluation.set(gameId, structuredClone(kept.evaluation));
   if (kept?.drawings) tabDocuments.drawings.set(gameId, structuredClone(kept.drawings));
+  given.set(gameId, { roomId, ...structuredClone(workInTab(gameId)) });
+}
+
+/**
+ * What the tab has of the person's own work on a game that their shared game may not have, with what the tab last
+ * gave to it or took from it (`base`, null when it never did). Null for each kind that has nothing new.
+ */
+export function tabWorkFor(gameId: string, roomId: string) {
+  const tab = workInTab(gameId);
+  const last = given.get(gameId);
+  const base = last?.roomId === roomId ? last : null;
+  const since = <Kind extends keyof TabWork>(kind: Kind) => {
+    const mine = tab[kind];
+    return mine && !sameWork(mine, base?.[kind] ?? null) ? { tab: mine, base: base?.[kind] ?? null } : null;
+  };
+  return { evaluation: since("evaluation"), drawings: since("drawings") };
+}
+
+/**
+ * The tab's own work of one kind, or both, is in the person's shared game now, as `work` has it: none of it is new there
+ * any more. The other kind stays new until it is there too.
+ */
+export function tabWorkGiven(gameId: string, roomId: string, work: Partial<TabWork>) {
+  if (work.evaluation) tabDocuments.evaluation.set(gameId, structuredClone(work.evaluation));
+  if (work.drawings) tabDocuments.drawings.set(gameId, structuredClone(work.drawings));
+  const last = given.get(gameId);
+  const before = last?.roomId === roomId ? last : { evaluation: null, drawings: null };
+  given.set(gameId, { ...before, roomId, ...structuredClone(work) });
 }

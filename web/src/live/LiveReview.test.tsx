@@ -43,6 +43,8 @@ const fetched: string[] = [];
 let down = false;
 // The service refuses every save of the drawings, as it does for someone who can only view.
 let refused = false;
+// A round's frames arrive once this settles.
+let roundsWait: Promise<unknown> = Promise.resolve();
 
 beforeEach(() => {
   FakeSocket.reset();
@@ -50,6 +52,7 @@ beforeEach(() => {
   fetched.length = 0;
   down = false;
   refused = false;
+  roundsWait = Promise.resolve();
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     fetched.push(`${options?.method ?? "GET"} ${url}`);
@@ -67,6 +70,7 @@ beforeEach(() => {
     }
     if (url.startsWith("/api/work")) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url.startsWith(`/api${gamePath}/rounds/`)) {
+      await roundsWait;
       return Response.json({ game_id: inventedGame.id, round_number: Number(url.split("/").at(-1)), players: [], events: [],
         missing: {}, alive: [], star_uses: [] });
     }
@@ -267,6 +271,79 @@ it("ends take control when the page goes somewhere itself, but not when it draws
   send(socket, { type: "spot", id: "sam", spot: spot({ round_number: 12, tab: "Replay" }) });
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(screen.getByRole("tab", { name: "Heatmap" })).toHaveAttribute("aria-selected", "true");
+});
+
+const clock = () => screen.getByRole("slider", { name: "Time in round" });
+
+it("shows the very moment of the person followed while both are paused, a small step back too", async () => {
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30 }) })]);
+  await user.click(bubbleOf("Sam"));
+  await waitFor(() => expect(clock()).toHaveValue("30"));
+  send(socket, { type: "spot", id: "sam", spot: spot({ round_number: 13, seconds: 29.85 }) });
+  await waitFor(() => expect(clock()).toHaveValue("29.85"));
+});
+
+it("sends a small step of its own while paused, so the others show the same moment", async () => {
+  openShared();
+  const socket = await joined();
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ seconds: 0, playing: false }));
+  // Once what it sent as it opened has gone out.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  fireEvent.change(clock(), { target: { value: 0.15 } });
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ seconds: 0.15, playing: false }));
+});
+
+it("ends take control when the page goes one second on by itself, and stays there", async () => {
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30 }) })]);
+  await user.click(bubbleOf("Sam"));
+  await waitFor(() => expect(clock()).toHaveValue("30"));
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  clock().focus();
+  await user.keyboard("{ArrowRight}");
+  await waitFor(() => expect(document.querySelector(".live-frame")).toBeNull());
+  send(socket, { type: "spot", id: "sam", spot: spot({ round_number: 13, seconds: 40 }) });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(clock()).toHaveValue("31");
+});
+
+it("keeps take control when the page is hidden just after typing, and catches up when it is back", async () => {
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30, playing: true }) })]);
+  await user.click(bubbleOf("Sam"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument());
+  const hidden = (on: boolean) => act(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: on });
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: on ? "hidden" : "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  try {
+    await user.keyboard("a");
+    hidden(true);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.querySelector(".live-frame")).toBeInTheDocument();
+    hidden(false);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument());
+    expect(document.querySelector(".live-frame")).toBeInTheDocument();
+    expect(socket.of("spot").at(-1)?.spot).toMatchObject({ following: "sam" });
+  } finally {
+    Reflect.deleteProperty(document, "hidden");
+    Reflect.deleteProperty(document, "visibilityState");
+  }
+});
+
+it("says it is paused while its round loads, so those following wait with it", async () => {
+  let arrive = () => {};
+  roundsWait = new Promise<void>((resolve) => { arrive = resolve; });
+  const user = openShared();
+  const socket = await joined();
+  await user.click(screen.getByRole("button", { name: "Play" }));
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(socket.of("spot").at(-1)?.spot).toMatchObject({ round_number: 12, seconds: 0, playing: false });
+  arrive();
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ round_number: 12, playing: true }));
 });
 
 it("opens, fills and closes the evaluation with the person followed, and lets you open your own meanwhile", async () => {

@@ -11,6 +11,7 @@ import { CopyContext, RoomContext, type Room, type RoomState } from "./room";
 import { leaveWithNotice } from "./roomNotice";
 import { forgetRoom, isKept, keepRoom, keptRooms, onRoomLost, onRoomRestored, restoreKept } from "./roomStore";
 import { ShareButton } from "./ShareButton";
+import { addTabWork } from "./tabWork";
 
 /** Whether the room is known yet, and which copy of the game's work the review shows. */
 const Placement = createContext<{ ready: boolean; copy: string; gameId: string }>({ ready: true, copy: "own", gameId: "" });
@@ -88,6 +89,9 @@ export function GameRoom({ gameId, children }: { gameId: string; children: React
         room = pickRoom(rooms, gameId) ?? await kept(pickRoom(keptRooms(), gameId)?.id);
         if (controller.signal.aborted) return;
       }
+      // What the owner wrote and drew in the tab meanwhile goes into their shared game before the review reads it.
+      if (room?.role === "owner" && isHosted()) await addTabWork(gameId, room.id);
+      if (controller.signal.aborted) return;
       place(room);
     })().catch((cause: unknown) => {
       if (controller.signal.aborted) return;

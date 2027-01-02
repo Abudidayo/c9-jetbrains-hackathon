@@ -190,6 +190,8 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
     request: request.error ? { ...request, retry: retryRound } : request,
     // Crowded portraits ease into place only while the clock runs on by itself.
     glide: playing && !scrubbing && !jumped,
+    /** Playing, and the clock runs now: it waits while the round loads and while the time slider is dragged. */
+    running: playing && Boolean(duration) && loaded && !scrubbing,
     pause, toggle, selectRound, seek, jumpTo, setScrubbing, follow,
     setSpeed: setSpeed as (speed: Speed) => void,
     setNudge,
