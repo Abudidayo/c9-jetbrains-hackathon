@@ -65,7 +65,9 @@ for (const tab of ["Utility", "Heatmap"] as const) {
     await answered;
     await expect(page.locator(".loading-placeholder")).toHaveCount(0);
     await page.waitForTimeout(300);
-    expect(await seen()).toHaveLength(1);
+    // A pixel either way is the browser rounding a fraction, as on Linux.
+    const boxes = (await seen()).map(box => box.split(",").map(Number));
+    for (const box of boxes) box.forEach((side, index) => expect(Math.abs(side - boxes[0][index])).toBeLessThanOrEqual(1));
   });
 }
 

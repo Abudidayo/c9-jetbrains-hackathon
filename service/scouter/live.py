@@ -106,7 +106,7 @@ class Connection:
     closing: int | None = None
     # Where this tab is, for when it becomes the one its person used last.
     spot: dict | None = None
-    spot_at: float = 0
+    spot_at: float = 0  # zero-ok: a clock reading, set with each spot and read only once there is one
     buckets: dict[str, tuple[float, float]] = field(default_factory=dict)
     _numbers: Iterator[int] = field(default_factory=count)
 
@@ -177,7 +177,7 @@ class Person:
     role: Role
     colour: int
     spot: dict | None = None
-    spot_at: float = 0
+    spot_at: float = 0  # zero-ok: a clock reading, set with each spot and read only once there is one
     cursor: dict | None = None
     typing: str | None = None
     last: Connection | None = None
