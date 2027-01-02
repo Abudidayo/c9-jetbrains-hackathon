@@ -13,7 +13,7 @@ from time import monotonic
 from pydantic import BaseModel, Field
 
 from ..agents import name_key
-from ..heatmap import CELL_SIZE, HeatQuery, cell_of, collect_heat_evidence, count_heat
+from ..heatmap import CELL_SIZE, HeatQuery, cell_of, count_heat
 from ..models import Cast, PlayerSample, Position, Side, UnreadableGame
 from ..places import MapPlace, nearest_place, places_for_map
 from ..store import (
@@ -36,6 +36,7 @@ from ..teams import nonblank_text
 from ..utility import collect_utility_evidence
 from .answer import UNREADABLE, Answer, CitedClaim, _Question
 from .count import HEAT_ROUND_REASONS, heat_area
+from .kept import heat_evidence
 from .model import Model, ModelTimeout
 from .prompt import Asked
 from .results import GameRow
@@ -234,7 +235,7 @@ def _marks(view: MapPart, replay: GameReplay, places: list[MapPlace], coach_team
             player_ids=(heat.player_id,) if heat.player_id else (),
             show=(heat.kind,),
         )
-    for team in count_heat([collect_heat_evidence(detail, rounds)], query).teams:
+    for team in count_heat([heat_evidence(detail, rounds)], query).teams:
         for kind in query.show:
             for cell in getattr(team, kind).cells:
                 middle = Position(x=(cell.cell_x + 0.5) * CELL_SIZE, y=(cell.cell_y + 0.5) * CELL_SIZE)

@@ -1,7 +1,7 @@
 """Completed spike actions and the rounds they can be counted over."""
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from pydantic import Field
@@ -72,9 +72,12 @@ class SpikeRound:
     use: SpikeUse | None
 
 
-def add_listed_players(game: GameEvidence, team_ids: set[str], rounds: dict[int, RoundData]) -> None:
-    """Add the players no round shows on a team, but the game's own list of players does, such as the list at its start.
-    A team the rounds give a player is kept."""
+def with_listed_players(game: GameEvidence, team_ids: set[str], rounds: dict[int, RoundData]) -> GameEvidence:
+    """The game with the players no round shows on a team, but its own list of players does, such as the list at its
+    start. A team the rounds give a player is kept."""
+    game = replace(
+        game, roster=game.roster.copy(), team_of=game.team_of.copy(), ambiguous_players=game.ambiguous_players.copy()
+    )
     names = {}
     listed = defaultdict(set)
     for data in rounds.values():
@@ -94,6 +97,7 @@ def add_listed_players(game: GameEvidence, team_ids: set[str], rounds: dict[int,
             if len(teams) == 1:
                 game.team_of[player_id] = team_id
             game.roster[team_id, player_id, None] = names.get(player_id)
+    return game
 
 
 def spike_rounds(available, replays, evidence, selected, action, places, by_site, check_time):

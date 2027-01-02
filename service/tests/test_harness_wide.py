@@ -227,12 +227,18 @@ def test_removing_every_game_says_so(library):
 
 
 def test_running_out_of_time_still_says_which_games_were_looked_at(library):
-    ticks = iter(range(0, 100000))
-    model = ScriptedModel([IN_B_SITE, call("write_answer", rows=["C1.1"])])
-    answer = answer_question(
-        Asked(question=EXAMPLE_2), model, library, OPEN, "100-thieves", clock=lambda: next(ticks) / 1000, seconds=0.5
-    )
+    class SlowModel(ScriptedModel):
+        def reply(self, *args, **kwargs):
+            # The time runs out while it writes the answer, after its count.
+            nonlocal now
+            now = 60 * len(self.turns)
+            return super().reply(*args, **kwargs)
+
+    now = 0
+    model = SlowModel([IN_B_SITE, call("write_answer", rows=["C1.1"])])
+    answer = answer_question(Asked(question=EXAMPLE_2), model, library, OPEN, "100-thieves", clock=lambda: now)
     assert answer.status == "ran_out" and answer.message != NO_ANSWER
+    assert len(answer.looked_at) > 1 and answer.claims
 
 
 def test_invented_games_and_the_coachs_own_are_never_read_together(library):

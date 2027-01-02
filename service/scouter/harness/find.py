@@ -29,6 +29,7 @@ from ..models import (
     BuyKind,
     Cast,
     Game,
+    GameDetail,
     Kill,
     PlantSiteStatus,
     PlayerSample,
@@ -45,6 +46,7 @@ from ..places import MapPlace, places_for_map
 from ..places import plant_site as site_at_position
 from ..teams import game_date_key, map_key, named_teams, nonblank_text, plain_text, read_game_players, start_date
 from ..utility import PLANT_ACTION, recorded_side
+from .kept import keep
 from .results import (
     Coverage,
     CoverageRow,
@@ -439,10 +441,17 @@ class FindTools:
             return None, self.unreadable_reason(game_id, exc)
         self.check_time()
         # A round's final report can give it two different results. What they disagree on is then unknown (rule 10).
-        records = [without_contradictions(record, rounds.get(record.number)) for record in detail.rounds or []]
-        if any(record is not kept for record, kept in zip(records, detail.rounds or [], strict=True)):
-            detail = detail.model_copy(update={"rounds": records})
+        corrected = keep(detail, rounds, "corrected", lambda: self._without_contradictions(detail, rounds))
+        detail = corrected or detail
         return (detail, rounds), detail.missing.get("rounds")
+
+    @staticmethod
+    def _without_contradictions(detail: GameDetail, rounds: dict[int, RoundData]) -> GameDetail | None:
+        """A copy without them, or None when there are none: what is kept of a read must not hold on to the read."""
+        records = [without_contradictions(record, rounds.get(record.number)) for record in detail.rounds or []]
+        if all(record is kept for record, kept in zip(records, detail.rounds or [], strict=True)):
+            return None
+        return detail.model_copy(update={"rounds": records})
 
     def unreadable_reason(self, game_id: str, exc: Exception) -> str:
         """The reason the Library gives: the ability file is named only when the rounds read without it, and after a
@@ -457,9 +466,12 @@ class FindTools:
         except (PickError, *READ_ERRORS):
             return ROUNDS_UNREADABLE
 
-    def players_in_game(self, game_id: str, rounds: dict[int, RoundData]) -> list[PlayerAgent]:
+    def players_in_game(self, replay: GameReplay) -> list[PlayerAgent]:
         """Every player the game's reports give, with each agent they played."""
+        detail, rounds = replay
+        return list(keep(detail, rounds, "players", lambda: self._read_players(detail.game.id, rounds)))
 
+    def _read_players(self, game_id: str, rounds: dict[int, RoundData]) -> list[PlayerAgent]:
         def in_round_order():
             for number in sorted(rounds):
                 self.check_time()
@@ -605,7 +617,7 @@ class FindTools:
                 unavailable.append(ExcludedGame(label=label, reason=reason))
                 continue
             replay, problem = self.read(entry.game.id)
-            players = self.players_in_game(entry.game.id, replay[1]) if replay is not None else []
+            players = self.players_in_game(replay) if replay is not None else []
             records = replay[0].rounds if replay is not None else None
             # The agents or side asked for can rule a game out even when another filter can't be checked: they rule out
             # every team that could be the one asked for. A read with a problem may have left out rounds, so it can't.
@@ -765,6 +777,33 @@ class FindTools:
             sample=sample,
         )
 
+    def _seen_in_rounds(
+        self, detail: GameDetail, rounds: dict[int, RoundData]
+    ) -> tuple[dict[int, SeenRound], dict[str, bool | None]]:
+        """What each round shows, and whether each player is on one of the game's teams."""
+        # As in the Positions panel, a player counts only on one of the game's teams.
+        game_teams = {team.id for team in detail.game.teams}
+        seen = {}
+        # As in Utility, a cast counts when the game's rounds put its player, by their exact id, on one team only, and
+        # it is one of the game's. One report can hide another in the same event, so every team a report gives counts.
+        # None when the rounds can't tell, such as for a player they give no team or two.
+        memberships: dict[str, set[str]] = defaultdict(set)
+        for number in sorted(rounds):
+            self.check_time()
+            timeline = rounds[number].timeline(detail.game.id)
+            placed = [sample.position is not None for sample in timeline.players or [] if sample.team_id in game_teams]
+            seen[number] = SeenRound(any(placed) if placed else None, timeline.events)
+            for player_id, found in rounds[number].reported_teams.items():
+                memberships[player_id] |= found
+            for sample in timeline.players or []:
+                if sample.team_id:
+                    memberships[sample.player_id].add(sample.team_id)
+        on_game_team = {
+            player_id: on_a_game_team(next(iter(found)), detail.game) if len(found) == 1 else None
+            for player_id, found in memberships.items()
+        }
+        return seen, on_game_team
+
     @validate_call
     def check_coverage(
         self,
@@ -800,7 +839,7 @@ class FindTools:
                 continue
             replay, problem = self.read(entry.game.id)
             # Only the agents asked for are checked against the players.
-            in_game = self.players_in_game(entry.game.id, replay[1]) if replay is not None and agent_keys else []
+            in_game = self.players_in_game(replay) if replay is not None and agent_keys else []
             records = replay[0].rounds if replay is not None else None
             # As in find_games, the agents or side asked for can rule a game out even when another filter can't be
             # checked. A read with a problem may have left out rounds, so it can't.
@@ -832,26 +871,7 @@ class FindTools:
             if replay is None:
                 continue
             detail, rounds = replay
-            # As in the Positions panel, a player counts only on one of the game's teams.
-            game_teams = {team.id for team in detail.game.teams}
-            timelines = {}
-            for number in sorted(rounds):
-                self.check_time()
-                timelines[number] = rounds[number].timeline(entry.game.id)
-            # As in Utility, a cast counts when the game's rounds put its player, by their exact id, on one team only,
-            # and it is one of the game's. One report can hide another in the same event, so every team a report gives
-            # counts. None when the rounds can't tell, such as for a player they give no team or two.
-            memberships: dict[str, set[str]] = defaultdict(set)
-            for number, timeline in timelines.items():
-                for player_id, found in rounds[number].reported_teams.items():
-                    memberships[player_id] |= found
-                for sample in timeline.players or []:
-                    if sample.team_id:
-                        memberships[sample.player_id].add(sample.team_id)
-            on_game_team = {
-                player_id: on_a_game_team(next(iter(found)), detail.game) if len(found) == 1 else None
-                for player_id, found in memberships.items()
-            }
+            seen, on_game_team = keep(detail, rounds, "seen", lambda read=replay: self._seen_in_rounds(*read))
             # The ability file holds most caster positions. A game opens without it when it is missing from the game's
             # folder, as in the app, and an added copy's read with a problem may have left it out.
             casts_problem = None
@@ -888,20 +908,19 @@ class FindTools:
                     for tally in (kills, casts, positions, caster_positions, plants):
                         tally.leave_out(ref, "round records not available")
                     continue
-                timeline = timelines[round_.number]
+                here = seen[round_.number]
                 unsure = unsure_end(data)
-                players = [player for player in timeline.players or [] if player.team_id in game_teams]
-                if players:
-                    positions.check(ref, any(player.position is not None for player in players), unsure=unsure)
+                if here.placed is not None:
+                    positions.check(ref, here.placed, unsure=unsure)
                 else:
                     # As the Positions panel says of such a round.
                     positions.leave_out(ref, "no player was recorded in this round")
-                if timeline.events is None:
+                if here.events is None:
                     # The feed drops a round's events when the round's start was not recorded.
                     for tally in (kills, casts, caster_positions, plants):
                         tally.leave_out(ref, "round start not recorded")
                     continue
-                events = timeline.events
+                events = here.events
                 killed = any(isinstance(event, Kill) and counts_as_kill(event) for event in events)
                 kills.check(ref, killed, unsure=unsure)
                 # A cast by a player on neither of the game's teams doesn't count. One by a player whose team the
@@ -952,6 +971,14 @@ class FindTools:
             excluded_rounds=excluded,
             unavailable_games=problems + unreadable,
         )
+
+
+@dataclass(frozen=True)
+class SeenRound:
+    """What a round's timeline shows, without its thousands of positions."""
+
+    placed: bool | None  # Whether a player on one of the game's teams has a position. None without such a player.
+    events: list[RoundEvent] | None
 
 
 def round_filter_problem(

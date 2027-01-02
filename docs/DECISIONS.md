@@ -1045,6 +1045,11 @@ version adds their own API key (`research/assistant-harness.md`, section 9).
   copy of the app. Everything else on the site still opens without signing in.
 - **Limits:** each login asks one question at a time and up to 200 a day (`SCOUTER_ASK_DAILY_LIMIT`), counted from
   midnight UTC. It was 50 until 2026-12-22, when all the judges got one shared login.
+- **The same question again** gets the same answer straight away. The model isn't asked and it doesn't count towards the
+  day's limit (agreed by Jessica on 2027-01-02). Everything that can change the answer has to be the same: the game, the
+  team, the words, the highlight, the moment on screen and how far to look. Only a whole answer is kept, never one that
+  failed, ran out of time or lost a part, and the newest 200 stay until the service stops. The coach's own service keeps
+  no answers, as a game there can be replaced between two questions.
 - **Nothing is saved.** Sign-ins and the daily counts live in memory, so both start again whenever the service does:
   after a new version, a restart, or the 15 minutes without visitors after which Render's free plan stops it. A judge
   then signs in again. As the daily count can start again too, the firm limit on cost is a monthly spend limit on the
@@ -1271,3 +1276,19 @@ Decided by Abudi on 2027-01-02, from five versions: the plain document of today 
 - **Write while you watch**: a one-line note bar over the round player, turned on and off from the player. A note goes
   into the evaluation with its round and moment, and clicking that goes back to it. An unfinished
   note is still there after leaving the game and coming back in the same tab.
+
+## D-070 Clear counting questions are answered without the model - Accepted
+
+Agreed by Jessica on 2027-01-02, to make little homie answer faster. It adds to D-064.
+
+- **Which questions:** how many rounds a team won, and the kills and deaths of one player or of the top players, over
+  the whole open game, a side or a kind of buy. Every word has to be one the code knows (`match_question`).
+- **How:** plain code picks the same counts the model is told to pick, writes the same sentences and puts them through
+  the same checker. So a coach sees no difference except the wait.
+- **When it isn't sure, the model is asked as before:** any other word, a side or a kind of buy that the two readers of
+  the question don't agree on, two teams or two players with one name, no such rounds, or a total that isn't known. The
+  model then also gets what was already counted, and if it has no answer either, the coach still reads why. With a
+  place highlighted, a question about kills or deaths goes to the model too, as it can mean that place.
+- **On the coach's own machine** the local model isn't loaded for these.
+- **On the hosted site** they still count towards a login's daily limit, as the count is taken before the question is
+  read.

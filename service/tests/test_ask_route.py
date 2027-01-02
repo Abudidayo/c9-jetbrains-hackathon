@@ -59,6 +59,16 @@ def test_ask_returns_checked_facts_and_options(client_for):
     assert model.entries == 1
 
 
+def test_the_coachs_own_service_asks_again(client_for):
+    # Their games can be replaced between two questions.
+    replies = [*CASE["expected_calls"], *(call("write_answer", **draft) for draft in CASE["drafts"])]
+    model = RouteModel([*replies, *replies])
+    client = client_for(model)
+    first, second = (client.post(ROUTE, json=BODY).json() for _ in range(2))
+    assert first == second
+    assert model.entries == 2
+
+
 def test_ask_reads_other_games_as_far_as_the_coach_chose(tmp_path):
     client = signed_in_client(
         write_library(tmp_path / "games"),
