@@ -18,10 +18,11 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("a snapshot note is read-only while saving and ready to edit if the save fails", async ({ page }) => {
-  const failed = Promise.withResolvers<void>();
+  let failSave!: () => void;
+  const pending = new Promise<void>((resolve) => { failSave = resolve; });
   await page.route(evaluation, async (route) => {
     if (route.request().method() !== "PUT") return route.fallback();
-    await failed.promise;
+    await pending;
     await route.abort("connectionrefused");
   });
 
@@ -37,7 +38,7 @@ test("a snapshot note is read-only while saving and ready to edit if the save fa
     await expect(note).toHaveValue("Watch the first push.");
     await expect(note).not.toBeEditable();
   } finally {
-    failed.resolve();
+    failSave();
   }
 
   await expect(dialog.getByRole("alert")).toHaveText(/^Not saved/);
