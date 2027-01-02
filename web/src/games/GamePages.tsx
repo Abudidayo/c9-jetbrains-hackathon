@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigationType } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
+import { ViewBoundary } from "../ViewBoundary";
 import { LIBRARY_PAGE_SIZE, listLibraryGames, type LibraryQuery } from "../api/client";
 import { GameCard } from "./GameCard";
 import { GameCardPages, GameListError } from "./MoreOnScroll";
@@ -280,7 +281,7 @@ export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
     <div className="library-page">
       <title>Library | Team Scouter</title>
       <h1 className="page-title">Library</h1>
-      <GameList key={source} source={source} canAddGames={canAddGames} />
+      <ViewBoundary key={source}><GameList source={source} canAddGames={canAddGames} /></ViewBoundary>
     </div>
   );
 }

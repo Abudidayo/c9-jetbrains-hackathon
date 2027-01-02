@@ -570,26 +570,66 @@ export async function getGame(gameId: operations["getGame"]["parameters"]["path"
   return detail;
 }
 
-export function getRound(
+const objectList = (value: unknown): value is Record<string, unknown>[] => Array.isArray(value) && value.every(isRecord);
+const nullableObjects = (value: unknown) => value === null || objectList(value);
+const textList = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === "string");
+const gameScope = (value: unknown) => isRecord(value) && objectList(value.games);
+
+export async function getRound(
   gameId: operations["getRoundTimeline"]["parameters"]["path"]["game_id"],
   roundNumber: operations["getRoundTimeline"]["parameters"]["path"]["round_number"],
   signal?: AbortSignal,
 ) {
-  return request<"getRoundTimeline">(`/games/${encodeURIComponent(gameId)}/rounds/${roundNumber}`, { signal });
+  const timeline = await request<"getRoundTimeline">(`/games/${encodeURIComponent(gameId)}/rounds/${roundNumber}`, { signal });
+  if (!isRecord(timeline) || timeline.game_id !== gameId || timeline.round_number !== roundNumber
+    || !nullableObjects(timeline.players) || !nullableObjects(timeline.events) || !isMissingMap(timeline.missing)
+    || (timeline.roster !== undefined && !objectList(timeline.roster))
+    || (timeline.abilities !== undefined && !isRecord(timeline.abilities))
+    || (timeline.alive !== undefined && !objectList(timeline.alive))
+    || (timeline.star_uses !== undefined && !objectList(timeline.star_uses))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return timeline;
 }
 
-export function getEconomy(
+function isBuy(buy: unknown) {
+  return isRecord(buy) && nonemptyText(buy.team_id) && Number.isInteger(buy.round_number)
+    && nullableText(buy.side) && nullableText(buy.kind)
+    && nullableInteger(buy.credits) && nullableInteger(buy.loadout_value)
+    && isMissingMap(buy.missing) && (buy.players === null || (objectList(buy.players) && buy.players.every(player =>
+      nonemptyText(player.player_id) && isMissingMap(player.missing)
+      && (player.guns === null || textList(player.guns)) && nullableObjects(player.abilities))));
+}
+
+export async function getEconomy(
   gameId: operations["getEconomy"]["parameters"]["path"]["game_id"],
   signal?: AbortSignal,
 ) {
-  return request<"getEconomy">(`/games/${encodeURIComponent(gameId)}/stats/economy`, { signal });
+  const economy = await request<"getEconomy">(`/games/${encodeURIComponent(gameId)}/stats/economy`, { signal });
+  if (!isRecord(economy) || economy.game_id !== gameId || !isMissingMap(economy.missing)
+    || !textList(economy.team_ids) || !textList(economy.kinds) || typeof economy.counted_over !== "string"
+    || !isRecord(economy.rule) || typeof economy.rule.summary !== "string"
+    || !finite(economy.rule.full_buy_from) || !finite(economy.rule.half_buy_from)
+    || !Array.isArray(economy.rule.pistol_rounds) || !economy.rule.pistol_rounds.every(Number.isInteger)
+    || (economy.buys !== null && (!Array.isArray(economy.buys) || !economy.buys.every(isBuy)))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return economy;
 }
 
-export function getGameDuels(
+export async function getGameDuels(
   gameId: operations["getGameDuels"]["parameters"]["path"]["game_id"],
   signal?: AbortSignal,
 ) {
-  return request<"getGameDuels">(`/games/${encodeURIComponent(gameId)}/stats/duels`, { signal });
+  const duels = await request<"getGameDuels">(`/games/${encodeURIComponent(gameId)}/stats/duels`, { signal });
+  if (!isRecord(duels) || !gameScope(duels.counted_over)
+    || !objectList(duels.excluded_kills) || !objectList(duels.excluded_rounds)
+    || !objectList(duels.rosters) || !duels.rosters.every(roster => objectList(roster.players))
+    || !objectList(duels.pairs) || !duels.pairs.every(pair => textList(pair.player_ids)
+      && objectList(pair.fights) && gameScope(pair.counted_over) && isMissingMap(pair.missing))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return duels;
 }
 
 /** The Heatmap's filters, as the service names them. Each one is left out of the request when it is not set. */
@@ -609,24 +649,44 @@ function heatQuery(filters: HeatFilters, gameIds: string[] = []) {
   return text ? `?${text}` : "";
 }
 
+function heatLayers(row: Record<string, unknown>) {
+  return ["positions", "kills", "deaths"].every(kind => {
+    const layer = row[kind];
+    return layer === null || (isRecord(layer) && objectList(layer.cells) && gameScope(layer.counted_over));
+  });
+}
+
+function checkedHeatmap(heat: components["schemas"]["HeatStats"]) {
+  if (!isRecord(heat) || !textList(heat.game_ids) || !nonemptyText(heat.map)
+    || !isRecord(heat.grid) || !isRecord(heat.rule) || !isRecord(heat.filters)
+    || !gameScope(heat.counted_over) || !objectList(heat.excluded_rounds) || !objectList(heat.unassigned_by_kind)
+    || !objectList(heat.teams) || !heat.teams.every(team => heatLayers(team)
+      && objectList(team.players) && team.players.every(heatLayers))
+    || (heat.death_details !== undefined && !objectList(heat.death_details))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return heat;
+}
+
 /** Where players were in one game. Every layer, team and player comes back at once, so those switch without asking again. */
-export function getGameHeatmap(
+export async function getGameHeatmap(
   gameId: operations["getGameHeatmap"]["parameters"]["path"]["game_id"],
   filters: HeatFilters,
   signal?: AbortSignal,
 ) {
-  return request<"getGameHeatmap">(`/games/${encodeURIComponent(gameId)}/stats/heatmap${heatQuery(filters)}`, { signal });
+  return checkedHeatmap(await request<"getGameHeatmap">(
+    `/games/${encodeURIComponent(gameId)}/stats/heatmap${heatQuery(filters)}`, { signal }));
 }
 
 /** The same across several games. The service answers 422 when they are not all on one map. */
-export function getHeatmap(gameIds: string[], filters: HeatFilters, signal?: AbortSignal) {
-  return request<"getHeatmap">(`/stats/heatmap${heatQuery(filters, gameIds)}`, { signal });
+export async function getHeatmap(gameIds: string[], filters: HeatFilters, signal?: AbortSignal) {
+  return checkedHeatmap(await request<"getHeatmap">(`/stats/heatmap${heatQuery(filters, gameIds)}`, { signal }));
 }
 
 type UtilityQuery = NonNullable<operations["getGameUtility"]["parameters"]["query"]>;
 
 /** Where and when each ability was used in one game, counted by the service over the side and part asked for. */
-export function getGameUtility(
+export async function getGameUtility(
   gameId: operations["getGameUtility"]["parameters"]["path"]["game_id"],
   filters: Pick<UtilityQuery, "side" | "part">,
   signal?: AbortSignal,
@@ -635,7 +695,17 @@ export function getGameUtility(
   if (filters.side) query.set("side", filters.side);
   if (filters.part) query.set("part", filters.part);
   const search = query.size ? `?${query}` : "";
-  return request<"getGameUtility">(`/games/${encodeURIComponent(gameId)}/stats/utility${search}`, { signal });
+  const utility = await request<"getGameUtility">(`/games/${encodeURIComponent(gameId)}/stats/utility${search}`, { signal });
+  if (!isRecord(utility) || !gameScope(utility.counted_over) || !isRecord(utility.filters)
+    || !isRecord(utility.rule) || !isRecord(utility.place_rule) || !objectList(utility.players)
+    || !objectList(utility.excluded_rounds) || !objectList(utility.excluded_use_rounds) || !objectList(utility.excluded_uses)
+    || !objectList(utility.abilities) || !utility.abilities.every(row => objectList(row.uses) && objectList(row.sides)
+      && isRecord(row.overall) && objectList(row.overall.places) && objectList(row.overall.parts)
+      && objectList(row.overall.rounds_played) && objectList(row.overall.rounds_used)
+      && objectList(row.overall.rounds_unknown))) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return utility;
 }
 
 export type Answer = SuccessBody<operations["askLittleHomie"]["responses"]>;

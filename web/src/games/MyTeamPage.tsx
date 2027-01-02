@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
+import { ViewBoundary } from "../ViewBoundary";
 import { cloud9GcIn, cloud9In } from "../teams/cloud9";
 import { saveTeamChoice, useTeamChoice } from "../teams/teamChoice";
 import { TEAM_PAGE_SIZE, getTeamOverview, listLibraryTeams, type TeamGameQuery } from "../api/client";
@@ -415,10 +416,12 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
   );
 }
 
-export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
+interface MyTeamPageProps {
   sampleDataLoaded: boolean;
   canAddGames?: boolean;
-}) {
+}
+
+function MyTeamContent({ sampleDataLoaded, canAddGames = false }: MyTeamPageProps) {
   useGameListTop();
   const source = sampleDataLoaded ? "invented" : "local";
   const loadTeams = useCallback((signal: AbortSignal) => listLibraryTeams(source, signal), [source]);
@@ -601,4 +604,8 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
       )}
     </div>
   );
+}
+
+export function MyTeamPage(props: MyTeamPageProps) {
+  return <ViewBoundary><MyTeamContent {...props} /></ViewBoundary>;
 }

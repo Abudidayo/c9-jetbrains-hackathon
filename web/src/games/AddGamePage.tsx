@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
+import { ViewBoundary } from "../ViewBoundary";
 import {
   addLibraryGame, ApiError, checkLibraryGame, getGame, getLibraryImport, getMyTeam, isUnreadableResponse,
   listEvaluationStatuses, listGames, listLibraryTeams,
@@ -206,7 +207,7 @@ async function recoverAdd(pick: { path: string; game_id: string }, signal: Abort
 
 const localTeams = (signal: AbortSignal) => listLibraryTeams("local", signal);
 
-export function AddGamePage() {
+function AddGameContent() {
   const directory = useRetryableApi(localTeams);
   const [importing, setImporting] = useState(false);
   const teams = directory.data?.teams ?? [];
@@ -472,4 +473,8 @@ export function AddGamePage() {
       )}
     </div>
   );
+}
+
+export function AddGamePage() {
+  return <ViewBoundary><AddGameContent /></ViewBoundary>;
 }
