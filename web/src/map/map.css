@@ -152,10 +152,10 @@
 }
 
 /* The hovered or focused player's card, right beside their face (faceCard.ts). It takes no pointer, so it never
-   flickers or hides the face under it from the mouse. */
+   flickers or hides the face under it from the mouse. It lies over little homie's dock (31), which would cover it. */
 .map-card {
   position: absolute;
-  z-index: 30;
+  z-index: 32;
   top: 0;
   left: 0;
   /* Pictures in one column, as wide as the widest (a gun), so the words line up beside them. */

@@ -224,15 +224,15 @@ export function SnapshotNote({
           aria-label="Note" rows={3} readOnly={saving} aria-invalid={noteTooLong || undefined}
           aria-describedby={noteTooLong ? failureId : undefined}
           onChange={(event) => setNote(event.target.value)} onKeyDown={keys} />
-        {problem && (
-          <p className="snapshot-note-problem" role="alert">
-            <span className="form-error" title={problem.message}>Evaluation didn't open</span>
-            <button type="button" className="snapshot-button" onClick={problem.retry}>Try again</button>
-          </p>
-        )}
-        {notWritten && <p className="snapshot-note-problem form-error" role="alert">{notWritten}</p>}
-        {failure && <p id={failureId} className="snapshot-note-problem form-error" role="alert">{failure}</p>}
         <div className="snapshot-note-foot">
+          {problem && (
+            <p className="snapshot-note-problem" role="alert">
+              <span className="form-error" title={problem.message}>Evaluation didn't open</span>
+              <button type="button" className="snapshot-button" onClick={problem.retry}>Try again</button>
+            </p>
+          )}
+          {notWritten && <p className="snapshot-note-problem form-error" role="alert">{notWritten}</p>}
+          {failure && <p id={failureId} className="snapshot-note-problem form-error" role="alert">{failure}</p>}
           <button type="button" className="snapshot-button" aria-disabled={saving || undefined} title={waitWords}
             onClick={stop}>Cancel</button>
           {write ? (
