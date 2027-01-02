@@ -17,6 +17,8 @@ from .models import PlaceStatus, PlantSiteStatus, Position
 
 # The web app's tracked snapshot of the public map data, so a use's place and the map's labels always agree.
 MAP_DATA = Path(__file__).resolve().parents[2] / "web/src/map/data/map-metadata.json"
+# A few names the public data puts off the map, each with the room it belongs in. The web app reads the same file.
+NAME_FIXES = MAP_DATA.with_name("callout-fixes.json")
 # Game units are centimetres, so this is 15 metres. On Ascent each named point's nearest neighbour is 6.8 to 25 metres
 # away, about 17 at the median, so the closest pair is nearer than the radius and the nearest point decides.
 PLACE_RADIUS = 1500.0
@@ -46,6 +48,14 @@ def place_name(region: str, super_region: str) -> str:
 @cache
 def _maps() -> dict[str, tuple[MapPlace, ...]]:
     data = json.loads(MAP_DATA.read_text())
+    # A name is moved only from the spot known to be wrong, so a corrected source is left as it is.
+    moved = {
+        (fix["map"], fix["superRegion"], fix["region"], fix["from"]["x"], fix["from"]["y"]): fix["to"]
+        for fix in json.loads(NAME_FIXES.read_text())
+    }
+    for entry in data["maps"]:
+        for c in entry["callouts"]:
+            c.update(moved.get((entry["name"], c["superRegion"], c["region"], c["x"], c["y"]), {}))
     return {
         entry["name"].lower(): tuple(
             MapPlace(

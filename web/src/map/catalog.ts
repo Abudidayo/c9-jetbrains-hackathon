@@ -1,10 +1,11 @@
+import { withCalloutFixes } from "./calloutFixes";
 import { installedCatalog } from "./installedAssets";
 import snapshot from "./data/map-metadata.json";
 import { sameSpelling, spellingKey } from "./spelling";
 import type { MapInfo } from "./types";
 
 const data = installedCatalog ?? snapshot;
-const mapsByName = new Map(data.maps.map((map) => [map.name.toLowerCase(), map]));
+const mapsByName = new Map(withCalloutFixes(data.maps).map((map) => [map.name.toLowerCase(), map]));
 const mapPictures = new Map((installedCatalog?.mapPictures ?? data.maps).map(map => [map.name.toLowerCase(), map.id]));
 const agentsById = new Map(data.agents.map((agent) => [agent.id, agent]));
 const agentsByName = new Map(data.agents.map((agent) => [spellingKey(agent.name), agent]));

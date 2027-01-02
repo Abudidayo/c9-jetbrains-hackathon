@@ -50,9 +50,14 @@ type Fields = Record<string, unknown>;
 const fields = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown) => typeof value === "string";
 const isNumber = (value: unknown) => typeof value === "number";
+const textOrNone = (from: Fields, names: string[]) => names.every((name) => from[name] === null || isText(from[name]));
 const heat = ({ heatmap }: Fields) => fields(heatmap) && isText(heatmap.kind) && isText(heatmap.side)
-  && Array.isArray(heatmap.other_games) && (heatmap.rounds === null || Array.isArray(heatmap.rounds));
-const utility = (view: Fields) => fields(view.utility);
+  && textOrNone(heatmap, ["team_id", "player_id", "part"])
+  && Array.isArray(heatmap.other_games) && heatmap.other_games.every(isText)
+  && (heatmap.rounds === null || Array.isArray(heatmap.rounds) && heatmap.rounds.every(isNumber));
+const utility = ({ utility: choice }: Fields) => fields(choice)
+  && textOrNone(choice, ["side", "part", "team_id", "player_id", "agent", "ability_id", "place"]);
+const pair = (value: unknown) => fields(value) && isText(value.row_player_id) && isText(value.col_player_id);
 const ofRound = (view: Fields) => isNumber(view.round_number) && isText(view.team_id);
 const always = () => true;
 const box = ({ region }: Fields) => region === null || fields(region) && ["x_min", "x_max", "y_min", "y_max"].every((side) => isNumber(region[side]));
@@ -63,8 +68,8 @@ const drawable: Record<SnapshotView["kind"], (view: Fields) => boolean> = {
   replay_map: map((view) => isNumber(view.round_number) && isNumber(view.seconds)),
   utility_map: map(utility), utility_choice: utility, utility_places: utility,
   heat_map: map(heat), heat_player: heat, heat_players: heat, heat_notes: heat,
-  stats_map: map((view) => view.stats === "economy" || view.stats === "duels" && (view.pair === null || fields(view.pair))),
-  duel: (view) => isText(view.row_player_id) && isText(view.col_player_id),
+  stats_map: map((view) => view.stats === "economy" || view.stats === "duels" && (view.pair === null || pair(view.pair))),
+  duel: pair,
   economy_team: ofRound, economy_player: (view) => ofRound(view) && isText(view.player_id),
   round_team: (view) => ofRound(view) && isNumber(view.seconds),
   duels_table: always, economy_chart: always,
@@ -105,6 +110,12 @@ export function highlightedPlaces(mapName: string | null, { view }: Highlight): 
     .filter(({ x, y }) => x >= region.x_min && x <= region.x_max && y >= region.y_min && y <= region.y_max)
     .sort((a, b) => away(a) - away(b))
     .map(calloutDisplayName);
+}
+
+/** The site the highlighted area is at ("C" for C Site, C Main or C Lobby), by the place nearest its middle. */
+export function highlightedSite(mapName: string | null, highlight: Highlight | null): string | null {
+  const [nearest] = highlight ? highlightedPlaces(mapName, highlight) : [];
+  return nearest?.match(/^([A-C]) /)?.[1] ?? null;
 }
 
 /** A highlight of the Economy view, so the questions offered are the Economy ones. */

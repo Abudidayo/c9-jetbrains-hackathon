@@ -308,3 +308,34 @@ test("picking the map that is already chosen keeps Add a game's filters", async 
   await expect(map).toHaveAttribute("aria-expanded", "false");
   await expect(tag).toHaveCount(1);
 });
+
+test("map tiles keep their pictures in line when one has more to say", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.route(api("teams/games"), async (route) => {
+    const response = await fetchInvented(route);
+    const json = await response.json();
+    const [first] = json.games;
+    // Invented copies: a map with wins, losses and results not recorded, beside a map with one game.
+    const copy = (id: string, map: string, outcome: string | null) => ({ ...first, game: { ...first.game, id, map }, outcome });
+    json.games = [
+      ...["win", "loss", null].map((outcome, i) => copy(`tile-${i}.1.ascent`, "Ascent", outcome)),
+      copy("tile-3.1.bind", "Bind", "win"),
+    ];
+    await route.fulfill({ response, json });
+  });
+  await page.goto("/library/add");
+  const tiles = page.locator(".finder-tiles button");
+  await expect(tiles).toHaveCount(2);
+  await expect(tiles.first()).toContainText("1 unknown");
+  await tiles.first().scrollIntoViewIfNeeded();
+  const edges = await tiles.evaluateAll(buttons => buttons.map(button => {
+    const tile = button.getBoundingClientRect();
+    const picture = button.querySelector("strong")!.getBoundingClientRect();
+    return { above: picture.top - tile.top, width: picture.width - tile.width, height: tile.height };
+  }));
+  for (const { above, width, height } of edges) {
+    expect(Math.abs(above), JSON.stringify(edges)).toBeLessThan(.5);
+    expect(Math.abs(width), JSON.stringify(edges)).toBeLessThan(.5);
+    expect(height).toBe(edges[0].height);
+  }
+});

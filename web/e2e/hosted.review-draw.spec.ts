@@ -72,3 +72,29 @@ test("the erase area fills with the neutral accent while a drawing is over it", 
   await expect(target).toHaveCSS("background-color", accent);
   await page.mouse.up();
 });
+
+test("a drawing can start under the hint beside the tools", async ({ page }) => {
+  // Narrow enough for the hint to lie over the map.
+  await openReview(page, 900, 900);
+  const tools = drawingTools(page);
+  const surface = await bounds(page.getByRole("group", { name: "Drawing area" }));
+  const clickOn = async (words: string) => {
+    const box = await bounds(page.getByText(words, { exact: true }));
+    const x = box.x + box.width * .8;
+    expect(x).toBeGreaterThan(surface.x);
+    await page.mouse.click(x, box.y + box.height / 2);
+  };
+  await tools.getByRole("button", { name: "Marker" }).click();
+  await page.getByRole("dialog", { name: "Markers" }).getByRole("button", { name: "Vision" }).click();
+  await expect(tools.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await clickOn("Click where they stand, or drag the way they look");
+  await expect(tools.getByRole("button", { name: "Undo" })).toBeEnabled();
+  await tools.getByRole("button", { name: "Text" }).click();
+  await clickOn("Click the map to type");
+  // The box to type in still takes its own clicks.
+  const words = page.getByRole("textbox", { name: "Map text" });
+  await words.click();
+  await words.fill("Watch flank");
+  await page.keyboard.press("Enter");
+  await expect(frame(page).getByText("Watch flank", { exact: true })).toBeVisible();
+});
