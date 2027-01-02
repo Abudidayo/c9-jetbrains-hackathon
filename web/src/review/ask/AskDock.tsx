@@ -3,7 +3,7 @@ import { animations, type HomieState } from "../littleHomie/art";
 import { LittleHomie } from "../littleHomie/LittleHomie";
 import { useAsleep } from "../littleHomie/useAsleep";
 import { askPanelId } from "./AskPanel";
-import { clearOf, margin } from "./clearOf";
+import { bubble, clearOf, margin } from "./clearOf";
 
 const landingTime = animations.landing.body.steps.reduce((total, [, ms]) => total + ms, 0);
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
@@ -15,9 +15,9 @@ const isControl = (element: Element) => !element.closest("svg, .ask-dock, .revie
 
 // Store fractions of the available travel so both controls stay reachable after resizing the map.
 function dockStyle({ x, y }: Point) {
-  const offset = (fraction: number) => `calc(${fraction * 100}% + ${margin * (1 - 2 * fraction)}px)`;
+  const offset = (fraction: number, before: number) => `calc(${fraction * 100}% + ${before * (1 - fraction) - margin * fraction}px)`;
   return {
-    inset: `${offset(y)} auto auto ${offset(x)}`,
+    inset: `${offset(y, margin + bubble)} auto auto ${offset(x, margin)}`,
     transform: `translate(${-100 * x}%, ${-100 * y}%)`,
   };
 }
@@ -52,7 +52,8 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
   function movement() {
     const parent = dock.current!.parentElement!;
     const box = dock.current!.getBoundingClientRect();
-    const map = parent.getBoundingClientRect();
+    const frame = parent.getBoundingClientRect();
+    const map = { left: frame.left, right: frame.right, top: frame.top + bubble, bottom: frame.bottom };
     const controls = [...parent.querySelectorAll(controlTags)].filter(isControl)
       .map((control) => control.getBoundingClientRect()).filter(({ width }) => width > 0);
     return (dx: number, dy: number) => {
@@ -64,8 +65,8 @@ export function AskDock({ ref, children, open, toggle, state = "idle" }: {
       return {
         moved: x !== at.x || y !== at.y,
         to: {
-          x: clamp((x - map.left - margin) / Math.max(1, map.width - box.width - margin * 2)),
-          y: clamp((y - map.top - margin) / Math.max(1, map.height - box.height - margin * 2)),
+          x: clamp((x - map.left - margin) / Math.max(1, map.right - map.left - box.width - margin * 2)),
+          y: clamp((y - map.top - margin) / Math.max(1, map.bottom - map.top - box.height - margin * 2)),
         },
       };
     };

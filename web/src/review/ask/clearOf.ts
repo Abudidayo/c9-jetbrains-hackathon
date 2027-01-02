@@ -4,7 +4,7 @@ type Box = { left: number; top: number; right: number; bottom: number };
 /** Space kept between little homie, the map's edges and the map's controls. */
 export const margin = 8;
 /** How far a state's bubble rises above little homie. */
-const bubble = 28;
+export const bubble = 28;
 /** The browser draws a place up to a fraction of a pixel off, so a place this close to clear is clear. */
 const rounding = .5;
 
