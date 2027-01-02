@@ -280,6 +280,14 @@
   /* The round pop-up reaches every round, so the step buttons give their room to playing. */
   .round-player-rounds .round-player-button { display: none; }
   .round-player-of { display: inline; }
+  .round-player-controls { flex-wrap: wrap; align-content: center; height: auto; min-height: 52px; }
+  .round-player-rounds, .round-player-play, .round-player-end { flex: none; }
+}
+@container (max-width: 350px) {
+  /* Keep a full button and clock on narrow screens. The round button's spoken label still has the count. */
+  .round-player-of { display: none; }
+  .round-player-round { gap: 3px; padding-inline: 2px; }
+  .round-player-fast[aria-pressed="true"] { padding-inline: 5px; }
 }
 @media (pointer: coarse) {
   .review-rounds { --chip: 44px; }
