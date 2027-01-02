@@ -88,7 +88,7 @@ test("the owner invites, changes and removes people from the keyboard", async ({
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/invite#invented-token-/);
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(service.called("POST", "/rooms")[0].body).toMatchObject({ game_id: sharedGame });
-  expect(service.called("POST", "/rooms/room-e2e/members")[0].body).toEqual({ email: "analyst@example.test", role: "edit" });
+  expect(service.called("POST", "/rooms/room-e2e/members")[0].body).toEqual({ email: "analyst@example.test", role: "edit", keep: true });
 
   // Tab goes through the choice, then the person's choice, their link and Remove.
   await page.keyboard.press("Tab");

@@ -77,6 +77,25 @@ test.describe("on a phone", () => {
       }), { message: `scrolled to ${top}` }).toBe(true);
     }
   });
+
+  test("the round's buys stay as the page scrolls under the place that was tapped", async ({ page }) => {
+    await page.goto(GAME);
+    await roundLoaded(page);
+    const chip = await roundChip(page, 5);
+    const box = (await chip.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await chip.tap();
+    const card = page.locator(".round-buy-card");
+    await expect(card.locator(".round-buy-row")).toHaveCount(5);
+    for (const top of [100, 200, 300, 400, 0]) {
+      await page.evaluate((to) => window.scrollTo(0, to), top);
+      // Chrome on Linux leaves a mouse where the finger was, and hovers what comes under it.
+      await page.mouse.move(x, y);
+      await page.waitForTimeout(350); // Longer than the card waits before it goes.
+      await expect(card, `scrolled to ${top}`).toContainText("Round 5");
+      await expect(page.locator(".round-buy-tip")).toHaveCount(0);
+    }
+  });
 });
 
 test("keyboard users can read the players and return to the round", async ({ page }) => {

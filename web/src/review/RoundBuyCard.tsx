@@ -6,6 +6,7 @@ import { agentDisplayName } from "../map/catalog";
 import { agentPortraitUrl, gunPictureUrl } from "../map/mapImages";
 import { playerName } from "../map/playerDisplay";
 import { TeamLogo } from "../teams/TeamLogo";
+import { hovers } from "./hovers";
 import { roundBuys } from "./roundBuys";
 import { TipBox } from "./ReviewTip";
 import { formatValue, kindGlow, kindNames, sideName, type TeamBuy } from "./stats/economy";
@@ -246,9 +247,9 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
       onPointerEnter={onPointerEnter}
       onPointerLeave={event => {
         onPointerLeave(event);
-        if (event.pointerType !== "touch") setTip(null);
+        if (hovers(event)) setTip(null);
       }}
-      onPointerOver={event => { if (event.pointerType !== "touch") explain(event.target); }}
+      onPointerOver={event => { if (hovers(event)) explain(event.target); }}
       onFocus={event => explain(event.target)}
       onClick={event => explain(event.target, true)}
       onBlur={event => {

@@ -2,6 +2,7 @@ import { memo, useEffect, useId, useRef, useState, type FocusEvent, type Keyboar
 import { createPortal } from "react-dom";
 import type { components } from "../api/schema";
 import type { ApiResult } from "../api/useApi";
+import { hovers } from "./hovers";
 import { RoundBuyCard, type CardAnchor } from "./RoundBuyCard";
 import { buyWords, roundBuys } from "./roundBuys";
 import { roundResult } from "./roundResult";
@@ -95,7 +96,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
     setCard(next);
   }
   function leave(event: PointerEvent) {
-    if (event.pointerType !== "touch") setLeaving(true);
+    if (hovers(event)) setLeaving(true);
   }
   // Leave enough time to cross the half label and the gap between the chip and the card.
   useEffect(() => {
@@ -170,7 +171,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                   const cardEvents = (note?: string) => ({
                     onPointerEnter: (event: PointerEvent<HTMLLabelElement>) => {
                       // A focused card owns Escape and must keep its original chip until focus leaves it.
-                      if (event.pointerType !== "touch" && document.activeElement?.id !== cardId) {
+                      if (hovers(event) && document.activeElement?.id !== cardId) {
                         show(cardAt(event.currentTarget, item.number, note, button));
                       }
                     },
