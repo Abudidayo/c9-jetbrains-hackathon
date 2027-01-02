@@ -7,6 +7,8 @@ import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import { TeamName } from "../TeamName";
 import type { TeamColours } from "../useCoachTeam";
+import { StatsLoadError } from "./StatsLoadError";
+import { statsViewport } from "./statsViewport";
 import type { StatsViewProps } from "./useStatsState";
 
 type Team = components["schemas"]["Team"];
@@ -113,8 +115,17 @@ function Face({ player, role, side }: { player: Contender | undefined; role: "ki
 
 /** The board's play button. The name says which round and time it opens, and a tag says "Watch" on hover. */
 function PlayButton({ label, title, onClick }: { label: string; title?: string; onClick: () => void }) {
+  function fitTip(button: HTMLButtonElement) {
+    const tip = button.querySelector<HTMLElement>(".duels-watch-tip");
+    if (!tip) return;
+    const { bottom } = statsViewport(button);
+    const box = button.getBoundingClientRect();
+    tip.toggleAttribute("data-above", box.bottom + 6 + (tip.offsetHeight || box.height) > bottom);
+  }
+
   return (
-    <button type="button" className="duels-watch" aria-label={label} title={title} onClick={onClick}>
+    <button type="button" className="duels-watch" aria-label={label} title={title} onClick={onClick}
+      onPointerEnter={(event) => fitTip(event.currentTarget)} onFocus={(event) => fitTip(event.currentTarget)}>
       <svg width="10" height="11" viewBox="0 0 20 22" aria-hidden="true"><path d="M3 2l15 9-15 9z" fill="currentColor" /></svg>
       {!title && <span className="duels-watch-tip" aria-hidden="true">Watch</span>}
     </button>
@@ -298,7 +309,7 @@ function notesFor(grid: DuelsGrid) {
 export function DuelsView({ gameId, rounds, coachTeam, opponentTeam, watch, state }: StatsViewProps) {
   const { loading, error, data } = state.duels;
 
-  if (error) return <p role="alert">{error.message}</p>;
+  if (error) return <StatsLoadError message={error.message} retry={state.retryDuels} />;
   if (loading) return <LoadingPlaceholder label="Loading fights..." variant="rows" />;
   if (!coachTeam || !opponentTeam) return <p>Both teams are needed to show fights.</p>;
 

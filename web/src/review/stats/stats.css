@@ -312,9 +312,10 @@ thead .duels-player > span { max-width: 100%; }
   white-space: nowrap;
   pointer-events: none;
 }
+.duels-watch-tip[data-above] { top: auto; bottom: calc(100% + 6px); }
 .duels-watch:is(:hover, :focus-visible) .duels-watch-tip { display: block; }
 .duels-notes { margin: 16px 0 0; padding-left: 18px; font-size: 12.5px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .stats-switch button, .duels-cell, .duels-watch, .buy-levels-card, .buy-levels-row, .buy-levels-bar i { transition: none; }
+  .stats-switch button, .duels-cell, .duels-watch, .buy-levels-card, .buy-levels-card[data-open], .buy-levels-row, .buy-levels-bar i { transition: none; }
 }

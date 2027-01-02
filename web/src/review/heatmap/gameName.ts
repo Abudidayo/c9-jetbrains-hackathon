@@ -11,5 +11,5 @@ export const dayOf = (game: Game) => game.started_at ? day.format(new Date(game.
 
 /** A game as the games picker lists it: its date and the opponent of the team shown, such as "1 Feb 2030 vs South". */
 export function gameName(game: Game, teamId: string | undefined) {
-  return `${dayOf(game) ?? "Date unknown"} vs ${opponentName(game, teamId)}`;
+  return `${dayOf(game) ?? "Date unavailable"} vs ${opponentName(game, teamId)}`;
 }

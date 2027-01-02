@@ -63,6 +63,7 @@
   animation: heat-fade .16s ease-out;
 }
 .heat-empty p { margin: 0; }
+.heat-empty[role="alert"] { color: var(--color-error); }
 .heat-board .heat-counting { width: 220px; pointer-events: none; }
 .heat-retry {
   margin-top: 8px;
@@ -315,6 +316,7 @@
 .heat-games {
   position: fixed;
   z-index: 32;
+  box-sizing: border-box;
   width: min(620px, calc(100vw - 48px));
   display: flex;
   flex-direction: column;
@@ -338,10 +340,11 @@
 .heat-games-head button[aria-pressed="true"] { border-color: transparent; background: var(--color-selected); color: var(--color-ink); }
 .heat-games-head b { margin-right: auto; color: var(--color-ink); font-size: 15px; font-weight: 600; }
 .heat-games-list { flex: 1; min-height: 0; overflow-y: auto; padding: 3px 0 0; scrollbar-width: thin; }
-.heat-games-list > p { margin: 8px 16px; font-size: 13px; }
+.heat-games-list > p, .heat-games-error { margin: 8px 16px; font-size: 13px; }
+.heat-games-error p { margin: 0; }
 .heat-game {
   display: grid;
-  grid-template-columns: 16px 82px minmax(0, 1fr) 94px 132px 94px;
+  grid-template-columns: 16px 88px minmax(0, 1fr) 94px 132px 94px;
   column-gap: 12px;
   align-items: center;
   min-height: 32px;
@@ -404,6 +407,7 @@
 .heat-game-opponent span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .heat-game-logo { display: grid; place-items: center; flex: none; width: 20px; height: 20px; font-size: 10px; }
 .heat-game-score { display: flex; align-items: center; gap: 4px; color: var(--color-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.heat-game-score b { font-family: var(--font-number); }
 .heat-game-score b[data-won="true"] { color: var(--color-ink); }
 .heat-game-score span {
   width: 36px;
@@ -416,7 +420,7 @@
   background: var(--color-selected);
   color: var(--color-muted);
 }
-.heat-game-score span[data-result="Win"] { background: var(--color-accent); color: var(--color-accent-ink); }
+.heat-game-score span[data-result="Won"] { background: var(--color-accent); color: var(--color-accent-ink); }
 .heat-game-score i { font-style: normal; }
 .heat-game em { color: var(--color-muted); font-size: 12px; font-style: normal; text-align: right; }
 .heat-other-maps {
@@ -433,14 +437,12 @@
 }
 .heat-other-maps b { font-size: 13px; font-weight: 600; }
 .heat-other-maps:hover b { color: var(--color-ink); }
-.heat-other-maps span:last-child { margin-left: auto; }
 @media (max-width: 41rem) {
   .heat-game { grid-template-columns: 16px minmax(0, 1fr) 98px; gap: 0 8px; padding: 5px 10px; }
   .heat-game-date { grid-column: 2; grid-row: 2; }
   .heat-game-agents { grid-column: 2 / 4; grid-row: 3; margin-top: 5px; }
   .heat-game em, .heat-game[aria-disabled] em { grid-column: 3; grid-row: 2; }
   .heat-games-head { flex-wrap: wrap; padding: 8px; }
-  .heat-other-maps span:last-child { display: none; }
 }
 .heat-games-foot {
   display: flex;
