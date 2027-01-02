@@ -10,6 +10,7 @@ const WIDTH = 344;
 const GAP = 14;
 const EDGE = 8;
 const GUTTER = 16;
+const SUGGESTION_ROW = 32;
 
 const composerWidth = () => Math.min(WIDTH, window.innerWidth - 2 * GUTTER);
 // The box is never taller than the screen less 8 pixels above and below. A taller one scrolls its suggestions, so the
@@ -28,35 +29,43 @@ function composerPlace(pick: Rect, fullHeight: number, formHeight: number, width
   const bottomEdge = window.innerHeight - EDGE;
   const minLeft = Math.max(bounds.left + EDGE, GUTTER);
   const maxLeft = Math.min(bounds.right - EDGE, window.innerWidth - GUTTER) - width;
-  const left = pick.left - GAP - width;
-  const right = pick.right + GAP;
-  const sides = prefer === "right" ? [right, left] : [left, right];
-  const beside = sides.find(x => x >= minLeft && x <= maxLeft && (x !== right || prefer === "left" || x + width <= stopAt));
-  if (beside !== undefined) {
+  const sidePlace = (gap: number) => {
+    const left = pick.left - gap - width;
+    const right = pick.right + gap;
+    const sides = prefer === "right" ? [right, left] : [left, right];
+    const x = sides.find(x => x >= minLeft && x <= maxLeft && (x !== right || prefer === "left" || x + width <= stopAt));
+    if (x === undefined) return null;
     const top = clamp(pick.top, bounds.top + 10, bounds.bottom - height - 10);
-    return { left: beside, top: clamp(top, EDGE, bottomEdge - height), width, maxHeight };
-  }
+    return { left: x, top: clamp(top, EDGE, bottomEdge - height), width, maxHeight };
+  };
+  const beside = sidePlace(GAP);
+  if (beside) return beside;
 
   const centred = clamp((pick.left + pick.right - width) / 2, minLeft, maxLeft);
-  const above = pick.top - GAP;
-  const below = pick.bottom + GAP;
+  const above = Math.min(pick.top, bottomEdge);
+  const below = Math.max(pick.bottom, EDGE);
   const roomAbove = above - EDGE;
   const roomBelow = bottomEdge - below;
   // If the full box does not fit, let its suggestions scroll while keeping the form clear.
-  const putBelow = roomBelow >= height || roomBelow >= roomAbove;
+  const putBelow = roomBelow >= height + GAP || roomBelow >= roomAbove;
   const room = putBelow ? roomBelow : roomAbove;
   if (room >= formHeight) {
-    const capped = Math.min(maxHeight, room);
-    return { left: centred, top: putBelow ? below : above - Math.min(height, capped), width, maxHeight: capped };
+    const gap = Math.min(GAP, room - formHeight);
+    const capped = Math.min(maxHeight, room - gap);
+    const top = putBelow ? below + gap : above - gap - Math.min(height, capped);
+    return { left: centred, top, width, maxHeight: capped };
   }
+  const snug = sidePlace(0);
+  if (snug) return snug;
 
-  // Even the form would cover the highlight. Moving towards an edge leaves as much of it visible as possible.
+  // Keep the form and room to scroll suggestions, then move towards the edge that covers the least.
+  const shortHeight = Math.min(height, formHeight + SUGGESTION_ROW);
   const leastOverlap = (at: number, min: number, max: number, size: number, from: number, to: number) =>
     [at, min, max].reduce((best, next) => overlap(next, size, from, to) < overlap(best, size, from, to) ? next : best);
   return {
     left: leastOverlap(centred, minLeft, maxLeft, width, pick.left, pick.right),
-    top: leastOverlap(clamp(pick.top, EDGE, bottomEdge - height), EDGE, bottomEdge - height, height, pick.top, pick.bottom),
-    width, maxHeight,
+    top: leastOverlap(clamp(pick.top, EDGE, bottomEdge - shortHeight), EDGE, bottomEdge - shortHeight, shortHeight, pick.top, pick.bottom),
+    width, maxHeight: shortHeight,
   };
 }
 

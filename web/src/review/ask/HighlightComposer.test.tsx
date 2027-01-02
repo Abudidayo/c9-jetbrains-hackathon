@@ -6,6 +6,7 @@ import { HighlightComposer } from "./HighlightComposer";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function openComposer(screenWidth: number, pick = { left: 40, top: 100, right: 140, bottom: 200 }) {
@@ -31,13 +32,17 @@ it("keeps the board's 344 pixel box beside what was highlighted on a wide screen
   expect(box.style.left).toBe("154px");
 });
 
-it("fits a 320 by 240 pixel screen with three suggestions: the box scrolls inside, and Send stays on screen", () => {
+function shortWindow() {
   // jsdom lays nothing out, so the box says it is taller than the screen, as three suggestions make it there.
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
     return this.classList.contains("ask-composer-picks") ? 300 : 400;
   });
-  vi.stubGlobal("innerWidth", 320);
   vi.stubGlobal("innerHeight", 240);
+}
+
+it("fits a 320 by 240 pixel screen with three suggestions: the box scrolls inside, and Send stays on screen", () => {
+  shortWindow();
+  vi.stubGlobal("innerWidth", 320);
   render(
     <HighlightComposer name="B Main" pick={() => ({ left: 40, top: 180, right: 140, bottom: 230 })} prefer="right"
       outlined={false} suggestions={["Invented one?", "Invented two?", "Invented three?"]}
@@ -53,5 +58,16 @@ it("fits a 320 by 240 pixel screen with three suggestions: the box scrolls insid
   const picks = box.querySelector(".ask-composer-picks")!;
   expect(picks.querySelectorAll(".ask-composer-question")).toHaveLength(3);
   expect(picks).not.toContainElement(screen.getByRole("button", { name: "Send" }));
-  vi.restoreAllMocks();
+});
+
+it("uses a smaller gap before covering a highlight", () => {
+  shortWindow();
+  const box = openComposer(320, { left: 40, top: 118, right: 140, bottom: 220 });
+  expect(parseFloat(box.style.top) + parseFloat(box.style.maxHeight)).toBeLessThanOrEqual(118);
+});
+
+it("keeps the box short when covering part of the highlight is unavoidable", () => {
+  shortWindow();
+  const box = openComposer(320, { left: 40, top: 50, right: 140, bottom: 190 });
+  expect(parseFloat(box.style.maxHeight)).toBeLessThan(140);
 });
