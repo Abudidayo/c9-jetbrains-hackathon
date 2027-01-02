@@ -95,11 +95,29 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
     void refreshDrawings(state.gameId).finally(() => requestAnimationFrame(() => live?.clearLandings()));
   });
 
+  // Someone the owner invited is here, so they have joined: the Share list says so without asking the service.
+  const onPeople = useEffectEvent(() => {
+    if (shared?.role !== "owner" || !live) return;
+    const joins = (id: string) => live.people.get(id);
+    if (!shared.members.some((member) => !member.joined && joins(member.id))) return;
+    setRoom({
+      ...shared,
+      members: shared.members.map((member) => {
+        const here = member.joined ? undefined : joins(member.id);
+        return here ? { ...member, joined: true, name: here.name } : member;
+      }),
+    });
+  });
+
   useEffect(() => {
     if (!live) return;
     live.setHooks({ role: onRole, closed: onClosed, work: onWork });
+    const stopPeople = live.subscribe("people", onPeople);
     live.start();
-    return () => live.stop();
+    return () => {
+      stopPeople();
+      live.stop();
+    };
   }, [live]);
 
   // This page's spot: sent when something in it changes, not on every tick of the clock.

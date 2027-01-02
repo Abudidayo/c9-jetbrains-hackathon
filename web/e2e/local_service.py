@@ -40,6 +40,10 @@ PASSWORD = "invented password"
 # A second invented person, so two browsers can be two people working on one game (docs/LIVE_SHARING.md).
 ASSISTANT_EMAIL = "assistant@example.test"
 ASSISTANT_NAME = "Practice Assistant"
+# Who shares in the checks with two people. Not the coach: on the coach's own service a shared game stays shared, and the
+# other checks open the coach's games unshared.
+OWNER_EMAIL = "owner@example.test"
+OWNER_NAME = "Practice Owner"
 # Settings that would reach a real service, or sign with a real secret. The browser checks never use them.
 OUTSIDE_SETTINGS = (
     "BREVO_API_KEY",
@@ -69,7 +73,7 @@ WIDER = {
 
 
 class StandInAuth0:
-    """Signs in the invented coach and assistant, and takes new invented accounts, kept until the service stops.
+    """Signs in the invented coach, owner and assistant, and takes new invented accounts, kept until the service stops.
     Nothing is sent to Auth0."""
 
     configured = True
@@ -78,6 +82,7 @@ class StandInAuth0:
         self.accounts = {
             EMAIL: ("e2e-coach", "Practice Coach", PASSWORD),
             ASSISTANT_EMAIL: ("e2e-assistant", ASSISTANT_NAME, PASSWORD),
+            OWNER_EMAIL: ("e2e-owner", OWNER_NAME, PASSWORD),
         }
 
     def sign_in(self, email: str, password: str) -> Identity:

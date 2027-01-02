@@ -3602,6 +3602,12 @@
             "title": "Email",
             "type": "string"
           },
+          "joined": {
+            "default": false,
+            "description": "True once this email has accepted, so the page lets them straight in.",
+            "title": "Joined",
+            "type": "boolean"
+          },
           "owner": {
             "title": "Owner",
             "type": "string"
@@ -3629,6 +3635,12 @@
           },
           "role": {
             "$ref": "#/components/schemas/GivenRole"
+          },
+          "send": {
+            "default": true,
+            "description": "False to get the invite's link again without another email.",
+            "title": "Send",
+            "type": "boolean"
           }
         },
         "required": [

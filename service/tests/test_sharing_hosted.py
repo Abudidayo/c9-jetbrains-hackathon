@@ -235,6 +235,7 @@ def test_an_invite_opens_after_a_restart(lasting):
         "email": ASSISTANT,
         "owner": "Practice Coach",
         "role": "edit",
+        "joined": False,
     }
     joined = assistant.post("/invites/accept", json={"token": token})
     assert joined.status_code == 200 and joined.json()["role"] == "edit"
@@ -354,6 +355,20 @@ def test_an_invite_email(mail, caplog):
     # Nothing in the log gives away an address, a token or a key.
     for text in (ASSISTANT, COACH, token_of(invite["link"]), "invented-brevo-key"):
         assert text not in caplog.text
+
+
+def test_the_link_comes_again_without_another_email(mail):
+    app = hosted_app()
+    coach = browser(app, COACH)
+    room = coach.post("/rooms", json={"game_id": GAME}).json()
+    members = f"/rooms/{room['id']}/members"
+    first = coach.post(members, json={"email": ASSISTANT, "role": "edit"}).json()
+    # Straight after: an email to the same address would have to wait a minute, a link does not.
+    again = coach.post(members, json={"email": ASSISTANT, "role": "edit", "send": False})
+    assert again.status_code == 200
+    assert again.json()["sent"] is False and again.json()["member"] == first["member"]
+    assert browser(app).post("/invites/open", json={"token": token_of(again.json()["link"])}).status_code == 200
+    assert len(mail.requests) == 1
 
 
 class NamedPeople(People):

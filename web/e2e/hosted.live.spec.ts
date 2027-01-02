@@ -1,10 +1,11 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { drawingTools, expectRound, openRounds, openSettings, roundButton, roundLoaded } from "./support/roundPlayer";
+import { coach } from "./support/session";
 
 /**
  * Working on a game together (docs/LIVE_SHARING.md): the others' bubbles, their cursors, take control, and what Can view
- * takes away. The test page `live.html` is the app in an invented shared game, and these checks play the service's live
- * connection. Invented sample only.
+ * takes away. These checks play the service: the signed-in person, their shared game and its live connection. Invented
+ * sample only. Two people on the real service are in hosted.together.spec.ts and local.together.spec.ts.
  */
 const game = "/library/games/showmatch.1.ascent";
 
@@ -71,7 +72,12 @@ async function liveService(page: Page, people: (mine: Spot) => ReturnType<typeof
 
 async function openShared(page: Page, role: "edit" | "view" = "edit", width = 1440, height = 900) {
   await page.setViewportSize({ width, height });
-  await page.goto(`/live.html?path=${encodeURIComponent(game)}&role=${role}`);
+  await page.addInitScript(() => window.localStorage.setItem("scouter:signed-in", "1"));
+  await page.route("**/api/auth/session", (route) => route.fulfill({ json: { name: "Practice Coach", email: coach.email } }));
+  await page.route(/\/api\/rooms$/, (route) => route.fulfill({
+    json: [{ id: "room-1", game_id: "showmatch.1.ascent", role, owner: "Ann", members: [], grant: "invented" }],
+  }));
+  await page.goto(`${game}?room=room-1`);
   await roundLoaded(page);
   await expect(page.locator(".review-map .map-player").first()).toBeVisible();
 }

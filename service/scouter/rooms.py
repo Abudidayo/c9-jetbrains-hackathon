@@ -236,21 +236,21 @@ class Rooms:
             raise HTTPException(404, "This person isn't in the game any more.")
         return member
 
-    def invited(self, token: dict) -> tuple[str, str, GivenRole]:
-        """The email, the owner's name and the role of an invite, while its place in the room is still there. Reading
-        an invite changes nothing."""
+    def invited(self, token: dict) -> tuple[str, str, GivenRole, bool]:
+        """The email, the owner's name and the role of an invite, and whether it was accepted, while its place in the
+        room is still there. Reading an invite changes nothing."""
         with self._lock:
             state = self._rooms.get(token["room"])
             if state is None:
                 if not self.hosted:
                     raise HTTPException(404, INVITE_GONE)
                 # The hosted site restarted since: the signed invite is all there is until someone opens the game.
-                return token["email"], token["owner"]["name"], token["role"]
+                return token["email"], token["owner"]["name"], token["role"], False
             member = next((member for member in state.record.members if member.id == token["member"]), None)
             if member is None or member.role == "owner":
                 raise HTTPException(404, INVITE_GONE)
             owner = state.record.owner
-            return member.email, owner.name or owner.email, member.role
+            return member.email, owner.name or owner.email, member.role, member.joined
 
     def accept(self, token: dict, person: Identity) -> tuple[RoomRecord, MemberRecord]:
         with self._lock:

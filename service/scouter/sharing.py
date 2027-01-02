@@ -70,6 +70,7 @@ class RestoreRoom(Strict):
 class InviteMember(EmailInput):
     model_config = ConfigDict(extra="forbid")
     role: GivenRole
+    send: bool = Field(default=True, description="False to get the invite's link again without another email.")
 
 
 class ChangeMember(Strict):
@@ -94,6 +95,9 @@ class InviteDetails(BaseModel):
     email: str
     owner: str
     role: GivenRole
+    joined: bool = Field(
+        default=False, description="True once this email has accepted, so the page lets them straight in."
+    )
 
 
 class Ticket(BaseModel):
@@ -327,7 +331,7 @@ def sharing_router(together: Together) -> APIRouter:
     @router.post("/rooms/{room_id}/members", operation_id="inviteMember", responses={**refused, **limited})
     def invite_member(room_id: str, body: InviteMember, request: Request) -> Invite:
         """Invites someone, or sends their invite again. Owner only."""
-        return together.invite(room_id, body.email, body.role, request)
+        return together.invite(room_id, body.email, body.role, request, send=body.send)
 
     @router.patch("/rooms/{room_id}/members/{member_id}", operation_id="changeMember", responses=refused)
     def change_member(room_id: str, member_id: str, body: ChangeMember, request: Request) -> Room:

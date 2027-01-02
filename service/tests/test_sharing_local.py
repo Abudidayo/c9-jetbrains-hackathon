@@ -52,7 +52,7 @@ def test_share_invite_and_accept(site, tmp_path):
 
     signed_out = browser(app)
     details = signed_out.post("/invites/open", json={"token": token})
-    assert details.json() == {"email": ASSISTANT, "owner": "Practice Coach", "role": "edit"}
+    assert details.json() == {"email": ASSISTANT, "owner": "Practice Coach", "role": "edit", "joined": False}
     assert signed_out.post("/invites/accept", json={"token": token}).status_code == 401
 
     wrong = browser(app, ANALYST).post("/invites/accept", json={"token": token})
@@ -60,6 +60,8 @@ def test_share_invite_and_accept(site, tmp_path):
 
     accepted = browser(app, ASSISTANT.upper()).post("/invites/accept", json={"token": token})
     assert accepted.status_code == 200
+    # The page lets someone who is already in straight into the game.
+    assert signed_out.post("/invites/open", json={"token": token}).json()["joined"] is True
     joined = accepted.json()
     assert joined["role"] == "edit" and joined["members"] == [] and joined["owner"] == "Practice Coach"
     assert assistant.get("/rooms").json()[0]["id"] == room["id"]

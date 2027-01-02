@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 
 /** The invented people the stand-in for Auth0 in `e2e/local_service.py` signs in. */
 const password = "invented password";
-const coach = "coach@example.test";
+const sharer = "owner@example.test";
 const assistant = "assistant@example.test";
 const game = "practice.1.ascent";
 const drawings = { schema_version: 1, updated_at: "2027-01-02T12:00:00Z", content: [] };
@@ -44,21 +44,21 @@ async function heard(page: Page, type: string): Promise<Message> {
 /** Two people in two browsers work on one game through the real dev server: share, invite, accept, live, save, remove. */
 export function twoPeopleTest() {
   test("two people work on one game through the live connection", async ({ browser }) => {
-    const [owner, guest] = [await person(browser, coach), await person(browser, assistant)];
+    const [owner, guest] = [await person(browser, sharer), await person(browser, assistant)];
     const room = await (await owner.request.post("/api/rooms", { data: { game_id: game, drawings } })).json();
     const invite = await owner.request.post(`/api/rooms/${room.id}/members`, { data: { email: assistant, role: "edit" } });
     const { link, sent } = await invite.json();
     expect(sent).toBe(false);
     const token = link.split("#")[1];
     const opened = await guest.request.post("/api/invites/open", { data: { token } });
-    expect(await opened.json()).toEqual({ email: assistant, owner: "Practice Coach", role: "edit" });
+    expect(await opened.json()).toEqual({ email: assistant, owner: "Practice Owner", role: "edit", joined: false });
     expect((await guest.request.post("/api/invites/accept", { data: { token } })).status()).toBe(200);
 
     await goLive(owner, room.id);
     expect((await heard(owner, "welcome")).people).toEqual([]);
     await goLive(guest, room.id);
     const welcome = await heard(guest, "welcome");
-    expect((welcome.people as { name: string }[]).map((someone) => someone.name)).toEqual(["Practice Coach"]);
+    expect((welcome.people as { name: string }[]).map((someone) => someone.name)).toEqual(["Practice Owner"]);
     expect(((await heard(owner, "person")).person as { name: string }).name).toBe("Practice Assistant");
 
     const saved = await guest.request.put(`/api/rooms/${room.id}/drawings`, { data: drawings });

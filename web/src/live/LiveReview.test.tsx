@@ -81,6 +81,9 @@ function Page({ shared, children }: { shared: Room | null; children: ReactNode }
   return (
     <RoomContext value={state}>
       <div ref={setSlot} data-testid="people-slot" />
+      <p data-testid="members">
+        {current?.members.map((member) => `${member.name ?? member.email} ${member.joined ? "joined" : "invited"}`).join(", ")}
+      </p>
       <HeaderPeopleSlot value={slot}>{children}</HeaderPeopleSlot>
     </RoomContext>
   );
@@ -333,6 +336,15 @@ it("takes the drawing tools and the camera away for someone who can only view, a
   // Little homie and everything to look at stay.
   expect(screen.getByRole("button", { name: "Ask little homie" })).toBeInTheDocument();
   expect(fetched.filter((request) => request.startsWith("PUT"))).toEqual([]);
+});
+
+it("marks someone the owner invited as joined, by name, once they are here", async () => {
+  const sharedWith = { id: "sam", email: "sam@example.test", name: null, role: "edit" as const, joined: false };
+  openShared({ ...room, role: "owner", members: [sharedWith, { ...sharedWith, id: "lee", email: "lee@example.test" }] });
+  const socket = await joined([]);
+  expect(screen.getByTestId("members")).toHaveTextContent("sam@example.test invited, lee@example.test invited");
+  send(socket, { type: "person", person: sam() });
+  await waitFor(() => expect(screen.getByTestId("members")).toHaveTextContent("Sam joined, lee@example.test invited"));
 });
 
 it("leaves the room for good when taken out of it", async () => {

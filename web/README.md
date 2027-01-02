@@ -125,9 +125,10 @@ about 30 seconds to a minute. The site retries for up to two minutes and shows a
 `VITE_SCOUTER_HOSTED=1` shows the hosted notices and opens the invented full match (`src/hostedStart.ts`). The Python service uses
 `SCOUTER_HOSTED=1` to read only `service/sample` and omit the Library import routes. It binds to
 `SCOUTER_HOST=0.0.0.0` and Render's `PORT`. Coach work stays in the open tab and is discarded on reload
-or close. The hosted API has no coach-work routes. The hosted site opens without sign-in (DECISIONS D-030), so
-the web app skips the sign-in screen. Only asking little homie there needs one, once it is set up (D-060);
-otherwise the API has no `/auth` routes. The committed OpenAPI schema describes the
+or close, unless the game is shared: then it is in the shared game's memory on the service (D-068). The hosted API has
+no coach-work routes. The hosted site opens without sign-in (DECISIONS D-030), so the web app skips the sign-in screen.
+Sharing a game (`src/share`) opens it at `/sign-in`, and asking little homie signs in where the question is; both use
+one session. The web app asks whether that session is still there only when the browser signed in before. The committed OpenAPI schema describes the
 local service, including its Library, coach-work and sign-in routes.
 
 ## Round map

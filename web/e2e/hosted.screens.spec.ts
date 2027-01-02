@@ -88,7 +88,7 @@ const screens: [string, (page: Page) => Promise<void>][] = [
   ["Share dialog", async (page) => {
     await openReview(page);
     await page.getByRole("tab", { name: "Evaluation" }).click();
-    await page.getByRole("button", { name: "Share", exact: true }).click();
+    await page.getByRole("region", { name: "Evaluation" }).getByRole("button", { name: "Share", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Share evaluation" })).toBeVisible();
   }],
 ];

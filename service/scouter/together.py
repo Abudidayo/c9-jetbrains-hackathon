@@ -132,10 +132,11 @@ class Together:
         origin = request.headers.get("origin", "")
         return origin if LOCAL_SITE.fullmatch(origin) else DEFAULT_SITE
 
-    def invite(self, room_id: str, email: str, role: GivenRole, request: Request) -> Invite:
+    def invite(self, room_id: str, email: str, role: GivenRole, request: Request, *, send: bool = True) -> Invite:
         inviter = person(request)
         limits = []
-        if self.mailer is not None:
+        mailer = self.mailer if send else None
+        if mailer is not None:
             limits = [(self.emails_by_person, inviter.sub), (self.emails_to_address, email.casefold())]
             if self.emails_in_all is not None:
                 limits.append((self.emails_in_all, ""))
@@ -146,7 +147,7 @@ class Together:
         link = f"{self._site(request)}/invite#{token}"
         for limit, key in limits:
             limit.count(key)
-        sent = self.mailer.send_invite(member.email, inviter.name, link) if self.mailer is not None else False
+        sent = mailer.send_invite(member.email, inviter.name, link) if mailer is not None else False
         listed = Member(id=member.id, email=member.email, name=member.name, role=member.role, joined=member.joined)
         return Invite(member=listed, link=link, sent=sent)
 
@@ -167,8 +168,8 @@ class Together:
         return note
 
     def open_invite(self, token: str) -> InviteDetails:
-        email, owner, role = self.rooms.invited(self._invite(token))
-        return InviteDetails(email=email, owner=owner, role=role)
+        email, owner, role, joined = self.rooms.invited(self._invite(token))
+        return InviteDetails(email=email, owner=owner, role=role, joined=joined)
 
     def accept(self, token: str, request: Request) -> Room:
         return self.view(*self.rooms.accept(self._invite(token), person(request)))

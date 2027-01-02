@@ -77,6 +77,8 @@ import { ZoomControls } from "./zoom/ZoomControls";
 import { UtilityPanel } from "./utility/UtilityPanel";
 import { useUtilityState } from "./utility/useUtilityState";
 import "./review.css";
+import { InRoom } from "../share/GameRoom";
+import { useReviewSpot } from "../share/reviewSpot";
 
 type GameDetail = components["schemas"]["GameDetail"];
 type ReviewProps = { detail: GameDetail; team: ReturnType<typeof useCoachTeam> };
@@ -213,6 +215,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const [settings, setSettings] = usePlayerSettings();
   const playback = useRoundPlayback(detail.game.id, detail.rounds, address, settings);
   const { round, index, seconds, duration, request, start, pause } = playback;
+  useReviewSpot(detail.game.id, round?.number, seconds);
   const drawingSurface = useRef<SVGRectElement>(null);
   const eraseArea = useRef<HTMLDivElement>(null);
   const returnToMap = useCallback(() => drawingSurface.current?.focus(), []);
@@ -956,7 +959,7 @@ function GameReviewPage() {
         ? <p role="alert" className="form-notice form-error">{error.message}</p>
         : <GameListError message={error.message} onRetry={retry} />)}
       {error && back && <BackLink back={back} />}
-      {data && !team.loading && <ReviewWithDrawings key={gameId} detail={data} team={team} />}
+      {data && !team.loading && <InRoom>{(copy) => <ReviewWithDrawings key={`${gameId}:${copy}`} detail={data} team={team} />}</InRoom>}
     </>
   );
 }

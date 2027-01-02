@@ -2149,6 +2149,12 @@ export interface components {
         InviteDetails: {
             /** Email */
             email: string;
+            /**
+             * Joined
+             * @description True once this email has accepted, so the page lets them straight in.
+             * @default false
+             */
+            joined: boolean;
             /** Owner */
             owner: string;
             role: components["schemas"]["GivenRole"];
@@ -2158,6 +2164,12 @@ export interface components {
             /** Email */
             email: string;
             role: components["schemas"]["GivenRole"];
+            /**
+             * Send
+             * @description False to get the invite's link again without another email.
+             * @default true
+             */
+            send: boolean;
         };
         /** InviteToken */
         InviteToken: {
