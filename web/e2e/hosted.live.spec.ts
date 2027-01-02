@@ -322,6 +322,43 @@ test("with Can view the drawing tools and the camera are gone", async ({ page })
   expect(live.sent.some((message) => message.type === "sketch")).toBe(false);
 });
 
+test("a snapshot's note with words stays when another camera is used, while following and after Can view", async ({ page }) => {
+  const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine, round_number: 2 })]);
+  await openShared(page);
+  await live.welcome();
+  const cameras = page.getByRole("button", { name: /^Snapshot: .* players$/ });
+  const note = page.getByRole("dialog", { name: /^Replay - / });
+  const field = note.getByRole("textbox", { name: "Note" });
+  const title = note.locator(".snapshot-note-title");
+  await cameras.first().click();
+  await field.fill("Hold A");
+  const first = await title.innerText();
+
+  // Taking control of Sam, and Sam moving on, leave the note as it is; so does another camera.
+  await bubbles(page).getByRole("button", { name: /Sam/ }).click();
+  await expect(page.locator(".live-frame")).toBeVisible();
+  live.send({ type: "spot", id: "sam", spot: { ...live.lastSpot()!, following: null, round_number: 3, seconds: 30 } });
+  await expectRound(page, 3);
+  await cameras.last().click();
+  await expect(title).toHaveText(first);
+  await expect(field).toHaveValue("Hold A");
+  await expect(field).toBeFocused();
+
+  // Away with Can view, back with Can edit, and still kept.
+  live.send({ type: "role", role: "view" });
+  await expect(note).toHaveCount(0);
+  live.send({ type: "role", role: "edit" });
+  await expect(field).toHaveValue("Hold A");
+  await cameras.last().click();
+  await expect(title).toHaveText(first);
+  await expect(field).toBeFocused();
+
+  // Empty, it gives way.
+  await field.fill("");
+  await cameras.last().click();
+  await expect(title).not.toHaveText(first);
+});
+
 test("nothing of someone's cursor covers the top bar or the words on the tabs", async ({ page }) => {
   const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
   await openShared(page);
