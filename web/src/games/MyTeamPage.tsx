@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { PageTitle } from "../PageTitle";
+import { usePageTop } from "../usePageTop";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ViewBoundary } from "../ViewBoundary";
@@ -15,7 +16,7 @@ import {
   countOf, gameCount, labelFor, labelText, numberedLabels, teamKey, teamLabels, type TeamLabel,
 } from "./teamLabels";
 import { rosterCoverage } from "./rosterCoverage";
-import { clearTeamGameFilters, teamAddressName, teamInAddress, useGameListAddress, useGameListTop } from "./gameListAddress";
+import { clearTeamGameFilters, teamAddressName, teamInAddress, useGameListAddress } from "./gameListAddress";
 import { GameListError } from "./MoreOnScroll";
 import { useRetryableApi } from "./useRetryableApi";
 import "./my-team.css";
@@ -423,7 +424,7 @@ interface MyTeamPageProps {
 }
 
 function MyTeamContent({ sampleDataLoaded, canAddGames = false }: MyTeamPageProps) {
-  useGameListTop();
+  usePageTop();
   const source = sampleDataLoaded ? "invented" : "local";
   const loadTeams = useCallback((signal: AbortSignal) => listLibraryTeams(source, signal), [source]);
   const directory = useRetryableApi(loadTeams);

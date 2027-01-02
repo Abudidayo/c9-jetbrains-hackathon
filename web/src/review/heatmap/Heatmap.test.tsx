@@ -303,7 +303,7 @@ it("picks rounds in the player's rounds pop-up, only on the side shown", async (
 
   await user.click(panel.getByRole("button", { name: "All rounds" }));
   expect(screen.queryByRole("dialog", { name: "Pick rounds" })).not.toBeInTheDocument();
-  expect(player.getByRole("button", { name: /^Round 12 of \d+, pick a round$/ })).toBeVisible();
+  expect(player.getByRole("button", { name: /^Round 12(?: of \d+)?, pick a round$/ })).toBeVisible();
   // Off the Replay the time slider stays still, with or without Pick rounds.
   expect(screen.getByRole("slider", { name: "Time in round" })).toBeDisabled();
 });

@@ -15,6 +15,15 @@ export function sideWord(side?: string | null) {
 }
 const halfNames = ["First half", "Second half", "Overtime"];
 
+/**
+ * How many rounds the game had, for "Round 3 of 22". Unknown when some are missing from the record, as the ones left
+ * don't say how many were played.
+ */
+export function roundTotal({ rounds, missing }: Pick<components["schemas"]["GameDetail"], "rounds" | "missing">) {
+  if (!rounds?.length || missing.rounds || rounds.some(({ number }) => number > rounds.length)) return undefined;
+  return rounds.length;
+}
+
 /** Every round after 24 is overtime. */
 export const isOvertime = (number: number) => number > 24;
 

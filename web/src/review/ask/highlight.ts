@@ -46,10 +46,28 @@ export function highlightOf(target: PartTarget, now: ReviewNow, label: string, c
   return { name: name || "Part of the review", context, view: taken.view };
 }
 
-const kinds: Record<SnapshotView["kind"], true> = {
-  replay_map: true, utility_map: true, heat_map: true, stats_map: true, heat_player: true, duel: true,
-  economy_team: true, utility_choice: true, utility_places: true, duels_table: true, economy_chart: true,
-  economy_player: true, heat_players: true, heat_notes: true, round_team: true,
+type Fields = Record<string, unknown>;
+const fields = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
+const isText = (value: unknown) => typeof value === "string";
+const isNumber = (value: unknown) => typeof value === "number";
+const heat = ({ heatmap }: Fields) => fields(heatmap) && isText(heatmap.kind) && isText(heatmap.side)
+  && Array.isArray(heatmap.other_games) && (heatmap.rounds === null || Array.isArray(heatmap.rounds));
+const utility = (view: Fields) => fields(view.utility);
+const ofRound = (view: Fields) => isNumber(view.round_number) && isText(view.team_id);
+const always = () => true;
+const box = ({ region }: Fields) => region === null || fields(region) && ["x_min", "x_max", "y_min", "y_max"].every((side) => isNumber(region[side]));
+const map = (shows: (view: Fields) => boolean) => (view: Fields) => Array.isArray(view.drawings) && box(view) && shows(view);
+
+// What each kind of view needs before it can be drawn again.
+const drawable: Record<SnapshotView["kind"], (view: Fields) => boolean> = {
+  replay_map: map((view) => isNumber(view.round_number) && isNumber(view.seconds)),
+  utility_map: map(utility), utility_choice: utility, utility_places: utility,
+  heat_map: map(heat), heat_player: heat, heat_players: heat, heat_notes: heat,
+  stats_map: map((view) => view.stats === "economy" || view.stats === "duels" && (view.pair === null || fields(view.pair))),
+  duel: (view) => isText(view.row_player_id) && isText(view.col_player_id),
+  economy_team: ofRound, economy_player: (view) => ofRound(view) && isText(view.player_id),
+  round_team: (view) => ofRound(view) && isNumber(view.seconds),
+  duels_table: always, economy_chart: always,
 };
 
 const words = (value: unknown, limit: number): value is string =>
@@ -60,11 +78,12 @@ const words = (value: unknown, limit: number): value is string =>
  * and kept as it was in the saved list.
  */
 export function readHighlight(value: unknown): Highlight | null {
-  if (typeof value !== "object" || value === null) return null;
-  const { name, context, view } = value as Record<string, unknown>;
-  if (!words(name, 200) || !words(context, 300)) return null;
-  if (typeof view !== "object" || view === null || !Object.hasOwn(kinds, (view as { kind?: unknown }).kind as string)) return null;
-  return { name, context, view: view as SnapshotView };
+  if (!fields(value)) return null;
+  const { name, context, view } = value;
+  if (!words(name, 200) || !words(context, 300) || !fields(view)) return null;
+  const kind = view.kind as SnapshotView["kind"];
+  if (!Object.hasOwn(drawable, kind) || !drawable[kind](view)) return null;
+  return { name, context, view: view as unknown as SnapshotView };
 }
 
 export const sameHighlight = (a: Highlight | null, b: Highlight | null) =>

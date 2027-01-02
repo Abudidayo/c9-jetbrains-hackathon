@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageTitle } from "../PageTitle";
+import { usePageTop } from "../usePageTop";
 import { Link, useLocation, useNavigationType } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ViewBoundary } from "../ViewBoundary";
@@ -9,7 +10,7 @@ import { GameCardPages, GameListError } from "./MoreOnScroll";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
 import { homeTeamIn } from "../teams/cloud9";
 import { useTeamChoice } from "../teams/teamChoice";
-import { mapInAddress, teamAddressName, teamInAddress, useGameListAddress, useGameListTop } from "./gameListAddress";
+import { mapInAddress, teamAddressName, teamInAddress, useGameListAddress } from "./gameListAddress";
 import { useRetryableApi } from "./useRetryableApi";
 import { Icon } from "./Icon";
 import { evaluationStatusWords, gameCount, mapLabel, teamFromKey, teamKey, teamLabels } from "./teamLabels";
@@ -276,7 +277,7 @@ function GameList({ source, canAddGames }: {
 }
 
 export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
-  useGameListTop();
+  usePageTop();
   const source = sampleDataLoaded ? "invented" : "local";
 
   return (

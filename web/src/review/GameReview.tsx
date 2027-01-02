@@ -1,5 +1,6 @@
 import { memo, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PageTitle } from "../PageTitle";
+import { usePageTop } from "../usePageTop";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ViewBoundary } from "../ViewBoundary";
 import type { KeyboardEvent } from "react";
@@ -7,6 +8,7 @@ import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, getGame, isHosted, writeSnapshotNote, type Answer } from "../api/client";
 import type { components } from "../api/schema";
+import { apiDate } from "../api/time";
 import { GameListError } from "../games/MoreOnScroll";
 import { useRetryableApi } from "../games/useRetryableApi";
 import { HeaderSlot } from "../headerSlot";
@@ -44,6 +46,7 @@ import { RoundPlayer } from "./RoundPlayer";
 import { usePlayerSettings } from "./playerSettings";
 import { SettingsMenu } from "./SettingsMenu";
 import { clockLabel } from "./roundClock";
+import { roundTotal } from "./roundHalves";
 import { roundResult } from "./roundResult";
 import { RoundRoster } from "./RoundRoster";
 import { heatChoiceOf, heatWords, snapshotOf, utilityChoiceOf, type MapNow } from "./snapshot/describe";
@@ -95,7 +98,7 @@ const matchDate = new Intl.DateTimeFormat("en-GB", {
 function matchTitle({ game }: GameDetail) {
   const [first, second] = game.teams;
   const teams = `${first?.name || "Unknown team"} vs ${second?.name || "Unknown team"}`;
-  const date = game.started_at ? matchDate.format(new Date(game.started_at)) : null;
+  const date = game.started_at ? matchDate.format(apiDate(game.started_at)) : null;
   const where = [game.map, date].filter(Boolean).join(", ");
   return where ? `${teams} - ${where}` : teams;
 }
@@ -485,12 +488,16 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     setSnapshot({ step: "picking", problem: null });
   }
 
-  // What the review shows now, in the words the Ask panel puts under a highlight: "Replay: round 4, 0:32".
-  function viewWords() {
+  // What the review shows now, in the words the Ask panel puts under a highlight: "Replay: round 4, 0:32". A player's
+  // small Heatmap, or the block of all of them, is about that player or the whole team, whoever the big map shows.
+  function viewWords(target: PartTarget) {
     if (tab === "Utility") return `Utility: ${utilityChoiceOf(utility, opponentTeam?.id ?? coachTeam?.id).words}`;
     if (tab === "Heatmap") {
+      const choice = heatChoiceOf(heat);
+      if (target.part === "heat_player") return `Heatmap: ${heatWords({ ...choice, player_id: target.playerId }, target.name)}`;
+      if (target.part === "heat_players") return `Heatmap: ${heatWords({ ...choice, player_id: null }, target.name)}`;
       const { who } = shownOf(heat.answer.data ?? heat.answer.roster, heat, detail.game.teams);
-      return `Heatmap: ${heatWords(heatChoiceOf(heat), who)}`;
+      return `Heatmap: ${heatWords(choice, who)}`;
     }
     if (tab === "Stats") return `Stats: ${stats.view}${economy && round ? `, round ${round.number}` : ""}`;
     return round ? `Replay: round ${round.number}, ${clockLabel(seconds)}` : "Replay";
@@ -513,7 +520,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 
   // What can't be highlighted says why, and the coach can pick something else.
   function takeHighlight(target: PartTarget, at: Rect, part: Element | null) {
-    const picked = highlightOf(target, reviewNow(), part?.getAttribute("data-snapshot-label") ?? "", viewWords());
+    const picked = highlightOf(target, reviewNow(), part?.getAttribute("data-snapshot-label") ?? "", viewWords(target));
     if ("why" in picked) {
       setHighlightStep({ step: "picking", problem: picked.why });
       return;
@@ -672,6 +679,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     }
     // The round bar goes back to where it was too, on the tabs that keep it.
     if ("moment" in view && view.moment) goTo(view.moment.round_number, view.moment.seconds);
+    // Only the Replay has a clock, so a round that is playing stops there, as it does when a tab is picked.
+    if (next !== "Replay") pause();
     focusTab.current = next;
     setTab(next);
     changeSide(null);
@@ -773,7 +782,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
                   watch={watch} state={stats} />
               ) : (
                 <aside className="review-side" aria-label="Round details">
-                  <RoundRoster round={round} rounds={detail.rounds?.length} frame={frame} teams={detail.game.teams}
+                  <RoundRoster round={round} rounds={roundTotal(detail)} frame={frame} teams={detail.game.teams}
                     colours={colours} seconds={seconds} hasSamples={Boolean(request.data?.players?.length)}
                     loading={request.loading} abilities={request.data?.abilities}
                     retry={request.error ? () => {
@@ -872,6 +881,7 @@ function ReviewWithDrawings({ detail, team }: ReviewProps) {
 function GameReviewPage() {
   const { gameId = "" } = useParams();
   const { back } = (useLocation().state ?? {}) as Visit;
+  usePageTop();
   const load = useCallback((signal: AbortSignal) => getGame(gameId, signal), [gameId]);
   const { loading, error, data, retry } = useRetryableApi(load);
   const team = useCoachTeam(data?.game.teams ?? []);

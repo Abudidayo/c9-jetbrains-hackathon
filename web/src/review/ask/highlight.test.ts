@@ -25,6 +25,31 @@ it("reads back only a highlight this version can show", () => {
   expect(readHighlight({ ...economy, view: { kind: "a_view_from_a_later_version" } })).toBeNull();
 });
 
+it("leaves out a saved highlight that is missing what its picture is drawn from", () => {
+  const heatmap = { team_id: "a", player_id: null, side: "attacker", part: null, kind: "positions", rounds: null, other_games: [] };
+  const utility = { side: null, part: null, team_id: "a", player_id: null, agent: null, ability_id: null, place: null };
+  const pair = { row_player_id: "ana", col_player_id: "cy" };
+  const base = { region: null, drawings: [], moment: null };
+  const region = { x_min: 0, y_min: 0, x_max: 100, y_max: 100 };
+  const read = (view: object) => readHighlight({ ...economy, view });
+  const whole: object[] = [
+    { ...base, kind: "replay_map", round_number: 4, seconds: 0 }, { ...base, kind: "utility_map", utility, region },
+    { ...base, kind: "heat_map", heatmap }, { ...base, kind: "stats_map", stats: "duels", pair },
+    { ...base, kind: "stats_map", stats: "economy", pair: null }, { kind: "heat_player", heatmap: { ...heatmap, rounds: [3] } },
+    { kind: "heat_players", heatmap }, { kind: "heat_notes", heatmap }, { kind: "utility_choice", utility },
+    { kind: "utility_places", utility }, { kind: "duel", ...pair }, { kind: "duels_table" }, { kind: "economy_chart" },
+    { kind: "economy_player", team_id: "a", player_id: "ana", round_number: 4 },
+    { kind: "round_team", team_id: "a", round_number: 4, seconds: 0 },
+  ];
+  for (const view of whole) expect(read(view)).toEqual({ ...economy, view });
+  for (const view of [
+    { kind: "heat_player" }, { kind: "heat_player", heatmap: { ...heatmap, other_games: undefined } },
+    { ...base, kind: "heat_map", heatmap, drawings: undefined }, { ...base, kind: "heat_map", heatmap, region: {} },
+    { kind: "utility_choice", utility: null }, { kind: "duel", row_player_id: "ana" },
+    { kind: "economy_team", team_id: "a" }, { ...base, kind: "replay_map", round_number: 4 }, { kind: "toString" },
+  ]) expect(read(view)).toBeNull();
+});
+
 it("tells one highlight from another and knows an Economy one", () => {
   expect(sameHighlight(economy, { ...economy })).toBe(true);
   expect(sameHighlight(economy, { ...economy, context: "Stats: Economy, round 5" })).toBe(false);

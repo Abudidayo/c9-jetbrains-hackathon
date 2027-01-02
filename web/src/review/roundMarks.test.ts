@@ -19,7 +19,7 @@ const events = [
     missing: {} },
   { kind: "spike", at: at(95), time_recorded: true, action: "player-completed-defusebomb", player_id: "ana", missing: {} },
   { kind: "cast", at: at(96), time_recorded: true, player_id: "cy", ability_id: "E", charges_left: 0, cast_position: null,
-    position_source: null, missing: {}, screen_deploy: true },
+    position_source: null, missing: {} },
   { kind: "kill", at: at(200), time_recorded: true, killer_id: "cy", victim_id: "ana" },
 ] as Timeline["events"];
 const timeline = { game_id: "g", round_number: 1, players: [], events, roster, missing: {}, alive: [], star_uses: [] } as unknown as Timeline;
@@ -34,11 +34,11 @@ describe("roundMarks", () => {
   it("lists the barrier drop, uses, kills, the plant and the defuse in time order, inside the round only", () => {
     const shown = marks();
     expect(shown.map(({ kind, seconds }) => [kind, seconds])).toEqual([
-      ["barriers", 30], ["kill", 70], ["cast", 70], ["plant", 80], ["defused", 95],
+      ["barriers", 30], ["kill", 70], ["cast", 70], ["plant", 80], ["defused", 95], ["cast", 96],
     ]);
     expect(shown.map(markText)).toEqual([
       "Barriers drop", "Ana killed Cy", `Ana used ${abilityInfo(null, "Q").name}`, "Cy planted the spike on A Site",
-      "Spike defused",
+      "Spike defused", `Cy used ${abilityInfo(null, "E").name}`,
     ]);
     // A player's name carries their team, so the words can show it in its colour.
     expect(shown[1].words).toEqual([{ text: "Ana", team: "coach" }, { text: " killed " }, { text: "Cy", team: "opponent" }]);
@@ -52,8 +52,15 @@ describe("roundMarks", () => {
   });
 
   it("follows the coach's settings for kills and abilities", () => {
-    expect(marks({ settings: { kills: false, abilities: true } }).map(({ kind }) => kind)).toEqual(["barriers", "cast", "plant", "defused"]);
+    expect(marks({ settings: { kills: false, abilities: true } }).map(({ kind }) => kind)).toEqual(["barriers", "cast", "plant", "defused", "cast"]);
     expect(marks({ settings: { kills: true, abilities: false } }).map(({ kind }) => kind)).toEqual(["barriers", "kill", "plant", "defused"]);
+  });
+
+  it("marks the use that put up a Toxic Screen, as it is that use's own record", () => {
+    const screen = { kind: "cast", at: at(61), time_recorded: true, player_id: "ana", ability_id: "toxic-screen", charges_left: 0,
+      cast_position: null, position_source: null, missing: {}, screen_deploy: true };
+    const shown = marks({ timeline: { ...timeline, events: [screen] as Timeline["events"] } });
+    expect(shown.map(({ kind, seconds }) => [kind, seconds])).toEqual([["barriers", 30], ["cast", 61]]);
   });
 
   it("guesses nothing: no barrier drop without one, and no marks without a round time", () => {
