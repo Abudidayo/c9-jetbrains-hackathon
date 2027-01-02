@@ -13,8 +13,10 @@ from test_ask_route import BODY, CASE, GAME, GIVE_UP, ROUTE, RouteModel
 from scouter.app import create_app
 from scouter.ask_turns import KEPT_ANSWERS, NOT_A_JUDGE, STILL_ANSWERING, JudgeTurns, KeptAnswers
 from scouter.auth import SIGN_IN_REQUIRED
-from scouter.harness.answer import Answer
+from scouter.harness.answer import Answer, _Question
+from scouter.harness.model import HeldModel
 from scouter.harness.openai_model import NOT_SET_UP, OpenAIModel
+from scouter.harness.runner import QUESTION_SECONDS
 from scouter.store import CoachStore
 
 HOST = "http://127.0.0.1"
@@ -269,6 +271,32 @@ def test_a_question_without_an_answer_is_asked_again(judging):
     model = RouteModel([GIVE_UP, GIVE_UP, *solved()])
     judge = browser(site(model), JUDGE)
     assert [judge.post(ROUTE, json=BODY).json()["status"] for _ in range(2)] == ["no_answer", "answered"]
+    assert model.entries == 2
+
+
+def test_an_answer_that_lost_a_note_to_the_clock_is_asked_again(judging, monkeypatch):
+    now, slow = [0.0], [QUESTION_SECONDS + 1, 0.0]
+    plant_notes = _Question._plant_notes
+
+    def late(self, claims):
+        now[0] += slow.pop(0)
+        return plant_notes(self, claims)
+
+    monkeypatch.setattr(HeldModel, "clock", lambda _: now[0])
+    monkeypatch.setattr(_Question, "_plant_notes", late)
+    count = {"round_set": "R1", "team": "Sentinels", "area": "B Site", "part": "after_plant"}
+    steps = [
+        {"tool": "position_heat", "arguments": count},
+        {"tool": "write_answer", "arguments": {"rows": ["C1.1"]}},
+    ]
+    model = RouteModel(steps * 2)
+    judge = browser(site(model), JUDGE)
+    body = {"question": "Where were they recorded at B Site after the plant on defense?", "team_id": "blue"}
+    first, second = (judge.post(ROUTE, json=body).json() for _ in range(2))
+    assert first["status"] == second["status"] == "answered"
+    note = "The spike was planted at B Site in 3 of those 6 rounds."
+    assert note not in first["notes"] and note in second["notes"]
+    assert judge.post(ROUTE, json=body).json() == second
     assert model.entries == 2
 
 

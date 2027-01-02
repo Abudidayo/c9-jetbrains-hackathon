@@ -25,6 +25,7 @@ from .harness.model import HeldModel, ModelUnavailable, QuestionModel
 from .harness.note import SnapshotNote, SnapshotNoteRequest, write_note
 from .harness.openai_model import OpenAIModel
 from .harness.prompt import Asked
+from .harness.runner import QUESTION_SECONDS
 from .harness.source import CatalogGameSource
 from .heatmap import LAYERS, HeatQuery, MapMismatch, collect_heat_evidence, count_heat, shared_map, unknown_filter
 from .library import (
@@ -257,11 +258,14 @@ def create_app(
                 ask_turns.count(email)
                 try:
                     with HeldModel(question_model) as model:
+                        started = model.clock()
                         answer = answer_question(asked, model, source, game_id, request.team_id, clock=model.clock)
+                        in_time = model.clock() - started < QUESTION_SECONDS
                 except ModelUnavailable as error:
                     logger.exception("Little homie's model could not answer.")
                     raise HTTPException(503, str(error)) from None
-                if kept_answers is not None:
+                # An answer finished as the time ran out can be without a note it would otherwise have.
+                if kept_answers is not None and in_time:
                     kept_answers.keep(question, answer)
                 return answer
 
