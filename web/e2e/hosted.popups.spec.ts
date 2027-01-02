@@ -122,6 +122,8 @@ test("the review and game lists use one surface for pop-ups and tips", async ({ 
   await matches(".economy-tip");
 
   await tab("Replay");
+  await button("Take a snapshot").hover();
+  await matches(".snapshot-camera:not(.ask-pencil) .snapshot-tip");
   const pencil = button("Highlight something to ask about");
   await pencil.hover();
   await matches(".ask-pencil .snapshot-tip");

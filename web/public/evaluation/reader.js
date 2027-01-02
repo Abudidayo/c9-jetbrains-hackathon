@@ -18,7 +18,10 @@ function renderNotes() {
     });
     page.replaceChildren(...elements);
   } catch {
-    page.textContent = "Open the complete link from your coach to read their notes.";
+    const error = document.createElement("p");
+    error.className = "error";
+    error.textContent = "Open the complete link from your coach to read their notes.";
+    page.replaceChildren(error);
   }
 }
 renderNotes();

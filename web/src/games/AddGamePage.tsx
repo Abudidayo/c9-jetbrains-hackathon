@@ -68,7 +68,7 @@ function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; 
             <p className={state.copyProblem ? "form-notice form-error" : undefined}>
               {state.copyProblem ? `In your Library, but its copy can't be opened. ${state.copyProblem}` : "In your Library"}
             </p>
-            {state.missingRecords && <p>Problem with the saved copy: {state.missingRecords}</p>}
+            {state.missingRecords && <p className="form-notice form-error">Problem with the saved copy: {state.missingRecords}</p>}
           </>
         )}
         {phase === "checking" && <Progress message="Checking the game..." />}
