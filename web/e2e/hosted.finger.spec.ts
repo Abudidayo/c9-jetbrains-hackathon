@@ -297,8 +297,10 @@ test("buy rows show their loadouts on hover and through the card's arrow keys", 
   await chip.focus();
   await page.keyboard.press("Enter");
   await expect(card).toBeFocused();
-  await page.keyboard.press("ArrowDown");
   const left = card.locator('button.round-buy-side[data-side="left"]').first();
+  // The card opens before the buys are in, which takes seconds on a slow machine.
+  await expect(left).toBeVisible();
+  await page.keyboard.press("ArrowDown");
   const right = card.locator('button.round-buy-side[data-side="right"]').first();
   const tip = page.locator(".round-buy-tip");
   await expect(left).toBeFocused();
