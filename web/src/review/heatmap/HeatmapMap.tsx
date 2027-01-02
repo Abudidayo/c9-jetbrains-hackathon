@@ -360,10 +360,18 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
           </div>
         )}
       </div>
-      <div className="heat-foot" {...notesPart}>
-        <HeatFoot data={data} kind={state.kind} tone={tone} drawHeat={drawHeat} notes={notes}
-          places={showHeat && pictureMissing && layer ? placesText : null} />
-      </div>
+      {/* Until the first answer comes, its legend and note keep their room, so the map doesn't move when they arrive. */}
+      {!data && loading ? (
+        <div className="heat-foot" data-waiting aria-hidden="true">
+          <p className="heat-legend"><span>Less</span><i /><span>More</span></p>
+          <p>{footnotes[state.kind](0).short}</p>
+        </div>
+      ) : (
+        <div className="heat-foot" {...notesPart}>
+          <HeatFoot data={data} kind={state.kind} tone={tone} drawHeat={drawHeat} notes={notes}
+            places={showHeat && pictureMissing && layer ? placesText : null} />
+        </div>
+      )}
       {showHeat && layer && total ? (
         <p className="sr-only">
           {`Heat map of ${who}: ${words.key}. `}
