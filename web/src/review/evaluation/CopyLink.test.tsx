@@ -221,7 +221,7 @@ it("reads a start time without a zone as UTC, whatever the coach's own time zone
   for (const zone of ["America/Los_Angeles", "Pacific/Auckland"]) {
     vi.stubEnv("TZ", zone);
     for (const time of ["2030-01-01T02:00:00", "2030-01-01T22:00:00"]) {
-      expect(sharedMatch({ ...game, started_at: time }, "", null).names).toContain("2030-01-01");
+      expect(sharedMatch({ ...game, started_at: time }, "", null).day).toBe("2030-01-01");
     }
   }
   vi.unstubAllEnvs();
@@ -230,7 +230,54 @@ it("reads a start time without a zone as UTC, whatever the coach's own time zone
 it("names only the parts of the match that are known", () => {
   const sparse = sharedMatch({ ...game, started_at: null, teams: [{ ...game.teams[0], rounds_won: null },
     { ...game.teams[1], name: null }] }, "North vs Unknown team - Ascent", "north");
-  expect(sparse).toEqual({ title: "North vs Unknown team - Ascent", names: [], score: null });
+  expect(sparse).toEqual({ title: "North vs Unknown team - Ascent", names: [], day: null, score: null });
   expect(namesMatch("North vs Unknown team - Ascent", sparse)).toBe(true);
   expect(namesMatch("Week 3 at 13-11", sparse)).toBe(false);
+});
+
+// Another invented game: the coach's team Cloud9 beat KRÜ Esports 13-9 on 3 Sep 2026.
+const kru = sharedMatch({ ...game, started_at: "2026-09-03T18:00:00Z", teams: [
+  { id: "c9", name: "Cloud9", rounds_won: 13, missing: {} },
+  { id: "kru", name: "KRÜ Esports", rounds_won: 9, missing: {} },
+] }, "Cloud9 vs KRÜ Esports - Ascent, 3 Sept 2026", "c9");
+
+it.each([
+  ["as one character", "KRÜ Esports play deep"],
+  ["as two characters", "KRÜ Esports play deep".normalize("NFD")],
+  ["with its accent left off", "kru esports play deep"],
+  ["with a hidden character", "KR\u00adÜ Esports play deep"],
+  ["with a non-breaking space", "KRÜ\u00a0Esports play deep"],
+])("knows the other team's name written %s", (_, note) => {
+  expect(namesMatch(note, kru)).toBe(true);
+  expect(namesMatch(note, { ...kru, names: [kru.names[0].normalize("NFD")] })).toBe(true);
+});
+
+it.each([
+  "Final score 13\u20119", "Lost 9\u201413", "13 \u2013 9", "13\u22129", "13 : 9", "Won 13 to 9", "13\u00a0-\u00a09",
+  "９-１３",
+])("knows the final score in %j", note => {
+  expect(namesMatch(note, kru)).toBe(true);
+});
+
+it.each([
+  "3 Sep 2026", "03 September 2026", "03 Sept 2026", "Review 03 Sep 2026", "3 Sept. 2026", "3rd of September",
+  "3rd September '26", "September 3rd", "Sep 3, 2026", "sept 03 2026", "3-Sep-2026", "3\u00a0Sep\u00a02026",
+  "2026-09-03", "2026/9/3", "03/09/2026", "3.9.26", "9/3/2026", "2026\u201109\u201103",
+])("knows the match day in %j", note => {
+  expect(namesMatch(note, kru)).toBe(true);
+});
+
+it.each([
+  "hold 3 smokes", "2-1 after the plant", "Watch A", "September plans", "Cloud9 plays safe", "Ascent mid",
+  "3 September 2025", "4 Sep 2026", "Sepia smokes 3", "3 marches", "13-8", "13 smokes, 9 flashes", "3/9 rounds",
+  "Kruger holds B",
+])("lets %j through", note => {
+  expect(namesMatch(note, kru)).toBe(false);
+});
+
+it("keeps the empty first cell of a pasted table", () => {
+  const shared = publicLink({ title: "", status: "In progress", blocks: [
+    { id: "a", kind: "text", text: "\n\tA\tB\n\t1\t2\n\n" },
+  ] }, match);
+  expect(shared.kind === "ready" && sharedLines(shared.link)).toEqual([["h1", "Evaluation"], ["p", "\tA\tB\n\t1\t2"]]);
 });

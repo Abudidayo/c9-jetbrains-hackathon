@@ -6,7 +6,9 @@ function renderNotes() {
   try {
     if (!hash.startsWith("#v1.") || hash.length > 32000) throw new Error();
     const lines = JSON.parse(decodeURIComponent(hash.slice(4)));
-    if (!Array.isArray(lines) || !lines.length || lines.length > 501) throw new Error();
+    // The link's length is its only limit: an evaluation can hold more than 500 notes for a moment, while two edits
+    // are put together, and its link must still open.
+    if (!Array.isArray(lines) || !lines.length) throw new Error();
     const elements = lines.map((line, index) => {
       if (!Array.isArray(line) || line.length !== 2 || typeof line[1] !== "string"
         || !(index === 0 ? line[0] === "h1" : ["h2", "p"].includes(line[0]))) throw new Error();
