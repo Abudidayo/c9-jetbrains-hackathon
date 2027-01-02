@@ -150,6 +150,7 @@ it.each([
   ["the other team", "Retakes against south"],
   ["the date", "Ascent, 1 January 2030"],
   ["the date as numbers", "Review 2030-01-01"],
+  ["the date with a time", "Review 2030-01-01T18:00:00Z"],
   ["the score", "Won 13 - 11"],
 ])("leaves out a title that names %s", (_, title) => {
   const shared = publicLink({ title, status: "In progress", blocks: [{ id: "a", kind: "heading", text: "Warm up" }] }, match);
