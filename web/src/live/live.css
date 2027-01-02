@@ -177,6 +177,19 @@
   animation: live-fade .2s ease-out both;
 }
 @keyframes live-fade { from { opacity: 0; } }
+/* The bubble of the person followed, in the frame's top right corner, once the top bar has scrolled away. */
+.live-way-out {
+  position: fixed;
+  z-index: 97;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  animation: live-in .16s ease-out both;
+}
+@media (pointer: coarse) {
+  .live-way-out .live-bubble { position: relative; }
+  .live-way-out .live-bubble::before { content: ""; position: absolute; inset: -8px; }
+}
 
 /* Said when take control ended by itself: "Sam left". */
 .live-notice {
@@ -197,6 +210,6 @@
 .live-notice:not([data-shown]) { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .live-person, .live-person[data-leaving], .live-frame, .live-block-people { animation: none; }
+  .live-person, .live-person[data-leaving], .live-frame, .live-block-people, .live-way-out { animation: none; }
   .live-bubble, .live-cursor { transition: none; }
 }

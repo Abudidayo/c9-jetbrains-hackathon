@@ -98,9 +98,25 @@ function MorePeople({ people, room }: { people: Shown[]; room: LiveRoom }) {
   );
 }
 
+/** Whether most of the element is in the window. Where it can't be told, it is taken to be. */
+function useInSight(element: HTMLElement | null) {
+  const [inSight, setInSight] = useState(true);
+  useEffect(() => {
+    if (!element || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setInSight(entry.intersectionRatio >= .5), { threshold: .5 });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      setInSight(true);
+    };
+  }, [element]);
+  return inSight;
+}
+
 /**
  * The bubbles of everyone else in the game at the right of the top bar, before Share. A thin frame in the colour of the
- * person whose page you follow goes round the page, and a short notice says when take control ended by itself.
+ * person whose page you follow goes round the page, and a short notice says when take control ended by itself. Where
+ * the top bar scrolls away, as on a phone, their bubble stays in the frame's corner, so the way out is always there.
  */
 export function LivePeople({ room }: { room: LiveRoom }) {
   const slot = useContext(HeaderPeopleSlot);
@@ -114,11 +130,13 @@ export function LivePeople({ room }: { room: LiveRoom }) {
     const timer = setTimeout(() => room.clearNotice(), 4_000);
     return () => clearTimeout(timer);
   }, [notice, room]);
+  const [group, setGroup] = useState<HTMLDivElement | null>(null);
+  const barInSight = useInSight(followed ? group : null);
   const count = useBubbleCount();
   const first = people.slice(0, count);
   const rest = people.slice(count).filter((person) => !person.leaving);
   const bubbles = people.length > 0 && (
-    <div className="live-people" role="group" aria-label="People here">
+    <div ref={setGroup} className="live-people" role="group" aria-label="People here">
       {first.map((person) => (
         <span key={person.id} className="live-person" data-leaving={person.leaving || undefined}>
           <Bubble person={person} followed={room.following === person.id}
@@ -133,6 +151,12 @@ export function LivePeople({ room }: { room: LiveRoom }) {
       {bubbles && (slot ? createPortal(bubbles, slot) : bubbles)}
       {followed && createPortal(
         <div className="live-frame" aria-hidden="true" style={{ "--person": colourOf(followed) } as CSSProperties} />,
+        document.body,
+      )}
+      {followed && !barInSight && createPortal(
+        <span className="live-way-out">
+          <Bubble person={followed} followed onToggle={() => room.stopControl()} />
+        </span>,
         document.body,
       )}
       <p className="live-notice" role="status" data-shown={notice ? true : undefined}>{notice}</p>

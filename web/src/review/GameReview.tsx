@@ -271,17 +271,22 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // What the right-hand panel shows over the view's own panel: the evaluation or little homie, or nothing.
   const [side, setSide] = useState<ReviewSide | null>(visit.ask || waitsToAsk(detail.game.id) ? "Ask" : null);
   const copy = useWorkCopy(detail.game.id);
-  const [snapshot, setSnapshot] = useState<SnapshotStep>(() => {
+  const { canEdit } = useRoom();
+  const [snapshotStep, setSnapshot] = useState<SnapshotStep>(() => {
     const kept = keptSnapshotNote(copy);
     return kept ? {
       step: "note", taken: kept.taken, pick: pickedNow(kept.target, kept.at, null, () => mapArea.current),
       prefer: kept.prefer, from: null, saving: false, failure: null, target: kept.target, at: kept.at, kept,
     } : { step: "idle" };
   });
+  // Changed to Can view, the camera is away as for any viewer. A note being written waits, with its words, for Can edit.
+  if (!canEdit && snapshotStep.step === "picking") setSnapshot({ step: "idle" });
+  const snapshot: SnapshotStep = canEdit ? snapshotStep : { step: "idle" };
+  const keptNote = keptSnapshotNote(copy);
   // A note that closes is no longer kept. One open when the coach leaves the review stays for their return.
   useEffect(() => {
-    if (snapshot.step !== "note") keepSnapshotNote(copy, null);
-  }, [copy, snapshot.step]);
+    if (snapshotStep.step !== "note") keepSnapshotNote(copy, null);
+  }, [copy, snapshotStep.step]);
   // The camera's step as last drawn, so a note that is saving is never closed.
   const snapshotNow = useRef(snapshot);
   useLayoutEffect(() => {
@@ -291,7 +296,6 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const [savedCount, setSavedCount] = useState(0);
   const toastDone = useCallback(() => setSavedCount(0), []);
   // Write while you watch: the note bar over the player on the Replay, for someone who can edit (D-069).
-  const { canEdit } = useRoom();
   const noteBarShown = canEdit && active && settings.noteBar;
   // The evaluation is read as soon as the camera or the note bar is used, so what they add can be saved to it.
   const evaluation = useEvaluation(detail.game.id, side === "Evaluation" || snapshot.step !== "idle" || noteBarShown);
@@ -881,12 +885,11 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             </AskDock>
           </section>
           <ViewBoundary>
-            {canEdit && (
-              <NoteBar gameId={detail.game.id} shown={active} open={settings.noteBar}
-                now={round ? { round_number: round.number, seconds } : null}
-                add={evaluation.addNote} loaded={evaluation.load.state === "ready"} save={evaluation.save} retry={evaluation.flush}
-                locked={evaluation.evaluation.status === "Done"} evaluationShown={showEvaluation} />
-            )}
+            {/* Changed to Can view, it is away with what was typed, as when the Replay is not open. */}
+            <NoteBar gameId={detail.game.id} shown={canEdit && active} open={settings.noteBar}
+              now={round ? { round_number: round.number, seconds } : null}
+              add={evaluation.addNote} loaded={evaluation.load.state === "ready"} save={evaluation.save} retry={evaluation.flush}
+              locked={evaluation.evaluation.status === "Done"} evaluationShown={showEvaluation} />
           </ViewBoundary>
           <ViewBoundary resetKey={tab === "Stats" ? stats.view : tab} onRetry={retryView}>
             <RoundPlayer detail={detail} colours={colours} playback={playback} settings={settings}
@@ -982,7 +985,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           write={coachTeam && !isHosted()
             ? (signal) => writeSnapshotNote(detail.game.id, { team_id: coachTeam.id, view: snapshot.taken.view }, signal)
             : undefined}
-          kept={snapshot.kept} onNote={(note, written) => keepSnapshotNote(copy, {
+          kept={keptNote?.taken === snapshot.taken ? keptNote : snapshot.kept} onNote={(note, written) => keepSnapshotNote(copy, {
             taken: snapshot.taken, target: snapshot.target, at: snapshot.at, prefer: snapshot.prefer, note, written,
           })} />
       )}

@@ -457,6 +457,23 @@ test.describe("on a phone", () => {
     await expect(page.locator(".live-frame")).toHaveCount(0);
   });
 
+  test("the way out of take control stays in the frame's corner once the top bar has scrolled away", async ({ page }) => {
+    const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
+    await openShared(page, "edit", 390, 600);
+    await live.welcome();
+    await bubbles(page).getByRole("button", { name: /Sam/ }).tap();
+    await expect(page.locator(".live-frame")).toBeVisible();
+    const wayOut = page.locator(".live-way-out").getByRole("button", { name: "Stop taking control of Sam" });
+    await expect(wayOut).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(bubbles(page)).not.toBeInViewport();
+    await expect(wayOut).toBeInViewport({ ratio: 1 });
+    if (shots) await page.screenshot({ path: `${shots}/phone-way-out.png` });
+    await wayOut.tap();
+    await expect(page.locator(".live-frame")).toHaveCount(0);
+    await expect(wayOut).toHaveCount(0);
+  });
+
   test("the evaluation comes into view when the person you follow opens it", async ({ page }) => {
     const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
     await openShared(page, "edit", 375, 667);
@@ -496,6 +513,47 @@ test.describe("on a phone", () => {
     expect(chip.height, "in the list").toBeGreaterThanOrEqual(26);
   });
 });
+for (const [width, height, touch] of [[1440, 900, false], [768, 1024, false], [390, 844, true]] as const) {
+  test.describe(`writing in a line at ${width}x${height}`, () => {
+    test.use({ hasTouch: touch, isMobile: touch });
+
+    test("the bubble of the person writing sits beside the line's Remove, never over it or off the page", async ({ page }) => {
+      const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
+      await openShared(page, "edit", width, height);
+      await live.welcome();
+      await page.getByRole("tab", { name: "Evaluation" }).click();
+      await page.locator(".evaluation-end").getByRole("button", { name: "Text", exact: true }).click();
+      await page.keyboard.type("Hold the site and wait for the flash before anyone swings out of the door");
+      const block = page.locator(".evaluation-block").last();
+      await expect.poll(() => live.sent.some((message) => message.type === "typing" && message.block)).toBe(true);
+      const id = await block.getAttribute("data-id");
+      await page.locator(".evaluation-text.is-title").click();
+      live.send({ type: "typing", id: "sam", block: id });
+      const bubble = block.getByRole("button", { name: /^Take control: Sam/ });
+      await expect(bubble).toBeVisible();
+      await block.scrollIntoViewIfNeeded();
+      await block.hover();
+      const remove = block.getByRole("button", { name: "Remove" });
+      // Every point of Remove is Remove's, and the whole bubble is on the page.
+      const under = await remove.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        const points: boolean[] = [];
+        for (const x of [0.1, 0.5, 0.9]) for (const y of [0.1, 0.5, 0.9]) {
+          points.push(node.contains(document.elementFromPoint(box.left + box.width * x, box.top + box.height * y)));
+        }
+        return points;
+      });
+      expect(under).not.toContain(false);
+      const place = (await bubble.boundingBox())!;
+      const removePlace = (await remove.boundingBox())!;
+      expect(place.x + place.width).toBeLessThanOrEqual(removePlace.x);
+      expect(place.x + place.width).toBeLessThanOrEqual(width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      if (shots) await page.screenshot({ path: `${shots}/line-bubble-${width}.png` });
+    });
+  });
+}
+
 for (const [width, height] of [[1440, 900], [1920, 1080], [1024, 768], [768, 1024], [390, 844]]) {
   test(`the bubbles fit the top bar at ${width}x${height}`, async ({ page }) => {
     const names = ["Sam", "Lee", "Kit", "Ray", "Noor", "Ada"];

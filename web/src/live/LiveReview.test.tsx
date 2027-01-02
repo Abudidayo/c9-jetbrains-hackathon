@@ -774,6 +774,77 @@ it("takes the drawing tools and the camera away for someone who can only view, a
   expect(fetched.filter((request) => request.startsWith("PUT"))).toEqual([]);
 });
 
+it("puts a snapshot's note away for someone changed to Can view, and brings it back as it was with Can edit", async () => {
+  const user = openShared();
+  const socket = await joined([]);
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  const board = document.querySelector(".review-map .map-board")!;
+  vi.spyOn(board, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+  const at = { pointerId: 1, button: 0, clientX: 200, clientY: 200 };
+  fireEvent.pointerDown(board, at);
+  fireEvent.pointerUp(document, at);
+  fireEvent.click(board, at);
+  const dialog = await screen.findByRole("dialog", { name: /^Map - / });
+  await user.type(within(dialog).getByRole("textbox", { name: "Note" }), "Hold B with two");
+
+  send(socket, { type: "role", role: "view" });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Map - / })).toBeNull());
+  // The rest of the page is as for anyone who can only view: the evaluation and little homie can be opened.
+  expect(screen.getByRole("button", { name: "Ask little homie" })).toBeInTheDocument();
+
+  send(socket, { type: "role", role: "edit" });
+  const back = await screen.findByRole("dialog", { name: /^Map - / });
+  expect(within(back).getByRole("textbox", { name: "Note" })).toHaveValue("Hold B with two");
+  expect(fetched.filter((request) => request.startsWith("PUT"))).toEqual([]);
+  await user.click(within(back).getByRole("button", { name: "Cancel" }));
+});
+
+it("gives the note bar the keyboard back with Can edit, after Can view took it away while typing", async () => {
+  const user = openShared();
+  const socket = await joined([]);
+  await user.click(await screen.findByRole("button", { name: "Write while you watch" }));
+  const field = await screen.findByRole("textbox", { name: /^Note/ });
+  await waitFor(() => expect(field).toHaveFocus());
+  await user.keyboard("Draft words");
+
+  send(socket, { type: "role", role: "view" });
+  await waitFor(() => expect(field).not.toBeVisible());
+  expect(document.getElementById("review-panel")).toHaveFocus();
+
+  send(socket, { type: "role", role: "edit" });
+  await waitFor(() => expect(field).toBeVisible());
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("Draft words");
+});
+
+it("keeps the way out of take control in the frame's corner once the top bar has scrolled away", async () => {
+  const seen: { element: Element; told: IntersectionObserverCallback }[] = [];
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(readonly told: IntersectionObserverCallback) {}
+    observe(element: Element) { seen.push({ element, told: this.told }); }
+    disconnect() {}
+  });
+  const user = openShared();
+  const socket = await joined([sam()]);
+  await user.click(bubbleOf("Sam"));
+  await waitFor(() => expect(document.querySelector(".live-frame")).toBeInTheDocument());
+  expect(document.querySelector(".live-way-out")).toBeNull();
+
+  const bar = seen.find(({ element }) => element.matches(".live-people"))!;
+  const scrolled = (ratio: number) => act(() => bar.told([{ intersectionRatio: ratio } as IntersectionObserverEntry],
+    {} as IntersectionObserver));
+  scrolled(0);
+  const wayOut = document.querySelector<HTMLElement>(".live-way-out")!;
+  const stop = within(wayOut).getByRole("button", { name: "Stop taking control of Sam" });
+  scrolled(1);
+  expect(document.querySelector(".live-way-out")).toBeNull();
+  scrolled(0);
+  await user.click(within(document.querySelector<HTMLElement>(".live-way-out")!).getByRole("button"));
+  expect(stop).not.toBeInTheDocument();
+  expect(document.querySelector(".live-frame")).toBeNull();
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot.following).toBeNull());
+});
+
 it("marks someone the owner invited as joined, by name, once they are here", async () => {
   const sharedWith = { id: "sam", email: "sam@example.test", name: null, role: "edit" as const, joined: false };
   openShared({ ...room, role: "owner", members: [sharedWith, { ...sharedWith, id: "lee", email: "lee@example.test" }] });
