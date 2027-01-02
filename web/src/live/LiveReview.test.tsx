@@ -39,12 +39,15 @@ type Drawn = { id: string; kind: string; colour: string; size: string; points: {
 let savedDrawings: Drawn[] = [];
 const fetched: string[] = [];
 let down = false;
+// The service refuses every save of the drawings, as it does for someone who can only view.
+let refused = false;
 
 beforeEach(() => {
   FakeSocket.reset();
   savedDrawings = [];
   fetched.length = 0;
   down = false;
+  refused = false;
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     fetched.push(`${options?.method ?? "GET"} ${url}`);
@@ -53,6 +56,7 @@ beforeEach(() => {
     if (url === `/api/work${gamePath}/drawings`) {
       if (down) throw new TypeError("Failed to fetch");
       if (options?.method === "PUT") {
+        if (refused) return Response.json({ detail: "Only people who can edit this game can save it." }, { status: 403 });
         savedDrawings = JSON.parse(String(options.body)).content;
         return new Response(null, { status: 204, headers: { ETag: `"${savedDrawings.length}"` } });
       }
@@ -400,6 +404,138 @@ it("saves by itself what was drawn while the connection was down, once it is bac
   send(FakeSocket.last!, { type: "welcome", you: "me", role: "edit", people: [sam()] });
   await waitFor(() => expect(savedDrawings).toHaveLength(1));
   await waitFor(() => expect(screen.queryByText(/^Drawings not saved/)).toBeNull());
+});
+
+/** The map's drawing area, 400 by 400 on screen, with a tool chosen. */
+async function drawingArea(tool: string) {
+  const tools = within(await screen.findByRole("toolbar", { name: "Drawing tools" }));
+  await waitFor(() => expect(tools.getByRole("button", { name: tool })).toBeEnabled());
+  fireEvent.click(tools.getByRole("button", { name: tool }));
+  const surface = screen.getByRole("group", { name: "Drawing area" });
+  vi.spyOn(surface, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+  return { surface, tools };
+}
+
+function drag(surface: HTMLElement, from: [number, number], to: [number, number], { letGo = true } = {}) {
+  fireEvent.pointerDown(surface, { pointerId: 1, button: 0, clientX: from[0], clientY: from[1] });
+  for (let step = 1; step <= 8; step++) {
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: from[0] + (to[0] - from[0]) * step / 8,
+      clientY: from[1] + (to[1] - from[1]) * step / 8 });
+  }
+  if (letGo) fireEvent.pointerUp(surface, { pointerId: 1, button: 0, clientX: to[0], clientY: to[1] });
+}
+
+const puts = () => fetched.filter((request) => request === `PUT /api/work${gamePath}/drawings`).length;
+
+it("saves what it could not save when someone else saves, while the connection stayed up", async () => {
+  openShared();
+  const socket = await joined([sam()]);
+  const { surface } = await drawingArea("Arrow");
+  down = true;
+  drag(surface, [100, 100], [200, 200]);
+  expect(await screen.findByText(/^Drawings not saved/)).toBeInTheDocument();
+
+  down = false;
+  const theirs = { id: "sam-1", kind: "Arrow", colour: "White", size: "Medium", place: "Replay:12",
+    points: [{ x: 100, y: 900 }, { x: 900, y: 900 }] };
+  savedDrawings = [theirs];
+  send(socket, { type: "work", kind: "drawings", etag: "\"1\"", by: "sam" });
+  await waitFor(() => expect(savedDrawings).toHaveLength(2));
+  expect(savedDrawings).toContainEqual(theirs);
+  await waitFor(() => expect(screen.queryByText(/^Drawings not saved/)).toBeNull());
+  expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(2);
+});
+
+it("saves what it could not save as soon as the browser says the internet is back", async () => {
+  openShared();
+  await joined([sam()]);
+  const { surface } = await drawingArea("Arrow");
+  down = true;
+  drag(surface, [100, 100], [200, 200]);
+  expect(await screen.findByText(/^Drawings not saved/)).toBeInTheDocument();
+  down = false;
+  act(() => { window.dispatchEvent(new Event("online")); });
+  await waitFor(() => expect(savedDrawings).toHaveLength(1));
+  await waitFor(() => expect(screen.queryByText(/^Drawings not saved/)).toBeNull());
+});
+
+it("doesn't try again by itself a save the service refused for good", async () => {
+  openShared();
+  const socket = await joined([sam()]);
+  const { surface } = await drawingArea("Arrow");
+  refused = true;
+  drag(surface, [100, 100], [200, 200]);
+  expect(await screen.findByText(/Only people who can edit this game can save it/)).toBeInTheDocument();
+  const tried = puts();
+  act(() => { window.dispatchEvent(new Event("online")); });
+  send(socket, { type: "work", kind: "drawings", etag: "\"0\"", by: "sam" });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(puts()).toBe(tried);
+  expect(screen.getByText(/^Drawings not saved/)).toBeInTheDocument();
+  // The coach can still try, and the game's drawings are left saved for the next check.
+  refused = false;
+  fireEvent.click(screen.getByRole("button", { name: "Try saving again" }));
+  await waitFor(() => expect(screen.queryByText(/^Drawings not saved/)).toBeNull());
+  expect(puts()).toBe(tried + 1);
+});
+
+it("erases a drawing someone is carrying where they carry it, and not where it was", async () => {
+  openShared();
+  const socket = await joined([sam()]);
+  const { surface, tools } = await drawingArea("Arrow");
+  // Where the arrow is carried to, in the map's own units: drawn there once and taken back.
+  drag(surface, [60, 300], [340, 300]);
+  await waitFor(() => expect(savedDrawings).toHaveLength(1));
+  const away = savedDrawings[0].points;
+  fireEvent.click(tools.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(savedDrawings).toHaveLength(0));
+  drag(surface, [60, 100], [340, 100]);
+  await waitFor(() => expect(savedDrawings).toHaveLength(1));
+  const [arrow] = savedDrawings;
+
+  // Sam holds it lower down, and hasn't let go.
+  send(socket, { type: "sketch", id: "sam", drawing: { ...arrow, points: away } });
+  fireEvent.click(tools.getByRole("button", { name: "Erase" }));
+  const saves = puts();
+  drag(surface, [200, 60], [200, 140]);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(puts()).toBe(saves);
+  expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(1);
+  drag(surface, [200, 260], [200, 340]);
+  await waitFor(() => expect(savedDrawings).toEqual([]));
+  // Gone at once, and when Sam lets go it doesn't stay behind as a ghost.
+  expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(0);
+  send(socket, { type: "sketch", id: "sam", drawing: null });
+  expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(0);
+});
+
+it("drops a drawing being carried once someone else erased it, and letting go brings nothing back", async () => {
+  openShared();
+  const socket = await joined([sam()]);
+  const { surface, tools } = await drawingArea("Arrow");
+  drag(surface, [60, 100], [340, 100]);
+  await waitFor(() => expect(savedDrawings).toHaveLength(1));
+  fireEvent.click(tools.getByRole("button", { name: "Move" }));
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const saves = puts();
+  drag(surface, [200, 100], [200, 250], { letGo: false });
+  // Sketches go out at most 15 times a second, so the last is the arrow lower down.
+  const held = savedDrawings[0].points[0].y;
+  await waitFor(() => {
+    const y = (socket.of("sketch").at(-1)?.drawing as Drawn | null | undefined)?.points[0].y;
+    expect(y !== undefined && y !== held).toBe(true);
+  });
+
+  // Sam erases it meanwhile.
+  savedDrawings = [];
+  send(socket, { type: "work", kind: "drawings", etag: "\"0\"", by: "sam" });
+  await waitFor(() => expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(0));
+  await waitFor(() => expect(socket.of("sketch").at(-1)?.drawing).toBeNull());
+  fireEvent.pointerUp(surface, { pointerId: 1, button: 0, clientX: 200, clientY: 250 });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(puts()).toBe(saves);
+  expect(savedDrawings).toEqual([]);
+  expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(0);
 });
 
 it("sends this page's drawing while it is made, with its place", async () => {
