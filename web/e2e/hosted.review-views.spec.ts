@@ -173,7 +173,7 @@ const failures = [
   { name: "Heatmap", endpoint: /\/api\/games\/[^/]+\/stats\/heatmap(\?|$)/, loaded: ".heat-mini" },
   { name: "Utility", endpoint: /\/api\/games\/[^/]+\/stats\/utility(\?|$)/, loaded: ".utility-ability" },
   { name: "games", endpoint: /\/api\/games$/, loaded: ".heat-games input:not([disabled])" },
-  { name: "lineups", endpoint: /\/api\/teams\/lineups\?/, loaded: ".heat-game-agents img" },
+  { name: "lineups", endpoint: /\/api\/teams\/lineups\?/, loaded: ".heat-game-agents > *" },
 ];
 
 for (const { name, endpoint, loaded } of failures) {
