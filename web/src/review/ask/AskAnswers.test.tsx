@@ -326,6 +326,27 @@ it("shows nobody what the person before them asked, and still asks the question 
   expect(within(panel).queryByText(question)).not.toBeInTheDocument();
 });
 
+it("keeps a question still being typed for the same person after a visit elsewhere, and never for the next one", async () => {
+  const first = await openAsk(() => Response.json(answer));
+  await first.user.type(first.field, "Half a question");
+  first.review.unmount();
+  const back = await openAsk(() => Response.json(answer));
+  expect(back.field).toHaveValue("Half a question");
+  expect(back.service.asked).toHaveLength(0);
+  back.review.unmount();
+  // Someone signs out, or someone else signs in, with the review open or not.
+  for (const [signedIn, open] of [[false, false], [true, false], [true, true]]) {
+    const before = await openAsk(() => Response.json(answer));
+    await before.user.type(before.field, "Theirs only");
+    if (open) act(() => personLeft(signedIn));
+    before.review.unmount();
+    if (!open) personLeft(signedIn);
+    const next = await openAsk(() => Response.json(answer));
+    expect(next.field).toHaveValue("");
+    next.review.unmount();
+  }
+});
+
 it("starts empty once someone signs out, also in a review opened later", async () => {
   const { user, panel, field, review } = await openHosted(() => Response.json(answer));
   await user.type(field, `${question}{Enter}`);

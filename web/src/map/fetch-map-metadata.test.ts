@@ -257,21 +257,35 @@ const logoTeams = (count: number) => Array.from({ length: count }, (_, index) =>
   name: `Practice ${index + 1}`, aliases: [], vlrTeamId: index + 1, logoUrl: `https://owcdn.net/img/${index + 1}.png`,
 }));
 
-// A logo host that accepts the connection and then never answers, until the request is given up.
-const silentHost = () => vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
-  init?.signal?.addEventListener("abort", () => reject(init.signal?.reason ?? new Error("aborted")));
-}));
+/**
+ * A logo host that accepts the connection and then never answers, until the request is given up. `most` is how many
+ * logos it was asked for at once.
+ */
+function silentHost() {
+  let waiting = 0;
+  const host = Object.assign(vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    waiting += 1;
+    host.most = Math.max(host.most, waiting);
+    init?.signal?.addEventListener("abort", () => {
+      waiting -= 1;
+      reject(init.signal?.reason ?? new Error("aborted"));
+    });
+  })), { most: 0 });
+  return host;
+}
 
 it("gives up on a logo the host never answers, so a stuck host costs seconds and not minutes", async () => {
   const output = mkdtempSync(join(tmpdir(), "scouter-invented-logos-"));
-  vi.stubGlobal("fetch", silentHost());
+  const host = silentHost();
+  vi.stubGlobal("fetch", host);
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   try {
-    const started = Date.now();
     await installTeamLogos(output, logoTeams(12), { timeoutMs: 40, concurrency: 4 });
-    // Twelve silent logos, four at a time, 40ms each: three rounds, not twelve waited one after the other.
-    expect(Date.now() - started).toBeLessThan(40 * 12);
+    // Twelve silent logos, four at a time, each given up after 40ms: three rounds, not twelve waited one after the
+    // other. Counted, not timed, as a busy machine can be slow.
+    expect(host).toHaveBeenCalledTimes(12);
+    expect(host.most).toBe(4);
     expect(warn).toHaveBeenCalledTimes(12);
     expect(log.mock.calls.at(-1)?.[0]).toMatch(/^Team logos: 0 installed, 12 failed: Practice 1 \(team-logo\/1\.png\), Practice 2/);
   } finally {

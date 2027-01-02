@@ -86,7 +86,7 @@ import { UtilityPanel } from "./utility/UtilityPanel";
 import { useUtilityState } from "./utility/useUtilityState";
 import "./review.css";
 import { InRoom } from "../share/GameRoom";
-import { useReviewSpot } from "../share/reviewSpot";
+import { reviewAddress, useReviewSpot } from "../share/reviewSpot";
 
 type GameDetail = components["schemas"]["GameDetail"];
 type ReviewProps = { detail: GameDetail; team: ReturnType<typeof useCoachTeam> };
@@ -111,9 +111,17 @@ const matchDate = new Intl.DateTimeFormat("en-GB", {
 
 // The match, as "North vs South - Ascent, 1 Jan 2030". It stands in place of an evaluation's title until the coach
 // writes one, and is never saved as theirs (D-036).
-function matchTitle({ game }: GameDetail) {
+function matchTeams({ game }: GameDetail) {
   const [first, second] = game.teams;
-  const teams = `${first?.name || "Unknown team"} vs ${second?.name || "Unknown team"}`;
+  return `${first?.name || "Unknown team"} vs ${second?.name || "Unknown team"}`;
+}
+
+/** The game's name in the browser's tab, history and bookmarks: its two teams and its map. */
+const pageName = (detail: GameDetail) => [matchTeams(detail), detail.game.map].filter(Boolean).join(" - ");
+
+function matchTitle(detail: GameDetail) {
+  const { game } = detail;
+  const teams = matchTeams(detail);
   const date = game.started_at ? matchDate.format(apiDate(game.started_at)) : null;
   const where = [game.map, date].filter(Boolean).join(", ");
   return where ? `${teams} - ${where}` : teams;
@@ -613,7 +621,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   function openAnswerRound(roundNumber: number, at: number | null, otherGameId?: string) {
     if (otherGameId !== undefined) {
       // This game keeps its round, time and Ask in the history, so the browser's Back lands there as the link does.
-      const to = round ? roundAddress(detail.game.id, round.number, seconds) : location.pathname;
+      // The rest of its address stays, such as the shared game it is.
+      const to = reviewAddress(detail.game.id, location.pathname, location.search);
       const here: Visit = { ...visit, ask: true, highlight };
       void navigate(to, { replace: true, state: here });
       void navigate(roundAddress(otherGameId, roundNumber, at), {
@@ -998,7 +1007,7 @@ function GameReviewPage() {
   }
   return (
     <>
-      <PageTitle>Game review</PageTitle>
+      <PageTitle>{data ? pageName(data) : "Game review"}</PageTitle>
       {!error && (loading || team.loading) && <LoadingPlaceholder label="Loading game..." variant="review" />}
       {error && (error instanceof ApiError && error.status === 404
         ? <p role="alert" className="form-notice form-error">{error.message}</p>

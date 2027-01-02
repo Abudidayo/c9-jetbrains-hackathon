@@ -246,6 +246,7 @@
 .economy-col-value { width: 40px; }
 .economy-loadouts tbody th { color: var(--color-ink); font-weight: 600; }
 .economy-value { color: var(--color-ink); text-align: right !important; white-space: nowrap; }
+.economy-value-tip { cursor: default; }
 .economy-player { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .economy-player > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .economy-player img, .economy-player > i { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--color-selected); object-fit: cover; }

@@ -358,10 +358,12 @@ def test_kills_and_deaths_are_drawn_where_each_player_was_last_recorded(client):
     assert red["kills"]["total"] == 2 and red["deaths"]["total"] == 0
 
 
-def test_a_teamkill_is_a_death_but_not_a_kill(drill_root):
+# A kill on a teammate is a teamkill whatever the feed labels it, as in Duels.
+@pytest.mark.parametrize("label", ["player-teamkilled-player", "player-killed-player"])
+def test_a_teamkill_is_a_death_but_not_a_kill(drill_root, label):
     envelopes = drill()
     at = next(i for i, e in enumerate(envelopes) if e["events"][0]["type"] == "player-killed-player")
-    envelopes.insert(at, kill(45, "kite", "wren", "player-teamkilled-player"))
+    envelopes.insert(at, kill(45, "kite", "wren", label))
     write_feed(drill_root, envelopes)
     blue = team(get(signed_in_client(drill_root)), BLUE)
     assert blue["kills"]["total"] == 0
