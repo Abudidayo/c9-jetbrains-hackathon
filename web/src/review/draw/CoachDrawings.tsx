@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent, RefObject } from "react";
 import { polygonPoints } from "../../map/floor";
 import type { Floor } from "../../map/floor";
@@ -147,6 +147,31 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   const unit = useScreenUnit(surface);
   const { project, unproject } = view;
 
+  const clearGesture = useEffectEvent(() => {
+    gesture.current = null;
+    setPreview(undefined);
+    setCarry(null);
+  });
+
+  useEffect(() => {
+    const board = surface.current?.ownerSVGElement;
+    if (!board || !enabled) return;
+    // Two fingers belong to map gestures. Don't leave a stray mark under the first finger.
+    function touchStart(event: TouchEvent) {
+      if (event.touches.length > 1 && gesture.current) clearGesture();
+    }
+    // Move takes a drag only if it picked a drawing or aim handle. An empty spot still scrolls.
+    function touchMove(event: TouchEvent) {
+      if (event.touches.length === 1 && gesture.current?.tool === "Move") event.preventDefault();
+    }
+    board.addEventListener("touchstart", touchStart, { passive: true });
+    if (tool === "Move") board.addEventListener("touchmove", touchMove, { passive: false });
+    return () => {
+      board.removeEventListener("touchstart", touchStart);
+      board.removeEventListener("touchmove", touchMove);
+    };
+  }, [enabled, surface, tool]);
+
   function pointerPoint(event: PointerEvent<SVGGElement>) {
     const rect = surface.current?.getBoundingClientRect();
     if (!rect?.width || !rect.height) return null;
@@ -234,7 +259,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   }
 
   function pointerDown(event: PointerEvent<SVGGElement>) {
-    if (!enabled || event.button !== 0 || gesture.current) return;
+    if (!enabled || event.button !== 0 || event.isPrimary === false || gesture.current) return;
     const start = readPoint(event);
     if (!start) return;
     const point = unproject(start);
@@ -431,7 +456,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
           </g>
         );
       })}
-      <rect ref={surface} className="draw-surface" aria-label="Drawing area" role="group" tabIndex={enabled ? 0 : undefined}
+      <rect ref={surface} className="draw-surface" aria-label="Drawing area" role="group" tabIndex={enabled ? -1 : undefined}
         width={MAP_SIZE} height={MAP_SIZE} fill="transparent" data-tool={tool} data-active={enabled && tool !== "Move"} />
     </g>
   );
