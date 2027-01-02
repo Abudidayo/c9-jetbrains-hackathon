@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { PageTitle } from "../PageTitle";
 import { usePageTop } from "../usePageTop";
 import { Link, useLocation, useNavigationType } from "react-router-dom";
@@ -13,9 +13,8 @@ import { homeTeamIn } from "../teams/cloud9";
 import { useTeamChoice } from "../teams/teamChoice";
 import { mapInAddress, teamAddressName, teamInAddress, useGameListAddress } from "./gameListAddress";
 import { useRetryableApi } from "./useRetryableApi";
-import type { Room } from "../share/room";
 import { useLeaveNotice } from "../share/roomNotice";
-import { roomStatus, statusesNow, useLibraryRooms, useReadAgain, useStatusAgain } from "../share/sharedGames";
+import { useSharedGames } from "../share/sharedGames";
 import { Icon } from "./Icon";
 import { evaluationStatusWords, gameCount, mapLabel, teamFromKey, teamKey, teamLabels } from "./teamLabels";
 import "./my-team.css";
@@ -28,7 +27,10 @@ interface GamePageProps {
 const clearFilters = { team: undefined, map: undefined, evaluation: undefined, order: undefined };
 type LibrarySearch = Omit<LibraryQuery, "offset" | "limit">;
 type LibraryList = Awaited<ReturnType<typeof listLibraryGames>>;
-type LibraryAnswer = { query: LibrarySearch; team?: string; list: LibraryList; person: string | null };
+type LibraryStatuses = Parameters<typeof listLibraryGames>[2];
+type LibraryAnswer = {
+  query: LibrarySearch; statuses: LibraryStatuses; team?: string; list: LibraryList; person: string | null;
+};
 const statuses = ["Not started", "In progress", "Done"] as const;
 const evaluations = [["", "All"], ...statuses.map((status) => [status, evaluationStatusWords(status)] as const)] as const;
 
@@ -43,15 +45,10 @@ function AddGameTile() {
   );
 }
 
-/** A game someone else shared, on the hosted site: its own card, opening in their copy. */
-function SharedGameCard({ room, readAgain, status, ...card }: Omit<ComponentProps<typeof GameCard>, "to" | "sharedBy"> & {
-  room: Room;
-  readAgain: number;
-}) {
-  const readStatus = useCallback((signal: AbortSignal) => roomStatus(room, signal), [room]);
-  const again = useStatusAgain(readAgain, readStatus);
-  const to = `/library/games/${encodeURIComponent(room.game_id)}?room=${encodeURIComponent(room.id)}`;
-  return <GameCard {...card} status={again === undefined ? status : again} sharedBy={room.owner} to={to} />;
+/** The same value while it reads the same, so a list asked for with it isn't asked for again. */
+function useSame<T>(value: T): T {
+  const key = JSON.stringify(value) as string | undefined;
+  return useMemo(() => (key === undefined ? undefined : JSON.parse(key)) as T, [key]);
 }
 
 const labelsOf = (teams: LibraryList["teams"]) => teamLabels(teams.filter((team) => team.id), teams);
@@ -82,12 +79,10 @@ function GameList({ source, canAddGames }: {
   const searchInput = useRef<HTMLInputElement>(null);
   const savedTeam = useTeamChoice();
   const person = useContext(SessionContext)?.coach?.email ?? null;
-  const { shared, games: sharedGames, statuses: roomStatuses, loadingRooms, together } = useLibraryRooms();
-  // Someone else can change a game's evaluation while the Library is open, so its cards read them again.
-  const readAgain = useReadAgain(together);
-  const statusesAgain = useStatusAgain(readAgain, statusesNow);
-  const statusOf = (gameId: string, status: LibraryList["games"][number]["status"]) =>
-    statusesAgain && gameId in statusesAgain ? statusesAgain[gameId] : status;
+  // Someone else can change a shared game's evaluation while the Library is open, so its cards follow it.
+  const sharing = useSharedGames();
+  const { shared, mine, statuses: roomStatuses, changes } = sharing;
+  const hosted = isHosted();
   const [answer, setAnswer] = useState<LibraryAnswer | null>(null);
   // Each answer shown starts its cards again from its first page.
   const [answers, setAnswers] = useState(0);
@@ -100,19 +95,30 @@ function GameList({ source, canAddGames }: {
   const map = mapInAddress(address.get("map"), library?.maps ?? []);
   const evaluation = statuses.find((status) => status === address.get("evaluation"));
   const order = address.get("order") === "oldest" ? "oldest" : "newest";
+  // On the hosted site the service lists the games shared with the coach with the rest. Their statuses only count for
+  // the evaluation filter, so only then is the list asked for again when one changes, once each is read.
+  const filtering = evaluation !== undefined;
+  const sharedGames = useSame(hosted && shared.length ? shared.map((room) => ({
+    room: room.id, game_id: room.game_id, status: filtering ? roomStatuses[room.id] ?? null : null,
+  })) : undefined);
+  const mineStatuses = useSame(hosted && filtering && mine.length
+    ? Object.fromEntries(mine.map((room) => [room.game_id, roomStatuses[room.id] ?? null]))
+    : undefined);
+  const waitingForShared = hosted && (!sharing.settled
+    || (filtering && [...shared, ...mine].some((room) => !(room.id in roomStatuses))));
 
   // The answer keeps its query so later pages ask for the same games. It also has the full list of team and map choices,
   // so a saved address can be checked against the current Library.
   const load = useCallback(async (signal: AbortSignal) => {
-    if (loadingRooms) return null;
+    if (waitingForShared) return null;
     const { id, name } = teamFromKey(chosenKey);
     const query: LibrarySearch = {
-      source, search: searched, team_id: id, team_name: name, map_name: map, evaluation, order,
-      shared: sharedGames.length ? sharedGames : undefined,
+      source, search: searched, team_id: id, team_name: name, map_name: map, evaluation, order, shared: sharedGames,
     };
-    const list = await listLibraryGames({ ...query, offset: 0, limit: LIBRARY_PAGE_SIZE }, signal, roomStatuses);
-    return { query, team: chosenKey, list, person };
-  }, [source, searched, chosenKey, map, evaluation, order, sharedGames, roomStatuses, loadingRooms, person]);
+    const list = await listLibraryGames({ ...query, offset: 0, limit: LIBRARY_PAGE_SIZE }, signal, mineStatuses);
+    // On the coach's own service someone invited sees only their shared games, so the list follows them (`changes`).
+    return { query, statuses: mineStatuses, team: chosenKey, list, person, changes };
+  }, [source, searched, chosenKey, map, evaluation, order, sharedGames, mineStatuses, waitingForShared, person, changes]);
   const { data, loading, error, retry } = useRetryableApi(load);
 
   useEffect(() => {
@@ -122,7 +128,7 @@ function GameList({ source, canAddGames }: {
   }, [search, searched]);
 
   // The last answer stays on screen while the new one loads, so cards don't flash on every change.
-  const waiting = loadingRooms || loading || search !== searched;
+  const waiting = waitingForShared || loading || search !== searched;
   if (!waiting && data && data !== answer) {
     setAnswer(data);
     setAnswers(answers + 1);
@@ -137,7 +143,7 @@ function GameList({ source, canAddGames }: {
   const activeFilters = [chosenKey, map, evaluation, order === "oldest"].filter(Boolean).length;
   // On the hosted site a game someone shared is its own card, listed with the rest. On the coach's own service the game
   // is already in the list, so its card gets their bubble.
-  const sharedBy = (gameId: string) => isHosted() ? undefined : shared.find((room) => room.game_id === gameId)?.owner;
+  const sharedBy = (gameId: string) => hosted ? undefined : shared.find((room) => room.game_id === gameId)?.owner;
   const hasGames = Boolean(library?.total_games);
   const empty = !waiting && shown?.total_games === 0 && shown.unreadable_games === 0;
   const noMatch = hasGames && !waiting && shown?.matching_games === 0;
@@ -253,12 +259,14 @@ function GameList({ source, canAddGames }: {
           </TeamDisclosure>
         </div>
       )}
+      {/* Above the cards, where it is seen with few games or many. */}
+      {hosted && sharing.failed && <GameListError message="Shared games could not be loaded." onRetry={sharing.retry} />}
       {answer && shown && shown.matching_games > 0 ? (
         <GameCardPages
           key={answers}
           first={shown}
           loadPage={(offset, signal) => (
-            listLibraryGames({ ...answer.query, offset, limit: LIBRARY_PAGE_SIZE }, signal, roomStatuses)
+            listLibraryGames({ ...answer.query, offset, limit: LIBRARY_PAGE_SIZE }, signal, answer.statuses)
           )}
           pageSize={LIBRARY_PAGE_SIZE}
           filtered={shown.matching_games !== shown.total_games}
@@ -266,16 +274,23 @@ function GameList({ source, canAddGames }: {
           lead={canAddGames && <AddGameTile />}
           busy={waiting}
           paused={waiting}
-          query={JSON.stringify(answer.query)}
+          // Back finds the same cards after a shared game's status changed.
+          query={JSON.stringify({ ...answer.query, shared: answer.query.shared?.map(({ room }) => room) })}
           readyToRestore={!savedTeam.loading}
           card={({ game, status, room: roomId }) => {
             // The coach's team comes first and keeps its teal (D-063). Who that is depends on who played (D-041).
             const coachTeam = homeTeamIn(game.teams, savedTeam.data?.team_id);
-            const room = roomId ? shared.find(({ id }) => id === roomId) : undefined;
             if (roomId) {
-              return room && <SharedGameCard game={game} status={status} coachTeam={coachTeam} room={room} readAgain={readAgain} />;
+              // A game someone else shared, on the hosted site: its own card, opening in their copy.
+              const room = shared.find(({ id }) => id === roomId);
+              const to = room && `/library/games/${encodeURIComponent(room.game_id)}?room=${encodeURIComponent(room.id)}`;
+              return room && (
+                <GameCard game={game} status={sharing.sharedStatus(room)} coachTeam={coachTeam} sharedBy={room.owner} to={to} />
+              );
             }
-            return <GameCard game={game} status={statusOf(game.id, status)} coachTeam={coachTeam} sharedBy={sharedBy(game.id)} />;
+            return (
+              <GameCard game={game} status={sharing.ownStatus(game.id, status)} coachTeam={coachTeam} sharedBy={sharedBy(game.id)} />
+            );
           }}
         />
       ) : !empty && (canAddGames || (waiting && !shown) || problem) && (
