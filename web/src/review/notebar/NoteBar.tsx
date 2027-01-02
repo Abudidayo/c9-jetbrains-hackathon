@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useWorkCopy } from "../../share/room";
 import { textLimit } from "../../api/limits";
 import { clockLabel } from "../roundClock";
 import type { EvaluationEditor, NoteAdd, RoundMoment } from "../evaluation/useEvaluation";
@@ -39,7 +40,8 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, save, retry }: 
   retry: () => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
-  const [kept] = useState(() => noteDraft(gameId));
+  const copy = useWorkCopy(gameId);
+  const [kept] = useState(() => noteDraft(copy));
   const [text, setText] = useState(kept.text);
   // The moment the coach started typing this note.
   const [started, setStarted] = useState(kept.started);
@@ -48,7 +50,7 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, save, retry }: 
   const [sent, setSent] = useState(kept.sent);
   const [added, setAdded] = useState(0);
   const problemId = useId();
-  useEffect(() => keepNoteDraft(gameId, { text, started, sent }), [gameId, text, started, sent]);
+  useEffect(() => keepNoteDraft(copy, { text, started, sent }), [copy, text, started, sent]);
 
   if (sent && save.state === "saved") {
     setSent(false);

@@ -2,13 +2,15 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { CopyContext } from "../../share/room";
 import { NoteBar } from "./NoteBar";
+import { ownCopy } from "../../api/client";
 import { keepNoteDraft } from "./noteDrafts";
 import type { EvaluationEditor, NoteAdd, RoundMoment } from "../evaluation/useEvaluation";
 
 afterEach(() => {
   cleanup();
-  for (let game = 1; game <= games; game += 1) keepNoteDraft(`game-${game}`, { text: "", started: null, sent: false });
+  for (let game = 1; game <= games; game += 1) keepNoteDraft(ownCopy(`game-${game}`), { text: "", started: null, sent: false });
   vi.useRealTimers();
 });
 
@@ -168,4 +170,28 @@ it("says a note was not saved when that is found out after the coach left the ga
   const again = render(bar("idle"));
   again.rerender(bar("saved"));
   expect(screen.getByRole("status")).toBeEmptyDOMElement();
+});
+
+it("keeps each copy's unfinished note and starting moment apart", async () => {
+  const user = userEvent.setup();
+  const add = vi.fn((): NoteAdd => "added");
+  const open = (room: string | null, seconds: number) => render(
+    <CopyContext value={room}>
+      <NoteBar gameId="same-game" shown open now={at(seconds)} add={add} {...saving} />
+    </CopyContext>,
+  );
+  const mine = open(null, 10);
+  await user.type(screen.getByRole("textbox"), "Private");
+  mine.unmount();
+  const shared = open("another-room", 20);
+  expect(screen.getByRole("textbox")).toHaveValue("");
+  await user.type(screen.getByRole("textbox"), "Shared");
+  shared.unmount();
+  const back = open(null, 30);
+  await user.type(screen.getByRole("textbox"), "{Enter}");
+  expect(add).toHaveBeenLastCalledWith("Private", at(10));
+  back.unmount();
+  open("another-room", 40);
+  await user.type(screen.getByRole("textbox"), "{Enter}");
+  expect(add).toHaveBeenLastCalledWith("Shared", at(20));
 });
