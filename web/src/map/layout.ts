@@ -19,16 +19,51 @@ export function playerMarkers<T extends { position: GamePoint | null }>(players:
 
 const NAME_GAP = 4;
 
-/** The middle of a player's name: under the portrait, or above it where the map ends, and never past the map's sides. */
-export function nameplate(name: string, { x, y }: GamePoint, portraitSize: number, textSize: number) {
-  const offset = (portraitSize + textSize) / 2 + NAME_GAP;
-  // With the space after it, a Latin letter is about half as wide as the text is tall, and the widest, W and m, 0.7.
-  // A letter of another script can be square, as in Chinese.
-  const halfWidth = [...name].reduce((sum, letter) => sum + (letter > "\u024f" ? 1.04 : .7), 0) * textSize / 2;
-  return {
-    x: clamp(x, halfWidth, MAP_SIZE - halfWidth),
-    y: y + offset + textSize / 2 <= MAP_SIZE ? y + offset : y - offset,
-  };
+type Face = GamePoint & { id: string; name?: string };
+type Label = GamePoint & { id: string; name: string; slot: number };
+type Box = GamePoint & { width: number; height: number };
+
+/** Keep each name's previous side or row while it fits, then fill the free places around the faces. */
+export function placePlayerNames(faces: Face[], portraitSize: number, textSize: number,
+  previous: ReadonlyMap<string, number> = new Map(), board: Box = { x: 0, y: 0, width: MAP_SIZE, height: MAP_SIZE }) {
+  const radius = portraitSize / 2;
+  const height = textSize * 1.2 + NAME_GAP;
+  const row = height + 2;
+  const below = radius + height / 2 + NAME_GAP;
+  const right = board.x + board.width;
+  const bottom = board.y + board.height;
+  const centres = faces.flatMap(({ id, x, y, name }) => {
+    if (name === undefined || x < board.x || x > right || y < board.y || y > bottom) return [];
+    // Reserve space for wide Latin letters, square characters and the stroke around the text.
+    const width = [...name].reduce((sum, letter) => sum + (letter > "\u024f" ? 1.1 : .78), 0) * textSize + NAME_GAP;
+    return [{ id, x, y, name, width }];
+  });
+  const labels: Label[] = [];
+  const occupied: Box[] = faces.map(({ x, y }) => ({ x, y, width: portraitSize, height: portraitSize }));
+  function trySlot(face: typeof centres[number], slot: number) {
+    const { id, name, width } = face;
+    const side = radius + width / 2 + NAME_GAP;
+    const x = slot === 2 ? face.x + side : slot === 3 ? face.x - side
+      : clamp(face.x, board.x + width / 2, right - width / 2);
+    const y = face.y + (slot === 1 ? -below : slot === 2 || slot === 3 ? 0 : below + Math.max(0, slot - 3) * row);
+    if (x - width / 2 < board.x || x + width / 2 > right || y - height / 2 < board.y || y + height / 2 > bottom
+      || occupied.some(box => Math.abs(x - box.x) < (width + box.width) / 2 && Math.abs(y - box.y) < (height + box.height) / 2)) return false;
+    labels.push({ id, name, x, y, slot });
+    occupied.push({ x, y, width, height });
+    return true;
+  }
+  // Reserve labels that still fit before a newly displaced one can take their places.
+  const unplaced = centres.filter(face => {
+    const slot = previous.get(face.id);
+    return slot === undefined || !trySlot(face, slot);
+  });
+  for (const face of unplaced) {
+    const slots = 4 + Math.max(0, Math.floor((bottom - face.y - below - height / 2) / row));
+    for (let slot = 0; slot < slots; slot++) {
+      if (trySlot(face, slot)) break;
+    }
+  }
+  return labels;
 }
 
 /**

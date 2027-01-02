@@ -372,12 +372,11 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
     if (target?.closest(typingFields) || event.defaultPrevented || nativeEvent.isComposing
       || event.altKey || event.ctrlKey || event.metaKey) return;
-    // The review tabs, the round buttons and the time slider use the arrow keys themselves. Space has nothing to do there,
-    // because the tab or the round with the focus is the chosen one already, so it plays and pauses like anywhere else.
+    // The review tabs, the round choices and the time slider use the arrow keys themselves.
     const ownArrows = target?.closest("input, [role='tab']");
     switch (event.key) {
       case " ": case "Spacebar":
-        if (!ownArrows && target?.closest("button, a, [role='button'], [role='link']")) return;
+        if (target?.closest("button, a[href], summary, input:not([type='range']), [role='button'], [role='link']")) return;
         if (!event.repeat) playback.toggle();
         break;
       case "ArrowLeft": case "ArrowRight": {
@@ -754,7 +753,11 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
               <aside className="review-side" aria-label="Round details">
                 <RoundRoster round={round} rounds={detail.rounds?.length} frame={frame} teams={detail.game.teams}
                   colours={colours} seconds={seconds} hasSamples={Boolean(request.data?.players?.length)}
-                  loading={request.loading} abilities={request.loading ? null : request.data?.abilities} />
+                  loading={request.loading} abilities={request.data?.abilities}
+                  retry={request.error ? () => {
+                    document.getElementById("review-panel")?.focus({ preventScroll: true });
+                    playback.retryRound();
+                  } : undefined} />
               </aside>
             )}
           </div>

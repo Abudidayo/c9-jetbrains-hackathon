@@ -140,9 +140,9 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
       {hasNotices && <div className="review-map-notices">
         {!round && <p>No rounds recorded</p>}
         {round && loading && <LoadingPlaceholder variant="line" label={`Loading round ${number}...`} />}
-        {error && <p role="alert">Round {number} didn't load. {error.message}</p>}
-        {round && !loading && !hasStart && <p>Round start not recorded</p>}
-        {round && !loading && !blueTeamId && <p>{teamsGap(game.teams)}</p>}
+        {error && <p className="form-error" title={error.message}>Round {number} didn't load.</p>}
+        {round && !loading && !error && !hasStart && <p>Round start not recorded</p>}
+        {round && !loading && !error && !blueTeamId && <p>{teamsGap(game.teams)}</p>}
         {!map && <p>{game.map ? `No map of ${game.map}` : "Map not recorded"}</p>}
         {noPositions && <p>No positions recorded</p>}
       </div>}

@@ -1,8 +1,8 @@
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AppearanceContext, iconScale } from "./appearance";
-import { areaLabels, nameplate, playerMarkers, PORTRAIT_SIZE } from "./layout";
+import { areaLabels, placePlayerNames, playerMarkers, PORTRAIT_SIZE } from "./layout";
 import { namedAreas } from "./callouts";
 import { readFloor, travelCone } from "./floor";
 import type { Floor } from "./floor";
@@ -128,12 +128,13 @@ function healthText(player: Player) {
   return typeof player.health === "number" ? `${player.health} HP` : "Health not recorded";
 }
 
-function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broken, onError, onHover, onFocus, top = false }: {
+function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broken, onError, onHover, onFocus, top = false, tipAnchor }: {
   player: Player; coach: boolean; carrier: boolean; uncertain: boolean; x: number; y: number; size: number;
   facing: Facing | null; broken: boolean; onError: (url: string) => void;
   onHover: (id: string | null) => void; onFocus: (id: string | null) => void;
   /** A copy drawn over every other face, for the player hovered or focused: seen, but not a second control. */
   top?: boolean;
+  tipAnchor?: RefObject<HTMLButtonElement | null>;
 }) {
   const agent = agentDisplayName(player.agent);
   const url = agentPortraitUrl(player.agent);
@@ -148,7 +149,7 @@ function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broke
   return (
     <g transform={`translate(${x} ${y})`} className={top ? "map-player-top" : undefined} aria-hidden={top || undefined}>
       <foreignObject x={-size / 2} y={-size / 2} width={size} height={size} overflow="visible">
-        <button type="button" className="map-player" aria-label={label} inert={top}
+        <button ref={tipAnchor} type="button" className="map-player" aria-label={label} inert={top}
           style={{ padding: player.alive === false ? 0 : ring } as CSSProperties}
           data-team={team} data-dead={player.alive === false}
           onPointerEnter={() => onHover(player.player_id)} onPointerLeave={() => onHover(null)}
@@ -284,6 +285,35 @@ function MotionTip({ movement, player, motion }: { movement: Movement; player: P
     : null;
 }
 
+/** Put the details beside the chosen face, with room to read at the map's edges. */
+function placePortraitTip(tip: HTMLDivElement | null, anchor: HTMLButtonElement | null) {
+  const face = anchor?.getBoundingClientRect();
+  const room = tip?.parentElement?.getBoundingClientRect();
+  if (!tip || !face || !room) return;
+  const gap = 8;
+  const width = tip.offsetWidth;
+  const height = tip.offsetHeight;
+  const x = face.left - room.left + (face.width - width) / 2;
+  const below = face.bottom - room.top + gap;
+  const y = below + height <= room.height - gap ? below : face.top - room.top - gap - height;
+  tip.style.left = `${Math.max(gap, Math.min(room.width - width - gap, x))}px`;
+  tip.style.top = `${Math.max(gap, y)}px`;
+}
+
+function PortraitTip({ anchor, children }: { anchor: RefObject<HTMLButtonElement | null>; children: ReactNode }) {
+  const tip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => placePortraitTip(tip.current, anchor.current));
+  useLayoutEffect(() => {
+    const element = tip.current;
+    if (!element?.parentElement || typeof ResizeObserver !== "function") return;
+    const resized = new ResizeObserver(() => placePortraitTip(element, anchor.current));
+    resized.observe(element);
+    resized.observe(element.parentElement);
+    return () => resized.disconnect();
+  }, [anchor]);
+  return <div ref={tip} className="map-tip" role="tooltip">{children}</div>;
+}
+
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, showPlayers = true,
   glide = false, underlay, belowPlayers, children, notices, explanations: drawn = [], region, keySlot,
   keyEntries = [], missing: notDrawn = [] }: MapViewProps) {
@@ -339,6 +369,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
     });
   }
   const [failedPortraits, setFailedPortraits] = useState<ReadonlySet<string>>(() => new Set());
+  const tipAnchor = useRef<HTMLButtonElement>(null);
   const selectedId = interaction[interaction.last] ?? interaction.hover ?? interaction.focus;
   const selected = players.find(player => player.player_id === selectedId && player.position);
 
@@ -351,8 +382,16 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   // eslint-disable-next-line react-hooks/purity, react-hooks/refs
   const slid = smooth ? null : slideMarkers(markers, previousSlide.current, performance.now(), ease, size, view?.rotation);
   const shown: PlayerIcon[] = slid?.shown ?? markers;
+  const previousNames = useRef(new Map<string, number>());
+  const nameFaces = shown.map(({ player, x, y }) => ({
+    id: player.player_id, x, y, name: player.alive === false ? undefined : playerName(player.name),
+  }));
+  // Use the last committed frame's choices, just as for the sliding portraits.
+  // eslint-disable-next-line react-hooks/refs
+  const names = nameplates ? placePlayerNames(nameFaces, size, nameSize, previousNames.current, region) : [];
   useLayoutEffect(() => {
     previousSlide.current = slid && slid.state;
+    previousNames.current = new Map(names.map(({ id, slot }) => [id, slot]));
   });
   const portraitMissing = markers.some(({ player }) => {
     if (player.alive === false) return false;
@@ -466,6 +505,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
         {belowPlayers?.(view, shown)}
         {[...shown, ...shown.filter(({ player }) => player.player_id === selected?.player_id)].map(({ player, x, y }, index) =>
           <Portrait key={index < shown.length ? player.player_id : "top"} top={index >= shown.length}
+            tipAnchor={index >= shown.length ? tipAnchor : undefined}
             player={player} x={x} y={y} size={size}
             coach={player.team_id === coachTeamId} carrier={carrier?.player_id === player.player_id}
             uncertain={player.alive === true && Boolean(motion?.get(player.player_id)?.uncertain)}
@@ -475,11 +515,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
             onHover={id => interact("hover", id)} onFocus={id => interact("focus", id)} />)}
         {/* Each portrait's button already says the name. */}
         {nameplates && <g className="map-names" aria-hidden="true" fontSize={nameSize}>
-          {shown.map(({ player, x, y }) => {
-            if (player.alive === false) return null;
-            const name = playerName(player.name);
-            return <text key={player.player_id} {...nameplate(name, { x, y }, size, nameSize)}>{name}</text>;
-          })}
+          {names.map(({ id, name, x, y }) => <text key={id} x={x} y={y}>{name}</text>)}
         </g>}
         {children?.(view)}
         {showPlayers && spikePoint && <g className="map-spike" data-state={spike.kind}
@@ -491,7 +527,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
           </g>
         </g>}
       </svg>
-      {showPlayers && selected && <div className="map-tip" role="tooltip">
+      {showPlayers && selected && <PortraitTip anchor={tipAnchor}>
         <strong>{playerName(selected.name)}</strong><span>{agentDisplayName(selected.agent) ?? "Unknown agent"}</span>
         <small>{weaponName(selected.weapon)}</small>
         {selected.alive === true && <small>{healthText(selected)}</small>}
@@ -499,7 +535,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
         {selected.alive === false && <small>Dead</small>}
         {selected.alive === null && <small>Alive or dead unknown</small>}
         {carrier && carrier.player_id === selected.player_id && <small>Carrying the spike</small>}
-      </div>}
+      </PortraitTip>}
       <figcaption className="map-notices">
         {keySlot ? missingNotes.map((note, index) => <span key={index}>{note}</span>)
           : notices ? <>
