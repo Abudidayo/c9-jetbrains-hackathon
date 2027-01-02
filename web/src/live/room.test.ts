@@ -213,3 +213,21 @@ it("lets go of a sketch across a short drop unless more of it arrives", async ()
   expect(room.people.get("sam")!.sketch).toBeNull();
   expect(room.people.get("lee")!.sketch?.live).toBe(true);
 });
+
+it("says once who arrives, not who was already there, nor someone back from a refresh", async () => {
+  const { room, socket } = await join([person("sam")]);
+  expect(room.arrival).toBeNull();
+  socket.receive({ type: "person", person: person("kit", { name: "Kit" }) });
+  expect(room.arrival).toBe("Kit is here");
+  // A change of role is no arrival.
+  socket.receive({ type: "person", person: person("kit", { name: "Kit", role: "view" }) });
+  expect(room.arrival).toBe("Kit is here");
+  room.clearArrival();
+  socket.receive({ type: "left", id: "sam" });
+  socket.receive({ type: "person", person: person("sam", { name: "Sam" }) });
+  expect(room.arrival).toBeNull();
+  socket.receive({ type: "left", id: "sam" });
+  await vi.advanceTimersByTimeAsync(lostAfter + 1);
+  socket.receive({ type: "person", person: person("sam", { name: "Sam" }) });
+  expect(room.arrival).toBe("Sam is here");
+});

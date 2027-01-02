@@ -115,6 +115,9 @@ cards' evaluation states again every 5 seconds the page is in sight, and when th
   In `welcome` and `person`, each person has `spot_age`, the milliseconds since the service received their spot, or null
   without one. A page joining during play runs the clock from then. Without the field it runs from receipt as before.
   A spot sent again, after a drop or when take control starts or ends, has its clock run on to now.
+- Over a block of the evaluation or a row of the panel, `cursor` has `item`: which one, and where in it from 0 to 1,
+  so it lands on the same one in a window laid out otherwise. `y` still gives the pixels down the panel, for a page
+  from before `item`, and a cursor without `item` is shown by them as before.
 - `cursor` goes out at most 20 times a second, `sketch` at most 15, and `ping` every 25 seconds. The service drops a
   connection that sends far more, or a message over 64 KB (`sketch`: 200 KB).
 - A page that loses the connection tries again after 1, 2, 4, 8 and then every 15 seconds, with a new ticket. On every
@@ -177,15 +180,18 @@ cards' evaluation states again every 5 seconds the page is in sight, and when th
   letting go brings nothing back. Nobody else can pick it up meanwhile.
 - **Who sees whose cursor.** Only people at the same place: the same tab, and on the Replay the same round. A cursor
   over the evaluation shows to those who have it open. Over the tabs and other controls the arrow shows without the
-  name, which would cover them.
+  name, which would cover them. At the window's right or bottom edge the name goes to the left of the arrow or above
+  it.
 - **Bubbles** are at the right of the top bar, beside Share. On the round player, the bubble of someone in the same
   round sits on the line at their moment and moves with it, right beside your own handle when you are at the same
   moment. In the list of rounds, bubbles sit on the round each person is in, and in the evaluation beside the note they
-  are writing. Every one of them can be clicked to take control. A phone shows one bubble in the top bar and the rest
+  are writing. Every one of them can be clicked to take control. Someone arriving is said to a screen reader, not
+  those already there as the game opens, nor someone back from a refresh. A phone shows one bubble in the top bar and the rest
   behind "+2", where a long name is cut short, with all of it in its tip, and the round always shows. Beside a note two
   show, and the rest as a number.
 - **Take control** puts your page where theirs is and keeps it there: tab, round, moment, play and pause, filters, zoom,
-  and the evaluation closed, open or full page. A thin frame in their colour goes round the page. Pointing at their
+  and the evaluation closed, open or full page. The filters are the ones asked for, also while their picture is still
+  counted. When the evaluation closes, a phone brings the map back into view. A thin frame in their colour goes round the page. Pointing at their
   bubble then shows an X, and clicking it, pressing Escape, or going somewhere else yourself ends it, also for the one
   who stays where they are when take control goes round in a circle. Drawing, erasing, writing, and opening or closing
   the evaluation yourself don't. When the other person refreshes their page or drops out for a moment, it goes on once
