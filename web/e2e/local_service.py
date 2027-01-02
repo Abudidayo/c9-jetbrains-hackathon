@@ -43,10 +43,14 @@ ASSISTANT_NAME = "Practice Assistant"
 # Someone invited to one game only, for the checks of what a guest reaches. No other check shares a game with them.
 SCOUT_EMAIL = "scout@example.test"
 SCOUT_NAME = "Practice Scout"
-# Who shares in the checks with two people. Not the coach: on the coach's own service a shared game stays shared, and the
-# other checks open the coach's games unshared.
+# Who shares in the checks with two people. Not the coach: on the coach's own service a shared game stays shared, and
+# the other checks open the coach's games unshared.
 OWNER_EMAIL = "owner@example.test"
 OWNER_NAME = "Practice Owner"
+# A second person who may ask little homie on the hosted site. Each person gets one answer at a time, so two checks that
+# run side by side ask as two people.
+ANALYST_EMAIL = "analyst@example.test"
+ANALYST_NAME = "Practice Analyst"
 # Settings that would reach a real service, or sign with a real secret. The browser checks never use them.
 OUTSIDE_SETTINGS = (
     "BREVO_API_KEY",
@@ -76,8 +80,8 @@ WIDER = {
 
 
 class StandInAuth0:
-    """Signs in the invented coach, owner, assistant and scout, and takes new invented accounts, kept until the service stops.
-    Nothing is sent to Auth0."""
+    """Signs in the invented people above, and takes new invented accounts, kept until the service stops. Nothing is
+    sent to Auth0."""
 
     configured = True
 
@@ -87,6 +91,7 @@ class StandInAuth0:
             ASSISTANT_EMAIL: ("e2e-assistant", ASSISTANT_NAME, PASSWORD),
             OWNER_EMAIL: ("e2e-owner", OWNER_NAME, PASSWORD),
             SCOUT_EMAIL: ("e2e-scout", SCOUT_NAME, PASSWORD),
+            ANALYST_EMAIL: ("e2e-analyst", ANALYST_NAME, PASSWORD),
         }
 
     def sign_in(self, email: str, password: str) -> Identity:
