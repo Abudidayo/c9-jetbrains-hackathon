@@ -354,3 +354,40 @@ def test_library_pages_over_the_api_with_statuses_and_the_my_team_limits(library
 
     for bad in ({"offset": -1}, {"limit": 0}, {"limit": 101}):
         assert library.post(PATH, json={"source": "invented"} | bad).status_code == 422
+
+
+def test_games_shared_with_the_coach_are_searched_filtered_sorted_and_counted_with_their_own():
+    sample = catalog(SAMPLE).entries[PRACTICE_ID]
+    blue, red = sample.game.teams
+    games = [
+        sample.game.model_copy(update={"id": "newer", "started_at": datetime(2030, 1, 3, tzinfo=UTC), "map": "Ascent"}),
+        sample.game.model_copy(update={"id": "older", "started_at": datetime(2030, 1, 1, tzinfo=UTC), "map": "Haven"}),
+    ]
+    listing = Catalog({game.id: replace(sample, game=game) for game in games}, [])
+    shared = [
+        {"room": "room-a", "game_id": "older", "status": "Done"},
+        {"room": "room-b", "game_id": "newer", "status": None},
+        # A game that isn't in this source has no card.
+        {"room": "room-c", "game_id": "elsewhere", "status": "Done"},
+    ]
+
+    def cards(**fields):
+        result = query_library(listing, LibraryQuery(source="invented", statuses={}, shared=shared, **fields), None)
+        return [(card.game.id, card.room, card.status) for card in result.games], result
+
+    everything, result = cards()
+    assert everything == [
+        ("newer", None, "Not started"),
+        ("newer", "room-b", None),
+        ("older", None, "Not started"),
+        ("older", "room-a", "Done"),
+    ]
+    assert (result.matching_games, result.total_games) == (4, 4)
+    assert [(team.id, team.games) for team in result.teams] == [(blue.id, 4), (red.id, 4)]
+    assert cards(order="oldest")[0] == [everything[2], everything[3], everything[0], everything[1]]
+    found, result = cards(search="haven")
+    assert found == everything[2:]
+    assert (result.matching_games, result.total_games) == (2, 4)
+    assert cards(map_name="Ascent")[0] == everything[:2]
+    assert cards(evaluation="Done")[0] == [("older", "room-a", "Done")]
+    assert cards(offset=1, limit=2)[0] == everything[1:3]

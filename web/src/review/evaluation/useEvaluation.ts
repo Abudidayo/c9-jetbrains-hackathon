@@ -103,6 +103,8 @@ interface Kept {
   saved: Saved;
   state: "failed" | "refused" | "held";
   message: string;
+  /** A failed save the service refused for good: it is tried again only when the coach asks. */
+  waits?: boolean;
 }
 
 /**
@@ -201,6 +203,11 @@ const tooBig = "The evaluation is too big. Shorten or remove something.";
 const refusedVersion = "The local match service would not take this version. Your next change is tried again.";
 export const heldWords = "Locked in elsewhere. Your changes are not saved.";
 export const droppedWords = "Not saved: you can only view now.";
+
+// Answers that say the same save will be refused again. After a sign-in that ended, the save goes out once the coach is back.
+const statusesThatLast = (status: number) => status >= 400 && status < 500 && ![401, 408, 409, 412, 425, 429].includes(status);
+const refusedForGood = (error: unknown) =>
+  error instanceof ApiError && error.fromService && error.status !== null && statusesThatLast(error.status);
 
 /** Why the service would refuse the same document again, in the coach's words. Null when trying again may save it. */
 export function refusedWords(error: unknown) {
@@ -378,7 +385,9 @@ export function useEvaluation(gameId: string, active: boolean) {
           const refused = refusedWords(error);
           const state = refused ? "refused" : "failed";
           const message = refused ?? plainMessage(error, notSaved);
-          unsaved.set(key, { evaluation: latest.current, saved: saved.current, state, message });
+          unsaved.set(key, {
+            evaluation: latest.current, saved: saved.current, state, message, waits: refusedForGood(error),
+          });
           setSave({ state, message });
           return;
         }
@@ -714,11 +723,17 @@ export function useEvaluation(gameId: string, active: boolean) {
     if (!could && canEdit) setSave(now => now.state === "dropped" ? { state: "idle", message: null } : now);
   }, [canEdit, viewOnly]);
 
+  /** A save that failed for now, which goes out again by itself. One the service refused for good waits for the coach. */
+  const retriesItself = useCallback(() => {
+    const kept = unsaved.get(key);
+    return kept?.state === "failed" && !kept.waits;
+  }, [key]);
+
   /** As `refresh`, when the service can be reached again: a save that failed meanwhile goes out by itself. */
   const catchUp = useCallback(async () => {
     await refresh();
-    if (unsaved.get(key)?.state === "failed") flush();
-  }, [flush, key, refresh]);
+    if (retriesItself()) flush();
+  }, [flush, refresh, retriesItself]);
 
   useEffect(() => beforeSignOut(() => {
     if (timer.current !== undefined || unsaved.get(key)?.state === "failed") flush();
@@ -734,16 +749,16 @@ export function useEvaluation(gameId: string, active: boolean) {
   }, [refresh]);
 
   // A save that failed for now goes out again by itself, as drawings do: when the browser says the internet is back,
-  // and after a wait that grows to a minute. One the service refused waits for the coach's next change.
+  // and after a wait that grows to a minute. One the service refused waits for the coach: Try again or a change.
   const failed = save.state === "failed";
   const retryWait = useRef(firstRetry);
   useEffect(() => {
     if (save.state === "saved") retryWait.current = firstRetry;
   }, [save.state]);
   useEffect(() => {
-    if (!failed) return;
+    if (!failed || !retriesItself()) return;
     const again = () => {
-      if (unsaved.get(key)?.state === "failed") flush();
+      if (retriesItself()) flush();
     };
     const timer = setTimeout(() => {
       retryWait.current = Math.min(retryWait.current * 2, longestRetry);
@@ -754,7 +769,7 @@ export function useEvaluation(gameId: string, active: boolean) {
       clearTimeout(timer);
       window.removeEventListener("online", again);
     };
-  }, [failed, flush, key]);
+  }, [failed, flush, retriesItself]);
 
   /** The version of the saved evaluation this page has, as its ETag. Null before anything is saved. */
   const etag = useCallback(() => saved.current.etag, []);

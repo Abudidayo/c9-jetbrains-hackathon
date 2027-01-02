@@ -154,7 +154,10 @@ index entries across the catalog, as in `GET /games`.
 
 The local service reads status from saved coach work and ignores any supplied `statuses`. On the hosted sample site
 the browser sends an optional `statuses` object keyed by game ID from its tab. The hosted service uses it for that
-request only. A game without a saved status is `Not started`. An unreadable local evaluation has a null status with
+request only. A game without a saved status is `Not started`. It also sends an optional `shared` list, one `{room,
+game_id, status}` for each game someone shared with the coach, with the status of that shared copy (null when it
+couldn't be read). Each is one more card of that game, with its `room`, searched, filtered, sorted, paged and counted
+in `total_games`, `matching_games` and `teams` like the coach's own. An unreadable local evaluation has a null status with
 a reason in `missing.status` and is excluded when a specific evaluation status is selected.
 
 | Request | Response |

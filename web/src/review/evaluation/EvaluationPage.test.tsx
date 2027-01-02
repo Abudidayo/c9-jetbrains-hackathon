@@ -534,6 +534,55 @@ it("saves by itself once the service can be reached again, when the browser says
   }
 });
 
+it("sends a save again by itself after a sign-in that had ended", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let signedIn = false;
+    const { user, page, service } = await openEvaluation({
+      save: () => signedIn ? new Response(null, { status: 204 })
+        : Response.json({ detail: "Sign in to use Team Scouter." }, { status: 401 }),
+    });
+    await user.type(await within(page).findByRole("textbox", { name: "Title" }), "Retake B");
+    expect(await within(page).findByRole("alert")).toHaveTextContent(/^Not saved/);
+    signedIn = true;
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(service.saved?.content.title).toBe("Retake B");
+    expect(within(page).queryByRole("alert")).not.toBeInTheDocument();
+    // The frame that fits the text boxes again, before the real clock is back.
+    await act(() => vi.advanceTimersByTimeAsync(100));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("sends a save the service refused for good again only when the coach asks", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let refuse = true;
+    const { user, page, service } = await openEvaluation({
+      save: () => refuse
+        ? Response.json({ detail: "This version is invalid." }, { status: 400 })
+        : new Response(null, { status: 204 }),
+    });
+    await user.type(await within(page).findByRole("textbox", { name: "Title" }), "Retake B");
+    const alert = await within(page).findByRole("alert");
+    expect(alert).toHaveTextContent(/^Not saved/);
+    const sent = service.saves.length;
+
+    refuse = false;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(service.saves).toHaveLength(sent);
+    expect(alert).toBeInTheDocument();
+
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(service.saved?.content.title).toBe("Retake B"));
+    expect(within(page).queryByRole("alert")).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("sends saves one after another, the last change last", async () => {
   const held: (() => void)[] = [];
   const { user, page, service } = await openEvaluation({

@@ -232,10 +232,14 @@ span.evaluation-moment { background: none; padding-left: 0; }
   overflow: hidden;
 }
 .evaluation-snapshot-picture { position: relative; container-type: inline-size; overflow: hidden; margin-top: 8px; border-radius: var(--radius-control); background: var(--color-canvas); }
-/* Beside the map on a small screen, a team's players sit closer so every count fits. */
+/* Beside the map on a small screen, a team's players sit closer so every count fits, and a duel's names have more room. */
 @container (max-width: 270px) {
   .snapshot-panel .review-roster-player { column-gap: 8px; }
   .snapshot-panel .review-abilities { gap: 8px; }
+  .duel-card .duel-card-head { gap: 6px; }
+  .duel-card .duels-player { font-size: 13px; }
+  .duel-card .duels-player .duels-portrait { width: 28px; height: 28px; }
+  .duel-card .duel-card-score { font-size: 22px; }
 }
 .evaluation-snapshot-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 30px; margin-top: 2px; }
 .evaluation-snapshot-foot .evaluation-homie { margin-right: auto; }

@@ -2248,6 +2248,11 @@ export interface components {
             readonly missing: {
                 [key: string]: string;
             };
+            /**
+             * Room
+             * @description The shared copy, for a game someone shared with the coach.
+             */
+            room?: string | null;
             /** @description The saved evaluation could not be read. */
             status: components["schemas"]["EvaluationStatus"] | null;
         };
@@ -2287,6 +2292,8 @@ export interface components {
              * @default
              */
             search: string;
+            /** Shared */
+            shared?: components["schemas"]["SharedGame"][] | null;
             source: components["schemas"]["Source"];
             /** Statuses */
             statuses?: {
@@ -3199,6 +3206,18 @@ export interface components {
             evaluation?: components["schemas"]["EvaluationDocument"] | null;
             /** Game Id */
             game_id: string;
+        };
+        /**
+         * SharedGame
+         * @description On the hosted site, a game someone shared with the coach: its shared copy, and that copy's status.
+         */
+        SharedGame: {
+            /** Game Id */
+            game_id: string;
+            /** Room */
+            room: string;
+            /** @description The shared copy's evaluation could not be read. */
+            status: components["schemas"]["EvaluationStatus"] | null;
         };
         /** @enum {string} */
         Side: "attacker" | "defender";

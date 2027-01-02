@@ -65,7 +65,9 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
 ## Principles
 
 - Everything that touches match data runs on the coach's machine. No cloud backend, no database server.
-- Nothing is counted in the browser. A number on screen and a number in a little homie answer come from the same code.
+- Match numbers are counted in the service. A number on screen and a number in a little homie answer come from the
+  same code. Add a game is an exception: it adds up the wins, losses and rounds of the games it found in the browser
+  (`web/src/games/GameFinder.tsx`).
 - Every number carries what it was counted over. Missing data is `null` with a reason, never `0`.
 - Restricted data is removed when a public build is made, never hidden in the UI (`DATA_LICENSING.md`).
 - The public version is built only from an invented sample game.

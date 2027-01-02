@@ -446,9 +446,16 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 }
 .duel-card-head > .duels-player:last-child { flex-direction: row-reverse; text-align: right; }
 .duel-card .duels-player > span { display: flex; flex-direction: column; line-height: 1.15; }
-.duel-card .duels-player b { color: var(--color-ink); font-weight: 600; }
+/* A long name is cut short, in full on hover, so it never runs into the score. */
+.duel-card .duels-player b {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .duel-card .duels-player small { color: var(--color-muted); font-size: 12px; }
-.duel-card .duels-portrait { width: 36px; height: 36px; }
+.duel-card .duels-portrait { flex: none; width: 36px; height: 36px; }
 .duel-card-score { font: 600 28px/1 var(--font-number); color: var(--color-ink); }
 .duel-card-score[data-lead="coach"] { color: var(--color-team-coach); }
 .duel-card-score[data-lead="opponent"] { color: var(--color-team-opponent); }

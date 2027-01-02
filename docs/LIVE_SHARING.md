@@ -41,9 +41,10 @@ A shared game is a *room* in the code, never on screen. A person has at most one
   on their grant until then, with the role it names. When the owner's list arrives, whatever kind of work someone it no
   longer lets edit filled or saved since the restart is replaced by the owner's copy, or taken away when the owner's tab
   has none. An invite accepted after a restart starts the room again, empty, in the same way.
-- **Limits on the hosted site:** 20 people a game, 10 shared games for each owner, 300 in all, 2 MB for each document,
-  300,000 values in its free-form content, and 150 MB of work in all. Of that, one owner's games hold up to 12 MB, and
-  the games opened from one computer up to 40 MB and 60 games. A save that makes the work smaller always goes in.
+- **Limits on the hosted site:** 20 people a game besides the owner, 10 shared games for each owner, 300 in all, 2 MB
+  for each document, 300,000 values in its free-form content, and 150 MB of work in all. Of that, one owner's games hold
+  up to 12 MB, and the games opened from one computer up to 40 MB and 60 games. A save that makes the work smaller
+  always goes in.
 - **A body** is at most 4.5 MB on the room routes, about two full documents, and 256 KB on the others. Nothing of it is
   read before the person is signed in, where the route needs that. Of those over 64 KB, 12 are taken in at a time and 4
   from one computer (503 past that), each in a minute at most (408), and then read one after another.
@@ -85,7 +86,9 @@ ETag is empty when the work was taken away. A page reads one version at a time. 
 during a save of its own, it reads once more after it, as the answer on its way can be older than that `work`.
 
 The Library is not in a room, so it hears no `work`. While the person shares a game or was invited to one, it reads its
-cards' evaluation states again every 5 seconds the page is in sight, and when the page comes back into sight.
+cards' evaluation states again every 5 seconds the page is in sight, and when the page comes back into sight. On the
+hosted site a game shared with the person is a card of its own, searched, filtered, sorted and counted with the rest.
+Once they are taken out of it, its card goes.
 
 ## Invites
 
@@ -174,7 +177,8 @@ cards' evaluation states again every 5 seconds the page is in sight, and when th
   each copy, and sends it only to the copy it was made in, whenever the save runs: after the typing pause, on a retry,
   or on a later visit.
 - **Taken out** of someone else's game, what the page could not save there yet is dropped, and nothing more is sent
-  there.
+  there. A note the person was still writing in the note bar while on another page stays in their tab, unsent, and is
+  there again if they are invited back: it is only their own words.
 - **Changed to Can view**, what was written or drawn just before is sent if the service still takes it. Otherwise the
   saved evaluation or drawings come back with "Not saved: you can only view now.", and it is never sent later.
 - **A drawing someone is carrying** shows where they carry it, and is erased there. It then drops from their hand, and
