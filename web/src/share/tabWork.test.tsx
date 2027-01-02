@@ -1,12 +1,19 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { getEvaluation, getSession, personLeft, saveGameWork, takeRoomWorkHome } from "../api/client";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { getEvaluation, getSession, personLeft, saveGameWork, signedInEvent, takeRoomWorkHome } from "../api/client";
 import type { Drawing } from "../review/draw/drawings";
 import type { Evaluation } from "../review/evaluation/useEvaluation";
-import { coach, drawings, gameId, room, standIn } from "./data.testing";
+import { coach, drawings, gameId, member, room, standIn } from "./data.testing";
+import { resetRestores } from "./roomStore";
 import { openGame } from "./share.testing";
 import { addedDrawings, addedEvaluation } from "./tabWork";
+
+beforeEach(() => {
+  resetRestores();
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+});
 
 afterEach(() => {
   cleanup();
@@ -123,6 +130,48 @@ it("opens the game also when what the tab adds is more than it can hold", async 
   service.on("PUT", "/rooms/room-1/drawings", tooBig);
   openGame();
   expect(await screen.findByText("read")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+it("adds it also when the owner signs in on the open game, and the review stays as it is", async () => {
+  const service = await wroteBeforeSigningIn("on the open game");
+  openGame({ signedIn: "open" });
+  expect(await screen.findByText("room none can edit")).toBeVisible();
+  const mount = screen.getByText(/^mount/).textContent!;
+  // As little homie's own sign-in does, on this very page.
+  act(() => { window.dispatchEvent(new CustomEvent(signedInEvent, { detail: coach })); });
+  expect(await screen.findByText("room room-1 can edit")).toBeVisible();
+  expect(service.called("PUT", "/rooms/room-1/evaluation")[0].body)
+    .toMatchObject({ content: { blocks: [text("theirs"), text("on the open game")] } });
+  expect(service.called("PUT", "/rooms/room-1/drawings")).toHaveLength(1);
+  expect(screen.getByText(mount)).toBeVisible();
+  // Asked once, and not again while they are in it.
+  expect(service.called("GET", "/rooms")).toHaveLength(1);
+});
+
+it("adds it also when Share finds the game was shared before", async () => {
+  const service = await wroteBeforeSigningIn("found by Share");
+  service.on("GET", "/rooms", []);
+  service.on("POST", "/rooms", room());
+  service.on("POST", "/rooms/room-1/members", {
+    member: member({ id: "m-guest", email: "guest@example.test" }), link: "https://scouter.example.test/invite#token", sent: true,
+  });
+  const { user } = openGame();
+  await user.click(await screen.findByRole("button", { name: "Share" }));
+  const pop = await screen.findByRole("dialog", { name: "Share" });
+  await user.type(within(pop).getByRole("textbox", { name: "Invite by email" }), "guest@example.test{Enter}");
+  await waitFor(() => expect(service.called("PUT", "/rooms/room-1/evaluation")).toHaveLength(1));
+  expect(service.called("PUT", "/rooms/room-1/evaluation")[0].body)
+    .toMatchObject({ content: { blocks: [text("theirs"), text("found by Share")] } });
+  await waitFor(() => expect(service.called("POST", "/rooms/room-1/members")).toHaveLength(1));
+});
+
+it("opens the game as the person's own when their sign-in ran out", async () => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  const service = standIn();
+  service.on("GET", "/rooms", { detail: "Sign in to use Team Scouter." }, 401);
+  openGame();
+  expect(await screen.findByText("room none can edit")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
