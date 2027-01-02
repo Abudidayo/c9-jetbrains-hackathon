@@ -136,7 +136,8 @@ during a save of its own, it reads once more after it, as the answer on its way 
 - **Little homie is private.** Questions, answers, what the pencil highlights, little homie's marks on the map, and
   whether Ask is open are never sent. An answer reaches others only when it is added to the evaluation. While the
   pointer is over Ask, or over the top bar, the cursor is sent as null. On the coach's computer someone invited keeps
-  their own list of questions, and when little homie is busy with someone else's question they are only told it is busy.
+  their own list of questions, and when little homie is busy with someone else's question they are only told it is busy. Signing out takes the conversation out of the tab, so the next person there
+  doesn't find it, and so does someone else signing in once a session has ended.
 
 ## On screen
 

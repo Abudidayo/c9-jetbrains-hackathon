@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { roundLoaded } from "./support/roundPlayer";
 import { coach as judge } from "./support/session";
 import { sweep } from "./support/sweep";
+import { assistant, signInWith } from "./support/together";
 
 /**
  * A judge asks little homie on the hosted sample site. `hosted_service.py` stands in for Auth0 and plays back a
@@ -41,4 +42,34 @@ test("a judge signs in where the question is and gets its answer", async ({ page
   await expect(panel.getByText("Juno won 5 of 6 fights against Kite over 22 rounds.")).toBeVisible();
   await expect(panel.getByLabel("Email")).toHaveCount(0);
   await picture("hosted-2-answer");
+});
+
+test("the next person in the same tab doesn't see what was asked before them", async ({ page }) => {
+  const question = "Who won more fights between Kite and Juno in this game?";
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/library/games/showmatch.1.ascent");
+  await roundLoaded(page);
+  await page.getByRole("button", { name: "Ask little homie" }).click();
+  const panel = page.getByRole("complementary", { name: "Ask little homie" });
+  await panel.getByRole("textbox", { name: "Ask a question" }).fill(question);
+  await page.keyboard.press("Enter");
+  await panel.getByLabel("Email").fill(judge.email);
+  await panel.getByLabel("Password").fill(judge.password);
+  await page.keyboard.press("Enter");
+  const answer = panel.getByText("Juno won 5 of 6 fights against Kite over 22 rounds.");
+  await expect(answer).toBeVisible();
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await expect(panel.getByText(question)).toHaveCount(0);
+  await expect(answer).toHaveCount(0);
+
+  await page.getByRole("banner").getByRole("button", { name: "Share" }).click();
+  await signInWith(assistant, page);
+  await expect(page.getByRole("dialog", { name: "Share" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  if (!await panel.isVisible()) await page.getByRole("button", { name: "Ask little homie" }).click();
+  await expect(panel.getByRole("textbox", { name: "Ask a question" })).toBeEditable();
+  await expect(panel.getByText(question)).toHaveCount(0);
+  await expect(answer).toHaveCount(0);
 });

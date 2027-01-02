@@ -990,8 +990,10 @@ export function writeSnapshotNote(gameId: string, body: components["schemas"]["S
   return request<"writeSnapshotNote">(`/games/${encodeURIComponent(gameId)}/snapshot-note`, postJson(body, signal));
 }
 
-export function getSession(signal?: AbortSignal) {
-  return request<"getSession">("/auth/session", { signal });
+export async function getSession(signal?: AbortSignal) {
+  const coach = await request<"getSession">("/auth/session", { signal });
+  personHere(coach);
+  return coach;
 }
 
 export function signIn(details: AuthBody<"signIn">) {
@@ -1015,6 +1017,30 @@ export async function signOut() {
     // The button still ends the browser session when the service says it has already ended.
     if (!(error instanceof ApiError && error.status === 401)) throw error;
   }
+  personLeft();
+}
+
+/**
+ * Told when someone else may be at the page next, so what one person asked little homie never shows to another
+ * (D-068): someone signed out with the button, here or in another tab, or someone else signed in after a session
+ * ended, `signedIn` then. A session that ended forgets nothing by itself, so the same person can carry on.
+ */
+export const personLeftEvent = "scouter:person-left";
+export type PersonLeft = CustomEvent<{ signedIn: boolean }>;
+// Who signed in on this page last.
+let person: string | null = null;
+
+/** Someone signed out with the button, here or in another tab. */
+export function personLeft(signedIn = false) {
+  if (!signedIn) person = null;
+  tabDocuments.questions.clear();
+  window.dispatchEvent(new CustomEvent(personLeftEvent, { detail: { signedIn } }) satisfies PersonLeft);
+}
+
+function personHere({ email }: Coach) {
+  const before = person;
+  person = email.trim().toLowerCase();
+  if (before !== null && before !== person) personLeft(true);
 }
 
 /**
@@ -1026,6 +1052,7 @@ type Coach = components["schemas"]["SignedIn"];
 
 async function announceSignIn(signingIn: Promise<Coach>) {
   const coach = await signingIn;
+  personHere(coach);
   window.dispatchEvent(new CustomEvent<Coach>(signedInEvent, { detail: coach }));
   return coach;
 }

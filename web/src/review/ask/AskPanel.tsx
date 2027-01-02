@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import type { Answer, AskRequest } from "../../api/client";
+import { personLeftEvent, type Answer, type AskRequest, type PersonLeft } from "../../api/client";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { FormEvent, RefObject, UIEvent } from "react";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
@@ -131,6 +131,17 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
   // no place of its own, so it is put back when it opens.
   useEffect(() => goToPlace(), [goToPlace, open, revealed, saveError]);
 
+  // What was being typed, and what was highlighted to ask about, goes with whoever signed out.
+  const signedOut = useEffectEvent(() => {
+    clearHighlight();
+    setDraft("");
+  });
+  useEffect(() => {
+    const left = (event: Event) => { if (!(event as PersonLeft).detail.signedIn) signedOut(); };
+    window.addEventListener(personLeftEvent, left);
+    return () => window.removeEventListener(personLeftEvent, left);
+  }, []);
+
   function ask(text: string) {
     const question = text.trim();
     if (!question || !canAsk || asking) return;
@@ -229,7 +240,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
             const highlighted = highlights[index];
             const reply = work.replyTo(question);
             return (
-              <Fragment key={`${asked_at}-${index}`}>
+              <Fragment key={`${asked_at} ${text}`}>
                 {highlighted && !sameHighlight(highlighted, highlights[index - 1] ?? null)
                   && <HighlightCard highlight={highlighted} picture={picture} />}
                 <div className="ask-entry" ref={reply?.state === "answered" && reply.answer === latest ? answered : undefined}>
