@@ -84,6 +84,23 @@ export function mapInSight(area: HTMLElement | null): Rect | null {
   return sight.right > sight.left && sight.bottom > sight.top ? sight : square;
 }
 
+/** The labels' plates of the coach's drawings as the browser drew them on the map, in board units, by drawing. */
+export function drawnPlates(area: HTMLElement | null): Map<string, BoardBox> {
+  const plates = new Map<string, BoardBox>();
+  const square = mapSquare(area);
+  if (!area || !square) return plates;
+  const scale = MAP_SIZE / square.size;
+  for (const plate of area.querySelectorAll(".map-board [data-drawing-id] .draw-map-label > span")) {
+    const id = plate.closest("[data-drawing-id]")?.getAttribute("data-drawing-id");
+    const box = plate.getBoundingClientRect();
+    if (!id || !box.width || !box.height) continue;
+    plates.set(id, {
+      x: (box.left - square.left) * scale, y: (box.top - square.top) * scale, width: box.width * scale, height: box.height * scale,
+    });
+  }
+  return plates;
+}
+
 /** A box on the board, on screen, for the map's square on screen. */
 export function screenBox(square: Square, box: BoardBox): Rect {
   const at = (x: number, y: number) => ({ x: square.left + (x / MAP_SIZE) * square.size, y: square.top + (y / MAP_SIZE) * square.size });

@@ -151,6 +151,16 @@ describe("regions", () => {
     expect(ids(kept)).toEqual(["inside", "label"]);
   });
 
+  it("leaves out a text whose plate, as drawn on the map, is wholly outside the box", () => {
+    // The plate is guessed generously when it can't be measured: wide enough to reach into the box.
+    const label: Drawing = { id: "label", kind: "Text", colour: "White", size: "Medium", points: [point(60, 700)], label: "Hold this line" };
+    const box = { x: 160, y: 600, width: 300, height: 200 };
+    expect(ids(drawingsIn([label], box, projection, 1))).toEqual(["label"]);
+    const drawn = new Map([["label", { x: 60, y: 690, width: 92, height: 21 }]]);
+    expect(ids(drawingsIn([label], box, projection, 1, null, drawn))).toEqual([]);
+    expect(ids(drawingsIn([label], { ...box, x: 140 }, projection, 1, null, drawn))).toEqual(["label"]);
+  });
+
   it("keeps a cropped sight line without the Vision icon, up to the first wall", () => {
     const marker: Drawing = { id: "watch", kind: "Vision", colour: "Teal", size: "Thick", label: "Watch",
       points: [point(512, 800), point(512, 750)] };

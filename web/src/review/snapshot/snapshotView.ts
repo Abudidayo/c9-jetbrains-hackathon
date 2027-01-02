@@ -165,11 +165,12 @@ function polygonMeets(box: BoardBox, points: Point[]) {
 }
 
 /** Whether any of the drawing, including its visible sight lines, shows in the box. */
-function shows(drawing: Drawing, box: BoardBox, projection: MapProjection, unit: number, floor: Floor | null) {
+function shows(drawing: Drawing, box: BoardBox, projection: MapProjection, unit: number, floor: Floor | null,
+  drawn: Map<string, BoardBox> | undefined) {
   const points = drawing.points.map(projection.project);
   const [from, to] = points;
   if (isLabel(drawing)) {
-    const plate = labelPlate(drawing, from, unit);
+    const plate = drawn?.get(drawing.id) ?? labelPlate(drawing, from, unit);
     if (meets(plate, box)) return true;
     // A marker's icon too. A text is only its plate.
     if (drawing.kind === "Text") return false;
@@ -188,12 +189,13 @@ function shows(drawing: Drawing, box: BoardBox, projection: MapProjection, unit:
 
 /**
  * The drawings that show in the box, or all of them for the whole map. `unit` is the board units to one pixel of the
- * map on screen, which sets the size of a label's plate and a marker's icon.
+ * map on screen, which sets the size of a label's plate and a marker's icon. `drawn` has the labels' plates as the
+ * browser drew them, by drawing; a plate that is not there is guessed, generously.
  */
 export function drawingsIn(drawings: Drawing[], box: BoardBox | undefined, projection: MapProjection, unit: number,
-  floor: Floor | null = null): Drawing[] {
+  floor: Floor | null = null, drawn?: Map<string, BoardBox>): Drawing[] {
   if (!box) return drawings;
-  return drawings.filter((drawing) => shows(drawing, box, projection, unit, floor));
+  return drawings.filter((drawing) => shows(drawing, box, projection, unit, floor, drawn));
 }
 
 /** The named place nearest the middle of the box, among those inside it, or null when none is. */

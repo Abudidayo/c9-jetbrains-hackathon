@@ -188,6 +188,9 @@
 .evaluation-block:has(> .evaluation-beside) { grid-template-columns: var(--gut) minmax(0, 1fr) calc(var(--gut) + 24px); }
 .evaluation-blocks:has(> .evaluation-block > .evaluation-beside) > .evaluation-drop { right: calc(var(--gut) + 24px); }
 .evaluation-beside { grid-column: 3; grid-row: 1; justify-self: end; margin: 3px 32px 0 0; }
+/* A snapshot keeps its whole width for its picture: only its title leaves the room. */
+.evaluation-block[data-kind="snapshot"]:has(> .evaluation-beside) { grid-template-columns: var(--gut) minmax(0, 1fr) var(--gut); }
+.evaluation-block[data-kind="snapshot"]:has(> .evaluation-beside) .evaluation-snapshot-title { padding-right: 24px; }
 .evaluation-beside:empty { display: none; }
 
 /* A note from the note bar: its round and moment, and the way back to them. */
@@ -235,6 +238,7 @@ span.evaluation-moment { background: none; padding-left: 0; }
 /* Beside the map on a small screen, a team's players sit closer so every count fits, and a duel's names have more room. */
 @container (max-width: 270px) {
   .snapshot-panel .review-roster-player { column-gap: 8px; }
+  .snapshot-panel .review-roster-health[data-unknown] { max-width: 72px; line-height: 1.2; text-align: right; white-space: normal; }
   .snapshot-panel .review-abilities { gap: 8px; }
   .duel-card .duel-card-head { gap: 6px; }
   .duel-card .duels-player { font-size: 13px; }

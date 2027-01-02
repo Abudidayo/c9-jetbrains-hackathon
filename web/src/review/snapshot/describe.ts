@@ -23,6 +23,8 @@ export interface MapNow {
   unit: number;
   floor: Floor | null;
   drawings: Drawing[];
+  /** The labels' plates as the browser drew them on the map, by drawing (`drawnPlates`). */
+  plates?: Map<string, BoardBox>;
   shows:
     | { kind: "replay_map"; round_number: number; seconds: number }
     | { kind: "utility_map"; utility: UtilityChoice; words: string }
@@ -236,7 +238,7 @@ export function snapshotOf(target: PartTarget, now: ReviewNow): Taken | NotTaken
       const projection = mapProjection(info, map.viewFrom);
       const box = target.box;
       const region = box ? regionOf(box, projection) : null;
-      const drawings = drawingsIn(map.drawings, box, projection, map.unit, map.floor);
+      const drawings = drawingsIn(map.drawings, box, projection, map.unit, map.floor, map.plates);
       const place = mapPlace(map, box);
       const shows = map.shows;
       const base = { region, drawings };
