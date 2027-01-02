@@ -70,6 +70,7 @@ export class LiveRoom {
   private readonly versions = new Map<Topic, number>();
   private readonly connection: LiveConnection;
   private lostTimer: ReturnType<typeof setTimeout> | null = null;
+  private awayTimer: ReturnType<typeof setTimeout> | null = null;
   private landingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private spot: LiveSpot | null = null;
   /** When `spot` was set, by this page's clock. */
@@ -98,6 +99,8 @@ export class LiveRoom {
     this.connection.stop();
     if (this.lostTimer) clearTimeout(this.lostTimer);
     this.lostTimer = null;
+    if (this.awayTimer) clearTimeout(this.awayTimer);
+    this.awayTimer = null;
     this.landingTimers.forEach(clearTimeout);
     this.landingTimers.clear();
   }
@@ -192,6 +195,18 @@ export class LiveRoom {
     this.emit("follow", "people");
   }
 
+  /**
+   * The person followed is gone from the game. After a refresh, or a short drop of theirs, they are back in a moment
+   * and following goes on by itself, so it ends only once they stay away.
+   */
+  private waitForReturn({ id, name }: Person) {
+    if (this.awayTimer) clearTimeout(this.awayTimer);
+    this.awayTimer = setTimeout(() => {
+      this.awayTimer = null;
+      if (this.following === id && !this.people.has(id)) this.stopControl(`${name} left`);
+    }, lostAfter);
+  }
+
   /** Drawings let go of are saved by now: the saved drawings were just read again. */
   clearLandings() {
     let changed = false;
@@ -282,9 +297,10 @@ export class LiveRoom {
         this.yourName = message.name;
         this.role = message.role;
         const here = new Set(message.people.map((person) => person.id));
+        const followed = this.following === null ? undefined : this.people.get(this.following);
         for (const id of this.people.keys()) if (!here.has(id)) this.people.delete(id);
         for (const person of message.people) if (person.id !== message.you) this.upsert(person, now);
-        if (this.following && !this.people.has(this.following)) this.following = null;
+        if (followed && !here.has(followed.id)) this.waitForReturn(followed);
         // What this page had before the connection dropped goes out again.
         this.sendSpotAgain();
         if (this.cursor) this.connection.send({ type: "cursor", cursor: this.cursor });
@@ -302,11 +318,7 @@ export class LiveRoom {
         const person = this.people.get(message.id);
         if (!person) return;
         this.people.delete(message.id);
-        if (this.following === message.id) {
-          this.following = null;
-          this.notice = `${person.name} left`;
-          this.emit("follow");
-        }
+        if (this.following === message.id) this.waitForReturn(person);
         this.emit("people", "cursor", "sketch", "typing");
         return;
       }

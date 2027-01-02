@@ -180,5 +180,6 @@ during a save of its own, it reads once more after it, as the answer on its way 
   and the evaluation closed, open or full page. A thin frame in their colour goes round the page. Pointing at their
   bubble then shows an X, and clicking it, pressing Escape, or going somewhere else yourself ends it, also for the one
   who stays where they are when take control goes round in a circle. Drawing, erasing, writing, and opening or closing
-  the evaluation yourself don't.
+  the evaluation yourself don't. When the other person refreshes their page or drops out for a moment, it goes on once
+  they are back. After five seconds it ends, and says they left.
 - **Colours of people** are never the teams' teal or red, or little homie's purple.

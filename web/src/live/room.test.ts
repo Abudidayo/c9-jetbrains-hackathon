@@ -72,13 +72,35 @@ it("follows along a chain to someone who follows nobody", async () => {
   expect(room.leader()?.id).toBe("bo");
 });
 
-it("ends take control with a short notice when the person leaves", async () => {
+it("ends take control with a short notice when the person leaves and stays away", async () => {
   const { room, socket } = await join([person("sam")]);
   room.takeControl("sam");
   socket.receive({ type: "left", id: "sam" });
+  expect(room.people.size).toBe(0);
+  expect(room.leader()).toBeNull();
+  await vi.advanceTimersByTimeAsync(4_900);
+  expect(room.notice).toBeNull();
+  await vi.advanceTimersByTimeAsync(200);
   expect(room.following).toBeNull();
   expect(room.notice).toBe("SAM left");
-  expect(room.people.size).toBe(0);
+});
+
+it("goes on following someone who refreshes their page, and someone not back yet after this page's own drop", async () => {
+  const { room, socket } = await join([person("sam")]);
+  room.takeControl("sam");
+  socket.receive({ type: "left", id: "sam" });
+  await vi.advanceTimersByTimeAsync(2_000);
+  socket.receive({ type: "person", person: person("sam", { spot: spot({ round_number: 9 }) }) });
+  expect(room.leader()?.spot?.round_number).toBe(9);
+  socket.drop();
+  await vi.advanceTimersByTimeAsync(1_000);
+  const again = FakeSocket.last!;
+  again.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people: [] });
+  await vi.advanceTimersByTimeAsync(1_000);
+  again.receive({ type: "person", person: person("sam") });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(room.leader()?.id).toBe("sam");
+  expect(room.notice).toBeNull();
 });
 
 it("keeps everyone through a short drop, and lets them go after about five seconds without the connection", async () => {

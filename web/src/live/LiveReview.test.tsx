@@ -394,9 +394,15 @@ it("ends take control with a short notice when the person leaves", async () => {
   const user = openShared();
   const socket = await joined([sam({ spot: spot({ round_number: 13 }) })]);
   await user.click(bubbleOf("Sam"));
-  send(socket, { type: "left", id: "sam" });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    send(socket, { type: "left", id: "sam" });
+    expect(document.querySelector(".live-frame")).toBeNull();
+    act(() => { vi.advanceTimersByTime(5_000); });
+  } finally {
+    vi.useRealTimers();
+  }
   expect(document.querySelector(".live-notice")).toHaveTextContent("Sam left");
-  expect(document.querySelector(".live-frame")).toBeNull();
 });
 
 it("puts bubbles on the timeline at their moment and on their round in the list, and either takes control", async () => {
