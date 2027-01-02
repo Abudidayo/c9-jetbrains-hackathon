@@ -20,6 +20,16 @@ export async function signInWith({ email, password }: typeof assistant, page: Pa
   await page.keyboard.press("Enter");
 }
 
+/** Makes an account for one check alone: the stand-in for Auth0 takes any. Nobody has invited this person anywhere. */
+export async function newPerson(page: Page, name: string) {
+  const account = { email: `person-${crypto.randomUUID().slice(0, 8)}@example.test`, password: coach.password };
+  const made = await page.request.post("/api/auth/create-account", { data: { ...account, name } });
+  expect(made.ok()).toBe(true);
+  // On the coach's own service a new account is signed in at once.
+  await page.context().clearCookies();
+  return account;
+}
+
 /** Signs out on a page that stays open, as the hosted site's do. The button says "Signing out..." until it is done. */
 export async function signOutHere(page: Page) {
   const button = page.getByRole("banner").getByRole("button", { name: /^Sign(ing)? out/ });

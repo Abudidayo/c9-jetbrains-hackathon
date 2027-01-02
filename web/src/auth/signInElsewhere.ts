@@ -1,14 +1,15 @@
 import { useEffect, useEffectEvent } from "react";
-import { signedInEvent } from "../api/client";
+import { isSomeoneElse, signedInEvent } from "../api/client";
 import type { Coach } from "./session";
 
 /**
- * All tabs of a browser share one session. When someone signs in in another tab, a page that still shows someone else
- * asks the service again who is here, so nothing is shown or sent as the wrong person.
+ * All tabs of a browser share one session. When someone signs in in another tab, a page that still has someone else's
+ * work asks the service again who is here, so nothing is shown or sent as the wrong person. So does a page that was
+ * just asking (`coach` is undefined), as its answer can be from before.
  */
 export function useSignInElsewhere(coach: Coach | null | undefined, askAgain: () => void) {
   const signedIn = useEffectEvent((email: unknown) => {
-    if (coach && typeof email === "string" && email.toLowerCase() !== coach.email.toLowerCase()) askAgain();
+    if (typeof email === "string" && (coach === undefined || isSomeoneElse(email))) askAgain();
   });
   useEffect(() => {
     let channel: BroadcastChannel;

@@ -1031,7 +1031,9 @@ export function writeSnapshotNote(gameId: string, body: components["schemas"]["S
 
 export async function getSession(signal?: AbortSignal) {
   const coach = await request<"getSession">("/auth/session", { signal });
-  personHere(coach);
+  // Who was here before someone signed in in another tab isn't who is here now.
+  signal?.throwIfAborted();
+  personHere(coach, false);
   return coach;
 }
 
@@ -1076,17 +1078,15 @@ export async function signOut() {
 
 /**
  * Told when someone else may be at the page next, so what one person asked little homie never shows to another
- * (D-068): someone signed out with the button, here or in another tab, or someone else signed in after a session
- * ended, `signedIn` then. A session that ended forgets nothing by itself, so the same person can carry on.
+ * (D-068): someone signed out with the button, here or in another tab, or someone else is signed in now. `signedIn`
+ * is true when they signed in on this page: a question waiting for that is theirs. A session that ended forgets
+ * nothing by itself, so the same person can carry on.
  */
 export const personLeftEvent = "scouter:person-left";
 export type PersonLeft = CustomEvent<{ signedIn: boolean }>;
-// Who signed in on this page last.
-let person: string | null = null;
 
-/** Someone signed out with the button, here or in another tab. */
+/** Someone signed out with the button, here or in another tab, or someone else signed in. */
 export function personLeft(signedIn = false) {
-  if (!signedIn) person = null;
   tabDocuments.questions.clear();
   window.dispatchEvent(new CustomEvent(personLeftEvent, { detail: { signedIn } }) satisfies PersonLeft);
 }
@@ -1098,6 +1098,11 @@ let people = 0;
 const hereListeners = new Set<(email: string) => void>();
 // On the hosted site, what each person who was here left in the tab, for when they are back.
 const leftInTab = new Map<string, { evaluation: Map<string, WorkDocument<"evaluation">>; drawings: Map<string, WorkDocument<"drawings">> }>();
+
+const emailKey = (email: string) => email.trim().toLowerCase();
+
+/** Whether this page holds the work of someone with another email. */
+export const isSomeoneElse = (email: string) => holder !== null && holder !== emailKey(email);
 
 /** Goes up when someone else signs in on this page than before, so what shows a person's work can start again. */
 export const peopleHere = () => people;
@@ -1131,14 +1136,13 @@ function startFresh(before: string, now: string) {
   theirs?.drawings.forEach((document, gameId) => drawings.set(gameId, document));
 }
 
-function personHere({ email }: Coach) {
-  const before = person;
-  person = email.trim().toLowerCase();
-  if (holder !== null && holder !== person) startFresh(holder, person);
-  holder = person;
-  const here = person;
+function personHere({ email }: Coach, signedInHere: boolean) {
+  const here = emailKey(email);
+  const before = holder;
+  holder = here;
+  if (before !== null && before !== here) startFresh(before, here);
   hereListeners.forEach((listener) => listener(here));
-  if (before !== null && before !== person) personLeft(true);
+  if (before !== null && before !== here) personLeft(signedInHere);
 }
 
 /**
@@ -1150,7 +1154,7 @@ type Coach = components["schemas"]["SignedIn"];
 
 async function announceSignIn(signingIn: Promise<Coach>) {
   const coach = await signingIn;
-  personHere(coach);
+  personHere(coach, true);
   window.dispatchEvent(new CustomEvent<Coach>(signedInEvent, { detail: coach }));
   return coach;
 }

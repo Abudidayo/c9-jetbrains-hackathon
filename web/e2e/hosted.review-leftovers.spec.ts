@@ -176,10 +176,16 @@ test("hosted snapshot confirmation and evaluation saving reflect work kept in th
   const toast = page.getByRole("status").filter({ hasText: "Added to Evaluation" });
   await expect(toast).toBeInViewport({ ratio: 1 });
   await tab(page, "Evaluation").click();
+  // Watched from before the typing: it is gone again a moment later, which a slow machine can miss.
+  await evaluation(page).evaluate((element) => {
+    new MutationObserver(() => {
+      const shown = [...element.querySelectorAll("[role=status]")]
+        .some((status) => status.textContent.includes("Saving...") && status.checkVisibility());
+      if (shown) document.documentElement.dataset.sawSaving = "yes";
+    }).observe(element, { subtree: true, childList: true, characterData: true });
+  });
   await evaluation(page).getByRole("textbox", { name: "Title", exact: true }).fill("Review notes");
-  // Looked at once: it is gone again a moment later.
-  const saving = evaluation(page).getByRole("status").and(page.locator(":not([title])")).filter({ hasText: "Saving..." });
-  await expect(saving).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-saw-saving", "yes");
   await page.reload();
   await tab(page, "Evaluation").click();
   await expect(evaluation(page).getByText("Nothing here yet")).toBeVisible();

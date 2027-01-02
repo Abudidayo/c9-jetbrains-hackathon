@@ -34,10 +34,12 @@ export function OpenSession({ always = false, children }: { always?: boolean; ch
   // undefined: not known yet.
   const [coach, setCoach] = useState<Coach | null | undefined>(() => remembered() ?? (always || hinted() ? undefined : null));
   const [people, setPeople] = useState(peopleHere);
+  const [asks, setAsks] = useState(0);
   const channel = useRef<BroadcastChannel | null>(null);
   useSignInElsewhere(coach, () => {
     rememberCoach(null);
     setCoach(undefined);
+    setAsks((count) => count + 1);
   });
 
   // At once for someone else, so the page they don't belong on is gone before anything more is done as them.
@@ -63,7 +65,7 @@ export function OpenSession({ always = false, children }: { always?: boolean; ch
       },
     );
     return () => controller.abort();
-  }, [coach, arrive]);
+  }, [coach, asks, arrive]);
 
   useEffect(() => {
     const signedIn = (event: Event) => arrive((event as CustomEvent<Coach>).detail);
