@@ -310,9 +310,9 @@ hosted team choice lives in tab memory.
   `cast_direction` is the horizontal x/y component of the supplement's interpolated aim vector at the cast. It
   requires a matching position and a usable view with quality `ok`. Otherwise it is null. It gives an estimated
   direction only, never a distance or a landing point. Player movement is not a substitute for aim.
-- A `kill` has `killer_id`, `victim_id` and a `label` of `kill`, `teamkill` or `selfkill`. Matching nonblank player IDs
-  always mean `selfkill`. The event still records a death, but the Economy map leaves it out of the kills.
-  Older timelines without a label read as `kill`.
+- A `kill` has `killer_id` and `victim_id`. Its optional `label` marks a `teamkill` or `selfkill` and is omitted for an
+  ordinary `kill`. Matching nonblank player IDs always mean `selfkill`. The event still records a death, but the
+  Economy map leaves it out of the kills.
 - A `spike` has the feed's `action` and `player_id` when known. The
   feed records the spike being picked up or dropped as it does any other item (`player-pickedUp-item`,
   `player-dropped-item`), and only those of the item with the id `spike` are spike actions.
