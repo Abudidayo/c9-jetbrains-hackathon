@@ -35,13 +35,13 @@ export function sharedMatch(game: components["schemas"]["Game"], title: string, 
  * one character or two, or with the accent left off, look-alike forms (full-width letters), hidden characters (a soft
  * hyphen, a zero-width space), any dash or minus as "-", and any run of spaces as one.
  */
-const comparable = (text: string) => text
+const plain = (text: string) => text
   .normalize("NFKD")
   .replace(/[\p{M}\p{Cf}]/gu, "")
-  .toLowerCase()
   .replace(/[\p{Pd}\u2212]/gu, "-")
   .replace(/\s+/g, " ")
   .trim();
+const comparable = (text: string) => plain(text).toLowerCase();
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // A name counts only as a whole word: "South" is in "South's retakes", not in "Southpaw".
@@ -82,6 +82,19 @@ const dayForms: { form: RegExp; read: (parts: string[]) => [string, number, stri
   },
 ];
 
+// "Round 2 may be a force buy" and "they may 2-stack B" name no day. Only where the words on both sides read that way:
+// anything a date could still be ("2 may", "on may 2 they lost") stays one.
+const leadsToDate = "on|of|from|since|until|till|by|before|after|the|this|last|played";
+const followsDate = "and|or|to|in|at|on|vs|against|we|they|it|when|where|the|with|for|as|was|is|game|match|series|map|may";
+const between = String.raw`(?<=\p{L} )(?<!(?<!\p{L})(?:${leadsToDate}) )`;
+const wordNext = String.raw`(?!(?:${followsDate})(?!\p{L}))\p{Ll}`;
+const notMay: [RegExp, string][] = [
+  [new RegExp(String.raw`(?<![\p{L}\p{N}])[Mm]ay (\d{1,2}-${wordNext})`, "gu"), "might $1"],
+  [new RegExp(String.raw`${between}may (\d{1,2} ${wordNext})`, "gu"), "might $1"],
+  [new RegExp(String.raw`${between}(\d{1,2}) may (${wordNext})`, "gu"), "$1 might $2"],
+];
+const withoutVerbMay = (text: string) => notMay.reduce((kept, [form, might]) => kept.replace(form, might), plain(text));
+
 function monthOf(word: string) {
   return months.findIndex(name => name.startsWith(word)) + 1;
 }
@@ -109,6 +122,6 @@ export function namesMatch(text: string, match: SharedMatch) {
   const title = comparable(match.title);
   return (Boolean(title) && words.includes(title))
     || match.names.some(name => hasWord(words, comparable(name)))
-    || (match.day !== null && hasDay(words, match.day))
+    || (match.day !== null && hasDay(comparable(withoutVerbMay(text)), match.day))
     || (match.score !== null && hasScore(words, match.score));
 }

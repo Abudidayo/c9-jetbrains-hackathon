@@ -192,9 +192,10 @@ cards' evaluation states again every 5 seconds the page is in sight, and when th
   note two show, and the rest as a number.
 - **Take control** puts your page where theirs is and keeps it there: tab, round, moment, play and pause, filters, zoom,
   and the evaluation closed, open or full page. The filters are the ones asked for, also while their picture is still
-  counted. When the evaluation closes, a phone brings the map back into view. A thin frame in their colour goes round the page. Pointing at their
-  bubble then shows an X, and clicking it, pressing Escape, or going somewhere else yourself ends it, also for the one
-  who stays where they are when take control goes round in a circle. Drawing, erasing, writing, and opening or closing
-  the evaluation yourself don't. When the other person refreshes their page or drops out for a moment, it goes on once
-  they are back. After five seconds it ends, and says they left.
+  counted. When the evaluation closes, a phone brings the map back into view. A thin frame in their colour goes round
+  the page. Pointing at their bubble then shows an X, and clicking it, pressing Escape, or going somewhere else yourself
+  ends it, also for the one who stays where they are when take control goes round in a circle. Where the top bar has
+  scrolled away, as on a phone, that bubble stays in the frame's corner. Drawing, erasing, writing, and opening or
+  closing the evaluation yourself don't. When the other person refreshes their page or drops out for a moment, it goes
+  on once they are back. After five seconds it ends, and says they left.
 - **Colours of people** are never the teams' teal or red, or little homie's purple.

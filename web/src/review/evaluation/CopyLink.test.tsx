@@ -275,6 +275,23 @@ it.each([
   expect(namesMatch(note, kru)).toBe(false);
 });
 
+// The same game, played on 2 May: "may" is also a word coaches use in their notes.
+const inMay = { ...kru, title: "Cloud9 vs KRÜ Esports - Ascent, 2 May 2026", day: "2026-05-02" };
+
+it.each([
+  "They may 2-stack B on eco", "May 2-stack B", "Round 2 may be a force buy", "they may 2 stack B", "Round 2 may not",
+])("does not take %j for the match day", note => {
+  expect(namesMatch(note, inMay)).toBe(false);
+});
+
+it.each([
+  "2 May", "2 may", "May 2", "may 2", "May 2nd", "2nd of may", "may 2, 2026", "Played 2 may on Ascent",
+  "on may 2 they lost", "The 2 may game", "Lost on 2 may again", "2 May was rough", "Round 2 May 2", "may 2-may 5",
+  "scrim 2 may and 4 may", "lost may 2 in Paris", "They may rush, as on 2 May",
+])("still knows the match day in %j", note => {
+  expect(namesMatch(note, inMay)).toBe(true);
+});
+
 it("keeps the empty first cell of a pasted table", () => {
   const shared = publicLink({ title: "", status: "In progress", blocks: [
     { id: "a", kind: "text", text: "\n\tA\tB\n\t1\t2\n\n" },
