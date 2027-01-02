@@ -842,9 +842,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             </AskDock>
           </section>
           <ViewBoundary>
-            {canEdit && active && (
-              <NoteBar open={settings.noteBar} now={round ? { round_number: round.number, seconds: Math.round(seconds * 10) / 10 } : null}
-                add={evaluation.addNote} />
+            {canEdit && (
+              <NoteBar shown={active} open={settings.noteBar} now={round ? { round_number: round.number, seconds: Math.round(seconds * 10) / 10 } : null}
+                add={evaluation.addNote} save={evaluation.save} retry={evaluation.flush} />
             )}
           </ViewBoundary>
           <ViewBoundary resetKey={tab === "Stats" ? stats.view : tab} onRetry={retryView}>

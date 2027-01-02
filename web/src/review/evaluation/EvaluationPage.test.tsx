@@ -1281,6 +1281,19 @@ describe("the note bar", () => {
     expect(screen.getByRole("textbox", { name: /^Note at Round 1/ })).not.toHaveFocus();
   });
 
+  it("keeps a note being written, with its moment, while the coach looks at another tab", async () => {
+    localStorage.setItem("scouter.player", JSON.stringify({ noteBar: true }));
+    const { user } = openReview({ saved: savedEvaluation([]) });
+    const field = await screen.findByRole("textbox", { name: /^Note at Round 1/ });
+    await user.type(field, "Half a thought");
+    const named = field.getAttribute("aria-label")!;
+    await user.click(screen.getByRole("tab", { name: "Utility" }));
+    expect(screen.queryByRole("textbox", { name: /^Note at/ })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Replay" }));
+    expect(screen.getByRole("textbox", { name: named })).toHaveValue("Half a thought");
+    expect(screen.getByRole("textbox", { name: named })).not.toHaveFocus();
+  });
+
   it("says when the evaluation is locked in, and keeps what was typed", async () => {
     localStorage.setItem("scouter.player", JSON.stringify({ noteBar: true }));
     const { user, service } = openReview({ saved: savedEvaluation([], "Done") });

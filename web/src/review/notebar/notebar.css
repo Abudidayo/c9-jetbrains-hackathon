@@ -15,6 +15,7 @@
   visibility: visible;
   transition: grid-template-rows .18s ease-out, opacity .18s ease-out .04s, visibility 0s;
 }
+.note-bar[hidden] { display: none; }
 .note-bar-inner { min-height: 0; overflow: hidden; }
 .note-bar-field {
   display: flex;
@@ -53,6 +54,7 @@
   to { opacity: 0; }
 }
 .note-bar-problem { margin: -4px 12px 8px; font-size: 12.5px; }
+.note-bar-problem button { margin-left: 8px; color: var(--color-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
 @media (prefers-reduced-motion: reduce) {
   .note-bar, .note-bar[data-open], .note-bar-field { transition: none; }

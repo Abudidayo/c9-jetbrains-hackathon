@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { textLimit } from "../../api/limits";
 import { clockLabel } from "../roundClock";
-import type { NoteAdd, RoundMoment } from "../evaluation/useEvaluation";
+import { useConfirmLeave, type EvaluationEditor, type NoteAdd, type RoundMoment } from "../evaluation/useEvaluation";
 import "./notebar.css";
 
 const notAdded: Record<Exclude<NoteAdd, "added">, string> = {
@@ -20,21 +20,36 @@ const momentWords = (moment: RoundMoment) => `Round ${moment.round_number}, ${cl
 /**
  * Write while you watch (D-069): a one-line field over the round player. Enter puts the note at the end of the
  * evaluation with the round and moment on the player when the coach started typing it. The round keeps playing, and
- * keys typed here never reach the review's shortcuts. Esc leaves the field and keeps what was typed.
+ * keys typed here never reach the review's shortcuts. Esc leaves the field and keeps what was typed, and so does
+ * looking at another tab.
  */
-export function NoteBar({ open, now, add }: {
+export function NoteBar({ shown, open, now, add, save, retry }: {
+  /** Whether the Replay is open. Elsewhere the bar is away, with what was typed kept. */
+  shown: boolean;
   open: boolean;
   /** The round and moment on the player now. */
   now: RoundMoment | null;
   add: (text: string, moment: RoundMoment | null) => NoteAdd;
+  /** How saving the evaluation goes, and sending it again. */
+  save: EvaluationEditor["save"];
+  retry: () => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   // The moment the coach started typing this note.
   const [started, setStarted] = useState<RoundMoment | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // Notes of this bar that are in the evaluation and not saved yet: it says "Added" once they are.
+  const [sent, setSent] = useState(false);
   const [added, setAdded] = useState(0);
   const problemId = useId();
+  useConfirmLeave(text.trim() !== "");
+
+  if (sent && save.state === "saved") {
+    setSent(false);
+    setAdded(count => count + 1);
+  }
+  const unsaved = sent && (save.state === "failed" || save.state === "refused" || save.state === "held");
 
   // Turned on from the player, the field takes the cursor. Turned on already when the review opens, it waits.
   const wasOpen = useRef(open);
@@ -60,12 +75,13 @@ export function NoteBar({ open, now, add }: {
     setText("");
     setStarted(null);
     setProblem(null);
-    setAdded(count => count + 1);
+    setAdded(0);
+    setSent(true);
   }
 
   const moment = started ?? now;
   return (
-    <div className="note-bar" data-open={open || undefined} inert={!open}>
+    <div className="note-bar" data-open={open || undefined} inert={!open} hidden={!shown}>
       <div className="note-bar-inner">
         <label className="note-bar-field" data-invalid={problem ? true : undefined}>
           {moment && <span className="note-bar-moment" aria-hidden="true">{momentWords(moment)}</span>}
@@ -104,7 +120,12 @@ export function NoteBar({ open, now, add }: {
             )}
           </span>
         </label>
-        {problem && <p id={problemId} className="note-bar-problem form-error" role="alert">{problem}</p>}
+        {problem ? <p id={problemId} className="note-bar-problem form-error" role="alert">{problem}</p> : unsaved && (
+          <p className="note-bar-problem form-error" role="alert">
+            {save.state === "held" ? save.message : `Not saved. ${save.message}`}
+            {save.state === "failed" && <button type="button" onClick={retry}>Try again</button>}
+          </p>
+        )}
       </div>
     </div>
   );

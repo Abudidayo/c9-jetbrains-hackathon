@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { NoteBar } from "./NoteBar";
-import type { NoteAdd, RoundMoment } from "../evaluation/useEvaluation";
+import type { EvaluationEditor, NoteAdd, RoundMoment } from "../evaluation/useEvaluation";
 
 afterEach(() => {
   cleanup();
@@ -11,13 +11,14 @@ afterEach(() => {
 });
 
 const at = (seconds: number): RoundMoment => ({ round_number: 7, seconds });
+const saving = { save: { state: "saved", message: null } as EvaluationEditor["save"], retry: () => {} };
 
 function showBar(result: NoteAdd = "added", open = true) {
   const add = vi.fn((): NoteAdd => result);
   const keys = vi.fn();
   const view = render(
     <div id="review-panel" tabIndex={0} onKeyDown={keys}>
-      <NoteBar open={open} now={at(40)} add={add} />
+      <NoteBar shown open={open} now={at(40)} add={add} {...saving} />
     </div>,
   );
   const field = screen.getByRole("textbox", { name: /^Note at Round 7/, hidden: true });
@@ -30,7 +31,7 @@ it("adds a note with the moment the coach started typing, then clears and says i
   expect(field).toHaveAccessibleName("Note at Round 7, 0:40");
   await user.type(field, "Lurk");
   // The round plays on while the coach types.
-  view.rerender(<div id="review-panel"><NoteBar open now={at(44)} add={add} /></div>);
+  view.rerender(<div id="review-panel"><NoteBar shown open now={at(44)} add={add} {...saving} /></div>);
   await user.type(field, " mid{Enter}");
   expect(add).toHaveBeenCalledWith("Lurk mid", at(40));
   expect(field).toHaveValue("");
@@ -88,7 +89,7 @@ it("is out of reach while off, and takes the cursor when turned on", () => {
   const { field, view, add } = showBar("added", false);
   expect(field.closest(".note-bar")).toHaveAttribute("inert");
   expect(field).not.toHaveFocus();
-  view.rerender(<div id="review-panel"><NoteBar open now={at(40)} add={add} /></div>);
+  view.rerender(<div id="review-panel"><NoteBar shown open now={at(40)} add={add} {...saving} /></div>);
   expect(field.closest(".note-bar")).not.toHaveAttribute("inert");
   expect(field).toHaveFocus();
 });
@@ -96,4 +97,25 @@ it("is out of reach while off, and takes the cursor when turned on", () => {
 it("waits for the coach when it is on as the review opens", () => {
   const { field } = showBar();
   expect(field).not.toHaveFocus();
+});
+
+it("says a note went in only once it is saved, and a failed save in red with a way to try again", async () => {
+  const user = userEvent.setup();
+  const retry = vi.fn();
+  const bar = (state: EvaluationEditor["save"]["state"], message: string | null = null) => (
+    <NoteBar shown open now={at(40)} add={() => "added"} save={{ state, message }} retry={retry} />
+  );
+  const view = render(bar("idle"));
+  await user.type(screen.getByRole("textbox"), "Lurk{Enter}");
+  view.rerender(bar("saving"));
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  view.rerender(bar("failed", "Could not reach the service."));
+  expect(screen.getByRole("alert")).toHaveTextContent("Not saved. Could not reach the service.");
+  expect(screen.getByRole("alert")).toHaveClass("form-error");
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(retry).toHaveBeenCalledOnce();
+  view.rerender(bar("saved"));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("Added");
 });

@@ -19,6 +19,7 @@ export function CopyLink({ evaluation, match = noMatch }: { evaluation: Evaluati
   // Each click shows its notice afresh, even with the same words.
   const [count, setCount] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!notice || notice.tone === "manual") return;
@@ -61,9 +62,11 @@ export function CopyLink({ evaluation, match = noMatch }: { evaluation: Evaluati
       if (event.key !== "Escape" || !notice) return;
       event.preventDefault();
       event.stopPropagation();
+      // The link's own field goes with the notice, so the button takes the cursor back.
+      button.current?.focus();
       setNotice(null);
     }}>
-      <button type="button" className="evaluation-icon-button" aria-label="Copy link" title="Copy link"
+      <button ref={button} type="button" className="evaluation-icon-button" aria-label="Copy link" title="Copy link"
         onClick={event => {
           // Keyboard clicks have detail 0. A double click copies once.
           if (event.detail <= 1) void copy();

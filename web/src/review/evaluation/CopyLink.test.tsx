@@ -106,6 +106,7 @@ it("offers the link in a field to copy by hand when the browser refuses, until t
   expect(screen.getByText("Couldn't copy. Copy it from here:")).toHaveClass("form-error");
   fireEvent.keyDown(field, { key: "Escape" });
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  expect(copyLink()).toHaveFocus();
 });
 
 it("shares only the headings and text the coach wrote, never snapshots, little homie or a note's moment", () => {
