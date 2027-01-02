@@ -743,6 +743,19 @@ it("shows every kill of the chosen round on the Economy map, and says which kill
   expect(map.getByText("1 kill not drawn: where the players were was not recorded.")).toBeVisible();
 });
 
+it("keeps self-kills off the Economy kill map", async () => {
+  const { user } = await openStatsTab({
+    timeline: {
+      game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [],
+      players: [placed("ana", "a", "Ana", "Jett", 100)],
+      events: [{ ...kill(12, 4, "ana", "ana"), label: "selfkill" }],
+    },
+  });
+  await user.click(screen.getByRole("tab", { name: "Economy" }));
+  const map = within(screen.getByRole("region", { name: "Stats map" }));
+  expect(await map.findByText("No kill was recorded in round 12.")).toBeVisible();
+});
+
 it("says when no kill was recorded in the chosen round, without a key for kills it cannot show", async () => {
   const { user } = await openStatsTab({
     timeline: { game_id: gameId, round_number: 12, missing: {}, alive: [], star_uses: [], events: [], players: [placed("ana", "a", "Ana", "Jett", 100)] },

@@ -191,6 +191,11 @@ def kill_weapon(event) -> tuple[str | None, str | None]:
     return None, "a kill did not record one recognised weapon"
 
 
+def same_player(killer_id: str, victim_id: str) -> bool:
+    """Two blank IDs cannot identify a player. A matching recorded ID outweighs the event label."""
+    return killer_id == victim_id and isinstance(killer_id, str) and bool(killer_id.strip())
+
+
 def reported_event(event, at, supplement, time_recorded):
     kind = event["type"]
     actor, target = event_object(event, "actor"), event_object(event, "target")
@@ -216,7 +221,7 @@ def reported_event(event, at, supplement, time_recorded):
             time_recorded=time_recorded,
             killer_id=actor["id"],
             victim_id=target["id"],
-            label=KILL_EVENTS[kind],
+            label="selfkill" if same_player(actor["id"], target["id"]) else KILL_EVENTS[kind],
             weapon=weapon,
             weapon_unknown=weapon_unknown,
         )
@@ -473,10 +478,23 @@ def player_state(old, post, delta, full, feed_state, undone, reading):
     increments = {}
     if "abilities" in patch and not patch["abilities"]:
         state["abilities"] = {} if patch["abilities"] == [] else None
+        state.pop("ability_ready", None)
     elif patch.get("abilities"):
         previous = old.get("abilities") or {}
         feed_charges = feed_state.get("abilities") or {}
         state["abilities"], increments = ability_changes(previous, feed_charges, post, delta, full, undone, reading)
+        # Keep explicit flags for abilities with no charge reading. A later report of that ability replaces its flag.
+        flags = state.get("ability_ready", {}).copy()
+        for report in (delta, post):
+            for item in report.get("abilities") or []:
+                if isinstance(item.get("ready"), bool) and state["abilities"].get(item["id"]) is None:
+                    flags[item["id"]] = item["ready"]
+                else:
+                    flags.pop(item["id"], None)
+        if flags:
+            state["ability_ready"] = flags
+        else:
+            state.pop("ability_ready", None)
     return state, increments
 
 
@@ -486,17 +504,16 @@ def listed_items(record) -> list | None:
     return items if isinstance(items, list) else None
 
 
+def readable_inventory(abilities) -> bool:
+    return isinstance(abilities, list) and all(isinstance(item, dict) and text_id(item) for item in abilities)
+
+
 def held_abilities(abilities) -> list[Ability] | None:
     """The abilities a record says its player holds. An empty list holds none. A list with an entry that doesn't name
     its ability can't say what the player holds, so it counts as not recorded, never as fewer abilities."""
-    if not isinstance(abilities, list):
+    if not readable_inventory(abilities):
         return None
-    held = []
-    for item in abilities:
-        if not isinstance(item, dict) or not text_id(item):
-            return None
-        held.append(Ability(id=item["id"], charges=charge_count(item.get("charges"))))
-    return held
+    return [Ability(id=item["id"], charges=charge_count(item.get("charges"))) for item in abilities]
 
 
 # Why a player's gun at barrier drop is unknown when the match data does list their inventory.
@@ -766,8 +783,8 @@ class RoundData:
                 loadouts = player_loadouts(teams)
                 self.economy = {
                     t["id"]: {
-                        "money": t.get("money"),
-                        "loadoutValue": t.get("loadoutValue"),
+                        "money": charge_count(t.get("money")),
+                        "loadoutValue": charge_count(t.get("loadoutValue")),
                         "players": loadouts.get(t["id"]),
                     }
                     for t in teams
@@ -807,10 +824,13 @@ class RoundData:
 
         posts, deltas = {}, {}
         for player_id, (team_id, report) in team_players(teams):
-            posts[player_id] = team_id, report
             self.reported_teams.setdefault(player_id, set()).add(team_id)
-            if full and report.get("abilities") is not None:
-                self.reported_inventory.add(player_id)
+            if "abilities" in report:
+                if not readable_inventory(report["abilities"]):
+                    report = report | {"abilities": None}
+                elif full:
+                    self.reported_inventory.add(player_id)
+            posts[player_id] = team_id, report
         for player_id, (team_id, delta) in team_players(delta_teams):
             deltas[player_id] = team_id, delta
             if not full or player_id not in posts:
@@ -1255,7 +1275,7 @@ def names_winner(segments, number: int) -> bool:
             continue
         teams = segment.get("teams")
         if round_number(segment | {"state": segment}) == number and isinstance(teams, list):
-            if any(isinstance(team, dict) and team.get("won") for team in teams):
+            if any(isinstance(team, dict) and team.get("won") is True for team in teams):
                 return True
     return False
 
@@ -1415,7 +1435,7 @@ def read_game(
                 if team["side"] not in (given := result.sides_given.setdefault(team["id"], [])):
                     given.append(team["side"])
                 result.sides[team["id"]] = team["side"]
-            if team.get("won") and number not in undone_results:
+            if team.get("won") is True and number not in undone_results:
                 if check_rounds and (result.winner is not None or team["id"] not in team_ids):
                     raise InvalidRounds("A round result must name a single winning team from this game.")
                 result.winner = team["id"]

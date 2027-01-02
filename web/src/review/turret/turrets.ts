@@ -10,6 +10,7 @@ import { onFloor, type Floor } from "../../map/floor";
 import type { Timeline } from "../../map/frame";
 import { playerName } from "../../map/playerDisplay";
 import { MAP_SIZE } from "../../map/projection";
+import { spellingKey } from "../../map/spelling";
 import type { GamePoint, MapInfo } from "../../map/types";
 
 type Cast = components["schemas"]["Cast"];
@@ -18,7 +19,7 @@ type Cast = components["schemas"]["Cast"];
 export const TURRET_NOTE = "Turret: placed from where Killjoy stood; facing is her aim, or estimated from the walls "
   + "when her aim isn't recorded. The game data doesn't record where it sits or when it's destroyed.";
 
-export const isTurret = (id: string) => id.toLowerCase().replace(/[^a-z0-9]/g, "") === "turret";
+export const isTurret = (id: string) => spellingKey(id) === "turret";
 
 /** A Turret put down by one player, from its use until the player's next one, in microseconds. */
 export interface TurretPlacement {

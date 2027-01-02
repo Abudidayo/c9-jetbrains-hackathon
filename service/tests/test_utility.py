@@ -1070,3 +1070,39 @@ def test_replay_and_utility_read_screen_inventory_in_feed_order_at_one_timestamp
     timeline = client.get(f"/games/{GAME}/rounds/1").json()
     (screen,) = [e for e in timeline["events"] if e.get("ability_id") == "toxic-screen"]
     assert screen["screen_deploy"] is expected
+
+
+def test_agent_and_ability_spellings_share_one_count(starter):
+    root, feed = starter
+    for envelope in feed[8:10]:
+        kite = event(envelope)["seriesState"]["games"][0]["teams"][0]["players"][0]
+        kite["character"] = {"id": "add6443a-41bd-e414-f6ad-e58d267f4e95"}
+    event(feed[4])["target"]["id"] = "Cloudburst"
+    write_feed(root, feed)
+    client = signed_in_client(root)
+    for params in ({"player_id": "kite"}, {"ability": "CLOUD_BURST"}):
+        stats = get_stats(client, params=params)
+        (smoke,) = [row for row in stats["abilities"] if row["ability_id"].lower() == "cloudburst"]
+        assert smoke["agent"] == "Jett"
+        assert smoke["overall"]["rounds_played"] == [ref(1), ref(2)]
+        assert smoke["overall"]["rounds_used"] == [ref(1)]
+
+
+@pytest.mark.parametrize("bad", [{}, {"bad": True}, [{}]])
+def test_unreadable_inventory_does_not_prove_an_unused_ability(starter, bad):
+    root, feed = starter
+    for envelope in feed[8:10]:
+        event(envelope)["seriesState"]["games"][0]["teams"][0]["players"][0]["abilities"] = bad
+    write_feed(root, feed)
+    stats = get_stats(signed_in_client(root), params={"side": "defender"})
+    assert ability_of(stats, "kite", "cloudburst")["overall"]["rounds_unknown"] == [ref(2)]
+
+
+def test_five_seconds_after_drop_stays_on_the_boundary(starter):
+    root, feed = starter
+    feed[3]["occurredAt"] = "2026-01-01T12:00:10.001Z"
+    feed[4]["occurredAt"] = "2026-01-01T12:00:15.001Z"
+    write_feed(root, feed)
+    smoke = ability_of(get_stats(signed_in_client(root)), "kite", "cloudburst")
+    time = smoke["overall"]["usual_time"]
+    assert time["from_seconds"] == time["to_seconds"] == 5

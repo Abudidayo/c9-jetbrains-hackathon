@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getGameUtility } from "../../api/client";
 import type { components } from "../../api/schema";
 import type { ApiResult } from "../../api/useApi";
+import { sameAbility, sameAgent } from "../../map";
 import { sideWord } from "../roundHalves";
 
 export type UtilityStats = components["schemas"]["UtilityStats"];
@@ -84,8 +85,8 @@ export function savedPlaceProblem(choice: UtilityChoice | undefined, answer: Uti
   if (!choice?.place) return null;
   const teamId = choice.team_id ?? fallbackTeamId;
   const found = answer.abilities.some((row) => row.team_id === teamId
-    && (!choice.player_id || (row.player_id === choice.player_id && row.agent === choice.agent))
-    && (!choice.ability_id || row.ability_id === choice.ability_id)
+    && (!choice.player_id || (row.player_id === choice.player_id && sameAgent(row.agent, choice.agent)))
+    && (!choice.ability_id || sameAbility(row.ability_id, choice.ability_id))
     && row.overall.places.some((place) => placeKey(place) === choice.place));
   if (found) return null;
   const side = answer.filters.side === "attacker" ? "attack" : "defense";

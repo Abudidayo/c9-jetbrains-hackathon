@@ -145,4 +145,6 @@ class PlayerUpdate:
             health=state.get("health"),
         )
         sample._ultimate_points = state.get("ultimate_points")
+        if "ability_ready" in state:
+            sample._ability_ready = state["ability_ready"]
         return sample

@@ -36,7 +36,7 @@ const buys: Economy["buys"] = [
 ];
 
 function show(result: ApiResult<Economy>, returnToChip = vi.fn()) {
-  render(<RoundBuyCard id="card" anchor={{ round: 7, left: 100, right: 130, top: 500 }} economy={result} teams={teams}
+  render(<RoundBuyCard id="card" anchor={{ round: 7, left: 100, right: 130, top: 500, bottom: 530 }} economy={result} teams={teams}
     colours={colours} onPointerEnter={vi.fn()} onPointerLeave={vi.fn()} onBlur={vi.fn()} returnToChip={returnToChip} />);
   return screen.getByRole("region", { name: "Round 7 player loadouts" });
 }

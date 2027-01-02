@@ -7,8 +7,9 @@ import { agentDisplayName } from "../map/catalog";
 import type { RoundFrame, StarUses, TeamAlive } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
 import { healthNotRecorded, playerName } from "../map/playerDisplay";
+import { spellingKey } from "../map/spelling";
 import { SpikeIcon } from "../map/SpikeIcon";
-import { abilityKey, abilityTimerView, indexAbilityStates, type AbilityNow, type AbilityTimerView } from "./abilityTimers";
+import { abilityTimerView, indexAbilityStates, type AbilityNow, type AbilityTimerView } from "./abilityTimers";
 import { ReviewTip } from "./ReviewTip";
 import { roundResult } from "./roundResult";
 import { PartCamera } from "./snapshot/PartCamera";
@@ -23,7 +24,7 @@ type Round = components["schemas"]["Round"];
 type Team = components["schemas"]["Team"];
 type Player = components["schemas"]["PlayerSample"];
 type AbilityStates = components["schemas"]["AbilityStates"];
-// Each ability's timer at the moment shown, by `abilityKey`, and the round's start in microseconds for its clock times.
+// Each ability's timer at the moment shown, by `spellingKey`, and the round's start in microseconds for its clock times.
 type PlayerTimers = { abilities: ReadonlyMap<string, AbilityNow>; time: number; start: number };
 // `left` is how many uses are left, or null when the match data doesn't say.
 type RosterAbility = { id: string; info: AbilityInfo; left: number | null };
@@ -35,7 +36,6 @@ function sideName(side?: string | null) {
   return word === "attack" ? "Attack" : word === "defense" ? "Defense" : "Side unknown";
 }
 
-const key = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 // In the order of the keys a player presses, C, Q, E and X, with the names for an agent nobody knows.
 const abilityKeys = [
   { slot: "Grenade", name: "C ability" }, { slot: "Ability1", name: "Q ability" },
@@ -50,9 +50,9 @@ function recordedAbility(agent: string | null, id: string): AbilityInfo {
   if (isStars(id)) return abilityInfo("Astra", id);
   const named = abilityInfo(agent, id);
   if (named.slot) return named;
-  const known = agentAbilities(agent).find(({ slot }) => key(slot) === key(id));
+  const known = agentAbilities(agent).find(({ slot }) => spellingKey(slot) === spellingKey(id));
   if (known) return abilityInfo(agent, known.name);
-  return { ...unknownAbility, ...abilityKeys.find(({ slot }) => key(slot) === key(id)) };
+  return { ...unknownAbility, ...abilityKeys.find(({ slot }) => spellingKey(slot) === spellingKey(id)) };
 }
 
 // One ability for each key. One that the match data leaves out is shown without a count, or the others would pass for
@@ -168,7 +168,7 @@ const RosterPlayer = memo(function RosterPlayer({ name, agent, alive, health, ab
             // Astra's stars show every count left, and beside them how many she placed this round.
             const starItem = isStars(id);
             const ultimate = info.slot === "Ultimate";
-            const timer = !starItem && timers ? abilityTimerView(info.name, timers.abilities.get(abilityKey(id)),
+            const timer = !starItem && timers ? abilityTimerView(info.name, timers.abilities.get(spellingKey(id)),
               timers.time, timers.start, other => recordedAbility(agent, other).name) : null;
             // The ultimate's points or "Ready" from its timer stand in for its count, beside the icon.
             const count = ultimate && timer?.note ? timer.note

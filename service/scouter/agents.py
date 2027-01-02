@@ -50,3 +50,8 @@ def agent_name(recorded: str) -> str:
     """The agent's name for a recorded Riot ID or name. An agent not on the list keeps its recorded text."""
     text = recorded.strip()
     return AGENT_NAMES.get(text.lower()) or NAMES_BY_KEY.get(name_key(text)) or text
+
+
+def known_agent(recorded: str | None) -> str | None:
+    """The agent's name, or None when the records give none or a blank one."""
+    return (agent_name(recorded) or None) if recorded else None

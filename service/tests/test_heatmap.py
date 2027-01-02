@@ -629,7 +629,8 @@ def test_a_player_in_no_counted_round_has_missing_layers_not_zeros(client):
     assert body["counted_over"] == {"games": [{"game_id": GAME, "round_numbers": []}], "round_count": 0}
 
 
-def test_a_round_with_no_recorded_side_is_left_out_of_a_side_filter(drill_root):
+@pytest.mark.parametrize("side", [None, "unknown"])
+def test_a_round_with_no_recorded_side_is_left_out_of_a_side_filter(drill_root, side):
     envelopes = drill()
     for envelope in envelopes:
         event = envelope["events"][0]
@@ -638,7 +639,11 @@ def test_a_round_with_no_recorded_side_is_left_out_of_a_side_filter(drill_root):
             and 100 <= (datetime.fromisoformat(envelope["occurredAt"]) - START).total_seconds() < 200
         )
         if full_state_of_round_two:
-            del event["seriesState"]["games"][0]["teams"][0]["side"]  # blue's side, in round 2 only
+            blue_team = event["seriesState"]["games"][0]["teams"][0]
+            if side is None:
+                del blue_team["side"]
+            else:
+                blue_team["side"] = side
     write_feed(drill_root, envelopes)
     client = signed_in_client(drill_root)
     body = get(client, side="attacker")

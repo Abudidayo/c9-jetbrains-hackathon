@@ -2192,6 +2192,11 @@ export interface components {
              */
             kind: "kill";
             /**
+             * Label
+             * @enum {string}
+             */
+            label?: "kill" | "teamkill" | "selfkill";
+            /**
              * Time Recorded
              * @description Whether the feed recorded a readable time for this event.
              */

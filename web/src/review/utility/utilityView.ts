@@ -1,4 +1,4 @@
-import { abilitiesWithoutRecord, abilityInfo, abilityKeyOrder, type AbilityInfo } from "../../map";
+import { abilitiesWithoutRecord, abilityInfo, abilityKeyOrder, sameAbility, sameAgent, type AbilityInfo } from "../../map";
 import { placeKey, type PlayerChoice, type UtilityAbility, type UtilityPlayer, type UtilityState, type UtilityStats } from "./useUtilityState";
 
 export interface AbilityChoice {
@@ -27,8 +27,9 @@ export interface UtilityView {
   activePlace: string | undefined;
 }
 
+// A snapshot keeps the agent and the ability as they were spelled when it was saved, which the answer may not.
 const samePlayer = (player: UtilityPlayer, choice: PlayerChoice) =>
-  player.player_id === choice.playerId && player.agent === choice.agent;
+  player.player_id === choice.playerId && sameAgent(player.agent, choice.agent);
 const rowOf = (row: UtilityAbility, player: UtilityPlayer) =>
   row.team_id === player.team_id && row.player_id === player.player_id && row.agent === player.agent;
 const roundsUsed = (row: UtilityAbility) => row.overall.rounds_used.length;
@@ -54,7 +55,7 @@ export function utilityView(stats: UtilityStats,
     .sort((a, b) => roundsUsed(b.row) - roundsUsed(a.row) || abilityKeyOrder(a.info) - abilityKeyOrder(b.info));
   // First choice: the ability used in the most rounds, and in key order on a tie. A chosen ability with no row for
   // this player in this answer is named, so it is never swapped silently.
-  const chosenAbility = abilities.find((item) => item.row.ability_id === state.abilityId);
+  const chosenAbility = abilities.find((item) => state.abilityId && sameAbility(item.row.ability_id, state.abilityId));
   const ability = chosenAbility
     ?? abilities.reduce<AbilityChoice | undefined>(
       (best, item) => (!best || roundsUsed(item.row) > roundsUsed(best.row) ? item : best), undefined);
