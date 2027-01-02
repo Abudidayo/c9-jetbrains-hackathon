@@ -1743,3 +1743,20 @@ def test_rolled_back_round_attempt_can_repeat_its_number(client, unscored_game):
     frames[i:i] = [frames[i], undo]
     feed.write_text(json.dumps(frames))
     assert start(client, unscored_game)["status"] == "done"
+
+
+@pytest.mark.parametrize("maps", [("Ascent", "Lotus"), ("Lotus", "Ascent", "Lotus"), ("Ascent", "Ascent")])
+def test_add_checks_conflicting_rows_for_the_same_game(client, pick, maps):
+    from scouter.catalog import TWO_ROWS
+
+    index = pick / "meta/games.csv"
+    header, row = index.read_text().splitlines()
+    index.write_text(header + "\n" + "".join(row.replace("Ascent", name) + "\n" for name in maps))
+    result = check(client, pick)
+    job = start(client, pick, game_id=ADDED)
+    if len(set(maps)) == 1:
+        assert result["readable"] and job["status"] == "done"
+    else:
+        assert (result["readable"], result["message"], result["can_retry"]) == (False, TWO_ROWS, False)
+        assert (job["status"], job["message"], job["can_retry"]) == ("failed", TWO_ROWS, False)
+        assert client.get(f"/games/{ADDED}").status_code == 404

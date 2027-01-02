@@ -129,7 +129,7 @@ def game_entry(root: Path, row: dict, info: dict, game_id: str, session: int, *,
     )
 
 
-def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None, feed: Path | None = None):
+def index_rows(root: Path, added: bool, game_id: str | None, feed: Path | None):
     series = {row["series_id"]: row for row in rows(root / "val/series.csv")}
     for row in rows(root / "meta/games.csv"):
         title, valid = (row["title"] or "").strip(), (row["session_valid"] or "").strip().lower()
@@ -162,23 +162,34 @@ def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None
             yield row, info, entry
 
 
+def indexed_games(root: Path, *, added: bool = False, game_id: str | None = None, feed: Path | None = None):
+    """The Library and Add a game must see the same conflicts, in either order of the rows."""
+    games = {}
+    conflicts = set()
+    for item in index_rows(root, added, game_id, feed):
+        if isinstance(item, UnreadableGame):
+            yield item
+            continue
+        key = item[2].game.id
+        if key in conflicts:
+            continue
+        if key in games and games[key][:2] != item[:2]:
+            conflicts.add(key)
+            del games[key]
+            yield UnreadableGame(id=key, reason=TWO_ROWS)
+        else:
+            games[key] = item
+    yield from games.values()
+
+
 def catalog(root: Path, *, added: bool = False) -> Catalog:
     result = Catalog({}, [])
-    rows_by_id = {}
     for item in indexed_games(root, added=added):
         if isinstance(item, UnreadableGame):
             result.unreadable.append(item)
-            continue
-        row, info, entry = item
-        game_id = entry.game.id
-        if game_id in rows_by_id and rows_by_id[game_id] != (row, info):
-            # Two rows that give one game differently can't both be right, and picking one would hide the other.
-            if result.entries.pop(game_id, None) is not None:
-                result.unreadable.append(UnreadableGame(id=game_id, reason=TWO_ROWS))
-            continue
-        rows_by_id[game_id] = (row, info)
-        if not any(problem.id == game_id and problem.reason == TWO_ROWS for problem in result.unreadable):
-            result.entries[game_id] = entry
+        else:
+            _, _, entry = item
+            result.entries[entry.game.id] = entry
     return result
 
 
