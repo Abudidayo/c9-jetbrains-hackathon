@@ -278,9 +278,9 @@ function useAbilityTimers(states: AbilityStates | null | undefined, round: Round
   };
 }
 
-export function RoundRoster({ round, rounds, frame, teams, colours, seconds, hasSamples, loading, abilities }: {
+export function RoundRoster({ round, rounds, frame, teams, colours, seconds, hasSamples, loading, abilities, retry }: {
   round?: Round; rounds?: number; frame: RoundFrame; teams: Team[]; colours: TeamColours;
-  seconds: number; hasSamples: boolean; loading: boolean; abilities?: AbilityStates | null;
+  seconds: number; hasSamples: boolean; loading: boolean; abilities?: AbilityStates | null; retry?: () => void;
 }) {
   const timers = useAbilityTimers(abilities, round, seconds);
   const orderedTeams = useMemo(() => {
@@ -303,12 +303,16 @@ export function RoundRoster({ round, rounds, frame, teams, colours, seconds, has
           <SpikeIcon planted />{spike.site ? `Spike planted on ${spike.site}` : "Spike planted, site unknown"}
         </p>}
       </div>
-      {round && orderedTeams.map(team => (
+      {round && !retry && orderedTeams.map(team => (
         <RosterTeam key={team.id} team={team} round={round} roster={byTeam.get(team.id) ?? []} colours={colours}
           carrier={carrier} alive={alive.get(team.id)} loading={loading} stars={stars} timers={timers} />
       ))}
-      {round && !loading && !players.length && <p className="review-roster-empty">
-        {hasSamples && round.started_at ? "No players yet" : "Players not recorded"}
+      {round && retry && <div className="review-roster-error">
+        <p className="form-error" role="alert">Round {round.number} didn't load.</p>
+        <button type="button" className="button-quiet" onClick={retry}>Try again</button>
+      </div>}
+      {round && !retry && !loading && !players.length && <p className="review-roster-empty">
+        {!hasSamples ? "Players not recorded" : round.started_at ? "No players yet" : "Round start not recorded"}
       </p>}
     </>
   );

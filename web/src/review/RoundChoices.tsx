@@ -40,10 +40,10 @@ interface RoundChoicesProps {
 type OpenCard = CardAnchor & { chip: Element; touch: boolean };
 
 /** Over the rounds, so the halves' names stay in view, and centred on the chip. */
-function cardAt(chip: Element, round: number, note: string | undefined, touch = false): OpenCard {
+function cardAt(chip: Element, round: number, note: string | undefined, touch = false, resized = false): OpenCard {
   const box = chip.getBoundingClientRect();
-  const top = chip.closest(".review-rounds")?.getBoundingClientRect().top ?? box.top;
-  return { round, note, left: box.left, right: box.right, top: Math.min(top, box.top), chip, touch };
+  const top = (chip.closest(".review-pop") ?? chip.closest(".review-rounds"))?.getBoundingClientRect().top ?? box.top;
+  return { round, note, left: box.left, right: box.right, top: Math.min(top, box.top), chip, touch, resized };
 }
 
 function focusVisible(element: Element) {
@@ -101,15 +101,21 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
     return () => window.clearTimeout(timer);
   }, [leaving, cardId]);
 
-  // The card is placed on the page, outside the pop-up, so it is never clipped. When anything scrolls or the window
-  // changes size, it moves with its chip. One opened by a tap stays open while scrolling the card itself.
-  const cardOpen = card !== null;
+  // The card lives outside the pop-up. Follow the final position of the pop-up as well as scrolling and resize.
+  const chip = card?.chip;
   useEffect(() => {
-    if (!cardOpen) return;
+    if (!chip) return;
     const hide = () => setCard(null);
-    const follow = (event: Event) => {
-      if (event.target instanceof Element && event.target.id === cardId) return;
-      setCard((open) => open && (open.chip.isConnected ? cardAt(open.chip, open.round, open.note, open.touch) : null));
+    const { innerWidth: width, innerHeight: height } = window;
+    let frame = 0;
+    const follow = (event?: Event) => {
+      if (event?.target instanceof Element && event.target.id === cardId) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setCard(open => {
+        if (open?.chip !== chip) return open;
+        const resized = window.innerWidth !== width || window.innerHeight !== height;
+        return chip.isConnected ? cardAt(chip, open.round, open.note, open.touch, resized) : null;
+      }));
     };
     const tapAway = (event: globalThis.PointerEvent) => {
       if (!(event.target instanceof Element && event.target.closest(".review-round, .round-buy-card"))) hide();
@@ -117,12 +123,17 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
     window.addEventListener("scroll", follow, true);
     window.addEventListener("resize", follow);
     document.addEventListener("pointerdown", tapAway, true);
+    const popup = chip.closest(".review-pop");
+    const moved = new MutationObserver(() => follow());
+    if (popup) moved.observe(popup, { attributes: true, attributeFilter: ["style"] });
     return () => {
+      moved.disconnect();
+      cancelAnimationFrame(frame);
       window.removeEventListener("scroll", follow, true);
       window.removeEventListener("resize", follow);
       document.removeEventListener("pointerdown", tapAway, true);
     };
-  }, [cardOpen, cardId]);
+  }, [chip, cardId]);
 
   // Playback and the [ and ] keys change the round too. Focus on a round button goes along, so the next key starts from
   // the round that is shown.
@@ -216,7 +227,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
       {round && showScore && <RoundScore round={round} teams={game.teams} />}
       {card && createPortal(
         <RoundBuyCard key={card.round} id={cardId} anchor={card} economy={economy} teams={game.teams} colours={colours}
-          onPointerEnter={keepOpen} onPointerLeave={leave} onBlur={close}
+          onPointerEnter={keepOpen} onPointerLeave={leave} onBlur={close} onNoRoom={close}
           returnToChip={() => {
             card.chip.querySelector("input")?.focus({ preventScroll: true });
             close();

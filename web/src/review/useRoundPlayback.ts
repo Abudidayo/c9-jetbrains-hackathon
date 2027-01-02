@@ -69,13 +69,15 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
   })) ?? [], [rounds]);
   const start = clocks[index]?.start ?? NaN;
   const duration = clocks[index]?.duration ?? null;
+  const [attempt, setAttempt] = useState(0);
   const load = useCallback(async (signal: AbortSignal) => {
+    void attempt; // Give useApi a fresh request for the same round on retry.
     if (number === undefined) return null;
     // A discarded effect (such as Strict Mode's first setup) should not start a request.
     await Promise.resolve();
     signal.throwIfAborted();
     return getRound(gameId, number, signal);
-  }, [gameId, number]);
+  }, [gameId, number, attempt]);
   const request = useApi(load);
   const loaded = request.data !== null;
   const failed = request.error !== null;
@@ -174,6 +176,7 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
     // Crowded portraits ease into place only while the clock runs on by itself.
     glide: playing && !scrubbing && !jumped,
     pause, toggle, selectRound, seek, jumpTo, setScrubbing,
+    retryRound: () => setAttempt(current => current + 1),
     /** Slow motion on or off. */
     setSlow: (slow: boolean) => setSpeed(slow ? 0.5 : 1),
     /** Faster, 2x then 4x, then normal speed again. */
