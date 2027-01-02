@@ -11,7 +11,7 @@ interface SnapshotNoteProps {
   clock?: ReactNode;
   /** The snapshot's picture, drawn from the match data. */
   picture: ReactNode;
-  /** Where what was picked is on screen now. The note sits beside it and never over it. */
+  /** Where what was picked is on screen now. The note sits beside it, and over it only when there is no room beside it. */
   pick: () => Rect;
   /** The side the note tries first. */
   prefer: "left" | "right";
@@ -58,9 +58,13 @@ function holdsNote(box: string, written: string) {
   return run > 0 && words.some((_, at) => at + run <= words.length && text.includes(` ${words.slice(at, at + run).join(" ")} `));
 }
 
-/** Keeps the empty note field in sight while it has the focus, also when the picture over it loads and grows. */
-function showField(field: HTMLTextAreaElement | null) {
-  if (field && !field.value && field === document.activeElement) field.scrollIntoView?.({ block: "nearest" });
+/** Whether a line of the note field shows between the top of the note and its buttons. */
+function inSight(field: HTMLTextAreaElement | null) {
+  const box = field?.closest(".snapshot-note")?.getBoundingClientRect();
+  const foot = field?.nextElementSibling?.getBoundingClientRect();
+  if (!field || !box || !foot) return true;
+  const { top, bottom } = field.getBoundingClientRect();
+  return Math.min(bottom, foot.top) - Math.max(top, box.top) >= 24;
 }
 
 function CloseIcon() {
@@ -101,6 +105,14 @@ export function SnapshotNote({
   });
   useFocusTrap(box);
 
+  // The field stays in sight while it has the focus, also when the picture over it loads and grows. A coach who scrolled
+  // up to look at the picture is left there.
+  const showing = useRef(true);
+  const keepInSight = () => {
+    const field = text.current;
+    if (field && showing.current && field === document.activeElement) field.scrollIntoView?.({ block: "nearest" });
+  };
+
   // Placed once its height is known, and again whenever the picture loads or the window changes size.
   useLayoutEffect(() => {
     const element = box.current;
@@ -115,11 +127,15 @@ export function SnapshotNote({
     };
     fit();
     let frame = 0;
+    let fieldHeight = text.current?.offsetHeight;
     const afterResize = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         fit();
-        showField(text.current);
+        // While the field grows with its text, the browser keeps the line being typed in sight.
+        const height = text.current?.offsetHeight;
+        if (height === fieldHeight) keepInSight();
+        fieldHeight = height;
       });
     };
     const content = element.firstElementChild;
@@ -143,7 +159,7 @@ export function SnapshotNote({
   useEffect(() => {
     if (!placed || saving) return;
     text.current?.focus({ preventScroll: true });
-    showField(text.current);
+    keepInSight();
   }, [placed, saving]);
 
   // Escape cancels wherever the focus is, before anything under the note sees the key.
@@ -215,7 +231,7 @@ export function SnapshotNote({
 
   return (
     <div ref={box} className="snapshot-note" role="dialog" aria-modal="true" aria-labelledby={titleId} data-snapshot-ui style={style}
-      data-cramped={place?.cramped || undefined}>
+      data-cramped={place?.cramped || undefined} onScroll={() => { showing.current = inSight(text.current); }}>
       <div className="snapshot-note-body">
         <div className="snapshot-note-head">
           <div>

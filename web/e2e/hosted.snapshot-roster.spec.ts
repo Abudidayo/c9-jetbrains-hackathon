@@ -79,3 +79,52 @@ test("the note field is in sight when a roster snapshot opens with little room",
   }).toBe(true);
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
 });
+
+test("the note field stays in sight while the coach types and the picture arrives late", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/library/games/showmatch.1.ascent");
+  await expect(page.locator(".review-roster-player").first()).toBeVisible();
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/games/*/rounds/1", async (route) => { await ready; await route.continue(); });
+  await page.getByRole("button", { name: "Snapshot: Sentinels players", exact: true }).click();
+  const note = page.getByRole("dialog");
+  const field = note.getByRole("textbox", { name: "Note" });
+  await expect(field).toBeFocused();
+  await page.keyboard.type("Watch this lineup.");
+  const shown = () => note.evaluate((box) => {
+    const field = box.querySelector("textarea")!.getBoundingClientRect();
+    return Math.min(field.bottom, box.querySelector(".snapshot-note-foot")!.getBoundingClientRect().top)
+      - Math.max(field.top, box.getBoundingClientRect().top);
+  });
+  expect(await shown()).toBeGreaterThan(60);
+  release();
+  await expect(note.locator(".review-roster-player")).toHaveCount(5);
+  await expect.poll(shown).toBeGreaterThan(60);
+
+  // A coach who scrolls up to the picture stays there, also when the window changes.
+  await note.evaluate((box) => { box.scrollTop = 0; });
+  await expect.poll(shown).toBeLessThan(24);
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await note.evaluate((box) => box.scrollTop)).toBe(0);
+});
+
+for (const [width, height] of [[390, 600], [320, 500], [667, 375]]) {
+  test(`a snapshot of the whole map has room for a note at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/library/games/showmatch.1.ascent");
+    await expect(page.locator(".review-roster-player").first()).toBeAttached();
+    await page.getByRole("button", { name: "Take a snapshot" }).click();
+    await page.keyboard.press("Enter");
+    const note = page.getByRole("dialog");
+    await expect(note.getByRole("textbox", { name: "Note" })).toBeFocused();
+    await expect.poll(() => note.evaluate((box) => {
+      const [outer, field, foot] = [box, box.querySelector("textarea")!, box.querySelector(".snapshot-note-foot")!]
+        .map((element) => element.getBoundingClientRect());
+      const save = box.querySelector(".is-primary")!.getBoundingClientRect();
+      return { wide: field.width > 200, field: Math.min(field.bottom, foot.top) - Math.max(field.top, outer.top) > 40,
+        save: save.left >= outer.left && save.right <= outer.right && save.bottom <= window.innerHeight };
+    })).toEqual({ wide: true, field: true, save: true });
+  });
+}

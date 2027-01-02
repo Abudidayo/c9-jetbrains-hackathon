@@ -1136,9 +1136,15 @@ export async function restoreRoom(body: operations["restoreRoom"]["requestBody"]
   return requireRoom(await request<"restoreRoom">("/rooms/restore", postJson(body)));
 }
 
-/** Invites someone, or sends their invite again. Without `send` the link comes back and no email goes out. */
-export async function inviteMember(roomId: string, email: string, role: components["schemas"]["GivenRole"], send = true) {
-  const invite = await request<"inviteMember">(`${roomPath(roomId)}/members`, postJson(send ? { email, role } : { email, role, send }));
+/**
+ * Invites someone, or sends their invite again. With `keep`, someone already on the list stays with the access they
+ * have. Without `send` the link comes back and no email goes out.
+ */
+export async function inviteMember(roomId: string, email: string, role: components["schemas"]["GivenRole"],
+  { keep = false, send = true }: { keep?: boolean; send?: boolean } = {}) {
+  const invite = await request<"inviteMember">(`${roomPath(roomId)}/members`, postJson({
+    email, role, ...(keep && { keep }), ...(!send && { send }),
+  }));
   if (!isRecord(invite) || !isMember(invite.member) || !nonemptyText(invite.link) || typeof invite.sent !== "boolean") {
     throw new ApiError(unreadableResponse, 200);
   }

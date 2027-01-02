@@ -61,6 +61,22 @@ test.describe("on a phone", () => {
     await page.locator(".round-player-key").tap();
     await expect(page.locator(".round-buy-card")).toBeHidden();
   });
+
+  test("the round's buys leave the round button free as the page scrolls", async ({ page }) => {
+    await page.goto(GAME);
+    await roundLoaded(page);
+    await (await roundChip(page, 5)).tap();
+    await expect(page.locator(".round-buy-row")).toHaveCount(5);
+    for (const top of [0, 100, 200, 300, 400]) {
+      await page.evaluate((y) => window.scrollTo(0, y), top);
+      await expect.poll(() => page.evaluate(() => {
+        const [card, list, button] = [".round-buy-card", ".review-pop", ".round-player-round"]
+          .map((name) => document.querySelector(name)!.getBoundingClientRect());
+        const clear = (other: DOMRect) => card.bottom <= other.top || card.top >= other.bottom;
+        return clear(list) && clear(button) && Math.abs(list.top > button.top ? list.top - button.bottom : button.top - list.bottom) < 10;
+      }), { message: `scrolled to ${top}` }).toBe(true);
+    }
+  });
 });
 
 test("keyboard users can read the players and return to the round", async ({ page }) => {

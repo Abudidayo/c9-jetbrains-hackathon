@@ -2164,6 +2164,12 @@ export interface components {
         InviteMember: {
             /** Email */
             email: string;
+            /**
+             * Keep
+             * @description True when someone already on the list keeps the access they have.
+             * @default false
+             */
+            keep: boolean;
             role: components["schemas"]["GivenRole"];
             /**
              * Send

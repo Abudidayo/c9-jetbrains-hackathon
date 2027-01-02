@@ -50,7 +50,7 @@ it("shares the game on the first invite, shows the person at once, and is ready 
   answer(Response.json({ member: guest, link: link("guest"), sent: true }));
   await waitFor(() => expect(within(pop).getByRole("combobox", { name: "Access for guest@example.test" })).toBeEnabled());
   expect(service.called("POST", "/rooms")).toEqual([expect.objectContaining({ body: { game_id: gameId, evaluation: null, drawings: null } })]);
-  expect(service.called("POST", "/rooms/room-1/members")).toEqual([expect.objectContaining({ body: { email: "guest@example.test", role: "edit" } })]);
+  expect(service.called("POST", "/rooms/room-1/members")).toEqual([expect.objectContaining({ body: { email: "guest@example.test", role: "edit", keep: true } })]);
   expect(screen.getByText("room room-1 can edit")).toBeVisible();
   expect(within(pop).getByRole("status")).toBeEmptyDOMElement();
 });
@@ -111,7 +111,7 @@ it("sends an invite again to someone already invited", async () => {
   await user.type(field, "Guest@Example.test{Enter}");
   expect(await within(pop).findByRole("status")).toHaveTextContent("Invite sent again");
   expect(within(pop).getAllByRole("listitem")).toHaveLength(1);
-  expect(service.called("POST", "/rooms/room-1/members")[0].body).toEqual({ email: "Guest@Example.test", role: "edit" });
+  expect(service.called("POST", "/rooms/room-1/members")[0].body).toEqual({ email: "Guest@Example.test", role: "edit", keep: true });
 });
 
 it("lists the people with their name once they joined, and the owner not at all", async () => {
@@ -219,9 +219,14 @@ it("sends an invite again without changing the access when none was picked", asy
   const viewer = { ...guest, role: "view" as const };
   const { user, service, pop, field } = await openShare([room({ members: [...room().members, viewer] })]);
   service.on("POST", "/rooms/room-1/members", { member: viewer, link: link("guest"), sent: true });
-  await user.type(field, "guest@example.test{Enter}");
+  // The choice beside the address says what the invite will give.
+  const access = within(pop).getByRole("combobox", { name: "Access" });
+  expect(access).toHaveValue("edit");
+  await user.type(field, "guest@example.test");
+  expect(access).toHaveValue("view");
+  await user.type(field, "{Enter}");
   expect(await within(pop).findByRole("status")).toHaveTextContent("Invite sent again");
-  expect(service.called("POST", "/rooms/room-1/members")[0].body).toEqual({ email: "guest@example.test", role: "view" });
+  expect(service.called("POST", "/rooms/room-1/members")[0].body).toEqual({ email: "guest@example.test", role: "view", keep: true });
 });
 
 it("gets the link of an earlier invite without sending another email", async () => {
@@ -233,7 +238,7 @@ it("gets the link of an earlier invite without sending another email", async () 
   await waitFor(() => expect(within(pop).getByRole("status")).toHaveTextContent("Invite link copied"));
   expect(await navigator.clipboard.readText()).toBe(link("earlier"));
   expect(service.called("POST", "/rooms/room-1/members")).toEqual([expect.objectContaining({
-    body: { email: "guest@example.test", role: guest.role, send: false },
+    body: { email: "guest@example.test", role: guest.role, keep: true, send: false },
   })]);
 });
 

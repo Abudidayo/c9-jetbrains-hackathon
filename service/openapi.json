@@ -3636,6 +3636,12 @@
             "title": "Email",
             "type": "string"
           },
+          "keep": {
+            "default": false,
+            "description": "True when someone already on the list keeps the access they have.",
+            "title": "Keep",
+            "type": "boolean"
+          },
           "role": {
             "$ref": "#/components/schemas/GivenRole"
           },

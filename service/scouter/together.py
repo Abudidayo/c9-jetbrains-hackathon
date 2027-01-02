@@ -154,7 +154,9 @@ class Together:
         origin = request.headers.get("origin", "")
         return origin if LOCAL_SITE.fullmatch(origin) else DEFAULT_SITE
 
-    def invite(self, room_id: str, email: str, role: GivenRole, request: Request, *, send: bool = True) -> Invite:
+    def invite(
+        self, room_id: str, email: str, role: GivenRole, request: Request, *, keep: bool = False, send: bool = True
+    ) -> Invite:
         inviter = person(request)
         limits = []
         mailer = self.mailer if send else None
@@ -166,7 +168,7 @@ class Together:
                 limits.append((self.emails_in_all, ""))
             for limit, key in limits:
                 limit.check(key)
-        record, member = self.rooms.invite(room_id, inviter, email, role)
+        record, member = self.rooms.invite(room_id, inviter, email, role, keep=keep)
         token = self.signer.sign("invite", self._signed_place(record, member), INVITE_SECONDS)
         link = f"{self._site(request)}/invite#{token}"
         count_all(limits)

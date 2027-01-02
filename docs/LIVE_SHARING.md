@@ -86,7 +86,7 @@ ETag is empty when the work was taken away.
 ## Invites
 
 - Inviting someone already on the list sends their invite again. They keep the access they have, unless the owner
-  picked one in the form.
+  picked one in the form. The service decides this (`keep`), as another tab's list can be older than the last change.
 - The list follows what the owner changes in another tab: the service sends `members` to each of the owner's tabs when
   it connects and after each invite, change, removal or join. Only the owner is sent it.
 - The link is `{site}/invite#{token}`. The token is after the `#`, so it never reaches a server log.

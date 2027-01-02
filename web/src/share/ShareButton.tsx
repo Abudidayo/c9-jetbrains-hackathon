@@ -163,6 +163,13 @@ function SharePopover({ anchor, gameId, coach, close }: {
     return sharing.current;
   }
 
+  const onList = (address: string) => members.find((person) => same(person.email, address));
+  /** What an invite gives: what the owner picked, else what someone on the list already has, else Can edit. */
+  function roleFor(address: string): GivenRole {
+    const known = onList(address);
+    return picked ?? (known && known.role !== "owner" ? known.role : "edit");
+  }
+
   /** The room with this person's latest details, in their place on the list, so the list kept for a restart stays
    * right. */
   function withMember(shared: Room, member: Member): Room {
@@ -192,8 +199,8 @@ function SharePopover({ anchor, gameId, coach, close }: {
     if (same(address, coach.email)) return setFieldError("That's your own email.");
     setFieldError("");
     // Inviting someone already on the list sends their invite again. Their access changes only when one was picked.
-    const known = members.find((person) => same(person.email, address));
-    const role = picked ?? (known && known.role !== "owner" ? known.role : "edit");
+    const known = onList(address);
+    const role = roleFor(address);
     const placeholder: Person = { id: `waiting:${address}`, email: address, name: null, role, joined: false, waiting: true };
     if (known) withChange(known.id, role);
     else setWaiting((shown) => [...shown, placeholder]);
@@ -201,7 +208,7 @@ function SharePopover({ anchor, gameId, coach, close }: {
     field.current?.focus();
     try {
       const shared = await ownRoom();
-      const sent = await inviteMember(shared.id, address, role);
+      const sent = await inviteMember(shared.id, address, role, { keep: picked === null });
       links.set(sent.member.id, sent.link);
       setRoom(withMember(latest.current ?? shared, sent.member));
       if (!sent.sent) await copy(sent.link);
@@ -258,7 +265,8 @@ function SharePopover({ anchor, gameId, coach, close }: {
     if (kept) return copy(kept);
     // A link made before this tab opened is asked for again, without sending another email.
     try {
-      const sent = await inviteMember(shared.id, person.email, person.role === "owner" ? "edit" : person.role, false);
+      const sent = await inviteMember(shared.id, person.email, person.role === "owner" ? "edit" : person.role,
+        { keep: true, send: false });
       links.set(sent.member.id, sent.link);
       await copy(sent.link);
     } catch (cause) {
@@ -273,7 +281,7 @@ function SharePopover({ anchor, gameId, coach, close }: {
           aria-label="Invite by email" placeholder="Invite by email" maxLength={254} value={email}
           aria-invalid={fieldError ? true : undefined} aria-describedby={fieldError ? "share-field-error" : undefined}
           onChange={(event) => { setEmail(event.target.value); setFieldError(""); }} />
-        <select className="share-role" aria-label="Access" value={picked ?? "edit"} onChange={(event) => setPicked(event.target.value as GivenRole)}>
+        <select className="share-role" aria-label="Access" value={roleFor(email.trim())} onChange={(event) => setPicked(event.target.value as GivenRole)}>
           {roles.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
         </select>
       </form>

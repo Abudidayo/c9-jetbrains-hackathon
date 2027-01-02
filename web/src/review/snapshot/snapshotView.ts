@@ -229,6 +229,9 @@ export interface NotePlace {
 export const NOTE_WIDTH = 520;
 const NARROWEST = 360;
 const LOWEST = 260;
+/** The least room a note without its picture can be read, typed in and saved from: beside the pick, and over or under it. */
+const CRAMPED_WIDTH = 240;
+const CRAMPED_HEIGHT = 190;
 const GAP = 16;
 const MARGIN = 12;
 
@@ -240,8 +243,8 @@ type Way = "left" | "right" | "below" | "above";
  * Where the note goes: beside what was picked and never over it. A part of the side panel prefers its left and a box
  * on the map its right, as on the prototype, then the other side, then below and above. A side is used when the note
  * fits there at 360 pixels wide or more; it is narrowed to the room there, and it scrolls inside when it is taller than
- * the room. When no side has that much room, the note takes the biggest room there is, at that room's size, still
- * never over the pick.
+ * the room. When no side has that much room, the note takes the biggest room there is, at that room's size. Only when
+ * no room is big enough to type in, as with the whole map picked on a phone, does it lie over the pick, with its picture.
  */
 export function placeNote(pick: Rect, height: number, bounds: Rect, prefer: "left" | "right"): NotePlace {
   const fullHeight = Math.max(0, bounds.bottom - bounds.top - 2 * MARGIN);
@@ -276,10 +279,18 @@ export function placeNote(pick: Rect, height: number, bounds: Rect, prefer: "lef
   }
   // No side has the usual room: the one with the most, the preferred side first on a tie. The note is as wide or as
   // tall as that room, so it never reaches over the pick.
-  const area = (way: Way) => Math.max(0, room[way]) * (way === "left" || way === "right" ? fullHeight : fullWidth);
-  const best = ([...sides, "below", "above"] as const).reduce((most, way) => area(way) > area(most) ? way : most);
-  if (best === "below" || best === "above") return along(best, true);
-  return across(best, Math.max(0, room[best]), true);
+  const ways = ([...sides, "below", "above"] as const)
+    .filter((way) => room[way] >= (way === "left" || way === "right" ? CRAMPED_WIDTH : CRAMPED_HEIGHT));
+  if (!ways.length) {
+    const width = Math.min(NOTE_WIDTH, fullWidth);
+    return {
+      left: clamp((pick.left + pick.right) / 2 - width / 2, bounds.left + MARGIN, bounds.right - MARGIN - width),
+      top: bounds.bottom - MARGIN - Math.min(height, fullHeight), width, maxHeight: fullHeight, cramped: false,
+    };
+  }
+  const area = (way: Way) => room[way] * (way === "left" || way === "right" ? fullHeight : fullWidth);
+  const best = ways.reduce((most, way) => area(way) > area(most) ? way : most);
+  return best === "below" || best === "above" ? along(best, true) : across(best, room[best], true);
 }
 
 export function overlaps(a: Rect, b: Rect) {
