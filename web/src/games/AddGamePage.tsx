@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { PageTitle } from "../PageTitle";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ViewBoundary } from "../ViewBoundary";
@@ -371,7 +372,7 @@ function AddGameContent() {
 
   return (
     <div className="library-page">
-      <title>Add a game | Team Scouter</title>
+      <PageTitle>Add a game</PageTitle>
       {step.kind === "results" ? (
         <>
           <div className="add-game-results-header">

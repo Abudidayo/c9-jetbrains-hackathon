@@ -1,4 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { PageTitle } from "../PageTitle";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ViewBoundary } from "../ViewBoundary";
 import type { KeyboardEvent } from "react";
@@ -877,7 +878,7 @@ function GameReviewPage() {
   const team = useCoachTeam(data?.game.teams ?? []);
   return (
     <>
-      <title>Game review | Team Scouter</title>
+      <PageTitle>Game review</PageTitle>
       {!error && (loading || team.loading) && <LoadingPlaceholder label="Loading game..." variant="review" />}
       {error && (error instanceof ApiError && error.status === 404
         ? <p role="alert" className="form-notice form-error">{error.message}</p>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PageTitle } from "../PageTitle";
 import { Link, useLocation, useNavigationType } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ViewBoundary } from "../ViewBoundary";
@@ -279,7 +280,7 @@ export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
 
   return (
     <div className="library-page">
-      <title>Library | Team Scouter</title>
+      <PageTitle>Library</PageTitle>
       <h1 className="page-title">Library</h1>
       <ViewBoundary key={source}><GameList source={source} canAddGames={canAddGames} /></ViewBoundary>
     </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { PageTitle } from "../PageTitle";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ViewBoundary } from "../ViewBoundary";
@@ -492,7 +493,7 @@ function MyTeamContent({ sampleDataLoaded, canAddGames = false }: MyTeamPageProp
 
   return (
     <div className="my-team">
-      <title>My team | Team Scouter</title>
+      <PageTitle>My team</PageTitle>
       {saveError && <p role="alert" className="my-team-error form-notice form-error">Your team choice could not be saved. Try again.</p>}
       {isLoading ? (
         <>
