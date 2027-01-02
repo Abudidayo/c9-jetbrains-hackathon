@@ -832,6 +832,7 @@ export async function saveMyTeam(
 export interface WorkCopy {
   gameId: string;
   room: string | null;
+  closed?: boolean;
 }
 
 export const ownCopy = (gameId: string): WorkCopy => ({ gameId, room: null });
@@ -874,7 +875,21 @@ export function onCopyClosed(listener: (copy: WorkCopy) => void) {
   return () => { closedListeners.delete(listener); };
 }
 
-export const isCopyClosed = (copy: WorkCopy) => copy.room !== null && closedRooms.has(copy.room);
+// On the coach's service a later write would use whoever is signed in then. Close the copies
+// used by both editors on sign-out, even if the next person opens the very same game.
+const localCopies = new Map<string, WorkCopy>();
+
+export function reviewCopy(gameId: string, room: string | null): WorkCopy {
+  const copy = { gameId, room };
+  if (isHosted()) return copy;
+  const key = copyKey(copy);
+  const opened = localCopies.get(key);
+  if (opened) return opened;
+  localCopies.set(key, copy);
+  return copy;
+}
+
+export const isCopyClosed = (copy: WorkCopy) => copy.closed || (copy.room !== null && closedRooms.has(copy.room));
 
 /** The shared game a copy's work is in now, or null for the person's own work where it always was. */
 function roomOf(copy: WorkCopy) {
@@ -1039,6 +1054,11 @@ let person: string | null = null;
 export function personLeft(signedIn = false) {
   if (!signedIn) person = null;
   tabDocuments.questions.clear();
+  for (const copy of localCopies.values()) {
+    copy.closed = true;
+    closedListeners.forEach(listener => listener(copy));
+  }
+  localCopies.clear();
   window.dispatchEvent(new CustomEvent(personLeftEvent, { detail: { signedIn } }) satisfies PersonLeft);
 }
 

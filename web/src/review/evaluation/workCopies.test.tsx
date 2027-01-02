@@ -2,8 +2,8 @@ import "@testing-library/jest-dom/vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { closeRoomWork, openRoomWork } from "../../api/client";
-import { CopyContext, RoomContext } from "../../share/room";
+import { closeRoomWork, evaluationSavesSettled, getDrawings, openRoomWork, personLeft, saveDrawings } from "../../api/client";
+import { CopyContext, RoomContext, useWorkCopy } from "../../share/room";
 import { refusedAsViewer, unreachable, workService } from "../workService.testing";
 import { useEvaluation } from "./useEvaluation";
 
@@ -144,4 +144,39 @@ it("reads only once when nobody asked to catch up meanwhile", async () => {
   await ready(page);
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(service.gets).toEqual([own("g-once")]);
+});
+
+it("stops queued evaluation edits when the local user leaves during a save", async () => {
+  const path = own("g-person");
+  const service = workService({ [path]: evaluation("Initial") });
+  const page = open("g-person", null);
+  await ready(page);
+  const release = service.answerLate(path);
+  act(() => page.result.current.addNote("First", null));
+  await waitFor(() => expect(service.puts).toHaveLength(1));
+  act(() => page.result.current.setTitle("Private correction"));
+  page.unmount();
+  personLeft();
+  release();
+  await evaluationSavesSettled();
+  expect(service.puts).toHaveLength(1);
+});
+
+it("stops a local drawing save that was still reading when the person left", async () => {
+  const path = "/api/work/games/g-drawing/drawings";
+  const document = { schema_version: 1, updated_at: "2030-01-01T00:00:00Z", content: [] };
+  const service = workService({ [path]: document });
+  const page = renderHook(() => useWorkCopy("g-drawing"));
+  const copy = page.result.current;
+  const release = service.hold("GET", path);
+  const reading = getDrawings(copy);
+  page.unmount();
+  personLeft();
+  release();
+  const { etag } = await reading;
+  await expect(saveDrawings(copy, document, etag)).rejects.toThrow();
+  expect(service.puts).toEqual([]);
+  const next = renderHook(() => useWorkCopy("g-drawing"));
+  await saveDrawings(next.result.current, document, etag);
+  expect(service.puts).toHaveLength(1);
 });

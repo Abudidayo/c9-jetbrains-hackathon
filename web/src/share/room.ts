@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo } from "react";
-import type { WorkCopy } from "../api/client";
+import { reviewCopy, type WorkCopy } from "../api/client";
 import type { components } from "../api/schema";
 
 export type Room = components["schemas"]["Room"];
@@ -29,5 +29,5 @@ export const CopyContext = createContext<string | null>(null);
 /** The copy of a game's work the review reads and saves, for as long as it is open. */
 export function useWorkCopy(gameId: string): WorkCopy {
   const room = useContext(CopyContext);
-  return useMemo(() => ({ gameId, room }), [gameId, room]);
+  return useMemo(() => reviewCopy(gameId, room), [gameId, room]);
 }

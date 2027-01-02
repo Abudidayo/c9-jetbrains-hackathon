@@ -48,7 +48,7 @@ type Reply = (signal: AbortSignal) => Response | Promise<Response>;
 
 /** Opens the review with Ask open. Each question is given to `reply`. */
 async function openAsk(reply: Reply, saved?: { text: string; asked_at: string }[], signIn?: () => Response | Promise<Response>) {
-  const service = { asked: [] as AskRequest[], signals: [] as AbortSignal[], signIns: 0, saved: undefined as unknown };
+  const service = { asked: [] as AskRequest[], signals: [] as AbortSignal[], signIns: 0, saved: undefined as unknown, read: undefined as Promise<void> | undefined };
   const nothing = () => Response.json({ detail: "No saved work here yet." }, { status: 404 });
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     if (url === `/api${path}`) return Response.json(detail);
@@ -66,6 +66,7 @@ async function openAsk(reply: Reply, saved?: { text: string; asked_at: string }[
       return new Response(null, { status: 204 });
     }
     if (url === `/api/work${path}/questions`) {
+      await service.read;
       return saved ? Response.json({ schema_version: 1, updated_at: "2000-01-01T12:00:00Z", content: saved }) : nothing();
     }
     if (url.startsWith("/api/work/")) return nothing();
@@ -441,4 +442,17 @@ it("tells onAnswer once about each answer that arrives", () => {
   rerender(panel(answer));
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith(answer);
   expect(screen.queryByText(answer.claims![0].text)).not.toBeInTheDocument();
+});
+
+it("stops a question save still reading the previous list when the person leaves", async () => {
+  const { user, field, service } = await openAsk(() => Response.json(answer));
+  let release = () => {};
+  service.read = new Promise<void>(resolve => { release = resolve; });
+  await user.type(field, `${question}{Enter}`);
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/questions"))).toHaveLength(2));
+  await act(async () => {
+    personLeft();
+    release();
+  });
+  expect(service.saved).toBeUndefined();
 });
