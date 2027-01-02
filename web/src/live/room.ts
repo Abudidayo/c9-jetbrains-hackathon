@@ -2,7 +2,7 @@ import type { components } from "../api/schema";
 import { isDrawing, type Drawing } from "../review/draw/drawings";
 import { LiveConnection, type LiveDeps } from "./connection";
 import type { FromPage, LiveCursor, LivePerson, LiveSpot, ToPage } from "./messages";
-import type { Place } from "./spot";
+import { momentNow, type Place } from "./spot";
 
 type Role = components["schemas"]["Role"];
 type WorkKind = components["schemas"]["WorkKind"];
@@ -16,7 +16,7 @@ export interface Sketch {
 }
 
 /** Someone else in the game, with when their spot and cursor last came, by this page's clock. */
-export interface Person extends LivePerson {
+export interface Person extends Omit<LivePerson, "spot_age"> {
   spotAt: number;
   cursorAt: number;
   sketch: Sketch | null;
@@ -72,6 +72,8 @@ export class LiveRoom {
   private lostTimer: ReturnType<typeof setTimeout> | null = null;
   private landingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private spot: LiveSpot | null = null;
+  /** When `spot` was set, by this page's clock. */
+  private spotAt = 0;
   private cursor: LiveCursor | null = null;
   private stopped = false;
 
@@ -131,7 +133,16 @@ export class LiveRoom {
   setSpot(spot: LiveSpot) {
     const next = { ...spot, following: this.following };
     this.spot = next;
+    this.spotAt = performance.now();
     this.connection.send({ type: "spot", spot: next });
+  }
+
+  /**
+   * Sends this page's spot again, with its clock run on to now: the page sends no spot while it only plays on, so the
+   * last one can be seconds behind, and pages following this one would jump back to it.
+   */
+  private sendSpotAgain() {
+    if (this.spot) this.setSpot({ ...this.spot, seconds: momentNow(this.spot, this.spotAt, performance.now()) });
   }
 
   get mySpot() {
@@ -168,7 +179,7 @@ export class LiveRoom {
     if (!this.people.has(id) || id === this.you) return;
     this.following = id;
     this.notice = null;
-    if (this.spot) this.setSpot(this.spot);
+    this.sendSpotAgain();
     this.emit("follow", "people");
   }
 
@@ -177,7 +188,7 @@ export class LiveRoom {
     if (this.following === null) return;
     this.following = null;
     this.notice = notice;
-    if (this.spot) this.setSpot(this.spot);
+    this.sendSpotAgain();
     this.emit("follow", "people");
   }
 
@@ -253,11 +264,11 @@ export class LiveRoom {
 
   private upsert(person: LivePerson, now: number) {
     const before = this.people.get(person.id);
-    // Older services send the last spot without its age. Only the service dates it, never the other page.
-    const age = "spot_age" in person && typeof person.spot_age === "number" ? person.spot_age : 0;
+    // Only the service dates a spot, never the other page. An older service sends no age: the spot is new.
+    const { spot_age: age, ...here } = person;
     this.people.set(person.id, {
-      ...person,
-      spotAt: now - age,
+      ...here,
+      spotAt: now - (age ?? 0),
       cursorAt: person.cursor ? now : before?.cursorAt ?? 0,
       sketch: before?.sketch ?? null,
     });
@@ -275,7 +286,7 @@ export class LiveRoom {
         for (const person of message.people) if (person.id !== message.you) this.upsert(person, now);
         if (this.following && !this.people.has(this.following)) this.following = null;
         // What this page had before the connection dropped goes out again.
-        if (this.spot) this.connection.send({ type: "spot", spot: this.spot });
+        this.sendSpotAgain();
         if (this.cursor) this.connection.send({ type: "cursor", cursor: this.cursor });
         this.hooks.role?.(message.role);
         this.emit("people", "cursor", "sketch", "follow", "typing");

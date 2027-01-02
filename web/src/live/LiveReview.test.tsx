@@ -33,7 +33,7 @@ const spot = (change: Partial<LiveSpot> = {}): LiveSpot => ({
   tab: "Replay", round_number: 12, seconds: 5, playing: false, speed: 1, evaluation: "closed", ...change,
 });
 const sam = (change: Partial<LivePerson> = {}): LivePerson => ({
-  id: "sam", name: "Sam", role: "edit", colour: 2, spot: spot(), cursor: null, typing: null, ...change,
+  id: "sam", name: "Sam", role: "edit", colour: 2, spot: spot(), spot_age: null, cursor: null, typing: null, ...change,
 });
 
 type Drawn = { id: string; kind: string; colour: string; size: string; points: { x: number; y: number }[]; place?: string };

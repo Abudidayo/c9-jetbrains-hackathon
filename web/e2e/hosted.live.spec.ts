@@ -17,7 +17,7 @@ type Spot = {
 type Message = { type: string; [key: string]: unknown };
 
 const person = (id: string, name: string, colour: number, spot: Spot) =>
-  ({ id, name, role: "edit", colour, spot, cursor: null, typing: null });
+  ({ id, name, role: "edit", colour, spot, spot_age: 0, cursor: null, typing: null });
 
 /** Plays the service: answers hello with welcome, and keeps everything the page sends. */
 async function liveService(page: Page, people: (mine: Spot) => ReturnType<typeof person>[]) {
@@ -54,7 +54,7 @@ async function liveService(page: Page, people: (mine: Spot) => ReturnType<typeof
     saved,
     lastSpot,
     /** Lets the page in once it said hello, with the people made from where the page is. */
-    async welcome(role: "edit" | "view" = "edit") {
+    async welcome(role: "owner" | "edit" | "view" = "edit") {
       await expect.poll(() => Boolean(socket && sent.some((message) => message.type === "hello"))).toBe(true);
       const name = await roundButton(page).getAttribute("aria-label");
       const mine: Spot = {
@@ -503,7 +503,7 @@ for (const [width, height] of [[1440, 900], [1920, 1080], [1024, 768], [768, 102
       person(name.toLowerCase(), name, index, { ...mine, seconds: 8 + index * 9, tab: index === 3 ? "Utility" : mine.tab })));
     // The owner's top bar has Share as well, so it is the fullest.
     await openShared(page, "owner", width, height);
-    await live.welcome();
+    await live.welcome("owner");
     const group = bubbles(page);
     // Four show, and one on a phone.
     const more = group.getByRole("button", { name: width < 500 ? "5 more" : "2 more" });

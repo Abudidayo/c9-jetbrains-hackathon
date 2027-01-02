@@ -172,6 +172,10 @@ class LivePerson(BaseModel):
     role: Role
     colour: Annotated[int, Field(ge=0, le=7, description="Which of the people colours is theirs, for everyone.")]
     spot: LiveSpot | None
+    spot_age: Annotated[int, Field(ge=0)] | None = Field(
+        description="Milliseconds since the service received their spot, so a page joining during play runs the clock "
+        "from then. Null without a spot."
+    )
     cursor: LiveCursor | None
     typing: str | None = Field(description="The evaluation block they are writing in.")
 

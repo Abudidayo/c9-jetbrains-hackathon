@@ -189,7 +189,7 @@ class Person:
             "role": self.role,
             "colour": self.colour,
             "spot": self.spot,
-            **({"spot_age": round((time.monotonic() - self.spot_at) * 1000)} if self.spot is not None else {}),
+            "spot_age": round((time.monotonic() - self.spot_at) * 1000) if self.spot is not None else None,
             "cursor": self.cursor,
             "typing": self.typing,
         }

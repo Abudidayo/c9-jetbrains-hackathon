@@ -24,6 +24,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from scouter import live
 from scouter.live import Close, Connection
+from scouter.sharing import LivePerson
 
 SPOT = {
     "tab": "Replay",
@@ -104,6 +105,7 @@ def test_people_see_each_other(site):
         "role": "owner",
         "colour": 0,
         "spot": None,
+        "spot_age": None,
         "cursor": None,
         "typing": None,
     }
@@ -154,6 +156,7 @@ def test_joining_and_changing_role_keep_the_age_of_the_playing_spot(site, monkey
     owner = connect(coach, room["id"])
     [person] = next_of(owner, "welcome")["people"]
     assert person["spot_age"] == 5000
+    assert LivePerson.model_validate(person).spot_age == 5000
     now += 2
     coach.patch(f"/rooms/{room['id']}/members/{editor_id}", json={"role": "view"})
     assert next_of(owner, "person")["person"]["spot_age"] == 7000

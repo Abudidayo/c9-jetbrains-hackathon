@@ -2338,6 +2338,11 @@ export interface components {
             role: components["schemas"]["Role"];
             spot: components["schemas"]["LiveSpot"] | null;
             /**
+             * Spot Age
+             * @description Milliseconds since the service received their spot, so a page joining during play runs the clock from then. Null without a spot.
+             */
+            spot_age: number | null;
+            /**
              * Typing
              * @description The evaluation block they are writing in.
              */

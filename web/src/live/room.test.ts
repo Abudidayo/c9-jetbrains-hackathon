@@ -7,7 +7,7 @@ const spot = (change: Partial<LiveSpot> = {}): LiveSpot => ({
   tab: "Replay", round_number: 3, seconds: 10, playing: false, speed: 1, evaluation: "closed", ...change,
 });
 const person = (id: string, change: Partial<LivePerson> = {}): LivePerson => ({
-  id, name: id.toUpperCase(), role: "edit", colour: 1, spot: spot(), cursor: null, typing: null, ...change,
+  id, name: id.toUpperCase(), role: "edit", colour: 1, spot: spot(), spot_age: null, cursor: null, typing: null, ...change,
 });
 const arrow = { id: "d1", kind: "Arrow", colour: "White", size: "Medium", points: [{ x: 1, y: 2 }, { x: 3, y: 4 }], place: "Replay:3" };
 
@@ -151,6 +151,30 @@ it("dates a playing spot from its age on arrival and on a change of role", async
   const changed = { ...playing, role: "view" as const, spot_age: 7_000 };
   socket.receive({ type: "person", person: changed });
   expect(room.people.get("sam")!.spotAt).toBe(start);
+});
+
+it("sends its place as it is now, not as it was when it last moved, after a drop and on take control", async () => {
+  const { room, socket } = await join([person("sam")]);
+  room.setSpot(spot({ seconds: 10, playing: true, speed: 2 }));
+  await vi.advanceTimersByTimeAsync(3_000);
+  socket.drop();
+  await vi.advanceTimersByTimeAsync(1_000);
+  const again = FakeSocket.last!;
+  again.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people: [person("sam")] });
+  // Playing at double speed for four seconds since it was sent at 10.
+  expect(again.of("spot").at(-1)!.spot).toMatchObject({ seconds: 18, playing: true });
+  await vi.advanceTimersByTimeAsync(500);
+  room.takeControl("sam");
+  expect(again.of("spot").at(-1)!.spot).toMatchObject({ seconds: 19, following: "sam" });
+  await vi.advanceTimersByTimeAsync(500);
+  room.stopControl();
+  expect(again.of("spot").at(-1)!.spot).toMatchObject({ seconds: 20, following: null });
+  // A paused place stays where it is.
+  room.setSpot(spot({ seconds: 20, playing: false }));
+  await vi.advanceTimersByTimeAsync(2_000);
+  room.takeControl("sam");
+  expect(again.of("spot").at(-1)!.spot.seconds).toBe(20);
+  expect(room.mySpot!.seconds).toBe(20);
 });
 
 it("lets go of a sketch across a short drop unless more of it arrives", async () => {
