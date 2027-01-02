@@ -119,8 +119,8 @@ during a save of its own, it reads once more after it, as the answer on its way 
   a restart that kept someone else's copy. What it could not save meanwhile goes out then too. When the browser says the
   internet is back, it tries at once.
 - The connection can stay up while the page's requests fail. So a save that failed is tried again also when someone
-  else's save arrives, when the browser says the internet is back, and back on the tab; the drawings also after a wait
-  that grows from 5 seconds to a minute. A save the service refused for good, a 4xx other than 408, 409, 412, 425 or
+  else's save arrives, when the browser says the internet is back, back on the tab, and after a wait that grows from 5
+  seconds to a minute. A save the service refused for good, a 4xx other than 408, 409, 412, 425 or
   429, waits for the person.
 - Someone with the game open in two tabs is one person: the tab used last counts. When that one closes, they are where
   the other tab is. When they use the other one, they are where it is before anything it sends shows, and the first
@@ -148,6 +148,11 @@ during a save of its own, it reads once more after it, as the answer on its way 
   ended. Nothing of the person before them is shown or sent, and what that person hadn't saved is dropped. On the
   hosted site a person's own work on a sample game is put away in the tab until they are back. Work made before anyone
   signed in goes to the first who does.
+- **Back in their own shared game** on the hosted site, what the owner wrote and drew in the tab while signed out is
+  added to it before the game opens (`web/src/share/tabWork.ts`). Nothing in the shared game is taken out or written
+  over, and a title both changed stays the shared game's, with the other as a heading. When it is locked in, or the two
+  together are too much, the game opens and says what isn't saved. What was in the tab when someone else signed in is
+  never added, as it can be theirs.
 - **Two tabs share one sign-in.** When someone signs in in one tab, a tab that still has someone else's work asks the
   service again who is here, also when it is signed out. A question waiting there for a sign-in is not taken along.
 

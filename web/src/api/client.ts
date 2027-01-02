@@ -1098,8 +1098,11 @@ let people = 0;
 const hereListeners = new Set<(email: string) => void>();
 
 type TabWork = ReturnType<typeof workInTab>;
-/** The person's own work on a game as the tab last gave it to their shared game, or took it back from there. */
-type Given = TabWork & { roomId: string };
+/**
+ * The person's own work on a game as the tab last gave it to their shared game, or took it back from there. Without a
+ * `roomId` none of it is to be added to any shared game.
+ */
+type Given = TabWork & { roomId: string | null };
 // On the hosted site, for each game. What the tab has beyond it was made outside the shared game, signed out or before
 // signing in, and is added to it when the person is back in it.
 const given = new Map<string, Given>();
@@ -1138,7 +1141,13 @@ function startFresh(before: string, now: string) {
   sharing.clear();
   roomWork.clear();
   const { evaluation, drawings } = tabDocuments;
-  leftInTab.set(before, { evaluation: new Map(evaluation), drawings: new Map(drawings), given: new Map(given) });
+  // Whoever comes next may have written in the tab before they signed in. So what the tab holds now stays in it for the
+  // person before them, and is never added to that person's shared game, where others would read it.
+  const held = new Set([...evaluation.keys(), ...drawings.keys()]);
+  leftInTab.set(before, {
+    evaluation: new Map(evaluation), drawings: new Map(drawings),
+    given: new Map([...held].map((gameId): [string, Given] => [gameId, { roomId: null, ...workInTab(gameId) }])),
+  });
   evaluation.clear();
   drawings.clear();
   given.clear();
@@ -1356,7 +1365,7 @@ export function takeRoomWorkHome(gameId: string, roomId: string) {
 export function tabWorkFor(gameId: string, roomId: string) {
   const tab = workInTab(gameId);
   const last = given.get(gameId);
-  const base = last?.roomId === roomId ? last : null;
+  const base = last && (last.roomId === roomId || last.roomId === null) ? last : null;
   const since = <Kind extends keyof TabWork>(kind: Kind) => {
     const mine = tab[kind];
     return mine && !sameWork(mine, base?.[kind] ?? null) ? { tab: mine, base: base?.[kind] ?? null } : null;
@@ -1372,6 +1381,6 @@ export function tabWorkGiven(gameId: string, roomId: string, work: Partial<TabWo
   if (work.evaluation) tabDocuments.evaluation.set(gameId, structuredClone(work.evaluation));
   if (work.drawings) tabDocuments.drawings.set(gameId, structuredClone(work.drawings));
   const last = given.get(gameId);
-  const before = last?.roomId === roomId ? last : { evaluation: null, drawings: null };
+  const before = last && (last.roomId === roomId || last.roomId === null) ? last : { evaluation: null, drawings: null };
   given.set(gameId, { ...before, roomId, ...structuredClone(work) });
 }

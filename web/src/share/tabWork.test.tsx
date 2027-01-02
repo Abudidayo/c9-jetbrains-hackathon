@@ -1,10 +1,10 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { getEvaluation, saveGameWork, takeRoomWorkHome } from "../api/client";
+import { getEvaluation, getSession, personLeft, saveGameWork, takeRoomWorkHome } from "../api/client";
 import type { Drawing } from "../review/draw/drawings";
 import type { Evaluation } from "../review/evaluation/useEvaluation";
-import { drawings, gameId, room, standIn } from "./data.testing";
+import { coach, drawings, gameId, room, standIn } from "./data.testing";
 import { openGame } from "./share.testing";
 import { addedDrawings, addedEvaluation } from "./tabWork";
 
@@ -124,6 +124,29 @@ it("opens the game also when what the tab adds is more than it can hold", async 
   openGame();
   expect(await screen.findByText("read")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+it("leaves out what was written before someone else signed in, as it can be theirs", async () => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  const service = standIn();
+  const signIn = (person: typeof coach) => {
+    service.on("GET", "/auth/session", person);
+    return getSession();
+  };
+  await signIn(coach);
+  service.on("GET", "/rooms/room-1/evaluation", answer(savedDocument("Before", [text("a")]), '"1"'));
+  await getEvaluation({ gameId, room: "room-1" });
+  takeRoomWorkHome(gameId, "room-1");
+  personLeft();
+  // Someone else writes in the open game, then signs in. The owner is back after them.
+  await saveGameWork(gameId, "evaluation", savedDocument("Before", [text("a"), text("someone else's")]));
+  await signIn({ name: "Someone Else", email: "else@example.test" });
+  await signIn(coach);
+  service.on("GET", "/rooms", [room()]);
+  service.on("GET", "/rooms/room-1/drawings", drawings());
+  openGame();
+  expect(await screen.findByText("read")).toBeVisible();
+  expect(service.calls.filter((call) => call.method === "PUT")).toEqual([]);
 });
 
 it("never puts the work of someone invited into the game they were invited to", async () => {
