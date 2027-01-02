@@ -266,6 +266,30 @@ test("a shared evaluation prints dark words on white paper", async ({ page }) =>
   expect(await colours()).toEqual(["rgb(17, 17, 17)", "rgb(17, 17, 17)", "rgb(34, 34, 34)"]);
 });
 
+test("a shared evaluation never calls a good link incomplete while it loads", async ({ page }) => {
+  let arrive = () => {};
+  const held = new Promise<void>(resolve => { arrive = resolve; });
+  await page.route("**/evaluation/reader.js", async route => { await held; await route.continue(); });
+  const address = "/evaluation/index.html";
+  await page.goto(`${address}#v1.${encodeURIComponent(JSON.stringify([["h1", "Retake drills"]]))}`, { waitUntil: "commit" });
+  const article = page.locator("article");
+  await expect(page.getByText("Read only")).toBeVisible();
+  await expect(article.getByText("The notes didn't load. Reload the page.")).toBeHidden();
+  await expect(article).not.toContainText("complete link");
+  arrive();
+  await expect(article).toHaveText("Retake drills");
+  // Without the notes in the address, it says what to do.
+  await page.goto("about:blank");
+  await page.goto(address);
+  await expect(article).toHaveText("Open the complete link from your coach to read their notes.");
+});
+
+test("a shared evaluation says so when its notes never load", async ({ page }) => {
+  await page.route("**/evaluation/reader.js", route => route.abort());
+  await page.goto("/evaluation/index.html#v1.invented");
+  await expect(page.getByText("The notes didn't load. Reload the page.")).toBeVisible({ timeout: 12_000 });
+});
+
 test("on a phone the note bar is turned on from Settings, and the clock keeps its place", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await openReview(page);
@@ -295,9 +319,12 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
     const evaluation = await openEvaluation(page);
     await evaluation.getByRole("button", { name: "Text", exact: true }).click();
     await page.keyboard.type("Hold mid");
+    await evaluation.getByRole("button", { name: "Text", exact: true }).click();
+    await page.keyboard.type("Team Liquid and Sentinels both rush B");
     await evaluation.getByRole("button", { name: "Copy link" }).click();
     const field = evaluation.getByRole("textbox", { name: /^Couldn't copy/ });
     await expect(field).toBeFocused();
+    await expect(evaluation.locator(".evaluation-notice")).toContainText("1 note left out");
     const [panel, notice] = [await box(page, ".evaluation-page"), await box(page, ".evaluation-notice")];
     expect(notice.x).toBeGreaterThanOrEqual(panel.x + 4);
     expect(notice.x + notice.width).toBeLessThanOrEqual(panel.x + panel.width - 4);

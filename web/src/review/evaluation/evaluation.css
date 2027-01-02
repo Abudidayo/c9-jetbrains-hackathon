@@ -106,6 +106,7 @@
   color: var(--color-ink);
   font: 400 13px var(--font-sans);
 }
+.evaluation-notice-left::first-letter { text-transform: uppercase; }
 .evaluation-notice input:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 
 .evaluation-scroll { flex: 1; padding: 4px 12px 40px; }

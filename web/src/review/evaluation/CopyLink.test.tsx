@@ -109,6 +109,16 @@ it("offers the link in a field to copy by hand when the browser refuses, until t
   expect(copyLink()).toHaveFocus();
 });
 
+it("says what was left out beside a link to copy by hand too", async () => {
+  const write = showCopyLink([
+    { id: "a", kind: "text", text: "Beat South" },
+    { id: "b", kind: "text", text: "Trade faster" },
+  ], "Won 13 - 11");
+  write.mockRejectedValueOnce(new Error("Permission denied"));
+  fireEvent.click(copyLink());
+  expect(await screen.findByRole("alert")).toHaveTextContent("title and 1 note left out");
+});
+
 it("shares only the headings and text the coach wrote, never snapshots, little homie or a note's moment", () => {
   const shared = publicLink({
     title: "Practice",

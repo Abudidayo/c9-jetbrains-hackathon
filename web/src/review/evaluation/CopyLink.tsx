@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { noMatch, type SharedMatch } from "./EvaluationShareMatch";
-import { copiedWords, publicLink } from "./publicLink";
+import { copiedWords, leftOutWords, publicLink } from "./publicLink";
 import type { Evaluation } from "./useEvaluation";
 
 type Notice =
   | { tone: "done" | "quiet" | "error"; words: string }
-  | { tone: "manual"; link: string };
+  | { tone: "manual"; link: string; leftOut: string };
 
 // The room kept between a notice and the evaluation's edge.
 const edge = 8;
@@ -66,7 +66,7 @@ export function CopyLink({ evaluation, match = noMatch }: { evaluation: Evaluati
       await navigator.clipboard.writeText(shared.link);
       setNotice({ tone: "done", words: copiedWords(shared) });
     } catch {
-      setNotice({ tone: "manual", link: shared.link });
+      setNotice({ tone: "manual", link: shared.link, leftOut: leftOutWords(shared) });
     }
   }
 
@@ -95,6 +95,7 @@ export function CopyLink({ evaluation, match = noMatch }: { evaluation: Evaluati
           <label key={count} role="alert">
             <span className="form-error">Couldn't copy. Copy it from here:</span>
             <input readOnly value={notice.link} autoFocus onFocus={event => event.currentTarget.select()} />
+            {notice.leftOut && <span className="evaluation-notice-left">{notice.leftOut}</span>}
           </label>
         ) : notice && (
           <span key={count} className={notice.tone === "error" ? "form-error" : undefined}
