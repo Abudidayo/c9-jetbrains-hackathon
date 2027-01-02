@@ -283,6 +283,7 @@ class PlayerSample(Observation):
     )
     # The player's ultimate points as the feed recorded them, for the ability timers only (`scouter.ability_timers`).
     _ultimate_points: int | None = PrivateAttr(None)
+    _ability_ready: dict[str, bool] | None = PrivateAttr(None)
     # Whether the feed recorded a readable time for the event behind this sample, for the ability timers only.
     _time_recorded: bool = PrivateAttr(True)
 

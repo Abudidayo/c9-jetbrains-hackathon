@@ -2528,3 +2528,19 @@ def test_killer_and_victim_with_same_id_count_as_a_self_kill(starter):
     heat = client.get(GAME + "/stats/heatmap?team_id=blue").json()["teams"][0]
     assert (heat["kills"]["total"], heat["deaths"]["total"]) == (0, 1)
     assert not client.get(GAME + "/stats/duels").json()["pairs"][0]["fights"]
+
+
+@pytest.mark.parametrize(("charge", "ready", "expected"), [(None, True, True), (None, False, False), (0, True, False)])
+def test_replay_uses_recorded_ultimate_readiness_without_a_charge(starter, charge, ready, expected):
+    root, feed = starter
+    player = feed[9]["events"][0]["seriesState"]["games"][0]["teams"][0]["players"][0]
+    player["ultimatePoints"] = 7
+    ultimate = {"id": "blade-storm", "ready": ready}
+    player["abilities"].append(ultimate)
+    if charge is not None:
+        ultimate["charges"] = charge
+    write_feed(root, feed)
+    timers = signed_in_client(root).get(ROUND + "2").json()["abilities"]["ultimates"]
+    timer = next(t for t in timers if t["player_id"] == "kite")
+    span = next(s for s in timer["spans"] if s["points"] == 7)
+    assert span["ready"] is expected

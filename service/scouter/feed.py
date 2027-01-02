@@ -478,10 +478,23 @@ def player_state(old, post, delta, full, feed_state, undone, reading):
     increments = {}
     if "abilities" in patch and not patch["abilities"]:
         state["abilities"] = {} if patch["abilities"] == [] else None
+        state.pop("ability_ready", None)
     elif patch.get("abilities"):
         previous = old.get("abilities") or {}
         feed_charges = feed_state.get("abilities") or {}
         state["abilities"], increments = ability_changes(previous, feed_charges, post, delta, full, undone, reading)
+        # Keep explicit flags for abilities with no charge reading. A later report of that ability replaces its flag.
+        flags = state.get("ability_ready", {}).copy()
+        for report in (delta, post):
+            for item in report.get("abilities") or []:
+                if isinstance(item.get("ready"), bool) and state["abilities"].get(item["id"]) is None:
+                    flags[item["id"]] = item["ready"]
+                else:
+                    flags.pop(item["id"], None)
+        if flags:
+            state["ability_ready"] = flags
+        else:
+            state.pop("ability_ready", None)
     return state, increments
 
 
