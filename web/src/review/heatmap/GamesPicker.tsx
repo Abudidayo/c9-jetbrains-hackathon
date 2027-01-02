@@ -68,8 +68,9 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
     };
   }, [anchor]);
 
+  // Only games the Library lists with this one: the coach's own and the invented samples are apart there.
   const others = (data?.games ?? []).filter((item) =>
-    item.id !== game.id && item.teams.some((team) => team.id === teamId));
+    item.id !== game.id && item.source === game.source && item.teams.some((team) => team.id === teamId));
   const offered = others.filter((item) => sameMap(item.map, game.map));
   const otherMaps = others.filter((item) => !sameMap(item.map, game.map));
   const five = (item: Game) => {

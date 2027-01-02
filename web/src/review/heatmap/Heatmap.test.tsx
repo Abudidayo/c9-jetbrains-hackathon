@@ -129,13 +129,15 @@ function heat(overrides: Partial<HeatStats> = {}, roundsCounted = [12, 13]): Hea
 }
 
 // Two other invented games on Ascent with North, one on Bind, one on Ascent without North, and one whose map is
-// written "ascent": the service compares map names exactly, so it cannot be combined with an "Ascent" game.
+// written "ascent": the service compares map names exactly, so it cannot be combined with an "Ascent" game. Last, one
+// on Ascent with North among the coach's own games, which the Library lists apart from the invented ones.
 const otherGames = [
   { ...inventedGame, id: "invented:ascent-two", started_at: "2030-02-01T12:00:00Z", teams: detail.game.teams },
   { ...inventedGame, id: "invented:ascent-three", started_at: "2030-03-01T12:00:00Z", teams: detail.game.teams },
   { ...inventedGame, id: "invented:bind", map: "Bind", teams: detail.game.teams },
   { ...inventedGame, id: "invented:ascent-others", teams: [{ id: "x", name: "East", rounds_won: 2, missing: {} }] },
   { ...inventedGame, id: "invented:ascent-lower", map: "ascent", teams: detail.game.teams },
+  { ...inventedGame, id: "local:ascent", source: "local", teams: detail.game.teams },
 ];
 
 afterEach(() => {

@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
-import { getLiveTicket } from "../api/client";
+import { ApiError, getLiveTicket } from "../api/client";
 import type { components } from "../api/schema";
 import type { MapProjection } from "../map/projection";
 import type { ZoomStore } from "../map/zoom";
@@ -48,6 +48,8 @@ export interface LiveReviewState {
   playing: boolean;
   /** Playing, and the clock runs now: not while the round loads or the time slider is dragged. */
   running: boolean;
+  /** The round on screen didn't load, so it stopped playing. */
+  roundFailed: boolean;
   speed: number;
   evaluation: Evaluation;
   askOpen: boolean;
@@ -60,7 +62,7 @@ export interface LiveReviewState {
   projection: MapProjection | null;
   apply: LiveAppliers;
   /** Reads the evaluation again, as someone else may have saved it, and sends what could not be saved meanwhile. */
-  catchUpEvaluation: () => void;
+  catchUpEvaluation: () => Promise<void>;
 }
 
 type Sent = { spot: LiveSpot; at: number };
@@ -70,12 +72,13 @@ type Applied = { id: string; at: number };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/** Whether the Replay went to another moment of the same round since the render before, not by its clock running. */
+/** Whether the Replay went to another moment of the same round since the render before, not by its clock running.
+ * With the clock stopped, as while the line is dragged, any step is one: a slow drag is many small ones. */
 function seeked(previous: Before, spot: LiveSpot, clock: number, duration: number | null) {
   const was = previous.spot;
   const expected = momentNow({ ...was, playing: previous.running }, previous.at, clock, duration);
   return spot.tab === "Replay" && was.tab === "Replay" && was.round_number === spot.round_number
-    && Math.abs(spot.seconds - expected) > jumpOver;
+    && Math.abs(spot.seconds - expected) > (previous.running ? jumpOver : sameMoment);
 }
 
 /** Whether the page went somewhere since the render before: another tab, round, filter, play or pause, speed, or a
@@ -86,6 +89,9 @@ function movedItself(previous: Before, spot: LiveSpot, clock: number, duration: 
     || playerSpeed(was.speed) !== playerSpeed(spot.speed) || !same(was.utility, spot.utility)
     || !same(was.heatmap, spot.heatmap) || !same(was.stats, spot.stats) || seeked(previous, spot, clock, duration);
 }
+
+/** A ticket refused by the service itself: it is there, and only the live connection is out of reach. */
+const fromService = (cause: unknown) => cause instanceof ApiError && cause.fromService;
 
 function boardSize(stage: HTMLElement | null) {
   const box = stage?.querySelector(".map-board")?.getBoundingClientRect();
@@ -100,7 +106,7 @@ function boardSize(stage: HTMLElement | null) {
 export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   const { room: shared, setRoom } = useRoom();
   const roomId = shared?.id ?? null;
-  const live = useMemo(() => roomId ? new LiveRoom(roomId, { ticket: getLiveTicket }) : null, [roomId]);
+  const live = useMemo(() => roomId ? new LiveRoom(roomId, { ticket: getLiveTicket, answered: fromService }) : null, [roomId]);
   // The latest of everything, for the listeners and timers.
   const now = useRef(state);
   useLayoutEffect(() => { now.current = state; });
@@ -121,10 +127,9 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   });
 
   // While this page was not connected, others may have saved without it hearing, and its own saves may have failed.
-  const onArrived = useEffectEvent(() => {
-    state.catchUpEvaluation();
-    void catchUpDrawings(state.gameId);
-  });
+  // It reads the same way every few seconds while the connection can't be made.
+  const catchUp = useEffectEvent(() => Promise.all([state.catchUpEvaluation(), catchUpDrawings(state.gameId)]));
+  const onArrived = useEffectEvent(() => void catchUp());
   // The internet back, or the page back in sight: an evaluation save that failed meanwhile goes out. The drawings try
   // again by themselves.
   const onBack = useEffectEvent(() => {
@@ -153,7 +158,7 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
 
   useEffect(() => {
     if (!live) return;
-    live.setHooks({ role: onRole, closed: onClosed, work: onWork, arrived: onArrived, members: onMembers });
+    live.setHooks({ role: onRole, closed: onClosed, work: onWork, arrived: onArrived, members: onMembers, catchUp });
     const stopPeople = live.subscribe("people", onPeople);
     live.start();
     window.addEventListener("online", onBack);
@@ -330,6 +335,21 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
       });
     });
   }, [live]);
+
+  // A round that didn't load stops by itself, and once it loads again after "Try again", plays on with the person
+  // followed. Neither is a move of the person's, though they pressed something. Picking another round in its place is.
+  const failedBefore = useRef(state.roundFailed ? state.roundNumber : null);
+  useLayoutEffect(() => {
+    const failed = state.roundFailed ? state.roundNumber : null;
+    const before = failedBefore.current;
+    if (!live || before === failed) return;
+    failedBefore.current = failed;
+    if (failed === null && before !== state.roundNumber) return;
+    lastApplied.current = performance.now();
+    if (failed !== null) return;
+    applied.current = null;
+    follow();
+  }, [live, state.roundFailed, state.roundNumber]);
 
   // Every render: where this page is, the spot when it changed, and take control kept up.
   useLayoutEffect(() => {

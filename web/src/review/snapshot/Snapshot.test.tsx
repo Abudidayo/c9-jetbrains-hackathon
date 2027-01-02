@@ -478,6 +478,80 @@ it("keeps a note being written when the coach goes Back, and opens it again on c
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+/** Takes a snapshot of the whole map, writes "Rush A" and saves it, with the save held back until `release`. */
+async function saveHeldBack() {
+  const first = openReview();
+  await first.user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await first.user.keyboard("{Enter}");
+  await first.user.type(within(await waitFor(note)).getByRole("textbox", { name: "Note" }), "Rush A");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  first.service.wait = (url) => url === evaluationPath ? held : undefined;
+  await first.user.click(saveButton());
+  await waitFor(() => expect(first.service.asked.filter((url) => url === evaluationPath).length).toBeGreaterThan(1));
+  return { first: first.service, release };
+}
+
+for (const outcome of ["saved", "failed"] as const) {
+  it(`opens a note that was saving when the coach went Back as saving, and never saves it twice (${outcome})`, async () => {
+    const { first, release } = await saveHeldBack();
+    if (outcome === "failed") first.answer.push(() => Response.json({ detail: "The disk is full." }, { status: 507 }));
+    // Back, as to the Library, and Forward again before the save is done.
+    cleanup();
+    const { service, user } = openReview();
+    const dialog = await waitFor(note);
+    expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue("Rush A");
+    expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveAttribute("readonly");
+    expect(within(dialog).getByRole("button", { name: "Saving..." })).toHaveAttribute("aria-disabled", "true");
+    release();
+    if (outcome === "saved") {
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(savedSnapshots(first)).toEqual([expect.objectContaining({ note: "Rush A" })]);
+      expect(service.saves).toEqual([]);
+      return;
+    }
+    // Not saved: its words are still there, to save again.
+    await waitFor(() => expect(within(note()).getByText(/^Not saved/)).toBeVisible());
+    expect(within(note()).getByRole("textbox", { name: "Note" })).toHaveValue("Rush A");
+    expect(within(note()).getByRole("textbox", { name: "Note" })).not.toHaveAttribute("readonly");
+    expect(first.saves).toEqual([]);
+    await saveNote(user, service, 1);
+  });
+}
+
+it("keeps the words of a note whose save failed after the coach left the review", async () => {
+  const { first, release } = await saveHeldBack();
+  first.answer.push(() => Response.json({ detail: "The disk is full." }, { status: 507 }));
+  cleanup();
+  release();
+  await waitFor(() => expect(first.asked.filter((url) => url === evaluationPath).length).toBeGreaterThan(1));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+  const { service, user } = openReview();
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue("Rush A");
+  expect(within(dialog).getByRole("textbox", { name: "Note" })).not.toHaveAttribute("readonly");
+  await saveNote(user, service, 1);
+});
+
+it("opens a kept note with the review back at its snapshot's round, so the map beside it is what it is about", async () => {
+  const first = openReview();
+  await waitFor(() => roundButton());
+  await pickRound(first.user, /^Round 13,/);
+  await first.user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await first.user.keyboard("{Enter}");
+  await first.user.type(within(await waitFor(note)).getByRole("textbox", { name: "Note" }), "Rush A");
+  cleanup();
+
+  openReview();
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText("Map - Whole map, round 13")).toBeVisible();
+  await waitFor(() => expectRound(13));
+  // The note keeps the keyboard.
+  expect(dialog).toContainElement(document.activeElement as HTMLElement);
+});
+
 it("takes a team's column in Economy with its camera, and puts the note beside it", async () => {
   const { service, user } = openReview();
   await user.click(await screen.findByRole("tab", { name: "Stats" }));
@@ -1680,6 +1754,88 @@ it("takes a team of the round roster straight from the camera on its heading, as
   expect(within(dialog).getByText("Replay - North, round 13")).toBeVisible();
   expect(within(dialog).getByText("Buy phase: 0:10 left")).toBeVisible();
   expect((await saveNote(user, service, 1)).view).toEqual({ kind: "round_team", team_id: "a", round_number: 13, seconds: 0 });
+});
+
+/** Takes a snapshot of North in the round roster once it is drawn, and writes in its note. */
+async function writeOnNorth(user: ReturnType<typeof userEvent.setup>, words: string) {
+  await within((await screen.findByRole("list", { name: "North players" })).closest("section")!).findByText("Ana");
+  await user.click(screen.getByRole("button", { name: "Snapshot: North players" }));
+  const field = within(await waitFor(note)).getByRole("textbox", { name: "Note" });
+  if (words) await user.type(field, words);
+  return field;
+}
+
+/** The note on screen is North's, with these words, and has the keyboard. */
+function expectNorthNote(words: string) {
+  const dialog = note();
+  expect(within(dialog).getByText("Replay - North, round 12")).toBeVisible();
+  expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue(words);
+  expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveFocus();
+}
+
+it("keeps a note with words when another camera is used, and gives the note the keyboard back", async () => {
+  const { service, user } = openReview();
+  service.rounds[12] = roundWithKill;
+  const field = await writeOnNorth(user, "Hold A");
+  await user.click(screen.getByRole("button", { name: "Snapshot: South players" }));
+  expectNorthNote("Hold A");
+  // The camera in the bar starts no picking either.
+  await user.click(camera());
+  expect(screen.queryByText(/Esc to cancel/)).not.toBeInTheDocument();
+  expectNorthNote("Hold A");
+
+  // An empty note gives way to the new snapshot.
+  await user.clear(field);
+  await user.click(screen.getByRole("button", { name: "Snapshot: South players" }));
+  expect(within(note()).getByText("Replay - South, round 12")).toBeVisible();
+  expect(service.saves).toEqual([]);
+});
+
+it("keeps a note that is saving when another camera is used", async () => {
+  const { service, user } = openReview();
+  service.rounds[12] = roundWithKill;
+  await writeOnNorth(user, "Hold A");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  service.wait = (url) => url === evaluationPath ? held : undefined;
+  await user.click(saveButton());
+  await within(note()).findByRole("button", { name: "Saving..." });
+  await user.click(screen.getByRole("button", { name: "Snapshot: South players" }));
+  expectNorthNote("Hold A");
+  release();
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(savedSnapshots(service)).toEqual([expect.objectContaining({ title: "Replay - North, round 12", note: "Hold A" })]);
+});
+
+it("leaves a note with words open when Escape closes a pop-up opened over it", async () => {
+  const { service, user } = openReview();
+  service.rounds[12] = roundWithKill;
+  await writeOnNorth(user, "Hold A");
+  await user.click(screen.getByRole("button", { name: "Settings" }));
+  await waitFor(() => expect(screen.getByRole("dialog", { name: "Settings" })).toHaveFocus());
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+  expect(within(note()).getByRole("textbox", { name: "Note" })).toHaveValue("Hold A");
+  // Its own Escape still closes it.
+  await user.click(within(note()).getByRole("textbox", { name: "Note" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("keeps a note that came back when another camera is used", async () => {
+  const first = openReview();
+  first.service.rounds[12] = roundWithKill;
+  await writeOnNorth(first.user, "Rush A");
+  // Back, as to the Library, and to the game again.
+  cleanup();
+  const { service, user } = openReview();
+  service.rounds[12] = roundWithKill;
+  await waitFor(note);
+  await within((await screen.findByRole("list", { name: "South players" })).closest("section")!).findByText("Cy");
+  await user.click(screen.getByRole("button", { name: "Snapshot: South players" }));
+  expectNorthNote("Rush A");
+  await user.click(within(note()).getByRole("button", { name: "Cancel" }));
 });
 
 it("draws Astra's placement count at the saved team snapshot's moment", async () => {

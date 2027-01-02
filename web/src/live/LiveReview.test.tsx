@@ -43,6 +43,8 @@ const fetched: string[] = [];
 let down = false;
 // The service refuses every save of the drawings, as it does for someone who can only view.
 let refused = false;
+// The service is too busy to send a round's frames.
+let roundsBusy = false;
 // A round's frames arrive once this settles.
 let roundsWait: Promise<unknown> = Promise.resolve();
 // A heat map on attack arrives once this settles.
@@ -70,6 +72,7 @@ beforeEach(() => {
   fetched.length = 0;
   down = false;
   refused = false;
+  roundsBusy = false;
   roundsWait = Promise.resolve();
   attackWait = Promise.resolve();
   vi.stubGlobal("WebSocket", FakeSocket);
@@ -94,6 +97,7 @@ beforeEach(() => {
     }
     if (url.startsWith(`/api${gamePath}/rounds/`)) {
       await roundsWait;
+      if (roundsBusy) return Response.json({ detail: "Busy." }, { status: 503 });
       return Response.json({ game_id: inventedGame.id, round_number: Number(url.split("/").at(-1)), players: [], events: [],
         missing: {}, alive: [], star_uses: [] });
     }
@@ -255,6 +259,40 @@ it("moves the others' cursors without drawing the review again", async () => {
   expect(cursor.closest(".live-cursors")).toHaveAttribute("aria-hidden", "true");
 });
 
+it("asks for no frames while no cursor moves, and moves one when what it is over moves", async () => {
+  openShared();
+  const socket = await joined([sam({ spot: spot() })]);
+  const panel = document.querySelector<HTMLElement>(".review-view-panel:not([hidden])")!;
+  let top = 100;
+  panel.getBoundingClientRect = () => new DOMRect(0, top, 400, 600);
+  const cursor = document.querySelector<HTMLElement>('.live-cursor[data-person="sam"]')!;
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const frames = vi.spyOn(window, "requestAnimationFrame");
+  const restsThen = async () => {
+    await wait(500);
+    frames.mockClear();
+    await wait(200);
+    expect(frames).not.toHaveBeenCalled();
+  };
+  send(socket, { type: "cursor", id: "sam", cursor: { over: "panel", x: .5, y: 50 } });
+  await waitFor(() => expect(cursor.style.transform).toBe("translate(200px, 150px)"));
+  await restsThen();
+
+  // The page is resized, scrolled, or the panel changes: the cursor glides to where the same point is now, and rests.
+  top = 300;
+  window.dispatchEvent(new Event("resize"));
+  await waitFor(() => expect(cursor.style.transform).toBe("translate(200px, 350px)"));
+  await restsThen();
+  top = 0;
+  panel.dispatchEvent(new Event("scroll"));
+  await waitFor(() => expect(cursor.style.transform).toBe("translate(200px, 50px)"));
+  await restsThen();
+  top = 200;
+  panel.append(document.createElement("div"));
+  await waitFor(() => expect(cursor.style.transform).toBe("translate(200px, 250px)"));
+  await restsThen();
+}, 15_000);
+
 it("puts the name beside a cursor on the side that has room, at the window's right and bottom edges", async () => {
   openShared();
   const socket = await joined([sam({ spot: spot() })]);
@@ -406,6 +444,21 @@ it("ends take control when the page goes one second on by itself, and stays ther
   expect(clock()).toHaveValue("31");
 });
 
+it("ends take control when the line is dragged back slowly, in steps too small to be a jump each", async () => {
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30 }) })]);
+  await user.click(bubbleOf("Sam"));
+  await waitFor(() => expect(clock()).toHaveValue("30"));
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  fireEvent.pointerDown(clock(), { button: 0 });
+  for (let seconds = 29.8; seconds > 26.9; seconds -= .2) fireEvent.change(clock(), { target: { value: seconds.toFixed(1) } });
+  fireEvent.pointerUp(window);
+  await waitFor(() => expect(document.querySelector(".live-frame")).toBeNull());
+  send(socket, { type: "spot", id: "sam", spot: spot({ round_number: 13, seconds: 40 }) });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(clock()).toHaveValue("27");
+});
+
 it("keeps take control when the page is hidden just after typing, and catches up when it is back", async () => {
   const user = openShared();
   const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30, playing: true }) })]);
@@ -430,6 +483,34 @@ it("keeps take control when the page is hidden just after typing, and catches up
     Reflect.deleteProperty(document, "hidden");
     Reflect.deleteProperty(document, "visibilityState");
   }
+});
+
+it("plays on with the person followed once their round loads after Try again", async () => {
+  roundsBusy = true;
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30, playing: true }) })]);
+  await user.click(bubbleOf("Sam"));
+  await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+  roundsBusy = false;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument());
+  expect(document.querySelector(".live-frame")).toBeInTheDocument();
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ round_number: 13, playing: true, following: "sam" }));
+});
+
+it("ends take control when another round is picked in place of one that didn't load", async () => {
+  roundsBusy = true;
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30, playing: true }) })]);
+  await user.click(bubbleOf("Sam"));
+  await screen.findByRole("button", { name: "Try again" });
+  // Later than the moment in which a change still counts as the person followed's.
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  roundsBusy = false;
+  await user.click(screen.getByRole("button", { name: "Previous round" }));
+  await waitFor(() => expect(document.querySelector(".live-frame")).not.toBeInTheDocument());
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ round_number: 12 }));
 });
 
 it("says it is paused while its round loads, so those following wait with it", async () => {

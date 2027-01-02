@@ -65,3 +65,28 @@ it("keeps the keyboard in a round's card when the mouse passes over another roun
   expect(selectRound).not.toHaveBeenCalled();
   expect(screen.getByRole("region", { name: "Round 1 player loadouts" })).toContainElement(document.activeElement as HTMLElement);
 });
+
+it("scrolls the list to the round the focus goes along to, when another round is chosen by a key", () => {
+  const colours = new Map([["north", "coach"], ["south", "opponent"]] as const);
+  const choices = (selected: number) => (
+    <div data-testid="list" style={{ overflowY: "auto" }}>
+      <RoundChoices detail={detail} colours={colours} selected={selected} showResult selectRound={vi.fn()} economy={economy} />
+    </div>
+  );
+  const { rerender } = render(choices(1));
+  // jsdom lays nothing out: a list 100 px high, scrolled to the top, with round 2 below its edge.
+  const list = screen.getByTestId("list");
+  let scrollTop = 0;
+  Object.defineProperties(list, {
+    scrollHeight: { value: 300 }, clientHeight: { value: 100 }, clientTop: { value: 0 },
+    scrollTop: { get: () => scrollTop, set: (value: number) => { scrollTop = value; } },
+  });
+  list.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
+  const second = screen.getAllByRole("radio")[1];
+  second.parentElement!.getBoundingClientRect = () => new DOMRect(0, 110 - scrollTop, 36, 36);
+  act(() => screen.getAllByRole("radio")[0].focus());
+  rerender(choices(2));
+  expect(second).toHaveFocus();
+  // Its bottom, 146 px down, and 6 px of room for the focus ring.
+  expect(scrollTop).toBe(52);
+});

@@ -40,6 +40,8 @@ export interface RoomHooks {
   arrived?: () => void;
   /** The owner's Share list, when their tab connects and after each change from any of their tabs. */
   members?: (members: components["schemas"]["Member"][]) => void;
+  /** Reads the saved evaluation and drawings again and merges them in, as on `arrived`. */
+  catchUp?: () => Promise<unknown>;
 }
 
 type Topic = "people" | "cursor" | "sketch" | "follow" | "typing";
@@ -48,6 +50,8 @@ type Topic = "people" | "cursor" | "sketch" | "follow" | "typing";
 export const lostAfter = 5_000;
 /** A drawing let go of stays this long at most while its save arrives. */
 export const landingFor = 4_000;
+/** While the connection can't be made, and the service answers, the saved work is read again this often. */
+export const catchUpEvery = 5_000;
 
 /**
  * Who else is in a shared game and where, kept outside React: a cursor moving many times a second changes nothing
@@ -74,6 +78,10 @@ export class LiveRoom {
   private lostTimer: ReturnType<typeof setTimeout> | null = null;
   private awayTimer: ReturnType<typeof setTimeout> | null = null;
   private landingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private catchUpTimer: ReturnType<typeof setTimeout> | null = null;
+  private catchingUp = false;
+  /** False after a try to connect the service itself didn't answer: reading the work would fail too. */
+  private serviceAnswers = true;
   private spot: LiveSpot | null = null;
   /** When `spot` was set, by this page's clock. */
   private spotAt = 0;
@@ -86,6 +94,7 @@ export class LiveRoom {
     this.connection = new LiveConnection(roomId, deps, {
       message: (message) => this.receive(message),
       connected: (up) => this.changeConnection(up),
+      failed: (answered) => this.connectionFailed(answered),
     });
   }
 
@@ -95,11 +104,14 @@ export class LiveRoom {
 
   start() {
     this.stopped = false;
+    document.addEventListener("visibilitychange", this.visibility);
     this.connection.start();
   }
 
   stop() {
     this.stopped = true;
+    document.removeEventListener("visibilitychange", this.visibility);
+    this.stopCatchingUp();
     this.connection.stop();
     if (this.lostTimer) clearTimeout(this.lostTimer);
     this.lostTimer = null;
@@ -262,11 +274,56 @@ export class LiveRoom {
     return chosen;
   }
 
+  // Catching up while the connection can't be made.
+
+  /**
+   * Without the connection this page hears no `work`, so while it is in sight it reads the saved work again every few
+   * seconds, one read at a time. When the service itself doesn't answer, it waits for the connection's own tries, which
+   * wait longer each time: reading then would only fail too.
+   */
+  private connectionFailed(answered: boolean) {
+    this.serviceAnswers = answered;
+    if (answered) this.planCatchUp();
+    else this.stopCatchingUp();
+  }
+
+  private planCatchUp() {
+    if (this.catchUpTimer || this.catchingUp || this.stopped || this.connected || !this.serviceAnswers
+      || document.visibilityState === "hidden") return;
+    this.catchUpTimer = setTimeout(() => void this.catchUp(), catchUpEvery);
+  }
+
+  private async catchUp() {
+    this.catchUpTimer = null;
+    if (this.stopped || this.connected || document.visibilityState === "hidden") return;
+    this.catchingUp = true;
+    try {
+      await this.hooks.catchUp?.();
+    } catch {
+      // A read that failed is made again next time.
+    } finally {
+      this.catchingUp = false;
+    }
+    this.planCatchUp();
+  }
+
+  private stopCatchingUp() {
+    if (this.catchUpTimer) clearTimeout(this.catchUpTimer);
+    this.catchUpTimer = null;
+  }
+
+  private readonly visibility = () => {
+    if (document.visibilityState === "hidden") this.stopCatchingUp();
+    else this.planCatchUp();
+  };
+
   // Receiving.
 
   private changeConnection(up: boolean) {
     this.connected = up;
     if (up) {
+      this.serviceAnswers = true;
+      this.stopCatchingUp();
       if (this.lostTimer) clearTimeout(this.lostTimer);
       this.lostTimer = null;
       return;
