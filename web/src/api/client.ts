@@ -593,11 +593,11 @@ export async function getRound(
 }
 
 function isBuy(buy: unknown) {
-  return isRecord(buy) && nonemptyText(buy.team_id) && Number.isInteger(buy.round_number)
+  return isRecord(buy) && typeof buy.team_id === "string" && Number.isInteger(buy.round_number)
     && nullableText(buy.side) && nullableText(buy.kind)
     && nullableInteger(buy.credits) && nullableInteger(buy.loadout_value)
     && isMissingMap(buy.missing) && (buy.players === null || (objectList(buy.players) && buy.players.every(player =>
-      nonemptyText(player.player_id) && isMissingMap(player.missing)
+      typeof player.player_id === "string" && isMissingMap(player.missing)
       && (player.guns === null || textList(player.guns)) && nullableObjects(player.abilities))));
 }
 
@@ -657,7 +657,7 @@ function heatLayers(row: Record<string, unknown>) {
 }
 
 function checkedHeatmap(heat: components["schemas"]["HeatStats"]) {
-  if (!isRecord(heat) || !textList(heat.game_ids) || !nonemptyText(heat.map)
+  if (!isRecord(heat) || !textList(heat.game_ids) || typeof heat.map !== "string"
     || !isRecord(heat.grid) || !isRecord(heat.rule) || !isRecord(heat.filters)
     || !gameScope(heat.counted_over) || !objectList(heat.excluded_rounds) || !objectList(heat.unassigned_by_kind)
     || !objectList(heat.teams) || !heat.teams.every(team => heatLayers(team)
