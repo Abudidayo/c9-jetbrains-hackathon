@@ -10,7 +10,7 @@ import type { EvaluationEditor, NoteAdd, RoundMoment } from "../evaluation/useEv
 
 afterEach(() => {
   cleanup();
-  for (let game = 1; game <= games; game += 1) keepNoteDraft(ownCopy(`game-${game}`), { text: "", started: null, sent: false });
+  for (let game = 1; game <= games; game += 1) keepNoteDraft(ownCopy(`game-${game}`), { text: "", started: null, sent: [] });
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -151,6 +151,26 @@ it("says a note went in only once it is saved, and a failed save in red with a w
   view.rerender(bar("saved"));
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("status")).toHaveTextContent("Added");
+});
+
+it("puts a note back in the bar, unsent, when the person was changed to Can view before it was saved", async () => {
+  const user = userEvent.setup();
+  const gameId = `game-${++games}`;
+  const bar = (state: EvaluationEditor["save"]["state"], shown = true, now = at(40)) => (
+    <NoteBar gameId={gameId} shown={shown} open now={now} add={() => "added"} loaded save={{ state, message: null }}
+      retry={() => {}} />
+  );
+  const view = render(bar("saving"));
+  await user.type(screen.getByRole("textbox"), "Wait for the flash{Enter}");
+  expect(screen.getByRole("textbox")).toHaveValue("");
+  // Can view: the bar is away, and the evaluation gave way to the saved one.
+  view.rerender(bar("dropped", false, at(50)));
+  // Can edit again: the note is there, at the moment it was started.
+  view.rerender(bar("idle", true, at(60)));
+  const field = screen.getByRole("textbox");
+  expect(field).toHaveValue("Wait for the flash");
+  expect(field).toHaveAccessibleName("Note at Round 7, 0:40");
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 const leaving = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));

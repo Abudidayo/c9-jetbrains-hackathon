@@ -59,14 +59,19 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false,
   const problemId = useId();
   useEffect(() => keepNoteDraft(copy, { text, started, sent }), [copy, text, started, sent]);
 
-  if (sent && save.state === "saved") {
-    setSent(false);
+  if (sent.length && save.state === "saved") {
+    setSent([]);
     setAdded(count => count + 1);
-  } else if (sent && loaded && save.state === "idle") {
+  } else if (sent.length && loaded && save.state === "idle") {
     // Back at the game, with nothing left to save: it was saved after the coach had left.
-    setSent(false);
+    setSent([]);
+  } else if (sent.length && save.state === "dropped") {
+    // Changed to Can view before they were saved: the notes are back in the bar, unsent, for when they can edit again.
+    setText([...sent.map(note => note.text), text].filter(Boolean).join(" "));
+    setStarted(sent[0].started ?? started);
+    setSent([]);
   }
-  const unsaved = sent && (save.state === "failed" || save.state === "refused" || save.state === "held");
+  const unsaved = sent.length > 0 && (save.state === "failed" || save.state === "refused" || save.state === "held");
 
   // Turned on from the player, the field takes the cursor. Turned on already when the review opens, it waits, and so it
   // does when turned on in Settings, whose pop-up covers the field on a phone.
@@ -103,7 +108,8 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false,
   function submit() {
     const note = text.trim();
     if (!note) return;
-    const result = add(note, started ?? now);
+    const moment = started ?? now;
+    const result = add(note, moment);
     if (result !== "added") {
       setProblem(result);
       return;
@@ -112,7 +118,7 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false,
     setStarted(null);
     setProblem(null);
     setAdded(0);
-    setSent(true);
+    setSent(notes => [...notes, { text: note, started: moment }]);
   }
 
   const moment = started ?? now;

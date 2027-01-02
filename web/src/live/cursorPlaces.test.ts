@@ -69,3 +69,11 @@ it("shows no cursor over a row this page has scrolled out of sight", () => {
   const short = page("rows", { left: 700, top: 60, width: 320, height: 100 }, [32, 32, 32]);
   expect(cursorScreen(cursor, short)).toBeNull();
 });
+
+it("shows no cursor over a block this page no longer has, not over the one below it", () => {
+  const theirs = page("blocks", { left: 1020, top: 60, width: 420, height: 800 }, [32, 32, 32]);
+  const cursor = cursorAt(1100, middleOf(theirs.parts[1]).y, theirs.parts[1], theirs)!;
+  const mine = page("blocks", { left: 1020, top: 60, width: 420, height: 800 }, [32, 32, 32]);
+  mine.parts[1].remove();
+  expect(cursorScreen(cursor, mine)).toBeNull();
+});

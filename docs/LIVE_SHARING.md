@@ -181,7 +181,9 @@ Once they are taken out of it, its card goes.
   there. A note the person was still writing in the note bar while on another page stays in their tab, unsent, and is
   there again if they are invited back: it is only their own words.
 - **Changed to Can view**, what was written or drawn just before is sent if the service still takes it. Otherwise the
-  saved evaluation or drawings come back with "Not saved: you can only view now.", and it is never sent later.
+  saved evaluation or drawings come back with "Not saved: you can only view now.", and it is never sent later. A note
+  sent from the note bar goes back into the bar, unsent. Without the live connection, a save refused as Can view is how
+  the page finds out.
 - **A drawing someone is carrying** shows where they carry it, and is erased there. It then drops from their hand, and
   letting go brings nothing back. Nobody else can pick it up meanwhile.
 - **Who sees whose cursor.** Only people at the same place: the same tab, and on the Replay the same round. A cursor

@@ -1199,11 +1199,13 @@ type RoomWork = { evaluation: WorkDocument<"evaluation"> | null; drawings: WorkD
 /**
  * What the page does when a shared game's calls say it is gone. The hosted site keeps shared games in memory, so after
  * it restarts they answer 404 until this tab opens the game again; `restore` does, and says whether it worked. `lost`
- * is told when the person can no longer open the game.
+ * is told when the person can no longer open the game, and `refused` when the service refused a save there, as it does
+ * for someone changed to Can view.
  */
 export interface RoomWatch {
   restore: (roomId: string) => Promise<boolean>;
   lost: (roomId: string) => void;
+  refused?: (roomId: string) => void;
 }
 
 let roomWatch: RoomWatch | null = null;
@@ -1228,8 +1230,9 @@ async function recoverRoom<T>(match: RegExpExecArray, watch: RoomWatch, options:
     && !isNothingSaved(error);
   const report = (error: unknown) => {
     const reading = !options.method || options.method === "GET";
-    if (opensRoom.has(match[2]) && (isGone(error)
-      || (reading && error instanceof ApiError && error.fromService && error.status === 403))) watch.lost(roomId);
+    const refused = error instanceof ApiError && error.fromService && error.status === 403;
+    if (opensRoom.has(match[2]) && (isGone(error) || (reading && refused))) watch.lost(roomId);
+    else if (opensRoom.has(match[2]) && refused) watch.refused?.(roomId);
   };
   try {
     return await run();

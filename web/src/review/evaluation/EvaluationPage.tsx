@@ -242,7 +242,8 @@ function SaveNote({ editor }: { editor: EvaluationEditor }) {
       </span>
     );
   }
-  const text = state === "waiting" || state === "saving" ? "Saving..."
+  // Someone who can only view saves nothing, so nothing is said.
+  const text = !editor.canEdit ? "" : state === "waiting" || state === "saving" ? "Saving..."
     : inTab ? "Clears on reload" : state === "saved" ? "Saved" : "Saves as you write";
   // For screen readers only. About says where the work is kept.
   return <span className="sr-only" role="status">{text}</span>;
@@ -650,24 +651,26 @@ export function EvaluationPage({
     if (items.length !== order.length) return;
     const from = order.indexOf(id);
     const dragged = items[from];
-    // Everything is measured in the list's own coordinates, so a scroll during the drag moves nothing out of place.
+    // Everything is measured in the list's own coordinates, so a scroll during the drag moves nothing out of place. The
+    // blocks are measured where the page lays them out, without the slides, on every move: someone else's words can
+    // make a block above longer meanwhile.
     // zero-ok: a pixel offset, for a list that is not on the page
     const listTop = () => list.current?.getBoundingClientRect().top ?? 0;
-    const startTop = listTop();
-    const rects = items.map(element => {
-      const { top, bottom, height } = element.getBoundingClientRect();
-      return { top: top - startTop, bottom: bottom - startTop, height };
-    });
-    const height = rects[from].height;
-    const startY = event.clientY - startTop;
+    const measure = () => items.map(({ offsetTop: top, offsetHeight: height }) => ({ top, bottom: top + height, height }));
+    const start = measure()[from];
+    const startY = event.clientY - listTop();
     let pointerY = event.clientY;
     let to = from;
     dragged.classList.add("is-dragging");
     document.body.style.cursor = "grabbing";
 
     const follow = () => {
-      const shift = pointerY - listTop() - startY;
-      const centre = rects[from].top + rects[from].height / 2 + shift;
+      const rects = measure();
+      const { height } = rects[from];
+      // Where it is held, from where it was picked up, whatever moved it in the page since.
+      const top = start.top + pointerY - listTop() - startY;
+      const shift = top - rects[from].top;
+      const centre = top + height / 2;
       dragged.style.transition = "none";
       dragged.style.transform = `translateY(${shift}px)`;
       to = rects.filter((rect, index) => index !== from && centre > rect.top + rect.height / 2).length;
@@ -718,8 +721,13 @@ export function EvaluationPage({
       if (!frame) frame = requestAnimationFrame(scrollAtEdge);
     };
 
+    // A block that grows or shrinks while this one is held, as when someone else types in it.
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => follow());
+    items.forEach(element => resized?.observe(element));
+
     const end = (keep: boolean) => {
       cancelDrag.current = null;
+      resized?.disconnect();
       cancelAnimationFrame(frame);
       document.removeEventListener("pointermove", pointerMoved);
       document.removeEventListener("scroll", follow, true);

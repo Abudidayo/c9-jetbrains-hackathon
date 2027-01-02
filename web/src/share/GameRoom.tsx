@@ -9,7 +9,7 @@ import { HeaderPeopleSlot } from "../headerSlot";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { CopyContext, RoomContext, type Room, type RoomState } from "./room";
 import { leaveWithNotice } from "./roomNotice";
-import { forgetRoom, isKept, keepRoom, keptRooms, onRoomLost, onRoomRestored, restoreKept } from "./roomStore";
+import { forgetRoom, isKept, keepRoom, keptRooms, onRoomLost, onRoomRefused, onRoomRestored, restoreKept } from "./roomStore";
 import { ShareButton } from "./ShareButton";
 import { addTabWork } from "./tabWork";
 
@@ -140,6 +140,18 @@ export function GameRoom({ gameId, children }: { gameId: string; children: React
   }), [leave]);
   useEffect(() => onRoomRestored((room) => {
     if (current.current?.id === room.id) place(room);
+  }), [place]);
+  // A save refused in someone else's game: changed to Can view, as the live connection would have said had it been up.
+  const askingAccess = useRef(false);
+  useEffect(() => onRoomRefused((roomId) => {
+    const room = current.current;
+    if (room?.id !== roomId || room.role === "owner" || askingAccess.current) return;
+    askingAccess.current = true;
+    listRooms().then((rooms) => {
+      const now = rooms.find(({ id }) => id === roomId);
+      const still = current.current;
+      if (now && still?.id === roomId && now.role !== still.role) place({ ...still, role: now.role });
+    }, () => undefined).finally(() => { askingAccess.current = false; });
   }), [place]);
 
   const setRoom = useCallback((next: Room | null) => {

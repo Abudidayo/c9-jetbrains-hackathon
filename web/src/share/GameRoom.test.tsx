@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getDrawings, saveGameWork } from "../api/client";
+import { getDrawings, saveDrawings, saveGameWork } from "../api/client";
 import { keepRoom, resetRestores, restoreKept } from "./roomStore";
 import { coach, drawings, gameId, member, nothingSaved, room, standIn } from "./data.testing";
 import { openGame } from "./share.testing";
@@ -249,4 +249,21 @@ it.each(["list", "restore"])("keeps a shared address and retries a failed room %
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("read")).toBeVisible();
   expect(screen.getByText("room room-1 can edit")).toBeVisible();
+});
+
+it("turns to Can view when a save in someone else's game is refused, as the live connection would have said", async () => {
+  const service = standIn();
+  let role: "edit" | "view" = "edit";
+  service.on("GET", "/rooms", () => Response.json([room({ role, members: [] })]));
+  service.on("GET", work("room-1"), drawings());
+  service.on("PUT", work("room-1"), { detail: "You can only view this game." }, 403);
+  openGame();
+  expect(await screen.findByText("read")).toBeVisible();
+  expect(screen.getByText("room room-1 can edit")).toBeVisible();
+  // Changed to Can view while the page could not hear it.
+  role = "view";
+  await expect(saveDrawings({ gameId, room: "room-1" }, { schema_version: 1, updated_at: "2030-01-01T00:00:00Z", content: [] }, '"1"'))
+    .rejects.toThrow();
+  expect(await screen.findByText("room room-1 can view")).toBeVisible();
+  expect(screen.queryByText(/^Library/)).toBeNull();
 });
