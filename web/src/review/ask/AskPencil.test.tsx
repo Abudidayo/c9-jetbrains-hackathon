@@ -228,6 +228,24 @@ it("highlights a block on the right and asks about it", async () => {
   })]);
 });
 
+it("keeps a question being typed when Escape closes a pop-up over it, one at a time", async () => {
+  const { user } = openReview();
+  await screen.findByRole("button", { name: "Ask little homie" });
+  await user.click(pencil());
+  await user.keyboard("{Enter}");
+  const field = within(await waitFor(() => composer("Whole map"))).getByRole("textbox", { name: "Your question" });
+  await user.type(field, "Why B?");
+  await user.click(screen.getByRole("button", { name: "Settings" }));
+  await waitFor(() => expect(screen.getByRole("dialog", { name: "Settings" })).toHaveFocus());
+  await user.tab();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+  expect(field).toBeInTheDocument();
+  expect(field).toHaveValue("Why B?");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
 it("cancels with Escape while picking and in the question box, and gives the focus back to the pencil", async () => {
   const { service, user } = openReview();
   await screen.findByRole("button", { name: "Ask little homie" });

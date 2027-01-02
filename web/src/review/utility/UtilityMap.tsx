@@ -159,7 +159,11 @@ function StackList({ stack, size, ability, watch, close }: {
       {at && createPortal(
         <div id={`${stackId(stack.key)}-list`} className="utility-uses" role="group" aria-label={stackLabel(ability, stack)}
           style={{ left: at.left, top: at.top, width: box.width, maxHeight: `${box.height}px` }}
-          onKeyDown={(event) => event.key === "Escape" && close()}>
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            close();
+          }}>
           {stack.uses.map(({ use, index }) => (
             <button key={index} type="button" tabIndex={tabIndex} aria-label={markLabel(ability, use)}
               title={markLabel(ability, use)} onClick={() => watchUse(watch, use)}>
@@ -244,7 +248,11 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
                   aria-label={`${stackLabel(ability, stack)}. Show them`} title={`${stackLabel(ability, stack)}. Show them`}
                   aria-expanded={expanded} aria-controls={expanded ? `${stackId(stack.key)}-list` : undefined}
                   onClick={() => expanded ? setOpen(undefined) : openList(ability.row, stack.key)}
-                  onKeyDown={(event: KeyboardEvent) => expanded && event.key === "Escape" && closeList(stack.key)}>
+                  onKeyDown={(event: KeyboardEvent) => {
+                    if (!expanded || event.key !== "Escape") return;
+                    event.preventDefault();
+                    closeList(stack.key);
+                  }}>
                   <AbilityIcon info={ability.info} letters />
                   <span className="utility-mark-count">{stack.uses.length}</span>
                 </button>
