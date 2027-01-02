@@ -8,6 +8,7 @@ import type { MapProjection } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
 import { useMapFloor } from "../../map/useMapFloor";
 import { useScreenUnit } from "../../map/useScreenUnit";
+import { useBoardScale } from "../../map/zoom";
 import { DrawGlyph } from "./DrawIcon";
 import {
   distance, inset, keepOnMap, labelBox, markerCentre, markerRadius, outline, pickDistance, visionAimAt, visionAngle,
@@ -57,7 +58,9 @@ function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef }
   const points = drawing.points.map(project);
   const [from] = points;
   const colour = tint ?? colours[drawing.colour];
-  const stroke = { stroke: colour, strokeWidth: sizes[drawing.size], fill: "none" };
+  // A drawing's shape is on the map and zooms with it; its line grows gently on screen (D-067).
+  const { mark } = useBoardScale();
+  const stroke = { stroke: colour, strokeWidth: sizes[drawing.size] * mark, fill: "none" };
   if (isLabel(drawing)) {
     const { x, y, width, height, right, fontSize } = labelBox(drawing, from, unit);
     const centre = markerCentre(from, unit);
@@ -85,7 +88,7 @@ function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef }
   }
   const path = outline(drawing, points);
   if (path.length === 1) {
-    return <circle data-drawing={drawing.kind} cx={from.x} cy={from.y} r={sizes[drawing.size] / 2} fill={colour} />;
+    return <circle data-drawing={drawing.kind} cx={from.x} cy={from.y} r={sizes[drawing.size] * mark / 2} fill={colour} />;
   }
   return <polyline data-drawing={drawing.kind} points={path.map(point => `${point.x},${point.y}`).join(" ")}
     {...stroke} strokeLinecap="round" strokeLinejoin="round" />;

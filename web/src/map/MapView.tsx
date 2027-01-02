@@ -23,7 +23,8 @@ import type { MapProjection } from "./projection";
 import { SpikeIcon, SpikeGlyph } from "./SpikeIcon";
 import { mapThemeStyle, useMapPicture } from "./mapTheme";
 import { useMapImage } from "./useMapImage";
-import { useScreenUnit } from "./useScreenUnit";
+import { useBoardZoom } from "./useBoardZoom";
+import { BoardScaleContext, useBoardScale } from "./zoom";
 import "./map.css";
 
 type Player = NonNullable<Timeline["players"]>[number];
@@ -175,8 +176,10 @@ function Portrait({ player, coach, carrier, doing, uncertain, x, y, size, facing
   const around = 2 * Math.PI * (radius - ring / 2);
   const health = healthShare(player);
   const team = coach ? "coach" : "opponent";
+  // The face is drawn at its own size, then scaled as a whole for the zoom, with what is inside it.
+  const { mark } = useBoardScale();
   return (
-    <g transform={`translate(${x} ${y})`} className={top ? "map-player-top" : undefined} aria-hidden={top || undefined}>
+    <g transform={`translate(${x} ${y})${mark === 1 ? "" : ` scale(${mark})`}`} className={top ? "map-player-top" : undefined} aria-hidden={top || undefined}>
       <foreignObject x={-size / 2} y={-size / 2} width={size} height={size} overflow="visible">
         <button type="button" className="map-player" aria-label={label} inert={top}
           style={{ padding: player.alive === false ? 0 : ring, fontSize: size / 2 } as CSSProperties}
@@ -226,6 +229,7 @@ function PlayerMovement({ movement, motion, player, team, x, y, size, view, floo
   x: number; y: number; size: number; view: MapProjection; floor: Floor | null;
 }) {
   const colour = `var(--color-team-${team})`;
+  const { mark } = useBoardScale();
   if (movement === "smooth") {
     const cone = coneOpacity(player, motion);
     if (!floor || !cone || motion.heading === null || !player.position) return null;
@@ -248,7 +252,7 @@ function PlayerMovement({ movement, motion, player, team, x, y, size, view, floo
           return (
             <g key={spot.time} opacity={Math.max(0, opacity)}>
               <line x1={spot.x} y1={spot.y} x2={newer.x} y2={newer.y} />
-              <circle cx={spot.x} cy={spot.y} r="3.5" />
+              <circle cx={spot.x} cy={spot.y} r={3.5 * mark} />
             </g>
           );
         })}
@@ -319,7 +323,6 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   keyEntries = [], missing: notDrawn = [], doing }: MapViewProps) {
   const { icons, iconBackground, nameplates, callouts, viewFrom, travelCones, movement: chosen } =
     useContext(AppearanceContext);
-  const size = PORTRAIT_SIZE * iconScale[icons];
   const map = getMapByName(mapName);
   const view = useMemo(() => map && mapProjection(map, viewFrom), [map, viewFrom]);
   const art = useMapImage(mapImageUrl(mapName));
@@ -330,6 +333,10 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
     [showPlayers, travelCones, movement, art.image]);
   const board = useRef<SVGSVGElement>(null);
   const rotation = view?.rotation;
+  // Zoomed in, faces grow gently on screen and text keeps its size, so players standing close open up (D-067).
+  const { viewBox, zoomed, scale } = useBoardZoom(board, region, rotation);
+  const faceSize = PORTRAIT_SIZE * iconScale[icons];
+  const size = faceSize * scale.mark;
   const previousTurn = useRef({ mapName, rotation });
   useLayoutEffect(() => {
     const { mapName: fromMap, rotation: from } = previousTurn.current;
@@ -343,11 +350,11 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
       { duration: 340, easing: "cubic-bezier(.2,.75,.25,1)" });
     return () => animation?.cancel();
   }, [mapName, rotation, region]);
-  const unit = useScreenUnit(board);
+  const { unit, zoom } = scale;
   const figure = useRef<HTMLElement>(null);
   const card = useRef<HTMLDivElement>(null);
   useFaceCard(card, figure, Boolean(map && view));
-  const labelSize = Math.max(LABEL_SIZE, LABEL_MIN_PIXELS * unit);
+  const labelSize = Math.max(LABEL_SIZE / zoom, LABEL_MIN_PIXELS * unit);
   // A site is named by its letter alone, as on the board: "A", not "A Site".
   const labels = useMemo(() => {
     if (!map || !view) return null;
@@ -359,7 +366,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
           fontSize={sites.has(name) ? labelSize * SITE_LETTER_SCALE : undefined}>{name}</text>)}
     </g>;
   }, [map, view, labelSize, callouts]);
-  const nameSize = Math.max(NAME_SIZE, TEXT_MIN_PIXELS * unit);
+  const nameSize = Math.max(NAME_SIZE / zoom, TEXT_MIN_PIXELS * unit);
   const frameAt = useMemo(() => timeline && indexRound(timeline), [timeline]);
   const { players, spike, motion } = frame ?? (at && frameAt ? frameAt(at, chosen) : emptyFrame);
   const [interaction, setInteraction] = useState<{ hover: string | null; focus: string | null; last: "hover" | "focus" }>(
@@ -487,10 +494,12 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   ]);
 
   return (
-    <figure ref={figure} className="map-view" style={mapThemeStyle} aria-label={`${map.name} round map`} data-icon-background={iconBackground}
+    <figure ref={figure} className="map-view" style={{ ...mapThemeStyle, "--map-zoom": zoom, "--map-mark": scale.mark } as CSSProperties}
+      aria-label={`${map.name} round map`} data-icon-background={iconBackground}
       data-movement={movement} data-glide={ease} data-key={keySlot ? "elsewhere" : undefined}>
-      <svg ref={board} className="map-board"
-        viewBox={region ? `${region.x} ${region.y} ${region.width} ${region.height}` : `0 0 ${MAP_SIZE} ${MAP_SIZE}`}
+      <BoardScaleContext value={scale}>
+      <svg ref={board} className="map-board" data-zoomed={zoomed || undefined}
+        viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}
         style={region ? { aspectRatio: `${region.width} / ${region.height}` } : undefined}
         preserveAspectRatio="xMidYMid meet" role="group" aria-label={`${map.name} map`}
         overflow={region ? undefined : "visible"}>
@@ -509,7 +518,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
         {belowPlayers?.(view, shown)}
         {[...shown, ...shown.filter(({ player }) => player.player_id === selected?.player_id)].map(({ player, x, y }, index) =>
           <Portrait key={index < shown.length ? player.player_id : "top"} top={index >= shown.length}
-            player={player} x={x} y={y} size={size}
+            player={player} x={x} y={y} size={faceSize}
             coach={player.team_id === coachTeamId} carrier={carrier?.player_id === player.player_id}
             doing={doing?.get(player.player_id)}
             uncertain={player.alive === true && Boolean(motion?.get(player.player_id)?.uncertain)}
@@ -525,12 +534,13 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
         {showPlayers && spikePoint && <g className="map-spike" data-state={spike.kind}
           transform={`translate(${spikePoint.x} ${spikePoint.y})`} role="img"
           aria-label={spike.kind === "planted" ? "Planter position at plant" : "Player position at drop"}>
-          {spike.kind === "planted" && <circle className="map-plant-wave" r="23" />}
-          <g transform="scale(1.6) translate(-12 -12)">
+          {spike.kind === "planted" && <circle className="map-plant-wave" r={23 * scale.mark} />}
+          <g transform={`scale(${1.6 * scale.mark}) translate(-12 -12)`}>
             <SpikeGlyph planted={spike.kind === "planted"} />
           </g>
         </g>}
       </svg>
+      </BoardScaleContext>
       {/* The hovered or focused player's card, beside their face (useFaceCard). */}
       {showPlayers && selected && <div ref={card} className="map-card" role="tooltip">
         {/* Health sits on the name's line, as in the side panel. */}

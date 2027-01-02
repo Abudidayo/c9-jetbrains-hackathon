@@ -9,6 +9,7 @@ import type { Timeline } from "../../map/frame";
 import { playerName } from "../../map/playerDisplay";
 import type { GamePoint } from "../../map/types";
 import { useScreenUnit } from "../../map/useScreenUnit";
+import { useBoardScale } from "../../map/zoom";
 import { clockLabel, roundDuration } from "../roundClock";
 import { shownPair, type StatsMapState } from "./shownPair";
 
@@ -162,8 +163,11 @@ function useTimelines(gameId: string, wanted: readonly number[], known: { round:
 function Face({ agent, size, at, team }: { agent: string | null; size: number; at: { x: number; y: number }; team?: Colour }) {
   const [broken, setBroken] = useState(false);
   const url = agentPortraitUrl(agent);
+  // Drawn at its own size and scaled as a whole for the zoom, so it grows gently on screen (D-067).
+  const { mark } = useBoardScale();
   return (
-    <foreignObject x={at.x - size / 2} y={at.y - size / 2} width={size} height={size} overflow="visible">
+    <foreignObject x={at.x / mark - size / 2} y={at.y / mark - size / 2} width={size} height={size} overflow="visible"
+      transform={mark === 1 ? undefined : `scale(${mark})`}>
       <span className="stats-kill-face" data-team={team} data-dead={team ? undefined : true}>
         {url && !broken
           ? <img src={url} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
@@ -222,6 +226,7 @@ function KillMarks({ kills, project }: { kills: Located[]; project: (point: Game
   const anchor = useRef<SVGGElement>(null);
   const unit = useScreenUnit(anchor);
   const scale = iconScale[useContext(AppearanceContext).icons];
+  const { mark } = useBoardScale();
   const killer = KILLER_SIZE * scale;
   const victim = VICTIM_SIZE * scale;
   const projected = kills.map((kill) => ({ kill, from: project(kill.from), to: project(kill.to) }));
@@ -231,15 +236,16 @@ function KillMarks({ kills, project }: { kills: Located[]; project: (point: Game
         const length = Math.hypot(to.x - from.x, to.y - from.y);
         const angle = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
         // The line runs between the two faces, and its head touches the face of the player who died.
-        const start = killer / 2;
-        const end = length - victim / 2;
+        const start = killer * mark / 2;
+        const end = length - victim * mark / 2;
+        const head = HEAD_LENGTH * mark;
         return (
           <g key={`${kill.roundNumber}-${kill.at}-${kill.killerId}-${kill.victimId}-${index}`} role="img"
             aria-label={kill.label} data-team={kill.team}>
-            {end - start > HEAD_LENGTH && (
+            {end - start > head && (
               <g transform={`translate(${from.x} ${from.y}) rotate(${angle})`}>
-                <path className="stats-kill-line" d={`M${start} 0H${end - HEAD_LENGTH}`} />
-                <path className="stats-kill-head" d={`M${end} 0l${-HEAD_LENGTH} 5v-10z`} />
+                <path className="stats-kill-line" d={`M${start} 0H${end - head}`} />
+                <path className="stats-kill-head" d={`M${end} 0l${-head} ${5 * mark}v${-10 * mark}z`} />
               </g>
             )}
             <Face agent={kill.victimAgent} size={victim} at={to} />

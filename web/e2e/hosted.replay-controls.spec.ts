@@ -24,6 +24,7 @@ test("a kill tip leaves with its round and focus moves to the round picker", asy
 
 test("Space activates settings, tabs and round choices without toggling playback", async ({ page }) => {
   await page.goto(`${game}?round=7&seconds=47`);
+  await roundLoaded(page);
   const settings = await openSettings(page);
   const play = page.getByRole("button", { name: "Play", exact: true });
   const mapKey = settings.locator("summary").filter({ hasText: "Map key" });

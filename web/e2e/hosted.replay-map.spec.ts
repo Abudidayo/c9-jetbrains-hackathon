@@ -16,8 +16,9 @@ function namesAndFaces(page: Page) {
 test("names at spawn stay off other names and faces, and faces stay in place", async ({ page }) => {
   await page.goto(`${game}?round=7&seconds=15`);
   await roundLoaded(page);
+  // The faces are drawn once the round's events are in.
+  await expect(page.locator(".map-player")).toHaveCount(10);
   const before = await namesAndFaces(page);
-  expect(before.faces).toHaveLength(10);
   const settings = await openSettings(page);
   await settings.getByRole("switch", { name: "Player names" }).click();
   await page.keyboard.press("Escape");
@@ -37,7 +38,7 @@ test("portrait details appear by the face with an arrow cursor", async ({ page }
   await page.goto(`${game}?round=7&seconds=47`);
   const face = page.locator(".map-player").filter({ visible: true }).first();
   await face.hover();
-  const tip = page.locator(".map-tip");
+  const tip = page.locator(".map-card");
   await expect(tip).toBeVisible();
   const bounds = (await face.boundingBox())!;
   const box = (await tip.boundingBox())!;

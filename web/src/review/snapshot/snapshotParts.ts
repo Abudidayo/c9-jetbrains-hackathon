@@ -38,15 +38,40 @@ export function partOf(element: Element | null): { target: WholePart; label: str
 
 export type Square = Rect & { size: number };
 
-/** The map's square on screen. The board keeps the square map in the middle of its box. */
+/** The part of the board an SVG board shows, from its viewBox: the whole map unless it is zoomed or cut to a box. */
+function shownPart(board: SVGSVGElement): BoardBox {
+  const [x, y, width, height] = (board.getAttribute("viewBox") ?? "").split(/[\s,]+/).map(Number);
+  return width > 0 && height > 0 ? { x, y, width, height } : { x: 0, y: 0, width: MAP_SIZE, height: MAP_SIZE };
+}
+
+/**
+ * The whole map's square on screen. The board keeps what it shows in the middle of its box; zoomed in, the square is
+ * bigger than the box and runs past it (D-067), so a point on screen still turns into the same point of the map.
+ */
 export function mapSquare(area: HTMLElement | null): Square | null {
   const board = area?.querySelector<SVGSVGElement>(".map-board");
   const box = board?.getBoundingClientRect();
-  if (!box || !box.width || !box.height) return null;
-  const size = Math.min(box.width, box.height);
-  const left = box.left + (box.width - size) / 2;
-  const top = box.top + (box.height - size) / 2;
+  if (!board || !box || !box.width || !box.height) return null;
+  const shown = shownPart(board);
+  const scale = Math.min(box.width / shown.width, box.height / shown.height);
+  const size = MAP_SIZE * scale;
+  const left = box.left + box.width / 2 - (shown.x + shown.width / 2) * scale;
+  const top = box.top + box.height / 2 - (shown.y + shown.height / 2) * scale;
   return { left, top, right: left + size, bottom: top + size, size };
+}
+
+/** The part of the map's square in sight on screen: all of it, or what the map section shows of it when zoomed in. */
+export function mapInSight(area: HTMLElement | null): Rect | null {
+  const square = mapSquare(area);
+  const box = area?.querySelector(".map-board")?.getBoundingClientRect();
+  const frame = area?.getBoundingClientRect();
+  // At the whole map the square fits in the board, all of it in sight.
+  if (!square || !box || square.size <= Math.min(box.width, box.height) + .5 || !frame?.width || !frame.height) return square;
+  const sight = {
+    left: Math.max(square.left, frame.left), top: Math.max(square.top, frame.top),
+    right: Math.min(square.right, frame.right), bottom: Math.min(square.bottom, frame.bottom),
+  };
+  return sight.right > sight.left && sight.bottom > sight.top ? sight : square;
 }
 
 /** A box on the board, on screen, for the map's square on screen. */
@@ -65,8 +90,9 @@ export function pickedNow(target: PartTarget, at: Rect, part: Element | null, ma
   if (target.part === "map") {
     const box = target.box;
     return () => {
-      const square = mapSquare(mapArea());
-      return square ? box ? screenBox(square, box) : square : at;
+      const area = mapArea();
+      const square = mapSquare(area);
+      return square ? box ? screenBox(square, box) : mapInSight(area) ?? square : at;
     };
   }
   return () => part?.isConnected ? part.getBoundingClientRect() : at;

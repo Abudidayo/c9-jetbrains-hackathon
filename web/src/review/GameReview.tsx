@@ -12,6 +12,7 @@ import type { MapLayer } from "../map";
 import { AppearanceContext, useStoredAppearance } from "../map/appearance";
 import type { Appearance } from "../map/appearance";
 import { MAP_SIZE } from "../map/projection";
+import { MapZoomContext } from "../map/zoom";
 import { useMapFloor } from "../map/useMapFloor";
 import { AskPanel } from "./ask/AskPanel";
 import { AskPencil } from "./ask/AskPencil";
@@ -62,6 +63,8 @@ import { useCoachTeam, type TeamColours } from "./useCoachTeam";
 import { useMatchPlacement } from "./useMatchPlacement";
 import { roundAddress, useRoundPlayback } from "./useRoundPlayback";
 import { UtilityMap } from "./utility/UtilityMap";
+import { useMapZoom } from "./zoom/useMapZoom";
+import { ZoomControls } from "./zoom/ZoomControls";
 import { UtilityPanel } from "./utility/UtilityPanel";
 import { useUtilityState } from "./utility/useUtilityState";
 import "./review.css";
@@ -254,6 +257,12 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     pencil.current?.focus({ preventScroll: true });
   }, [highlightStep.step]);
   const mapArea = useRef<HTMLElement>(null);
+  // The map's zoom, kept for the game across its rounds and tabs (D-067). A drag on an empty spot moves the zoomed map
+  // with the Move tool; with a drawing tool, Space or the middle button does.
+  const mapStage = useRef<HTMLDivElement>(null);
+  const zoom = useMapZoom(mapStage, !editor.enabled || editor.tool === "Move");
+  // A press of Space while it moves the map plays or pauses when let go, unless the map was moved.
+  const spaceToggle = useRef(false);
   const reviewBody = useRef<HTMLDivElement>(null);
   // The match data behind snapshot pictures, asked for once per visit to the review. A game read again (a re-import)
   // is asked for afresh on the next visit.
@@ -377,7 +386,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     switch (event.key) {
       case " ": case "Spacebar":
         if (target?.closest("button, a[href], summary, input:not([type='range']), [role='button'], [role='link']")) return;
-        if (!event.repeat) playback.toggle();
+        if (event.repeat) break;
+        if (zoom.spaceMoves()) spaceToggle.current = true;
+        else playback.toggle();
         break;
       case "ArrowLeft": case "ArrowRight": {
         if (ownArrows) return;
@@ -398,9 +409,21 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     if (snapshot.step !== "idle" || highlightStep.step !== "idle"
       || (event.target instanceof Node && (sidePanel.current?.contains(event.target)
         || evaluationPanel.current?.contains(event.target)))) return;
+    if (zoom.onKeyDown(event)) return;
     editor.onKeyDown(event);
     if (active) onPlaybackKeyDown(event);
   }
+
+  const onSpaceUp = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.key !== " " || !spaceToggle.current) return;
+    spaceToggle.current = false;
+    if (!zoom.spaceMoved() && active) playback.toggle();
+  });
+  useEffect(() => {
+    const listener = (event: globalThis.KeyboardEvent) => onSpaceUp(event);
+    document.addEventListener("keyup", listener);
+    return () => document.removeEventListener("keyup", listener);
+  }, []);
 
   const onBodyKeyDown = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (event.target === document.body) onKeyDown(event);
@@ -701,7 +724,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
         data-side={sideShown ?? undefined}>
         <div className="review-mapcol">
           <section ref={mapArea} className="review-map" aria-label={tab === "Heatmap" ? "Heat map" : `${tab} map`}>
-            <div className="review-map-stage">
+            <div ref={mapStage} className="review-map-stage" {...zoom.stageProps}>
+              <MapZoomContext value={zoom.store}>
               {tab === "Heatmap" ? (
                 <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
                   {drawingLayer}
@@ -722,7 +746,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
                   {drawingLayer}
                 </ReplayMap>
               )}
+              </MapZoomContext>
             </div>
+            <ZoomControls zoom={zoom} />
             <StableDrawingTools editor={editor} returnToMap={returnToMap} />
             <ClearHomieDrawing layer={homieLayer} clear={() => { clearHomie(); returnToMap(); }} />
             <EraseArea editor={editor} area={eraseArea} />
