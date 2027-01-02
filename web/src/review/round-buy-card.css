@@ -86,3 +86,21 @@ button.round-buy-side { text-align: left; cursor: pointer; }
   .round-buy-team { gap: 5px; }
   .round-buy-logo { display: none; }
 }
+@media (max-width: 420px) {
+  .round-buy-team {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    grid-template-areas: "logo kind" "logo value";
+    align-content: center;
+    justify-items: start;
+    gap: 0 5px;
+  }
+  .round-buy-team[data-side="right"] {
+    grid-template-columns: minmax(0, 1fr) 18px;
+    grid-template-areas: "kind logo" "value logo";
+    justify-items: end;
+  }
+  .round-buy-team .round-buy-logo { display: inline-flex; grid-area: logo; align-self: center; }
+  .round-buy-team .round-buy-kind { grid-area: kind; }
+  .round-buy-team :is(.round-buy-value, .round-buy-missing) { grid-area: value; }
+}
