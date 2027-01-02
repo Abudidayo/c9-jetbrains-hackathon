@@ -70,7 +70,7 @@ export const heatTone = (colour: "coach" | "opponent" | undefined): HeatTone => 
  * filter needs numbers, so the team colours are written out here.
  */
 const heatRamps: Record<HeatTone, readonly (readonly [number, number, number])[]> = {
-  coach: [[18, 84, 74], [51, 210, 180], [196, 250, 236]],
+  coach: [[18, 84, 74], [19, 235, 201], [196, 250, 236]],
   opponent: [[104, 34, 40], [244, 104, 108], [255, 204, 200]],
   neutral: [[78, 76, 72], [166, 161, 153], [250, 247, 240]],
 };

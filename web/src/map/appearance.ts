@@ -27,8 +27,8 @@ export const defaultAppearance: Appearance = {
 
 export const AppearanceContext = createContext(defaultAppearance);
 
-/** The prototype's icons are 22, 30 and 40 pixels. */
-export const iconScale = { small: 22 / 30, medium: 1, large: 40 / 30 };
+/** Small is 36 map units and Large 62.4, around Medium's 48 (D-066). */
+export const iconScale = { small: 36 / 48, medium: 1, large: 1.3 };
 
 const STORAGE_KEY = "scouter.appearance";
 const choices: { [K in keyof Appearance]: readonly Appearance[K][] } = {

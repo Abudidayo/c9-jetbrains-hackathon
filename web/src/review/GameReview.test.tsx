@@ -1055,8 +1055,8 @@ it("draws a kill over the area names and under the players, and says in the Map 
   fireEvent.change(scrubber(), { target: { value: 4 } });
   const line = within(map).getByRole("img", { name: "Lark killed Fern" });
   expect(line).toHaveAttribute("data-team", "coach");
-  // Its head ends just before Fern's icon, which is 36 map units wide.
-  expect(line.querySelector(".review-kill-head")).toHaveAttribute("transform", expect.stringMatching(/^translate\(-19\D/));
+  // Its head ends just before Fern's icon, which is 48 map units wide.
+  expect(line.querySelector(".review-kill-head")).toHaveAttribute("transform", expect.stringMatching(/^translate\(-25\D/));
   expect(map.querySelector(".map-areas")!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(line.compareDocumentPosition(player) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
@@ -1770,7 +1770,7 @@ it("changes how the map looks from the settings, the same on every tab with a ma
   expect(player.closest("g")).toHaveAttribute("transform", placeFrom("attacker"));
 
   await press("button", "Large");
-  expect(player.closest("foreignObject")).toHaveAttribute("width", "48");
+  expect(Number(player.closest("foreignObject")!.getAttribute("width"))).toBeCloseTo(62.4);
   await press("button", "Solid");
   expect(map()).toHaveAttribute("data-icon-background", "solid");
   await press("button", "Defender side");
@@ -1931,7 +1931,7 @@ it.each([
   await choose("Teal");
   drag(surface, [100, 100], [180, 150], [130, 130]);
   const mark = layer.querySelector(`${element}[data-drawing="${tool}"]`);
-  expect(mark).toHaveAttribute("stroke", "#33d2b4");
+  expect(mark).toHaveAttribute("stroke", "#13ebc9");
   expect(mark).toHaveAttribute("stroke-width", "9");
   const content = [{ id: expect.any(String), kind: tool, colour: "Teal", size: "Thick", points: expect.any(Array) }];
   await waitFor(() => expect(lastSave(work)?.content).toEqual(content));
@@ -2337,7 +2337,7 @@ async function openSavedShapes() {
 it("still draws a saved line, rectangle and circle, though they are no longer tools", async () => {
   const { layer, tools } = await openSavedShapes();
   await waitFor(() => expect(layer.querySelector('[data-drawing="Line"]')).toBeInTheDocument());
-  expect(layer.querySelector('polyline[data-drawing="Line"]')).toHaveAttribute("stroke", "#33d2b4");
+  expect(layer.querySelector('polyline[data-drawing="Line"]')).toHaveAttribute("stroke", "#13ebc9");
   // Saved in game units, so a corner comes back on the board to within rounding.
   const corners = layer.querySelector('polyline[data-drawing="Rectangle"]')!.getAttribute("points")!.split(" ")
     .map(corner => corner.split(",").map(Number));

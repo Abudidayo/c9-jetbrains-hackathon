@@ -74,6 +74,8 @@ Which team is the coach's in this build: D-041.
 Changed by Abudi on 2026-12-31 with the new look (D-063): the teal and red are now `#33d2b4` and `#f4686c`, the
 app's accent is bone instead of Cloud9 blue, and the cards may colour the result again, from the coach's side.
 
+Changed by Abudi on 2027-01-01 (D-066): the teal is brighter, `#13ebc9`, so it stands out on the map as much as the red.
+
 ## D-028 The Library includes original and added games - Accepted
 
 Decided by Abudi on 2026-12-08 (C9-62). Every game in the configured match collection appears automatically. A coach
@@ -415,7 +417,7 @@ board: "Defender and attacker spawn should always be bottom and up ... never lef
   place, never spread apart, and with no lines or dots back to a place ("I should not see that ever"). Faces of
   players standing close overlap; the hovered or focused face is drawn on top and the tooltip still names the player.
   Faces are smaller so a group stays readable: 36 map units for Medium (Small and Large keep the prototype's ratios,
-  26.4 and 48), down from 48.
+  26.4 and 48), down from 48. Changed by Abudi on 2027-01-01 (D-066): Medium is 48 again, Small 36 and Large 62.4.
 - **Arrow on a face:** Abudi, 2026-12-16. The feed records no facing or view direction for players, only an aim at a
   cast, so the arrow shows the way the player is moving: the heading Smooth estimates between recorded places, the
   same one the travel cones use. It shows only in Smooth, while the player moves at a tenth of a run or faster on a
@@ -1175,3 +1177,26 @@ Decided by Abudi on 2027-01-01, after using the new look (D-063).
 - **Pick rounds opens the round player's own pop-up of rounds,** where many can be chosen. The old tiles are gone, and
   with them the glow of each round's buy (D-057). The buy card still opens on hover.
 - **Duels fits the panel** without scrolling.
+
+## D-066 Agents on the map: bigger, brighter, and their facts beside them - Accepted
+
+Decided by Abudi on 2027-01-01, after using the new look: the faces were "really small", the coach's team was harder
+to see than the opponent, and pointing at a face showed a question mark and a box in the map's top left corner.
+
+- **Bigger faces:** Medium is 48 map units, Small 36 and Large 62.4 (`PORTRAIT_SIZE` and `iconScale`). The spike
+  badge, the letters on a face without a picture, the ring, the arrow, kill lines and Turret marks all follow the face's
+  size. Players standing close overlap, and the one pointed at comes to the front (D-043).
+- **Brighter teal:** `#13ebc9`, the same hue as before, lighter and more colourful. Measured on the map's floor
+  (`#22242a`), the old teal already stood out more than the red by lightness, but its faint marks differed from the
+  floor mostly in lightness, so they read as grey. The new teal's faint ring (30%) and travel cone now differ from
+  the floor in colour at least as much as the red's, and more in lightness. The cone is also drawn stronger for both
+  teams, 26% instead of 19%, as it was still hard to see over the floor. At full strength no teal can be as
+  colourful as the red on a screen, so the full ring makes up for it in lightness. The whole app uses the one teal.
+- **The facts beside the face:** pointing at a face, or reaching it with the keyboard, shows a small card right beside
+  it, never over it and never outside the map: the name and agent, health, the gun held with its picture, and what the
+  player is doing as the data says at that moment: carrying the spike, an ability used in the last 3 seconds (as long
+  as its tag stays on the map), planting or defusing, or dead. A plant or defuse shows from its recorded start until it
+  is done, the player dies, or the game's 4 or 7 seconds have passed, as the feed records no plant let go. What was not
+  recorded is left out, and a missing gun or health is said to be missing. The face's label says the same.
+- **Plain pointer:** pointing at something that only shows information keeps the normal arrow. Nothing on the map can be
+  selected as text.

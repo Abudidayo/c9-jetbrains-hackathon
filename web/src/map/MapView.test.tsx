@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { MapView } from "./MapView";
 import type { MapLayer, MapViewProps } from "./MapView";
-import { agentPortraitUrl, mapImageUrl } from "./mapImages";
+import { agentPortraitUrl, gunPictureUrl, mapImageUrl } from "./mapImages";
 import snapshot from "./data/map-metadata.json";
 import { AppearanceContext, defaultAppearance, iconScale } from "./appearance";
 import type { Appearance } from "./appearance";
@@ -16,7 +16,8 @@ import { mapProjection } from "./projection";
 
 vi.mock(import("./mapImages"), async importActual => {
   const actual = await importActual();
-  return { ...actual, agentPortraitUrl: vi.fn(actual.agentPortraitUrl), mapImageUrl: vi.fn(actual.mapImageUrl) };
+  return { ...actual, agentPortraitUrl: vi.fn(actual.agentPortraitUrl), mapImageUrl: vi.fn(actual.mapImageUrl),
+    gunPictureUrl: vi.fn(actual.gunPictureUrl) };
 });
 
 // Invented round. The world point has a hand-computed answer on Ascent in the archive.
@@ -108,7 +109,7 @@ it("shows the name, agent and weapon by pointer and keyboard, with a portrait fa
   fireEvent.error(marker.querySelector("img")!);
   expect(marker.querySelector("img")).toBeNull();
   await user.hover(marker);
-  expect(screen.getByRole("tooltip")).toHaveTextContent("WrenKAY/OVandalHealth not recorded");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("WrenKAY/OHealth not recordedVandal");
   await user.unhover(marker);
   expect(screen.queryByRole("tooltip")).toBeNull();
   await user.tab();
@@ -116,7 +117,7 @@ it("shows the name, agent and weapon by pointer and keyboard, with a portrait fa
   expect(marker).toHaveAccessibleName("Wren, KAY/O, Vandal, Health not recorded");
   expect(screen.getByRole("tooltip")).toHaveTextContent("Vandal");
   await user.hover(screen.getByRole("button", { name: /^Moth, Sage, Weapon unavailable/ }));
-  expect(screen.getByRole("tooltip")).toHaveTextContent("MothSageWeapon unavailable");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("MothSageHealth not recordedWeapon unavailable");
 });
 
 it("keeps unavailable positions, maps and streams explicit", () => {
@@ -226,8 +227,8 @@ it("draws a player at the edge of the map exactly on their place, with the face 
   expect(container.querySelector(".map-board")).toHaveAttribute("overflow", "visible");
 });
 
-it.each([["small", 26.4], ["medium", 36], ["large", 48]] as const)(
-  "draws %s icons a little smaller than the prototype's, so a group standing close stays readable", (icons, size) => {
+it.each([["small", 36], ["medium", 48], ["large", 62.4]] as const)(
+  "draws %s icons big enough to see on the whole map", (icons, size) => {
     expect(PORTRAIT_SIZE * iconScale[icons]).toBeCloseTo(size);
     const players = ["Alto", "Briar", "Crane"].map(name => ({ ...player, player_id: name, name }));
     render(looking({ icons }, <MapView {...props} timeline={{ ...props.timeline, players }} />));
@@ -275,17 +276,17 @@ it("writes each player's name under their icon with Nameplates on, and above it 
   const names = [...container.querySelectorAll<SVGTextElement>(".map-names text")];
   expect(names.map(name => name.textContent)).toEqual(["Wren", "Moth", "InventedLongName", "Unknown player", "山海星光風雨雷電"]);
   const [wren, moth, long, , square] = names.map(name => ({ x: Number(name.getAttribute("x")), y: Number(name.getAttribute("y")) }));
-  expect(wren).toEqual({ x: expect.closeTo(500, 5), y: expect.closeTo(500 + 18 + 4 + 19 / 2, 5) });
+  expect(wren).toEqual({ x: expect.closeTo(500, 5), y: expect.closeTo(500 + 24 + 4 + 19 / 2, 5) });
   const portrait = screen.getByRole("button", { name: /^Moth/ }).closest("g")!;
   const [, portraitY] = portrait.getAttribute("transform")!.slice(10, -1).split(" ").map(Number);
-  expect(moth.y).toBeCloseTo(portraitY - 18 - 4 - 19 / 2);
+  expect(moth.y).toBeCloseTo(portraitY - 24 - 4 - 19 / 2);
   // A long name moves in from the side of the map, so that even 16 of the widest letters fit.
   expect(long.x + 16 * 19 * .7 / 2).toBeCloseTo(1024);
   // Chinese characters are as wide as they are tall, with a little space between them.
   expect(square.x + 8 * 19 * 1.04 / 2).toBeCloseTo(1024);
   expect(container.querySelector(".map-names")).not.toHaveTextContent("Elm");
   rerender(looking({ nameplates: true, icons: "large" }, map));
-  expect(Number(names[0].getAttribute("y"))).toBeCloseTo(500 + 24 + 4 + 19 / 2);
+  expect(Number(names[0].getAttribute("y"))).toBeCloseTo(500 + 31.2 + 4 + 19 / 2);
   // The portraits' own labels give the names to screen readers.
   expect(container.querySelector(".map-names")).toHaveAttribute("aria-hidden", "true");
 });
@@ -626,4 +627,42 @@ it("draws no ring around a dead player's face", () => {
   const dead = screen.getByRole("button", { name: /^Wren.*Dead/ });
   expect(dead.closest("g")!.querySelector(".map-ring")).toBeNull();
   expect(container.querySelectorAll(".map-ring")).toHaveLength(1);
+});
+
+it("says in the card and the face's label what a player holds, their health and what they are doing", async () => {
+  const user = userEvent.setup();
+  vi.mocked(gunPictureUrl).mockImplementation(name => name === "Vandal" ? "/game-assets/invented-gun.png" : undefined);
+  // Invented: Wren at 72 health, who just used an ability and started a plant, as the caller says.
+  const players = [{ ...player, health: 72 }, props.timeline.players![1]];
+  const doing = new Map([["wren", [
+    { key: "plant", text: "Planting", icon: <svg data-testid="invented-spike" /> },
+    { key: "cast", text: "Used Invented Smoke", icon: <img alt="" src="/game-assets/invented-ability.png" /> },
+  ]]]);
+  const { container } = render(<MapView {...props} timeline={{ ...props.timeline, players }} doing={doing} />);
+  const wren = screen.getByRole("button", { name: /^Wren/ });
+  expect(wren).toHaveAccessibleName("Wren, KAY/O, Vandal, 72 HP, Planting, Used Invented Smoke");
+  await user.hover(wren);
+  const card = screen.getByRole("tooltip");
+  expect([...card.querySelectorAll("p")].map(line => line.textContent))
+    .toEqual(["WrenKAY/O72 HP", "Vandal", "Planting", "Used Invented Smoke"]);
+  const line = (text: string) => within(card).getByText(text).closest("p")!;
+  expect(line("Vandal").querySelector("img")).toHaveAttribute("src", "/game-assets/invented-gun.png");
+  expect(line("Planting").querySelector("[data-testid=invented-spike]")).not.toBeNull();
+  // The card is beside the face, not in the map's corner, and takes no pointer.
+  expect(container.querySelector(".map-tip")).toBeNull();
+  expect(card).toHaveClass("map-card");
+  // A weapon or health not recorded is said to be missing. Moth carries the spike.
+  await user.hover(screen.getByRole("button", { name: /^Moth/ }));
+  expect([...screen.getByRole("tooltip").querySelectorAll("p")].map(line => line.textContent))
+    .toEqual(["MothSageHealth not recorded", "Weapon unavailable", "Carrying the spike"]);
+  expect(screen.getByRole("tooltip").querySelector("img")).toBeNull();
+});
+
+it("says a dead player is dead, holding nothing", async () => {
+  const user = userEvent.setup();
+  render(<MapView {...props} at={after} />);
+  const dead = screen.getByRole("button", { name: /^Wren/ });
+  expect(dead).toHaveAccessibleName("Wren, KAY/O, Dead");
+  await user.hover(dead);
+  expect([...screen.getByRole("tooltip").querySelectorAll("p")].map(line => line.textContent)).toEqual(["WrenKAY/O", "Dead"]);
 });
