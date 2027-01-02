@@ -201,6 +201,9 @@ export function useEvaluation(gameId: string, active: boolean) {
   const lastChance = useRef(false);
   // Someone else saved while the first read was on its way, so that read may be older than their save.
   const caughtUpLate = useRef(false);
+  // The reading again on its way, and whether someone else saved since it started.
+  const refreshing = useRef<Promise<void> | null>(null);
+  const savedSince = useRef(false);
 
   useEffect(() => {
     if (!active || loaded.current) return;
@@ -545,16 +548,7 @@ export function useEvaluation(gameId: string, active: boolean) {
     return "added";
   }, [change, load.state]);
 
-  /**
-   * Reads the saved evaluation again, as when someone else saved it, and merges it in block by block. What is being
-   * typed stays, and a lock from elsewhere holds this page's changes as a save would.
-   */
-  const refresh = useCallback(async () => {
-    // The first read is still on its way: it is made again once it is in.
-    if (!loaded.current) {
-      caughtUpLate.current = true;
-      return;
-    }
+  const readAgain = useCallback(async () => {
     while (running.current) await running.current;
     const before = saved.current.etag;
     let read;
@@ -589,6 +583,32 @@ export function useEvaluation(gameId: string, active: boolean) {
     changedUnsaved(key);
     if (timer.current === undefined && !running.current) flush();
   }, [flush, copy, key, hold]);
+
+  /**
+   * Reads the saved evaluation again, as when someone else saved it, and merges it in block by block. What is being
+   * typed stays, and a lock from elsewhere holds this page's changes as a save would.
+   */
+  const refresh = useCallback(async () => {
+    // The first read is still on its way: it is made again once it is in.
+    if (!loaded.current) {
+      caughtUpLate.current = true;
+      return;
+    }
+    // One read at a time, made again when someone saved meanwhile. Of two at once, the page would take the one that
+    // came in first and leave out the other, which can be the newer one.
+    savedSince.current = true;
+    refreshing.current ??= (async () => {
+      try {
+        while (savedSince.current) {
+          savedSince.current = false;
+          await readAgain();
+        }
+      } finally {
+        refreshing.current = null;
+      }
+    })();
+    await refreshing.current;
+  }, [readAgain]);
 
   /**
    * Changed to Can view: what was typed before is sent if the service still takes it. What it doesn't, or what could
