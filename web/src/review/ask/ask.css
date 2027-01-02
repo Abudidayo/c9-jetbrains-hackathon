@@ -34,7 +34,7 @@
 }
 /* The tools sit 2px below little homie's top edge, as on the board. */
 .ask-dock > .snapshot-camera { margin-top: 2px; }
-.ask-dock[data-left] .snapshot-tip { right: auto; left: calc(100% + 8px); }
+.ask-dock[data-left] .snapshot-tip { right: auto; left: 0; }
 /* The board keeps the camera 6px from the pencil and the pencil 8px from little homie. */
 .ask-dock .ask-pencil { margin-left: -2px; }
 /* The opener is little homie itself, 64 x 52 as on the prototype's Replay board, with no label of its own. */

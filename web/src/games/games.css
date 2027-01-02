@@ -97,7 +97,7 @@
 
 .library-unreadable {
   margin-top: 12px;
-  color: var(--color-muted);
+  color: var(--color-error);
   font-size: 13px;
 }
 

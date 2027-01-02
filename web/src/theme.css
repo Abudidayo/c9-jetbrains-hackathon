@@ -91,7 +91,7 @@ body {
 
 /* Give menus and hover cards their outline without changing their size. */
 .popup-surface,
-.snapshot-tip.popup-surface,
+.snapshot-tip,
 .utility-uses {
   border-radius: var(--radius-box);
   background: var(--color-raised);

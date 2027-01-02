@@ -312,12 +312,14 @@ test("a shared evaluation never calls a good link incomplete while it loads", as
   await page.goto("about:blank");
   await page.goto(address);
   await expect(article).toHaveText("Open the complete link from your coach to read their notes.");
+  await expect(article.locator("p")).toHaveCSS("color", "rgb(255, 107, 107)");
 });
 
 test("a shared evaluation says so when its notes never load", async ({ page }) => {
   await page.route("**/evaluation/reader.js", route => route.abort());
   await page.goto("/evaluation/index.html#v1.invented");
   await expect(page.getByText("The notes didn't load. Reload the page.")).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByText("The notes didn't load. Reload the page.")).toHaveCSS("color", "rgb(255, 107, 107)");
 });
 
 test("a shared evaluation opens with more than 500 notes, as when two edits were put together", async ({ page }) => {

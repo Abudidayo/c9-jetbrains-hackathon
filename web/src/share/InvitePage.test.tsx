@@ -136,6 +136,8 @@ it("says plainly when the invite has expired or was taken back, with a way home"
   service.on("POST", "/invites/open", { detail: "This invite has expired." }, 404);
   const user = openInvite();
   expect(await screen.findByText("This invite no longer works.")).toBeVisible();
+  // It is an error, so it is in red (D-065).
+  expect(screen.getByText("This invite no longer works.")).toHaveClass("form-error");
   await user.click(screen.getByRole("link", { name: "Go to Team Scouter" }));
   expect(screen.getByText("Home")).toBeVisible();
 });

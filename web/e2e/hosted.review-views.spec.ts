@@ -172,6 +172,26 @@ test("the faces of Utility marks open their own casts", async ({ page }) => {
   await expect(list.getByRole("button").first()).toHaveAccessibleName(/round \d+,.+\. Watch in the Replay/);
 });
 
+test("a Utility mark's list of uses shows each one in whole words", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(game);
+  await tab(page, "Utility").click();
+  const stacks = page.locator(".utility-mark[aria-expanded]");
+  await expect(stacks.first()).toBeVisible();
+  const cut: string[] = [];
+  for (const stack of await stacks.all()) {
+    await stack.click();
+    const rows = page.locator(".utility-uses button");
+    await expect(rows.first()).toBeVisible();
+    cut.push(...await rows.evaluateAll(nodes => nodes
+      .filter(node => node.scrollWidth > node.clientWidth)
+      .map(node => node.textContent!)));
+    await page.keyboard.press("Escape");
+    await expect(rows).toHaveCount(0);
+  }
+  expect(cut).toEqual([]);
+});
+
 const failures = [
   { name: "Duels", endpoint: /\/api\/games\/[^/]+\/stats\/duels$/, loaded: ".duels-cell" },
   { name: "Economy", endpoint: /\/api\/games\/[^/]+\/stats\/economy$/, loaded: ".economy-chart" },

@@ -33,25 +33,25 @@
    as on the prototype. */
 body.is-snapshot-picking .ask-dock { z-index: 46; }
 
-/* A short name beside a control, on hover or focus. */
+/* A short name above a control, on hover or focus, in the look of the other names (theme.css). Above and lined up
+   with the control's own edge, it covers none of the buttons beside it. */
 .snapshot-tip {
   position: absolute;
   z-index: 5;
-  right: calc(100% + 8px);
-  top: 50%;
+  right: 0;
+  bottom: calc(100% + 8px);
   padding: 4px 8px;
-  border-radius: var(--radius-control);
-  background: var(--color-selected);
-  box-shadow: 0 4px 12px rgb(0 0 0 / .4);
   color: var(--color-ink);
   font: 400 12px/1.3 var(--font-sans);
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transform: translateY(-50%);
   transition: opacity .12s ease-out;
 }
 .snapshot-camera:hover .snapshot-tip, .snapshot-camera:focus-visible .snapshot-tip { opacity: 1; }
+/* One name at a time: while the pointer is on one of little homie's buttons, the name of the one with the keyboard
+   gives way. */
+.ask-dock:has(> button:hover) > button:not(:hover) .snapshot-tip { opacity: 0; }
 
 /* ---- Cameras on parts: a 32px target around a 24px chip, shown on hover or focus ---- */
 .snapshot-part-camera {
