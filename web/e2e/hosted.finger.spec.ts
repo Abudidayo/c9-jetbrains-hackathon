@@ -81,6 +81,34 @@ test.describe("touch", () => {
     });
   }
 
+  test("two fingers zoom the map without drawing, and one finger then draws right under itself", async ({ page }) => {
+    await openReview(page, 820, 1180);
+    await tool(page, "Pen").tap();
+    const board = page.locator("svg.map-board");
+    const width = async () => Number((await board.getAttribute("viewBox"))!.split(" ")[2]);
+    const middle = await pointIn(board, .5, .5);
+    const cdp = await page.context().newCDPSession(page);
+    const pinch = (type: "touchStart" | "touchMove" | "touchEnd", apart?: number) => cdp.send("Input.dispatchTouchEvent", {
+      type, touchPoints: apart === undefined ? [] : [{ x: middle.x - apart, y: middle.y, id: 0 }, { x: middle.x + apart, y: middle.y, id: 1 }],
+    });
+    // The first finger lands a moment before the second, as on a real screen.
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: middle.x - 60, y: middle.y, id: 0 }] });
+    await pinch("touchStart", 60);
+    for (const apart of [80, 110, 150]) await pinch("touchMove", apart);
+    await pinch("touchEnd");
+    await expect.poll(width).toBeLessThan(600);
+    await expect(drawing(page, "Pen")).toHaveCount(0);
+
+    const from = { x: middle.x - 90, y: middle.y - 40 };
+    const to = { x: middle.x + 70, y: middle.y + 60 };
+    await swipe(page, from, to);
+    const stroke = await bounds(drawing(page, "Pen"));
+    expect(Math.abs(stroke.x - from.x)).toBeLessThan(6);
+    expect(Math.abs(stroke.y - from.y)).toBeLessThan(6);
+    expect(Math.abs(stroke.x + stroke.width - to.x)).toBeLessThan(6);
+    expect(Math.abs(stroke.y + stroke.height - to.y)).toBeLessThan(6);
+  });
+
   test("Move leaves an empty spot to page scroll and keeps a carried drawing", async ({ page }) => {
     await openReview(page, 390, 844);
     const from = await pointIn(surface(page), .4, .43);
