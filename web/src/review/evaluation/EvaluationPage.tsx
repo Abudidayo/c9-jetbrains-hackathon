@@ -10,7 +10,7 @@ import { keepsWorkInTab } from "../../api/client";
 import { evaluationStatusWords } from "../../games/teamLabels";
 import { LittleHomieFace } from "./LittleHomieFace";
 import {
-  blockLimit, characters, textLimit, tooManyBlocks,
+  blockLimit, characters, textLimit, tooManyBlocks, useConfirmLeave,
   type EvaluationBlock, type EvaluationEditor, type NewBlockKind, type RemovedBlock, type SnapshotView,
 } from "./useEvaluation";
 import "./evaluation.css";
@@ -80,12 +80,14 @@ function LimitedText({ normalizedTitle, ...props }: TextareaHTMLAttributes<HTMLT
     <>
       <GrowingText {...props} aria-invalid={over > 0 || undefined} aria-describedby={over > 0 ? id : undefined} />
       {over > 0 && (
-        <p id={id} className="evaluation-limit">
-          {normalizedTitle !== undefined
-            ? <>Title unsaved. {number.format(over)} {over === 1 ? "character" : "characters"} over the limit.
-              Shorten it or press Esc to keep the previous title.</>
-            : <>Too long to save: {number.format(over)} {over === 1 ? "character" : "characters"} over
-              the {number.format(textLimit)} a text can hold. Shorten it to save your evaluation.</>}
+        <p id={id} className="evaluation-limit form-error">
+          <span>
+            {normalizedTitle !== undefined
+              ? <>Title unsaved. {number.format(over)} {over === 1 ? "character" : "characters"} over the limit.
+                Shorten it or press Esc to keep the previous title.</>
+              : <>Too long to save: {number.format(over)} {over === 1 ? "character" : "characters"} over
+                the {number.format(textLimit)} a text can hold. Shorten it to save your evaluation.</>}
+          </span>
         </p>
       )}
     </>
@@ -157,7 +159,10 @@ function LockControl({ editor, written }: { editor: EvaluationEditor; written: b
       {/* One button that changes its words, so the focus stays on it. */}
       {(locked || written) && (
         <button type="button" className={`evaluation-button${locked ? "" : " is-primary"}`}
-          onClick={() => editor.setStatus(locked ? "In progress" : "Done")}>
+          onClick={(event) => {
+            // Keyboard clicks have detail 0. Ignore the second and subsequent clicks in a pointer sequence.
+            if (event.detail <= 1) editor.setStatus(locked ? "In progress" : "Done");
+          }}>
           {locked ? "Edit" : "Lock in"}
         </button>
       )}
@@ -170,7 +175,7 @@ function SaveNote({ editor }: { editor: EvaluationEditor }) {
   if (state === "failed" || state === "refused") {
     return (
       <span className="evaluation-saved is-failed" role="alert">
-        <span title={message ?? undefined}>Not saved. {message}</span>
+        <span className="form-error" title={message ?? undefined}><span>Not saved. {message}</span></span>
         {/* What was refused would be refused again, so only a change of the coach's tries again. */}
         {state === "failed" && <button type="button" onClick={editor.flush}>Try again</button>}
       </span>
@@ -205,12 +210,7 @@ function InlineTitle({ title, onSave, locked }: { title: string; onSave: (title:
   }, [draft]);
 
   const changed = draft !== null && draft !== trimmed;
-  useEffect(() => {
-    if (!changed) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [changed]);
+  useConfirmLeave(changed);
 
   // Validate exactly what would be saved, counting Unicode code points like the service.
   // Trimming alone can repair a legacy title. Preserve internal spacing on an untouched edit.
@@ -598,8 +598,9 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
         {load.state === "loading" && <LoadingPlaceholder label="Loading your evaluation..." variant="document" />}
         {load.state === "failed" && (
           <div className="evaluation-message" role="alert">
-            <b>Your evaluation didn't open</b>
-            <p>{load.message}</p>
+            <div className="form-error">
+              <div><b>Your evaluation didn't open</b><p>{load.message}</p></div>
+            </div>
             <button type="button" className="evaluation-button" onClick={editor.retryLoad}>Try again</button>
           </div>
         )}
@@ -628,7 +629,7 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
               <div className="evaluation-end">
                 <AddButtons add={kind => add(kind)} full={full} take={snapshots?.take} />
                 {full && (
-                  <p className="evaluation-full">
+                  <p className="evaluation-full form-error">
                     {blocks.length > blockLimit ? tooManyBlocks(blocks.length - blockLimit)
                       : `Full: ${number.format(blockLimit)} blocks`}
                   </p>

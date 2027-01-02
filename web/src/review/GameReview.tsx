@@ -124,6 +124,8 @@ const characterCount = new Intl.NumberFormat("en-GB").format(textLimit);
 /** Why a snapshot was not saved, in plain words. The note stays open with its text, so the coach can try again. */
 function notSavedWords(result: Exclude<SnapshotSave, { saved: true }>) {
   switch (result.reason) {
+    case "locked":
+      return "Not saved. The evaluation was locked in.";
     case "failed":
       return result.words ? `Not saved: ${result.words}` : "Not saved. Try again.";
     case "refused":
@@ -577,7 +579,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     if (snapshot.step !== "note" || snapshot.saving) return;
     const open = snapshot;
     setSnapshot({ ...open, saving: true, failure: null });
-    const result = await evaluation.addSnapshot({ view: open.taken.view, title: open.taken.title, note, note_by_little_homie: byLittleHomie });
+    const result = await evaluation.addSnapshot(
+      { view: open.taken.view, title: open.taken.title, note, note_by_little_homie: byLittleHomie },
+      evaluation.evaluation.status === "Done",
+    );
     // The note can't be closed while it is saving, so it is still open.
     if (result.saved) {
       // The evaluation shows it straight away when it is the panel on screen.
@@ -787,7 +792,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           bounds={() => onScreen(reviewBody.current)}
           clock={<SnapshotClock view={snapshot.taken.view} rounds={detail.rounds} />}
           picture={<SnapshotPicture view={snapshot.taken.view} game={pictureGame} />}
-          canSave={evaluation.load.state === "ready"} saving={snapshot.saving} failure={snapshot.failure}
+          canSave={evaluation.load.state === "ready"} locked={evaluation.evaluation.status === "Done"}
+          saving={snapshot.saving} failure={snapshot.failure}
           problem={evaluation.load.state === "failed" ? { message: evaluation.load.message, retry: evaluation.retryLoad } : null}
           save={saveSnapshot} cancel={() => stopSnapshot(snapshot.from)}
           write={coachTeam && !isHosted()

@@ -220,6 +220,8 @@ Proposed on 2026-12-11 (C9-51) and decided by Abudi on 2026-12-14.
 - **The status is the coach's:** Not started, In progress or Done. It moves to In progress on the first save of an edit
   and never moves to Done by itself. Once the coach has chosen a status, or an evaluation is saved, it only changes
   when the coach changes it. The coach's first choice is saved even when it is the status already shown.
+- **Proposed, for Abudi to confirm:** when an evaluation is Locked in, the note's "Unlock and save" puts it back
+  to Drafting and adds the snapshot in one save. If another tab locks it first, the note waits for that click.
 - **The hosted sample site keeps nothing:** its service has no coach-work routes and takes no writes from visitors
   (D-030). The page keeps the evaluation in the tab's memory and says so: "Kept in this tab only. Reloading the page
   clears it." Nothing is written to browser storage.

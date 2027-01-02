@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
 import type { components } from "../../api/schema";
+import { characters, textLimit, useConfirmLeave } from "../evaluation/useEvaluation";
 import { NOTE_WIDTH, placeNote, type NotePlace, type Rect } from "./snapshotView";
 import { useFocusTrap } from "./useFocusTrap";
 
@@ -18,6 +19,8 @@ interface SnapshotNoteProps {
   bounds: () => Rect;
   /** The evaluation is read and can take the snapshot. */
   canSave: boolean;
+  /** Saving to a locked evaluation asks the coach to unlock it in the same save. */
+  locked?: boolean;
   /** The evaluation could not be read, so nothing can be saved to it yet. */
   problem: { message: string; retry: () => void } | null;
   /** The snapshot is on its way to the evaluation. It can't be cancelled then: the service may already have it. */
@@ -70,9 +73,10 @@ function CloseIcon() {
  * writes, the coach can go on typing, save or cancel, and closing the note drops what little homie was writing.
  */
 export function SnapshotNote({
-  title, clock, picture, pick, prefer, bounds, canSave, problem, saving, failure, save, cancel, write,
+  title, clock, picture, pick, prefer, bounds, canSave, locked, problem, saving, failure, save, cancel, write,
 }: SnapshotNoteProps) {
   const [note, setNote] = useState("");
+  useConfirmLeave(note !== "");
   // What little homie put in the box, the last one first. The note is little homie's while the box holds some of it.
   const [written, setWritten] = useState<string[]>([]);
   const byLittleHomie = written.some((text) => holdsNote(note, text));
@@ -85,6 +89,7 @@ export function SnapshotNote({
   const text = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
   const reasonId = useId();
+  const failureId = useId();
   const latest = useRef({ pick, prefer, bounds, cancel, saving });
   useLayoutEffect(() => {
     latest.current = { pick, prefer, bounds, cancel, saving };
@@ -117,8 +122,8 @@ export function SnapshotNote({
   // The note takes the focus once it is in its place: a note still out of sight can't take it.
   const placed = place !== null;
   useEffect(() => {
-    if (placed) text.current?.focus({ preventScroll: true });
-  }, [placed]);
+    if (placed && !saving) text.current?.focus({ preventScroll: true });
+  }, [placed, saving]);
 
   // Escape cancels wherever the focus is, before anything under the note sees the key.
   useEffect(() => {
@@ -144,6 +149,7 @@ export function SnapshotNote({
   }, [note]);
 
   const ready = canSave && !saving;
+  const noteTooLong = Boolean(failure && characters(note) > textLimit);
   const stop = () => !saving && cancel();
   const waitWords = saving ? "Saving - this closes once the snapshot is saved" : undefined;
 
@@ -204,15 +210,17 @@ export function SnapshotNote({
         {/* With little room the picture is left out: what was picked shows through beside the note. */}
         <div className="snapshot-preview">{picture}</div>
         <textarea ref={text} className="snapshot-note-text" value={note} placeholder="Add a note (optional)"
-          aria-label="Note" rows={3} onChange={(event) => setNote(event.target.value)} onKeyDown={keys} />
+          aria-label="Note" rows={3} readOnly={saving} aria-invalid={noteTooLong || undefined}
+          aria-describedby={noteTooLong ? failureId : undefined}
+          onChange={(event) => setNote(event.target.value)} onKeyDown={keys} />
         {problem && (
           <p className="snapshot-note-problem" role="alert">
-            <span title={problem.message}>Evaluation didn't open</span>
+            <span className="form-error" title={problem.message}>Evaluation didn't open</span>
             <button type="button" className="snapshot-button" onClick={problem.retry}>Try again</button>
           </p>
         )}
-        {notWritten && <p className="snapshot-note-problem is-failed" role="alert">{notWritten}</p>}
-        {failure && <p className="snapshot-note-problem is-failed" role="alert">{failure}</p>}
+        {notWritten && <p className="snapshot-note-problem form-error" role="alert">{notWritten}</p>}
+        {failure && <p id={failureId} className="snapshot-note-problem form-error" role="alert">{failure}</p>}
         <div className="snapshot-note-foot">
           <span className="snapshot-note-grow" />
           <button type="button" className="snapshot-button" aria-disabled={saving || undefined} title={waitWords}
@@ -236,7 +244,7 @@ export function SnapshotNote({
           <button type="button" className="snapshot-button is-primary" aria-disabled={!ready || undefined}
             title={ready ? "Ctrl or Cmd + Enter" : saving ? undefined : problem ? undefined : "Opening your evaluation..."}
             onClick={() => ready && saveNow()}>
-            {saving ? "Saving..." : "Save to Evaluation"}
+            {saving ? "Saving..." : locked ? "Unlock and save" : "Save to Evaluation"}
           </button>
         </div>
       </div>

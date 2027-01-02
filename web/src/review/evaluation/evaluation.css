@@ -19,7 +19,7 @@
 }
 /* The whole note wraps rather than being cut off: on the sample site it says the work is kept in this tab only. */
 .evaluation-saved { flex: 1; min-width: 0; color: var(--color-faint); font-size: 12px; line-height: 1.35; text-wrap: pretty; }
-.evaluation-saved.is-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--color-ink); font-weight: 500; }
+.evaluation-saved.is-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--color-error); font-weight: 500; }
 .evaluation-saved button { color: var(--color-accent); font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .evaluation-state { color: var(--color-faint); font-size: 13px; font-weight: 500; }
 .evaluation-state[data-locked] { color: var(--color-ink); font-weight: 600; }
@@ -69,13 +69,14 @@
 .evaluation-text.is-heading { color: var(--color-ink); font: 600 19px/1.3 var(--font-sans); }
 .evaluation-text.is-snapshot { margin-top: 8px; font-size: 15px; line-height: 1.55; }
 .evaluation-text[aria-invalid="true"] { background: color-mix(in srgb, var(--color-ink) 7%, transparent); }
+:is(.evaluation-text, .evaluation-snapshot-title)[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--color-error); }
 /* Text the service could not save, and how far over the limit it is. */
-.evaluation-limit { margin: 4px 0 0; color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 1.4; }
+.evaluation-limit { margin: 4px 0 0; color: var(--color-error); font-size: 13px; font-weight: 500; line-height: 1.4; }
 .evaluation-text.is-title + .evaluation-limit { margin-inline: var(--gut); }
 
 .evaluation-empty { margin: 14px var(--gut) 0; color: var(--color-faint); font-size: 15px; line-height: 1.55; text-wrap: pretty; }
-.evaluation-message { display: grid; justify-items: start; gap: 6px; margin: 16px var(--gut) 0; color: var(--color-muted); font-size: 14px; }
-.evaluation-message b { color: var(--color-ink); font-size: 15px; }
+.evaluation-message { display: grid; justify-items: start; gap: 6px; margin: 16px var(--gut) 0; font-size: 14px; }
+.evaluation-message b { font-size: 15px; }
 .evaluation-message .evaluation-button { margin-top: 4px; }
 .evaluation-scroll > .loading-placeholder { margin: 16px var(--gut) 0; }
 
@@ -118,7 +119,6 @@
 
 /* A snapshot: its title, the map, a note, and the way back to that moment. */
 .evaluation-snapshot-title { display: block; width: 100%; color: var(--color-ink); font: 600 15px/1.4 var(--font-sans); text-align: left; overflow-wrap: anywhere; }
-.evaluation-snapshot-title.is-editable { cursor: text; }
 .evaluation-snapshot-title.is-editable svg { display: inline-block; margin-left: 8px; color: var(--color-faint); opacity: 0; vertical-align: -1px; transition: opacity .15s; }
 .evaluation-snapshot-title.is-editable:is(:hover, :focus-visible) svg { opacity: .8; }
 @media (hover: none) {
@@ -173,7 +173,7 @@
 .evaluation-add:hover { background: var(--color-control); color: var(--color-ink); }
 .evaluation-add[aria-disabled="true"] { cursor: default; opacity: .4; }
 .evaluation-add[aria-disabled="true"]:hover { background: none; color: var(--color-faint); }
-.evaluation-full { margin: 8px 9px 0; color: var(--color-muted); font-size: 13px; }
+.evaluation-full { margin: 8px 9px 0; font-size: 13px; }
 
 /* Between two blocks the same buttons show on hover or focus, over the gap. */
 .evaluation-insert { position: absolute; inset: -9px 0 auto; z-index: 4; display: flex; justify-content: center; height: 18px; align-items: center; opacity: 0; transition: opacity .12s; }
