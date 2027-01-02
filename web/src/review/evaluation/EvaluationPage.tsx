@@ -181,11 +181,12 @@ function SaveNote({ editor }: { editor: EvaluationEditor }) {
       </span>
     );
   }
-  const [text, title] = state === "waiting" || state === "saving" ? ["Saving...", "Saving on this machine"]
-    : keepsWorkInTab() ? ["Clears on reload", "Kept in this tab only. Reloading the page clears it."]
+  const inTab = keepsWorkInTab();
+  const [text, title] = state === "waiting" || state === "saving" ? ["Saving...", inTab ? undefined : "Saving on this machine"]
+    : inTab ? ["Clears on reload", "Kept in this tab only. Reloading the page clears it."]
       : state === "saved" ? ["Saved", "Saved on this machine"] : ["Saves as you write", "Saves on this machine as you write"];
   // Only what just happened is worth a word on the page (D-065). The rest is for screen readers, and About says it.
-  const quiet = state !== "waiting" && state !== "saving" && (keepsWorkInTab() || state !== "saved");
+  const quiet = state !== "waiting" && state !== "saving" && (inTab || state !== "saved");
   return <span className={quiet ? "sr-only" : "evaluation-saved"} role="status" title={title}>{text}</span>;
 }
 

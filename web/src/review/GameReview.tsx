@@ -3,9 +3,10 @@ import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { getGame, isHosted, writeSnapshotNote, type Answer } from "../api/client";
+import { ApiError, getGame, isHosted, writeSnapshotNote, type Answer } from "../api/client";
 import type { components } from "../api/schema";
-import { useApi } from "../api/useApi";
+import { GameListError } from "../games/MoreOnScroll";
+import { useRetryableApi } from "../games/useRetryableApi";
 import { HeaderSlot } from "../headerSlot";
 import { getMapByName } from "../map";
 import type { MapLayer } from "../map";
@@ -270,6 +271,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   useEffect(() => () => endPictureVisit(pictureCache), [pictureCache]);
   const { flush: flushEvaluation } = evaluation;
   const evaluationButton = useRef<HTMLButtonElement>(null);
+  const evaluationPanel = useRef<HTMLDivElement>(null);
   const askTab = useRef<HTMLButtonElement>(null);
   // The panel steps aside while the camera or the pencil is used, so the view's own panel under it can be picked. It
   // shows again as it was once they are done.
@@ -287,7 +289,17 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     if (next === "Evaluation") setSavedCount(0);
     setSide(next);
   }, [side, flushEvaluation, visit.ask, navigate, location]);
-  const openEvaluation = useCallback(() => changeSide("Evaluation"), [changeSide]);
+  const [evaluationOpening, setEvaluationOpening] = useState(0);
+  const openEvaluation = useCallback(() => {
+    changeSide("Evaluation");
+    setEvaluationOpening((count) => count + 1);
+  }, [changeSide]);
+  // On a phone the editor is below the map. Bring it into view without focusing a text field.
+  useLayoutEffect(() => {
+    if (evaluationOpening && window.matchMedia?.("(max-width: 760px)").matches) {
+      evaluationPanel.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    }
+  }, [evaluationOpening]);
   const selectTab = useCallback((next: ReviewTab) => {
     if (next !== "Replay") pause();
     setTab(next);
@@ -309,8 +321,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const keepFocus = useRef(false);
   const selectSide = useCallback((next: ReviewSide, byArrow: boolean) => {
     keepFocus.current = byArrow;
-    changeSide(next);
-  }, [changeSide]);
+    if (next === "Evaluation" && !byArrow) openEvaluation();
+    else changeSide(next);
+  }, [changeSide, openEvaluation]);
   useEffect(() => {
     if (askOpen && !keepFocus.current) bringAskIntoFocus();
     keepFocus.current = false;
@@ -332,7 +345,6 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const focusTab = useRef<ReviewTab | null>(visit.back ? "Replay" : null);
   // The side panel of the Utility, Stats or Heatmap tab: only one is on screen at a time.
   const sidePanel = useRef<HTMLElement>(null);
-  const evaluationPanel = useRef<HTMLDivElement>(null);
   const economy = tab === "Stats" && stats.view === "Economy";
   // The Economy view shows each team’s loadout. The winner of the same round would read as the buy's result.
   const showWinner = !economy;
@@ -760,8 +772,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           </section>
           <RoundPlayer detail={detail} colours={colours} playback={playback} settings={settings}
             selectRoundNumber={selectRound} tab={tab} showResult={showWinner} pick={pickingRounds ? heat : undefined}
-            economy={stats.economy} settingsMenu={settingsMenu} />
-          {teamError && <p className="review-team-error" role="alert">Team colours didn't load. {teamError.message}</p>}
+            askedToPick={heat.askedToPick} economy={stats.economy} settingsMenu={settingsMenu} />
+          {teamError && <p className="review-team-error form-error" role="alert">Team colours didn't load. {teamError.message}</p>}
         </div>
         <div className="review-side-column">
           <div className="review-view-panel" hidden={covered} inert={covered}>
@@ -872,13 +884,15 @@ export function GameReview() {
   const { gameId = "" } = useParams();
   const { back } = (useLocation().state ?? {}) as Visit;
   const load = useCallback((signal: AbortSignal) => getGame(gameId, signal), [gameId]);
-  const { loading, error, data } = useApi(load);
+  const { loading, error, data, retry } = useRetryableApi(load);
   const team = useCoachTeam(data?.game.teams ?? []);
   return (
     <>
       <title>Game review | Team Scouter</title>
       {!error && (loading || team.loading) && <LoadingPlaceholder label="Loading game..." variant="review" />}
-      {error && <p role="alert">{error.message}</p>}
+      {error && (error instanceof ApiError && error.status === 404
+        ? <p role="alert" className="form-notice form-error">{error.message}</p>
+        : <GameListError message={error.message} onRetry={retry} />)}
       {error && back && <BackLink back={back} />}
       {data && !team.loading && <ReviewWithDrawings key={gameId} detail={data} team={team} />}
     </>

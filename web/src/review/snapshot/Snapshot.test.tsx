@@ -980,7 +980,7 @@ it("opens an Economy snapshot at the moment it was taken", async () => {
     kind: "economy_team", round_number: 13, moment: { round_number: 13, seconds: 30 },
   });
 
-  await pickRound(user, /^Round 12,/);
+  await pickRound(user, "Round 12");
   await user.click(screen.getByRole("tab", { name: "Evaluation" }));
   const block = await within(screen.getByRole("region", { name: "Evaluation" })).findByRole("group", { name: "Snapshot, block 1 of 1" });
   await user.click(within(block).getByRole("button", { name: /^Open in review/ }));
@@ -1306,7 +1306,7 @@ it("takes the Economy map with its kills, not the Replay's players, and opens th
   });
 
   // Elsewhere in the review: round 13 on the Replay.
-  await pickRound(user, /^Round 13,/);
+  await pickRound(user, "Round 13");
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   await user.click(screen.getByRole("tab", { name: "Evaluation" }));
   const block = await within(screen.getByRole("region", { name: "Evaluation" })).findByRole("group", { name: "Snapshot, block 1 of 1" });

@@ -593,7 +593,7 @@ it("chooses a round on the round player from the Economy chart, and follows the 
   expect(screen.getByRole("tab", { name: "Economy", selected: true })).toBeVisible();
 
   // Choosing on the round player moves the chart too, and a trip to the Replay does not ask the service again.
-  await pickRound(user, "Round 12, North");
+  await pickRound(user, "Round 12");
   expect(within(chart).getByRole("button", { name: /^Round 12\./ })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("tab", { name: "Replay" }));
   await user.click(screen.getByRole("tab", { name: "Stats" }));
@@ -632,10 +632,12 @@ it("keeps the round's winner and the score out of the Economy view, and shows th
   rounds = await openRounds(user);
   expect(rounds.queryByRole("list", { name: "Team colours" })).not.toBeInTheDocument();
   expect(rounds.queryByText(/^after round/)).not.toBeInTheDocument();
-  expect(rounds.getByRole("radio", { name: "Round 12, North" })).not.toHaveAccessibleDescription(/how it ended/);
+  const neutral = rounds.getByRole("radio", { name: "Round 12" });
+  expect(neutral).not.toHaveAccessibleDescription(/how it ended/);
+  expect(neutral.closest("label")).not.toHaveAttribute("data-team");
   expect(screen.queryByText("Winner")).not.toBeInTheDocument();
   expect(screen.queryByText(/how it ended unavailable/)).not.toBeInTheDocument();
-  await pickRound(user, "Round 13, North");
+  await pickRound(user, "Round 13");
   expectRound(13);
   rounds = await openRounds(user);
   expect(rounds.queryByRole("list", { name: "Team colours" })).not.toBeInTheDocument();

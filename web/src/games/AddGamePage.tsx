@@ -10,6 +10,8 @@ import { useApi } from "../api/useApi";
 import { homeTeamIn } from "../teams/cloud9";
 import { GameFinder } from "./GameFinder";
 import { GameCard } from "./GameCard";
+import { GameListError } from "./MoreOnScroll";
+import { useRetryableApi } from "./useRetryableApi";
 import "./add-game.css";
 
 type Choice = components["schemas"]["LibraryChoice"];
@@ -61,7 +63,9 @@ function GameActions({ state, busy, onAdd }: { state?: AddState; busy: boolean; 
       <div role="status">
         {state?.phase === "existing" && (
           <>
-            <p>{state.copyProblem ? `In your Library, but its copy can't be opened. ${state.copyProblem}` : "In your Library"}</p>
+            <p className={state.copyProblem ? "form-notice form-error" : undefined}>
+              {state.copyProblem ? `In your Library, but its copy can't be opened. ${state.copyProblem}` : "In your Library"}
+            </p>
             {state.missingRecords && <p>Problem with the saved copy: {state.missingRecords}</p>}
           </>
         )}
@@ -203,7 +207,7 @@ async function recoverAdd(pick: { path: string; game_id: string }, signal: Abort
 const localTeams = (signal: AbortSignal) => listLibraryTeams("local", signal);
 
 export function AddGamePage() {
-  const directory = useApi(localTeams);
+  const directory = useRetryableApi(localTeams);
   const [importing, setImporting] = useState(false);
   const teams = directory.data?.teams ?? [];
   const showImport = importing || (!directory.loading && !teams.length);
@@ -423,7 +427,7 @@ export function AddGamePage() {
                 {importing ? "Browse games" : "Import a file or folder"}
               </button>}
           </div>
-          {step.kind === "pick" && directory.error && <p role="alert">{directory.error.message}</p>}
+          {step.kind === "pick" && directory.error && <GameListError message={directory.error.message} onRetry={directory.retry} />}
           {step.kind === "pick" && !showImport && (teams.length ?
             <GameFinder teams={teams} coachTeamId={coachTeamId ?? null} statuses={evaluations.data} />
             : <p role="status">Loading teams…</p>)}

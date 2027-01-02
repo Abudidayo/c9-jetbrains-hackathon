@@ -2,14 +2,14 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { listTeamGames } from "../api/client";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
-import { useApi } from "../api/useApi";
 import { mapImageUrl } from "../map";
 import { homeTeamIn } from "../teams/cloud9";
 import { TeamLogo } from "../teams/TeamLogo";
 import { GameCard } from "./GameCard";
-import { ListEnd } from "./MoreOnScroll";
+import { GameListError, ListEnd } from "./MoreOnScroll";
 import { Icon } from "./Icon";
 import { GameOrderChoices, TeamDisclosure } from "./TeamGames";
+import { useRetryableApi } from "./useRetryableApi";
 import { gameCount, labelFor, labelText, teamLabels } from "./teamLabels";
 import "./my-team.css";
 
@@ -73,7 +73,7 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
   const team = teams.find(t => t.id === chosen) ?? home ?? teams[0];
   const labels = useMemo(() => teamLabels(teams), [teams]);
   const load = useCallback((signal: AbortSignal) => listTeamGames(team.id, { source: "local" }, signal), [team.id]);
-  const { data, loading, error } = useApi(load);
+  const { data, loading, error, retry } = useRetryableApi(load);
   const [open, setOpen] = useState<Choice | null>(null);
   const triggers = useRef<Partial<Record<Choice, HTMLButtonElement | null>>>({});
   const [map, setMap] = useState<string>();
@@ -169,7 +169,7 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
       </div>
     </div>
     {loading && <p role="status">Loading games…</p>}
-    {error && <p role="alert">{error.message}</p>}
+    {error && <GameListError message={error.message} onRetry={retry} />}
     {data && !games.length && <p role="status">No games for this team.</p>}
     {!!matches.length && <>
       <div className="finder-bar">

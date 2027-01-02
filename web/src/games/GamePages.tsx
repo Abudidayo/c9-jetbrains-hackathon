@@ -8,7 +8,7 @@ import { GameCardPages, GameListError } from "./MoreOnScroll";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
 import { homeTeamIn } from "../teams/cloud9";
 import { readTeamChoice } from "../teams/teamChoice";
-import { mapInAddress, teamAddressName, teamInAddress, useGameListAddress } from "./gameListAddress";
+import { mapInAddress, teamAddressName, teamInAddress, useGameListAddress, useGameListTop } from "./gameListAddress";
 import { useRetryableApi } from "./useRetryableApi";
 import { Icon } from "./Icon";
 import { evaluationStatusWords, gameCount, mapLabel, teamFromKey, teamKey, teamLabels } from "./teamLabels";
@@ -236,6 +236,8 @@ function GameList({ source, canAddGames }: {
           lead={canAddGames && <AddGameTile />}
           busy={waiting}
           paused={waiting}
+          query={JSON.stringify(answer.query)}
+          readyToRestore={!savedTeam.loading}
           card={({ game, status }) => <GameCard game={game} status={status} coachTeam={coachTeam} />}
         />
       ) : !empty && (canAddGames || (waiting && !shown) || problem) && (
@@ -272,6 +274,7 @@ function GameList({ source, canAddGames }: {
 }
 
 export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
+  useGameListTop();
   const source = sampleDataLoaded ? "invented" : "local";
 
   return (

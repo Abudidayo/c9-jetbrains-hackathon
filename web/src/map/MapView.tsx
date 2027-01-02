@@ -17,7 +17,7 @@ import { emptyFrame, indexRound } from "./frame";
 import type { PlayerMotion, RoundFrame, Timeline } from "./frame";
 import { RUN_SPEED, TRAIL_SECONDS, TRAIL_SPOTS } from "./movement";
 import type { Movement } from "./movement";
-import { playerName, weaponName } from "./playerDisplay";
+import { healthNotRecorded, playerName, weaponName } from "./playerDisplay";
 import { MAP_SIZE, mapProjection } from "./projection";
 import type { MapProjection } from "./projection";
 import { SpikeIcon, SpikeGlyph } from "./SpikeIcon";
@@ -137,7 +137,7 @@ function healthShare(player: Player) {
 /** A living player's health in words, or that it was not recorded. */
 function healthText(player: Player) {
   if (player.alive !== true) return null;
-  return typeof player.health === "number" ? `${player.health} HP` : "Health not recorded";
+  return typeof player.health === "number" ? `${player.health} HP` : healthNotRecorded;
 }
 
 /**
