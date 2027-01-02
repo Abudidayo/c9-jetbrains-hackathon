@@ -2,10 +2,10 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { cloud9GcIn, cloud9In } from "../teams/cloud9";
-import { TEAM_PAGE_SIZE, getMyTeam, getTeamOverview, isNothingSaved, listLibraryTeams, saveMyTeam, type TeamGameQuery } from "../api/client";
+import { readTeamChoice } from "../teams/teamChoice";
+import { TEAM_PAGE_SIZE, getTeamOverview, listLibraryTeams, saveMyTeam, type TeamGameQuery } from "../api/client";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
-import { useApi } from "../api/useApi";
 import { Icon } from "./Icon";
 import { agentDisplayName, agentPortraitUrl } from "../map";
 import { TeamDisclosure, TeamEmpty, TeamGames, TeamBadge, TeamName, type LibraryTeam } from "./TeamGames";
@@ -13,6 +13,9 @@ import {
   countOf, gameCount, labelFor, labelText, numberedLabels, teamKey, teamLabels, type TeamLabel,
 } from "./teamLabels";
 import { rosterCoverage } from "./rosterCoverage";
+import { clearTeamGameFilters, teamAddressName, teamInAddress, useGameListAddress } from "./gameListAddress";
+import { GameListError } from "./MoreOnScroll";
+import { useRetryableApi } from "./useRetryableApi";
 import "./my-team.css";
 
 type TeamOverview = components["schemas"]["TeamOverview"];
@@ -29,15 +32,6 @@ const formMarks = {
 const shortDate = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium", timeZone: "UTC",
 });
-
-async function readTeamChoice(signal: AbortSignal) {
-  try {
-    return await getMyTeam(signal);
-  } catch (error) {
-    if (isNothingSaved(error)) return null;
-    throw error;
-  }
-}
 
 type HeadingRef = RefObject<HTMLHeadingElement | null>;
 
@@ -385,7 +379,7 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
       limit: TEAM_PAGE_SIZE, include_players: false,
     }), [current.id, source],
   );
-  const { data, loading, error } = useApi(loadOverview);
+  const { data, loading, error, retry } = useRetryableApi(loadOverview);
   const labels = teamLabels(teams, data?.opponents);
   return (
     // Teal and red mean the coach's team and its opponent, so another team's page shows its results in bone and grey.
@@ -397,7 +391,7 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
         {controls}
       </TeamHeader>
       {loading && <PendingTeam />}
-      {error && <p className="text-muted" role="alert">{error.message}</p>}
+      {error && <GameListError message={error.message} onRetry={retry} />}
       {data && (
         // Players come first so a narrow screen shows them above the games; a wide one moves them to the side.
         <div className="my-team-body" key={current.id}>
@@ -415,11 +409,10 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
 }) {
   const source = sampleDataLoaded ? "invented" : "local";
   const loadTeams = useCallback((signal: AbortSignal) => listLibraryTeams(source, signal), [source]);
-  const directory = useApi(loadTeams);
-  const savedTeam = useApi(readTeamChoice);
-  const [showGc, setShowGc] = useState(false);
+  const directory = useRetryableApi(loadTeams);
+  const savedTeam = useRetryableApi(readTeamChoice);
+  const { address, update } = useGameListAddress();
   const [choice, setChoice] = useState<string>();
-  const [preview, setPreview] = useState<LibraryTeam>();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -429,6 +422,9 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   const mainRoster = cloud9In(teams);
   const gcRoster = cloud9GcIn(teams);
   const home = mainRoster ?? gcRoster;
+  const labels = teamLabels(teams);
+  const gcName = gcRoster && teamAddressName(labels, teamKey(gcRoster));
+  const showGc = Boolean(mainRoster && gcName === address.get("roster"));
   const selectedRoster = showGc && gcRoster ? gcRoster : home;
   const coachTeamId = selectedRoster?.id ?? choice ?? savedTeam.data?.team_id;
 
@@ -437,8 +433,14 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
     if (choice) heading.current?.focus();
   }, [choice]);
 
-  function show(team?: LibraryTeam) {
-    setPreview(team);
+  function show(team?: LibraryTeam, nextGc = showGc) {
+    const nextRoster = nextGc ? gcRoster : home;
+    const nextId = team?.id ?? nextRoster?.id ?? choice ?? savedTeam.data?.team_id;
+    update({
+      ...(nextId === current?.id ? {} : clearTeamGameFilters),
+      team: team && teamAddressName(labels, teamKey(team)),
+      roster: nextGc ? gcName : undefined,
+    });
     setSaveError(false);
   }
 
@@ -448,7 +450,6 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
     try {
       await saveMyTeam({ team_id: team.id });
       setChoice(team.id);
-      setPreview(undefined);
     } catch {
       setSaveError(true);
     } finally {
@@ -457,12 +458,12 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   }
 
   const coachTeam = teams.find((team) => team.id === coachTeamId);
-  const current = preview ?? coachTeam ?? (coachTeamId && {
-    id: coachTeamId, name: null, missing: { name: "The team is no longer listed in this Library." },
-  });
   const others = teams.filter(team =>
     team.id !== coachTeamId && team.id !== mainRoster?.id && team.id !== gcRoster?.id);
-  const labels = teamLabels(teams);
+  const preview = teamInAddress(address.get("team"), others, labels);
+  const current = preview ?? coachTeam ?? (coachTeamId ? {
+    id: coachTeamId, name: null, missing: { name: "The team is no longer listed in this Library." },
+  } : undefined);
   // Only a saved team that has left the Library isn't on the list.
   const labelOf = (team: LibraryTeam) => labels.get(teamKey(team)) ?? { name: "My team" };
   const isLoading = directory.loading || (!home && savedTeam.loading);
@@ -486,7 +487,10 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
       ) : loadError || !current || !coachTeamId ? (
         <>
           <h1 className="page-title">My team</h1>
-          {loadError ? <p role="alert" className="mt-2 text-muted">{loadError.message}</p>
+          {loadError ? <GameListError message={loadError.message} onRetry={() => {
+            if (directory.error) directory.retry();
+            if (savedTeam.error) savedTeam.retry();
+          }} />
             : teams.length > 0 ? (
               <section className="my-team-picker" aria-labelledby="choose-team">
                 <h2 id="choose-team">Choose your team</h2>
@@ -520,14 +524,11 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
                   <button
                     key={roster.id} type="button" className="my-team-button"
                     aria-pressed={current.id === roster.id}
-                    onClick={() => {
-                      setShowGc(roster.id === gcRoster.id);
-                      show();
-                    }}
+                    onClick={() => show(undefined, roster.id === gcRoster.id)}
                   >
                     <TeamBadge team={roster} />
                     {/* The board names both rosters in full: Cloud9 and Cloud9 GC. */}
-                    <TeamName label={labelOf(roster)} />
+                    <span className="my-team-button-words"><TeamName label={labelOf(roster)} /></span>
                   </button>
                 )) : (
                   <button
@@ -535,7 +536,9 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
                     aria-pressed={current.id === coachTeamId} onClick={() => show()}
                   >
                     {coachTeam && <TeamBadge team={coachTeam} />}
-                    {coachTeam ? <TeamName label={labelOf(coachTeam)} /> : "My team"}
+                    <span className="my-team-button-words">
+                      {coachTeam ? <TeamName label={labelOf(coachTeam)} /> : "My team"}
+                    </span>
                   </button>
                 )}
               </div>

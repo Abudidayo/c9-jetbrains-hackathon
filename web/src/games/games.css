@@ -35,9 +35,8 @@
   padding-block: 0;
 }
 
-.game-list-message {
-  align-self: center;
-  color: var(--color-muted);
+.library-page > .page-title + .game-grid {
+  margin-top: 20px;
 }
 
 /* The count and the choices on at the left; the search and Sort and filter at the right, whose panel lines up with the

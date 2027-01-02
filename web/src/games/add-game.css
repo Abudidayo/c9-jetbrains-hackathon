@@ -204,6 +204,11 @@
   font-size: 14px;
 }
 
+/* Give the shared focus outline room inside the scrolling choices. */
+.finder-options[data-open] {
+  padding: 4px;
+}
+
 .finder-options > span {
   margin-right: 20px;
 }

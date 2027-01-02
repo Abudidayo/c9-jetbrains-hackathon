@@ -352,8 +352,7 @@ it("reports a plain saved-team 404 on My team without asking the coach to choose
   expect(screen.queryByRole("heading", { name: "Choose your team" })).not.toBeInTheDocument();
 });
 
-// As on the board (LibA), a card names both teams alike, so the Library doesn't need the coach's saved team.
-it("names both teams on a Library card alike without reading the saved team", async () => {
+it("names both teams on a Library card when the coach's team is unavailable", async () => {
   replies.set("/api/work/my-team", () => new Response("Not found", { status: 404 }));
   respondWithGames([inventedGame]);
 
@@ -363,7 +362,7 @@ it("names both teams on a Library card alike without reading the saved team", as
   expect(names).toHaveLength(2);
   for (const name of names) expect(name).not.toHaveAttribute("data-side");
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  expect(fetchApi.mock.calls.map(([path]) => path)).not.toContain("/api/work/my-team");
+  expect(fetchApi.mock.calls.map(([path]) => path)).toContain("/api/work/my-team");
 });
 
 it("tabs to both navigation links and opens them with Enter", async () => {
