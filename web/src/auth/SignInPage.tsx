@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { PageTitle } from "../PageTitle";
 import { AppMark } from "../Header";
 import { createAccount, forgotPassword, signIn } from "../api/client";
@@ -45,6 +45,13 @@ export function SignInPage({ serviceError, heading, email: invited = "" }: {
   const [busy, setBusy] = useState<"submit" | "reset" | null>(null);
   const [notice, setNotice] = useState(noNotice);
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine);
+  // The field to type in again once a refused try is over: the fields are off while it is on its way.
+  const refocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (busy || !refocus.current) return;
+    document.getElementById(refocus.current)?.focus();
+    refocus.current = null;
+  }, [busy]);
 
   function switchTab(create: boolean) {
     if (creating === create) return;
@@ -68,8 +75,12 @@ export function SignInPage({ serviceError, heading, email: invited = "" }: {
       const details = { email: email.trim(), password };
       setCoach(creating ? await createAccount({ ...details, [who]: called.trim() }) : await signIn(details));
     } catch (cause) {
+      const fields = refusedFields(cause);
       setNotice(problem(cause instanceof Error ? cause.message : creating ? "Could not create the account. Try again." : "Could not sign in. Try again.",
-        ...refusedFields(cause)));
+        ...fields));
+      // As in Ask: a refused password is emptied and takes the keyboard, or the one field at fault does.
+      if (!creating || fields.includes("password")) setPassword("");
+      refocus.current = fields.length && !fields.includes("password") ? fieldIds[fields[0]] : "lg-pw";
     } finally {
       setBusy(null);
     }

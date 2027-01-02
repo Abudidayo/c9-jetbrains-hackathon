@@ -49,8 +49,14 @@
   color: var(--color-ink);
   font-size: 13px;
 }
-.draw-entry button, .draw-message button { background: none; font-weight: 500; }
+.draw-entry button, .draw-message button { background: none; font-weight: 500; transition: background-color .14s, color .14s; }
 .draw-entry button[type="submit"] { border-color: transparent; background: var(--color-accent); color: var(--color-accent-ink); font-weight: 600; }
+/* Lighter under the mouse, as the app's other buttons. */
+.draw-entry button:hover, .draw-message button:hover { background: color-mix(in srgb, var(--color-ink) 5%, transparent); }
+.draw-entry button[type="submit"]:hover { background: var(--color-accent-hover); }
+.draw-entry input[aria-invalid="true"] { border-color: var(--color-error); }
+.draw-entry .form-error { font-size: 12.5px; line-height: 1.35; }
+.draw-entry .form-error::before { width: 13px; height: 13px; }
 .draw-entry > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .draw-message button { justify-self: start; }
 
@@ -63,6 +69,10 @@
 .draw-pick[aria-pressed="true"] { color: var(--color-ink); font-weight: 600; }
 .draw-pick[aria-pressed="true"]::after { content: ""; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--color-accent); }
 .draw-label { display: grid; gap: 4px; margin: 4px 4px 4px; padding-top: 8px; border-top: 1px solid var(--color-border); color: var(--color-faint); font-size: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .draw-entry button, .draw-message button { transition: none; }
+}
 
 @media (max-width: 760px) {
   .draw-editor { left: 6px; }
