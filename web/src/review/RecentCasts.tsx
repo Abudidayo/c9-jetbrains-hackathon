@@ -64,6 +64,8 @@ export function RecentCasts({ timeline, start, seconds, coachTeamId, view }: Rec
   const part = edges.width < MAP_SIZE || edges.height < MAP_SIZE;
   const now = start + Math.round(seconds * 1_000_000);
   const occupied: { x: number; y: number; width: number }[] = [];
+  // A Toxic Screen's line shows wherever it crosses what is in sight, also when its tag is out of sight.
+  const directions = casts.filter(({ at, persistent }) => persistent && now >= at);
   const visible = casts.flatMap(({ index, cast, name, team, info, point, at, persistent }) => {
     const age = (now - at) / 1_000_000;
     const compact = age >= SECONDS_VISIBLE;
@@ -73,17 +75,29 @@ export function RecentCasts({ timeline, start, seconds, coachTeamId, view }: Rec
     if (part && (point.x < left || point.x > right || point.y < top || point.y > bottom)) return [];
     const width = (compact ? HEIGHT : Math.min(208, 52 + info.name.length * 9)) * mark;
     const x = Math.min(right - width, Math.max(left, point.x - width / 2));
-    // Stack simultaneous uses at the same spot instead of drawing them over one another.
+    // Stack simultaneous uses at the same spot instead of drawing them over one another: on the side of the spot with
+    // more room, else on the other side, else beside another tag. With room for none of these, as in a very small box,
+    // the stack runs past the edge rather than hide one name behind another.
     const above = point.y > (top + bottom) / 2;
     const gap = (compact ? 12 : 38) * mark;
-    let y = above ? point.y - height - gap : point.y + gap;
     const step = above ? -height - 4 * mark : height + 4 * mark;
-    while (y + step >= top && y + step + height <= bottom && occupied.some(other =>
-      x < other.x + other.width && x + width > other.x && Math.abs(y - other.y) < height)) y += step;
-    occupied.push({ x, y, width });
+    const start = above ? point.y - height - gap : point.y + gap;
+    const across = above ? point.y + gap : point.y - height - gap;
+    const free = (at: { x: number; y: number }) => !occupied.some(other =>
+      at.x < other.x + other.width && at.x + width > other.x && Math.abs(at.y - other.y) < height);
+    const stacked = occupied.map((_, n) => ({ x, y: start + n * step })).concat({ x, y: start + occupied.length * step });
+    const inside = (at: { x: number; y: number }) => at.y >= top && at.y + height <= bottom && at.x >= left
+      && at.x + width <= right;
+    const spot = [
+      ...stacked,
+      ...occupied.map((_, n) => ({ x, y: across - n * step })),
+      ...occupied.flatMap(other => [{ x: other.x + other.width + 4 * mark, y: start }, { x: other.x - width - 4 * mark, y: start }]),
+    ].find(at => inside(at) && free(at)) ?? stacked.find(free)!;
+    const { y } = spot;
+    occupied.push({ x: spot.x, y, width });
     const wall = isToxicScreen(cast.ability_id);
     const afar = isPlacedAway(cast.ability_id);
-    return [{ index, cast, name, team, info, point, age, x, y, width, wall, afar, compact, persistent,
+    return [{ index, cast, name, team, info, point, age, x: spot.x, y, width, wall, afar, compact, persistent,
       opacity: persistent ? (compact ? 0.85 : 1) : Math.min(1, SECONDS_VISIBLE - age) }];
   });
 
@@ -91,7 +105,7 @@ export function RecentCasts({ timeline, start, seconds, coachTeamId, view }: Rec
   return (
     <g className="recent-casts" pointerEvents="none">
       {/* A separate image keeps the reach description accessible alongside the named cast marker. */}
-      {visible.map(({ index, cast, persistent }) => persistent && <CastDirection key={index} cast={cast} view={view} />)}
+      {directions.map(({ index, cast }) => <CastDirection key={index} cast={cast} view={view} />)}
       {visible.map(({ index, name, team, info, point, age, x, y, width, wall, afar, opacity }) => (
         <g key={index} role="img" aria-label={castLabel(name, info.name, afar)}
           data-team={team} opacity={opacity}>

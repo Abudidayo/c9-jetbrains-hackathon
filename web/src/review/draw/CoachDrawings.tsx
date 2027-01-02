@@ -549,7 +549,8 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
       onPointerCancel={cancel} onLostPointerCapture={cancel}>
       {visible.map(drawing => (
-        <g key={drawing.id} opacity={editor.carry?.over && drawing.id === editor.carry.id ? .35 : undefined}>
+        <g key={drawing.id} data-drawing-id={drawing.id}
+          opacity={editor.carry?.over && drawing.id === editor.carry.id ? .35 : undefined}>
           <DrawingMark drawing={drawing} project={project} unit={unit} floor={floor} rotation={view.rotation}
             plateRef={(plate) => { if (plate) plates.current.set(drawing, plate); }} />
         </g>

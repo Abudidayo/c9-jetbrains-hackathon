@@ -73,6 +73,21 @@ for (const width of [1440, 768, 390]) {
       }
     });
 
+    test("a snapshot's note says in whole words, inside the note, why little homie can't write it", async ({ page }) => {
+      await openTab(page, "Replay");
+      await page.getByRole("button", { name: "Take a snapshot" }).click();
+      await page.keyboard.press("Enter");
+      const note = page.locator(".snapshot-note");
+      const later = note.locator(".snapshot-later");
+      await later.hover();
+      const tip = later.locator(".snapshot-tip");
+      await expectReadable(tip, "Why little homie can't write");
+      // The note cuts what runs past its sides.
+      const [box, around] = await Promise.all([tip.boundingBox(), note.boundingBox()]);
+      expect(box!.x).toBeGreaterThanOrEqual(around!.x);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(around!.x + around!.width);
+    });
+
     test("an Economy round and a duel's Watch button say what they are", async ({ page }) => {
       await openTab(page, "Stats");
       await page.locator(".duels-grid .duels-cell").first().click();
