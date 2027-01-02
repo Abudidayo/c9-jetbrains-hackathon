@@ -95,8 +95,9 @@
   color: var(--color-muted);
 }
 
+/* As wide as ten results even with fewer of them, so a result's tip always has room for its words. */
 .my-team-recent {
-  min-width: 0;
+  min-width: min(100%, 285px);
 }
 
 /* Each result is a small square with W or L. On a window too narrow for all ten they wrap, never squash. */
@@ -107,7 +108,7 @@
   gap: 5px;
 }
 
-.my-team-form a {
+.my-team-result-mark {
   display: grid;
   place-items: center;
   width: 24px;
@@ -119,27 +120,37 @@
   transition: transform .14s, filter .14s;
 }
 
-.my-team-form a:hover,
-.my-team-form a:focus-visible {
+/* Only the mark lifts, never the link: a box with a transform or filter is what a tip inside it is laid out in, and
+   24px of room broke the tip's words into single letters. */
+.my-team-form a:is(:hover, :focus-visible) .my-team-result-mark {
   filter: brightness(1.12);
   transform: translateY(-2px);
 }
 
-.my-team-form a[data-result="win"] {
+.my-team-form a:focus-visible {
+  outline: none;
+}
+
+.my-team-form a:focus-visible .my-team-result-mark {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.my-team-form a[data-result="win"] .my-team-result-mark {
   background: var(--color-team-coach);
   color: var(--color-accent-ink);
 }
 
-.my-team-form a[data-result="loss"] {
+.my-team-form a[data-result="loss"] .my-team-result-mark {
   background: color-mix(in srgb, var(--color-team-opponent) 16%, transparent);
   color: var(--color-team-opponent);
 }
 
-[data-side="opponent"] .my-team-form a[data-result="win"] {
+[data-side="opponent"] .my-team-form a[data-result="win"] .my-team-result-mark {
   background: var(--color-accent);
 }
 
-[data-side="opponent"] .my-team-form a[data-result="loss"] {
+[data-side="opponent"] .my-team-form a[data-result="loss"] .my-team-result-mark {
   background: color-mix(in srgb, var(--color-ink) 10%, transparent);
   color: var(--color-muted);
 }
@@ -1003,7 +1014,7 @@ button[aria-pressed="true"] > .my-team-option-count {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .my-team-form a,
+  .my-team-result-mark,
   .my-team-button,
   .my-team-chips button,
   .my-team-opponent-list button,
