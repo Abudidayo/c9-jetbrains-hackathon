@@ -36,6 +36,7 @@ TOKEN_POSTS = {"/invites/open", "/invites/accept", "/rooms/restore"}
 HOSTED_PROTECTED = re.compile(
     r"(?:/auth/session|/auth/sign-out|/games/[^/]+/ask|/rooms(?:/.*)?|/invites/accept)\n?", re.DOTALL
 )
+ASKING = re.compile(r"/games/[^/]+/ask\n?")
 TOO_MANY_ACCOUNTS = "Too many new accounts on the sample site right now. Try again in 10 minutes."
 TOO_MANY_RESETS = "Too many password resets on the sample site right now. Try again in 10 minutes."
 # The day's limits, which start again a day after each one counted.
@@ -265,6 +266,10 @@ def install_auth(
             and (path in PUBLIC_POSTS or path in OPEN_POSTS)
             or hosted
             and not HOSTED_PROTECTED.fullmatch(path)
+            # Nobody can sign in, so there is no such route, and the page says little homie can't answer yet.
+            or hosted
+            and not provider.configured
+            and ASKING.fullmatch(path)
         ):
             return await call_next(request)
         # The public session check needs the same local lookup and 401 as a protected route.
