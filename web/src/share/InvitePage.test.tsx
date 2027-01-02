@@ -73,12 +73,14 @@ it("lets a new person create an account with the invited email and puts them in 
   const user = openInvite();
   expect(await screen.findByLabelText("Email")).toHaveValue(coach.email);
   await user.click(screen.getByRole("button", { name: "Create account" }));
-  await user.type(screen.getByLabelText("Team name"), "Invented Team");
+  // The others see this name, so it asks for the person's own, not a team.
+  expect(screen.queryByLabelText("Team name")).toBeNull();
+  await user.type(screen.getByLabelText("Your name"), "Invented Assistant");
   await user.type(screen.getByLabelText("Password"), "invented password");
   await user.click(screen.getAllByRole("button", { name: "Create account" }).at(-1)!);
   expect(await screen.findByText(`Game /library/games/${gameId}?room=room-7`)).toBeVisible();
   expect(service.called("POST", "/auth/create-account")[0].body).toEqual({
-    email: coach.email, password: "invented password", team: "Invented Team",
+    email: coach.email, password: "invented password", name: "Invented Assistant",
   });
   expect(service.called("POST", "/invites/accept")[0].body).toEqual({ token });
 });

@@ -164,3 +164,27 @@ it("stops for good when the person is taken out of the game", async () => {
   await vi.advanceTimersByTimeAsync(60_000);
   expect(ticket).toHaveBeenCalledTimes(1);
 });
+
+it("opens one connection when the game is left and opened again before the first ticket is there", async () => {
+  const waiting: ((ticket: LiveTicket) => void)[] = [];
+  const { connection } = connect(vi.fn(() => new Promise<LiveTicket>((resolve) => waiting.push(resolve))));
+  connection.stop();
+  connection.start();
+  waiting.forEach((give, index) => give({ ticket: `t${index + 1}`, url: null }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(FakeSocket.all).toHaveLength(1);
+  expect(FakeSocket.last!.sent).toEqual([{ type: "hello", ticket: "t2" }]);
+});
+
+it("tries at once when the computer has the internet again", async () => {
+  const { ticket, connection } = connect(vi.fn(async () => { throw new Error("offline"); }));
+  await vi.advanceTimersByTimeAsync(20_000);
+  const tries = ticket.mock.calls.length;
+  window.dispatchEvent(new Event("online"));
+  expect(ticket).toHaveBeenCalledTimes(tries + 1);
+  await vi.advanceTimersByTimeAsync(0);
+  connection.stop();
+  window.dispatchEvent(new Event("online"));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(ticket).toHaveBeenCalledTimes(tries + 1);
+});

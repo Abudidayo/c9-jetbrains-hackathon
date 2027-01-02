@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -28,6 +28,17 @@ it("opens the invite page in front of the coach's sign-in", async () => {
   render(<MemoryRouter initialEntries={["/invite#invented-token"]}><App /></MemoryRouter>);
   expect(await screen.findByRole("heading", { name: "Invented Owner invited you to a game" })).toBeVisible();
   expect(screen.getByLabelText("Email")).toHaveValue(coach.email);
+});
+
+it("offers someone invited to the coach's computer their games, and no team of their own or adding games", async () => {
+  const service = standIn();
+  service.on("GET", "/auth/session", { ...coach, guest: true });
+  render(<MemoryRouter initialEntries={["/my-team"]}><App /></MemoryRouter>);
+  expect(await screen.findByRole("heading", { name: "Library" })).toBeVisible();
+  const sections = within(screen.getByRole("navigation", { name: "Main" }));
+  expect(sections.getAllByRole("link").map((link) => link.textContent)).toEqual(["Library"]);
+  expect(screen.getByRole("link", { name: "Team Scouter home" })).toHaveAttribute("href", "/library");
+  expect(screen.queryByRole("link", { name: "Add a game" })).toBeNull();
 });
 
 it("shows who is signed in on the hosted site, with Sign out, as the coach's own app does", async () => {

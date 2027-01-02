@@ -112,7 +112,7 @@ def test_signed_sessions_outlive_a_restart_and_sign_out_at_once(lasting):
     cookie = coach.cookies.get(COOKIE)
     assert payload_of(cookie)["kind"] == "session" and PASSWORD not in json.dumps(payload_of(cookie))
     [again] = restart(coach)
-    assert again.get("/auth/session").json() == {"name": "Practice Coach", "email": COACH}
+    assert again.get("/auth/session").json() == {"name": "Practice Coach", "email": COACH, "guest": False}
     copy = TestClient(again.app, base_url=HOST)
     copy.cookies.set(COOKIE, cookie)
     assert again.post("/auth/sign-out").status_code == 204

@@ -154,6 +154,12 @@ it("shows four bubbles and the rest behind +N", async () => {
   expect(within(more).getAllByRole("button")).toHaveLength(2);
 });
 
+it("tells two people with the same first letter apart", async () => {
+  openShared();
+  await joined([sam(), sam({ id: "sofia", name: "Sofia", colour: 3 }), sam({ id: "kim", name: "Kim", colour: 4 })]);
+  expect(["Sam", "Sofia", "Kim"].map((name) => bubbleOf(name).textContent)).toEqual(["Sa", "So", "K"]);
+});
+
 it("never sends anything about little homie: not Ask being open, the question, or the cursor over it", async () => {
   const user = openShared();
   const socket = await joined();
@@ -282,6 +288,12 @@ it("says which note of the evaluation someone is writing, and tells the others w
   expect(block().getByRole("button", { name: "Take control: Sam, Round 12" })).toBeInTheDocument();
   send(socket, { type: "typing", id: "sam", block: null });
   expect(block().queryByRole("button", { name: /Sam/ })).toBeNull();
+  // Two fit beside a note; the rest are a number.
+  for (const other of ["ann", "kim", "lee"]) {
+    send(socket, { type: "person", person: sam({ id: other, name: other, typing: id }) });
+  }
+  expect(block().getAllByRole("button", { name: /^Take control/ })).toHaveLength(2);
+  expect(block().getByLabelText("1 more")).toHaveTextContent("+1");
 });
 
 it("never loops when the person followed follows this page: both stay together", async () => {

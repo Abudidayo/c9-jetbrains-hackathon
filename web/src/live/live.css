@@ -31,6 +31,9 @@
 .live-bubble-place[data-size="block"] .live-bubble[data-followed] { box-shadow: 0 0 0 1.5px var(--color-canvas), 0 0 0 2.5px var(--person); }
 .live-bubble-place[data-size="round"] .live-bubble[data-followed] { box-shadow: 0 0 0 2px var(--color-canvas), 0 0 0 3px var(--person); }
 
+/* Two letters, where two people here start with the same one. */
+.live-bubble [data-two] { font-size: .82em; letter-spacing: -.03em; }
+
 /* The name and place, right beside the bubble pointed at. */
 .live-tip {
   position: absolute;
@@ -107,6 +110,7 @@
 
 /* Beside the block of the evaluation someone is writing in. */
 .live-block-people { display: flex; flex-direction: column; gap: 3px; animation: live-fade .16s ease-out both; }
+.live-block-people .live-round-more { color: var(--color-muted); font: 600 11px/1 var(--font-number); text-align: center; }
 
 /* In the list of rounds: at the round's top right corner. The chip's own styles don't reach them. */
 .review-half-rounds .review-round .live-round-people {
@@ -144,6 +148,7 @@
   will-change: transform;
 }
 .live-cursor[data-hidden] { visibility: hidden; }
+.live-cursor[data-bare] span { visibility: hidden; }
 .live-cursor[data-still] { opacity: 0; transition-duration: 1.2s; }
 .live-cursor svg { display: block; flex: none; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .5)); }
 .live-cursor span {

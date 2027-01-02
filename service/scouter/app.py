@@ -192,7 +192,7 @@ def create_app(
         # Installed first, so it runs inside the sign-in gate and knows who is signed in.
         guests = GuestGate()
         guests.install(app)
-        install_auth(app, auth0 or Auth0.from_environment(), store)
+        install_auth(app, auth0 or Auth0.from_environment(), store, is_guest=guests.is_guest)
         signer = local_signer(store.root)
     allowed_hosts = ["127.0.0.1", "localhost"]
     if render_host:

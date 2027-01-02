@@ -163,12 +163,16 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   // so you can add to it while you follow, and it only moves again when theirs does.
   const evaluationSeen = useRef<{ id: string; mode: Evaluation } | null>(null);
   const lastInput = useRef(-Infinity);
+  // When take control last moved this page. What settles after that, such as a view's own filters as it opens, is no
+  // move of the person's, unless they did something since.
+  const lastApplied = useRef(-Infinity);
   const applyingZoom = useRef(false);
 
   /** Puts the review where `spot` is. Only what differs is set, so nothing moves for nothing. */
   const apply = useEffectEvent((id: string, spot: LiveSpot, at: number) => {
     const page = now.current;
     const { apply: set } = page;
+    lastApplied.current = performance.now();
     if (spot.tab !== page.tab) set.tab(spot.tab);
     const index = spot.round_number === null ? page.roundIndex
       : page.rounds?.findIndex((round) => round.number === spot.round_number) ?? -1;
@@ -233,7 +237,7 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   useEffect(() => {
     if (!live) return;
     const noted = () => { lastInput.current = performance.now(); };
-    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    const events = ["pointerdown", "click", "input", "keydown", "wheel", "touchstart"] as const;
     events.forEach((name) => document.addEventListener(name, noted, { capture: true, passive: true }));
     // Escape ends take control, unless it closes a pop-up first.
     const escape = (event: KeyboardEvent) => {
@@ -300,7 +304,7 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
       return;
     }
     const theirs = leader.spot;
-    const own = clock - lastInput.current < ownMoveWithin;
+    const own = clock - lastInput.current < ownMoveWithin && lastInput.current > lastApplied.current;
     // A part of the page that moved away from where the leader is, while the leader stayed, was moved by the person.
     if (previous && previous.leaderAt === leader.spotAt && own) {
       const moved = (pick: (spot: LiveSpot) => unknown) =>

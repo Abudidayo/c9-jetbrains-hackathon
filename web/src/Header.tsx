@@ -48,17 +48,19 @@ export function Header({ contextSlot, peopleSlot, sampleDataLoaded, hosted }: He
   return (
     <header className="app-header">
       <div className="app-header-start">
-        <Link to="/my-team" className="app-mark" aria-label="Team Scouter home">
+        <Link to={coach?.guest ? "/library" : "/my-team"} className="app-mark" aria-label="Team Scouter home">
           <AppMark />
         </Link>
         <div className="app-header-context" ref={contextSlot} />
       </div>
 
       <nav className="app-nav" aria-label="Main">
-        <NavLink to="/my-team" end className="app-nav-link">
-          <Icon name="team" />
-          My team
-        </NavLink>
+        {!coach?.guest && (
+          <NavLink to="/my-team" end className="app-nav-link">
+            <Icon name="team" />
+            My team
+          </NavLink>
+        )}
         <NavLink
           to="/library"
           aria-current={libraryPage ? "page" : "location"}

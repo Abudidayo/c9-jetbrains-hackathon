@@ -124,7 +124,7 @@ test("a new person creates an account on the invite page and is in the game", as
   await expect(page.getByLabel("Email")).toHaveValue(email);
   await shots(page, "hosted-4-invite");
   await page.getByRole("button", { name: "Create account" }).first().click();
-  await page.getByLabel("Team name").fill("Invented Team");
+  await page.getByLabel("Your name").fill("New Person");
   await page.getByLabel("Password").fill("invented password");
   await page.locator("form").getByRole("button", { name: "Create account" }).click();
 

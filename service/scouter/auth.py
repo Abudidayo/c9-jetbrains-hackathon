@@ -3,6 +3,7 @@
 import re
 import secrets
 import time
+from collections.abc import Callable
 from hashlib import sha256
 from threading import Lock
 from typing import Annotated, Protocol
@@ -11,7 +12,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, RootModel, StringConstraints
+from pydantic import BaseModel, Field, RootModel, StringConstraints, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from .auth0 import Auth0, Coach, Identity
@@ -64,7 +65,25 @@ class SignIn(EmailInput):
 
 class CreateAccount(SignIn):
     password: Annotated[str, Field(min_length=8, json_schema_extra={"format": "password", "writeOnly": True})]
-    team: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    team: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] | None = Field(
+        None, description="The coach's team. Left out by someone who came to join a game, who gives their name."
+    )
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] | None = Field(
+        None, description="The person's name, as the others in a shared game see it."
+    )
+
+    @model_validator(mode="after")
+    def team_or_name(self):
+        if not self.team and not self.name:
+            raise ValueError("A team or a name is needed.")
+        return self
+
+
+class SignedIn(Coach):
+    guest: bool = Field(
+        description="Someone invited to a game on the coach's own computer, who reaches only the games shared with "
+        "them. Always false on the hosted site."
+    )
 
 
 def signed_in(request: Request) -> Identity:
@@ -200,11 +219,13 @@ def install_auth(
     secure: bool = False,
     signer: Signer | None = None,
     reserved: frozenset[str] = frozenset(),
+    is_guest: Callable[[Identity], bool] = lambda person: False,
 ):
     """Sign-in for the coach's own service, where every route needs it. Without a store it is the hosted sample
     site's (DECISIONS D-060, D-068): only asking little homie and working on a game together need a session there.
     Its sessions are signed with `signer` when one is given, and kept in memory otherwise. No account is made for a
-    `reserved` email: on the hosted site those are the judges', which may ask little homie."""
+    `reserved` email: on the hosted site those are the judges', which may ask little homie. `is_guest` tells someone
+    invited to a game on the coach's service from the coach."""
     hosted = store is None
     sessions: SessionKeeper = (
         SignedSessions(signer, secure=secure) if hosted and signer else Sessions(store, secure=secure)
@@ -229,6 +250,9 @@ def install_auth(
         else Limits()
     )
     router = APIRouter(prefix="/auth", tags=["Sign in"])
+
+    def signed_in_as(person: Identity) -> SignedIn:
+        return SignedIn(name=person.name, email=person.email, guest=is_guest(person))
 
     @app.middleware("http")
     async def require_session(request: Request, call_next):
@@ -272,6 +296,7 @@ def install_auth(
             if request.scope["path"] == "/auth/create-account"
             else "Enter your password.",
             "team": "Enter a team name of up to 80 characters.",
+            "name": "Enter a name of up to 80 characters.",
         }.get(field, "Check the details you entered and try again.")
         return JSONResponse({"detail": detail}, status_code=422)
 
@@ -280,24 +305,24 @@ def install_auth(
     signed_out = {401: {"model": ErrorResponse, "description": SIGN_IN_REQUIRED}} if hosted else {}
 
     @router.post("/sign-in", operation_id="signIn", responses={**signed_out, **errors})
-    def sign_in(details: SignIn, response: Response) -> Coach:
+    def sign_in(details: SignIn, response: Response) -> SignedIn:
         coach = provider.sign_in(details.email, details.password)
         sessions.start(coach, response)
         response.headers["Cache-Control"] = "no-store"
-        return coach
+        return signed_in_as(coach)
 
     @router.post(
         "/create-account",
         operation_id="createAccount",
         responses={**signed_out, **errors, 400: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
     )
-    def create_account(details: CreateAccount, request: Request, response: Response) -> Coach:
+    def create_account(details: CreateAccount, request: Request, response: Response) -> SignedIn:
         # Sign-up doesn't confirm the email, so anyone could otherwise take a judge's email before the judges do.
         if email_key(details.email) in reserved_keys:
             raise HTTPException(403, RESERVED_EMAIL)
         # Every try counts, so a script can't keep trying either.
         new_accounts.count(client_ip(request))
-        provider.create_account(details.email, details.password, details.team)
+        provider.create_account(details.email, details.password, team=details.team, name=details.name)
         return sign_in(details, response)
 
     @router.post("/forgot-password", operation_id="forgotPassword", responses=errors)
@@ -307,8 +332,8 @@ def install_auth(
         return Notice(message=RESET_NOTICE)
 
     @router.get("/session", operation_id="getSession", responses=signed_out)
-    def current_session(request: Request) -> Coach:
-        return request.state.coach
+    def current_session(request: Request) -> SignedIn:
+        return signed_in_as(request.state.coach)
 
     @router.post("/sign-out", operation_id="signOut", status_code=204, responses=signed_out)
     def sign_out(request: Request, response: Response) -> None:

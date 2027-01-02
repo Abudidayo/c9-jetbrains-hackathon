@@ -342,6 +342,37 @@ def test_nothing_private_goes_out(site):
     editor.close()
 
 
+def test_the_person_is_where_their_other_tab_is_once_the_last_used_one_closes(site):
+    _, coach, assistant, _ = site
+    room, _ = join(coach, assistant, ASSISTANT)
+    owner = connect(coach, room["id"])
+    owner.receive_json()
+    first, second = connect(assistant, room["id"]), connect(assistant, room["id"])
+    first.send_json({"type": "spot", "spot": SPOT})
+    assert next_of(owner, "spot")["spot"]["round_number"] == 3
+    second.send_json({"type": "spot", "spot": {**SPOT, "round_number": 9}})
+    assert next_of(owner, "spot")["spot"]["round_number"] == 9
+    second.close()
+    assert next_of(owner, "spot")["spot"]["round_number"] == 3
+
+
+def test_the_tab_left_alone_longest_is_the_one_closed(site):
+    _, coach, _, _ = site
+    room = coach.post("/rooms", json={"game_id": GAME}).json()
+    tabs = [connect(coach, room["id"]) for _ in range(live.TABS_PER_PERSON)]
+    for tab in tabs:
+        assert tab.receive_json()["type"] == "welcome"
+    # The first one opened is the one in use.
+    tabs[0].send_json({"type": "spot", "spot": SPOT})
+    tabs[0].send_json({"type": "ping"})
+    assert next_of(tabs[0], "pong")
+    newest = connect(coach, room["id"])
+    assert newest.receive_json()["type"] == "welcome"
+    assert closed_with(tabs[1]) == Close.REPLACED
+    tabs[0].send_json({"type": "ping"})
+    assert next_of(tabs[0], "pong")
+
+
 def test_one_person_keeps_at_most_four_tabs(site):
     _, coach, _, _ = site
     room = coach.post("/rooms", json={"game_id": GAME}).json()

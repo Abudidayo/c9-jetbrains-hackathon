@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { HeaderPeopleSlot } from "../headerSlot";
 import { Popover } from "../review/Popover";
 import { Bubble } from "./Bubble";
-import { colourOf, initialOf } from "./bubbleParts";
+import { colourOf, lettersOf } from "./bubbleParts";
 import { useLiveTopic } from "./LiveContext";
 import type { LiveRoom, Person } from "./room";
 import { spotWords } from "./spot";
@@ -55,6 +55,11 @@ function usePeopleShown(room: LiveRoom): Shown[] {
   return shown;
 }
 
+function LettersOf({ person, room }: { person: Person; room: LiveRoom }) {
+  const letters = lettersOf(person.name, [...room.people.values()].map(({ name }) => name));
+  return <span data-two={letters.length > 1 || undefined}>{letters}</span>;
+}
+
 /** The rest of the people, after the first ones: a list to take control from. */
 function MorePeople({ people, room }: { people: Shown[]; room: LiveRoom }) {
   const button = useRef<HTMLButtonElement>(null);
@@ -78,7 +83,7 @@ function MorePeople({ people, room }: { people: Shown[]; room: LiveRoom }) {
                       setOpen(false);
                     }}>
                     <span className="live-bubble" aria-hidden="true" style={{ "--person": colourOf(person) } as CSSProperties}>
-                      <span>{initialOf(person.name)}</span>
+                      <LettersOf person={person} room={room} />
                     </span>
                     <b>{person.name}</b>
                     <span>{followed ? "Stop taking control" : spotWords(person.spot)}</span>

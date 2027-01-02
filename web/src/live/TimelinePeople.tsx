@@ -83,6 +83,7 @@ export function BlockPeople({ block }: { block: string }) {
         <Bubble key={person.id} person={person} size="block" tip="left" followed={room.following === person.id}
           onToggle={() => room.following === person.id ? room.stopControl() : room.takeControl(person.id)} />
       ))}
+      {people.length > 2 && <span className="live-round-more" aria-label={`${people.length - 2} more`}>+{people.length - 2}</span>}
     </span>
   );
 }

@@ -17,7 +17,7 @@ from scouter.auth0 import DEFAULT_CONNECTION, NOT_CONFIGURED, OFFLINE, UNAVAILAB
 from scouter.catalog import SAMPLE
 
 HOST = "http://127.0.0.1"
-COACH = {"name": "Practice Coach", "email": EMAIL}
+COACH = {"name": "Practice Coach", "email": EMAIL, "guest": False}
 PUBLIC = {
     ("POST", "/auth/sign-in"),
     ("POST", "/auth/create-account"),
@@ -141,6 +141,19 @@ def reply(body):
     return BytesIO(json.dumps(body).encode())
 
 
+def test_someone_invited_gives_their_name_instead_of_a_team(transport):
+    api, send = transport
+    send.side_effect = [
+        reply({"_id": "assistant"}),
+        reply({"access_token": "invented-token"}),
+        reply({"sub": "assistant", "name": "Practice Assistant", "nickname": "practice", "email": EMAIL}),
+    ]
+    response = api.post("/auth/create-account", json={**DETAILS, "name": " Practice Assistant "})
+    assert response.status_code == 200 and response.json()["name"] == "Practice Assistant"
+    signup = json.loads(send.call_args_list[0].args[0].data)
+    assert signup["name"] == "Practice Assistant" and "user_metadata" not in signup
+
+
 def test_create_account_calls_auth0_then_signs_in(transport, tmp_path):
     api, send = transport
     send.side_effect = [
@@ -236,7 +249,18 @@ def test_unreachable_or_unexpected_provider(transport, failure, message):
     assert response.status_code == 503 and response.json() == {"detail": message}
 
 
-@pytest.mark.parametrize("edit", [{"email": "bad"}, {"team": "   "}, {"team": "x" * 81}, {"password": "short"}])
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"email": "bad"},
+        {"team": "   "},
+        {"team": "x" * 81},
+        {"team": None},
+        {"team": None, "name": "   "},
+        {"name": "x" * 81},
+        {"password": "short"},
+    ],
+)
 def test_inputs_checked_before_provider(transport, edit):
     api, send = transport
     response = api.post("/auth/create-account", json={**DETAILS, "team": "Practice", **edit})

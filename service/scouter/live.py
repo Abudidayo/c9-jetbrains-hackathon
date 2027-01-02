@@ -104,6 +104,8 @@ class Connection:
     pending: OrderedDict[Hashable, str] = field(default_factory=OrderedDict)
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     closing: int | None = None
+    # Where this tab is, for when it becomes the one its person used last.
+    spot: dict | None = None
     buckets: dict[str, tuple[float, float]] = field(default_factory=dict)
     _numbers: Iterator[int] = field(default_factory=count)
 
@@ -258,7 +260,11 @@ class Hub:
                 if not room.people:
                     del self._rooms[conn.room_id]
             elif person is not None and person.last is conn:
-                # The tab used last has gone: what it pointed at and was writing goes with it.
+                # The tab used last has gone: what it pointed at and was writing goes with it, and the person is where
+                # the tab they used before it is.
+                person.last = conns[-1]
+                if conns[-1].spot is not None:
+                    self._update(room, person, "spot", conns[-1].spot)
                 self._update(room, person, "cursor", None)
                 self._update(room, person, "typing", None)
                 self._send_others(room, person.id, ("sketch", person.id), {"type": "sketch", "drawing": None})
@@ -280,6 +286,13 @@ class Hub:
             if person is None:
                 return
             person.last = conn
+            # The one used last is at the end, so the first is the one to close when there are too many.
+            conns = room.connections[conn.member_id]
+            if conns[-1] is not conn:
+                conns.remove(conn)
+                conns.append(conn)
+            if kind == "spot":
+                conn.spot = value
             if kind == "sketch":
                 self._send_others(room, person.id, ("sketch", person.id), {"type": "sketch", "drawing": value})
             else:

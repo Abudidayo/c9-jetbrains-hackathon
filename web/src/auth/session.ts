@@ -1,7 +1,8 @@
 import { createContext, useContext } from "react";
 import type { components } from "../api/schema";
 
-export type Coach = components["schemas"]["Coach"];
+/** Who is signed in. `guest` is someone invited to a game on the coach's own computer. */
+export type Coach = Omit<components["schemas"]["SignedIn"], "guest"> & { guest?: boolean };
 
 export const SessionContext = createContext<{
   coach: Coach | null;

@@ -1,4 +1,4 @@
-import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import { drawingTools, expectRound, openRounds, openSettings, roundButton, roundLoaded } from "./support/roundPlayer";
 import { coach } from "./support/session";
 
@@ -307,7 +307,54 @@ test("with Can view the drawing tools and the camera are gone", async ({ page })
   await expect(bubbles(page)).toBeVisible();
   await expect(drawingTools(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Take a snapshot" })).toHaveCount(0);
+  // The small cameras on a part of the page are a snapshot too.
+  const cameras = page.getByRole("button", { name: /^Snapshot:/ });
+  const shown = { Replay: ".review-roster-team", Heatmap: ".heat-panel" };
+  for (const [tab, part] of Object.entries(shown)) {
+    await page.getByRole("tab", { name: tab, exact: true }).click();
+    await expect(page.locator(part).first(), tab).toBeVisible();
+    await expect(cameras, tab).toHaveCount(0);
+    live.send({ type: "role", role: "edit" });
+    await expect(cameras.first(), tab).toBeAttached();
+    live.send({ type: "role", role: "view" });
+    await expect(cameras, tab).toHaveCount(0);
+  }
   expect(live.sent.some((message) => message.type === "sketch")).toBe(false);
+});
+
+test("nothing of someone's cursor covers the top bar or the words on the tabs", async ({ page }) => {
+  const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
+  await openShared(page);
+  await live.welcome();
+  const area = (await board(page).boundingBox())!;
+  const spot = await gamePointUnder(page, live, area.x + area.width * .3, area.y + area.height * .4);
+  const last = () => [...live.sent].reverse().find((message) => message.type === "cursor")!.cursor;
+  const library = (await page.getByRole("link", { name: "Library" }).boundingBox())!;
+  await page.mouse.move(library.x + 8, library.y + 8);
+  await expect.poll(last).toBeNull();
+
+  // Over the map the name goes with the arrow; over the tabs and other controls the arrow goes alone.
+  live.send({ type: "cursor", id: "sam", cursor: { over: "map", ...spot } });
+  await expect(arrowOf(page, "sam").getByText("Sam")).toBeVisible();
+  live.send({ type: "cursor", id: "sam", cursor: { over: "page", x: .5, y: .15 } });
+  await expect(arrowOf(page, "sam").getByText("Sam")).toBeHidden();
+  await expect(arrowOf(page, "sam").locator("svg")).toBeVisible();
+});
+
+test("take control goes on as each view settles after it opens", async ({ page }) => {
+  const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
+  await openShared(page);
+  await live.welcome();
+  const spot = live.lastSpot()!;
+  for (const tab of ["Stats", "Heatmap", "Utility", "Replay"] as const) {
+    live.send({ type: "spot", id: "sam", spot: { ...spot, tab, following: null } });
+    await bubbles(page).getByRole("button", { name: /^Take control: Sam/ }).click();
+    await expect(page.getByRole("tab", { name: tab, exact: true })).toHaveAttribute("aria-selected", "true");
+    await page.waitForTimeout(900);
+    await expect(page.locator(".live-frame"), tab).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".live-frame")).toHaveCount(0);
+  }
 });
 
 test("at 4x with three people moving their cursors the page keeps 60 frames a second", async ({ page }) => {
@@ -352,7 +399,7 @@ test("at 4x with three people moving their cursors the page keeps 60 frames a se
 });
 
 const shots = process.env.LIVE_SHOTS;
-for (const [width, height] of [[1440, 900], [1920, 1080], [390, 844]]) {
+for (const [width, height] of [[1440, 900], [1920, 1080], [1024, 768], [768, 1024], [390, 844]]) {
   test(`the bubbles fit the top bar at ${width}x${height}`, async ({ page }) => {
     const names = ["Sam", "Lee", "Kit", "Ray", "Noor", "Ada"];
     const live = await liveService(page, (mine) => names.map((name, index) =>
@@ -375,6 +422,16 @@ for (const [width, height] of [[1440, 900], [1920, 1080], [390, 844]]) {
       const apart = people.x >= other.x + other.width || people.x + people.width <= other.x
         || people.y >= other.y + other.height || people.y + people.height <= other.y;
       expect(apart, `the people cover ${part}`).toBe(true);
+    }
+    // The account stays on one line.
+    const lineOf = async (part: Locator) => {
+      const place = (await part.boundingBox())!;
+      return place.y + place.height / 2;
+    };
+    const header = page.locator(".app-header");
+    const sections = await lineOf(header.getByRole("navigation"));
+    for (const name of ["About", "Sign out"]) {
+      expect(Math.abs(await lineOf(header.getByRole("button", { name })) - sections), name).toBeLessThan(3);
     }
     const area = (await board(page).boundingBox())!;
     live.send({ type: "cursor", id: "sam", cursor: { over: "page", x: .5, y: .5 } });

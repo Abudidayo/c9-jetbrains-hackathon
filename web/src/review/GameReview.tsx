@@ -799,7 +799,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       <StableTabs view={tab} side={side} selectView={selectTab} selectSide={selectSide}
         evaluationButton={evaluationButton} askButton={askTab} />
       <div ref={reviewBody} className="review-body">
-      <SnapshotContext.Provider value={controls}>
+      <SnapshotContext.Provider value={canEdit ? controls : null}>
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${side ?? tab}`} tabIndex={0} className="review-grid"
         data-side={sideShown ?? undefined}>
         {/* Under the evaluation's full page, the map and the round player keep their place but can't be reached. */}

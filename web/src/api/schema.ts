@@ -1276,24 +1276,25 @@ export interface components {
              */
             zero_at: number | null;
         };
-        /** Coach */
-        Coach: {
-            /** Email */
-            email: string;
-            /** Name */
-            name: string;
-        };
         /** CreateAccount */
         CreateAccount: {
             /** Email */
             email: string;
             /**
+             * Name
+             * @description The person's name, as the others in a shared game see it.
+             */
+            name?: string | null;
+            /**
              * Password
              * Format: password
              */
             password: string;
-            /** Team */
-            team: string;
+            /**
+             * Team
+             * @description The coach's team. Left out by someone who came to join a game, who gives their name.
+             */
+            team?: string | null;
         };
         /** DuelExcludedKill */
         DuelExcludedKill: {
@@ -3170,6 +3171,18 @@ export interface components {
              */
             password: string;
         };
+        /** SignedIn */
+        SignedIn: {
+            /** Email */
+            email: string;
+            /**
+             * Guest
+             * @description Someone invited to a game on the coach's own computer, who reaches only the games shared with them. Always false on the hosted site.
+             */
+            guest: boolean;
+            /** Name */
+            name: string;
+        };
         /**
          * SnapshotBlock
          * @description A part of the review the coach took with the camera, and the coach's note. It keeps where it came from, never
@@ -4037,7 +4050,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Coach"];
+                    "application/json": components["schemas"]["SignedIn"];
                 };
             };
             /** @description Bad Request */
@@ -4171,7 +4184,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Coach"];
+                    "application/json": components["schemas"]["SignedIn"];
                 };
             };
             /** @description Sign in to use Team Scouter. */
@@ -4213,7 +4226,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Coach"];
+                    "application/json": components["schemas"]["SignedIn"];
                 };
             };
             /** @description Sign in to use Team Scouter. */

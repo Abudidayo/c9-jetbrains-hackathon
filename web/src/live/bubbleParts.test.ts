@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { bubblePlaces } from "./bubbleParts";
+import { bubblePlaces, lettersOf } from "./bubbleParts";
 import type { LiveSpot } from "./messages";
 import type { Person } from "./room";
 
@@ -38,4 +38,12 @@ it("puts bubbles on the other side where the round starts or ends, and keeps the
   const three = places([at("sam", 20), at("lee", 20), at("kim", 20)], 200);
   const row = [200, ...Object.values(three)].sort((a, b) => a - b);
   for (let index = 1; index < row.length; index++) expect(row[index] - row[index - 1]).toBeGreaterThanOrEqual(clear);
+});
+
+it("gives a bubble one letter, and two only where someone else here starts with the same one", () => {
+  const here = ["Practice Owner", "Practice Assistant", "Sam", "Sofia", "Lee"];
+  expect(here.map((name) => lettersOf(name, here))).toEqual(["PO", "PA", "Sa", "So", "L"]);
+  expect(lettersOf("Sam", ["Sam"])).toBe("S");
+  expect(lettersOf("S", ["S", "Sofia"])).toBe("S");
+  expect(lettersOf("  ", [])).toBe("?");
 });

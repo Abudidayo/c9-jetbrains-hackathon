@@ -92,11 +92,12 @@ class StandInAuth0:
         sub, name, _ = account
         return Identity(sub=sub, name=name, email=email)
 
-    def create_account(self, email: str, password: str, team: str):
+    def create_account(self, email: str, password: str, *, team: str | None = None, name: str | None = None):
         if email.casefold() in self.accounts:
             raise provider_error(400, b'{"code":"invalid_signup"}')
-        # Auth0 names a new account after its email; the service then shows its nickname, the part before the @.
-        self.accounts[email.casefold()] = (f"e2e-{len(self.accounts)}", email.split("@")[0], password)
+        # Without a name Auth0 names a new account after its email; the service then shows its nickname, the part
+        # before the @.
+        self.accounts[email.casefold()] = (f"e2e-{len(self.accounts)}", name or email.split("@")[0], password)
 
     def forgot_password(self, email: str):
         pass

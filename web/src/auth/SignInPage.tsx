@@ -12,7 +12,7 @@ const offlineMessage = "No internet connection. Signing in needs the internet. C
 // What the page says under the form. A problem is red, and so are the fields it is about, until the coach types in
 // them. A plain note, such as that a reset link is on its way, is not.
 type Notice = { text: string; error: boolean; fields: Field[] };
-const fieldIds: Record<Field, string> = { team: "lg-team", email: "lg-email", password: "lg-pw" };
+const fieldIds: Record<Field, string> = { team: "lg-team", name: "lg-team", email: "lg-email", password: "lg-pw" };
 const noNotice: Notice = { text: "", error: false, fields: [] };
 
 function problem(text: string, ...fields: Field[]): Notice {
@@ -27,6 +27,7 @@ function faultyFields(cause: unknown): Field[] {
   const text = cause.message.toLowerCase();
   if (text.includes("password") && !text.includes("resetting")) return ["password"];
   if (text.includes("team")) return ["team"];
+  if (text.includes("a name")) return ["name"];
   return ["email"];
 }
 
@@ -44,12 +45,13 @@ export function SignInPage({ serviceError, heading, email: invited = "" }: {
   serviceError: string;
   /** In place of the usual heading, such as who sent an invite. */
   heading?: ReactNode;
-  /** The email to start with, such as the one an invite is for. */
+  /** The email an invite is for, to start with. Someone invited gives their name, which the others see, not a team. */
   email?: string;
 }) {
   const { setCoach } = useSession();
   const [creating, setCreating] = useState(false);
-  const [team, setTeam] = useState("");
+  const who: Field = invited ? "name" : "team";
+  const [called, setCalled] = useState("");
   const [email, setEmail] = useState(invited);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState<"submit" | "reset" | null>(null);
@@ -66,7 +68,7 @@ export function SignInPage({ serviceError, heading, email: invited = "" }: {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || !online) return;
-    const faults = signInFaults({ email, password, team: creating ? team : undefined });
+    const faults = signInFaults({ email, password, ...(creating && { [who]: called }) });
     if (faults) {
       setNotice(problem(faults.text, ...faults.fields));
       document.getElementById(fieldIds[faults.fields[0]])?.focus();
@@ -76,7 +78,7 @@ export function SignInPage({ serviceError, heading, email: invited = "" }: {
     setBusy("submit");
     try {
       const details = { email: email.trim(), password };
-      setCoach(creating ? await createAccount({ ...details, team: team.trim() }) : await signIn(details));
+      setCoach(creating ? await createAccount({ ...details, [who]: called.trim() }) : await signIn(details));
     } catch (cause) {
       setNotice(problem(cause instanceof Error ? cause.message : "Could not sign in. Try again.", ...faultyFields(cause)));
     } finally {
@@ -128,10 +130,11 @@ export function SignInPage({ serviceError, heading, email: invited = "" }: {
         <form className="lg-form" noValidate onSubmit={submit}>
           <div className={`lg-team${creating ? " on" : ""}`} inert={!creating} aria-hidden={!creating}>
             <div><div className="lg-f">
-              <div className="lg-lr"><label htmlFor="lg-team">Team name</label></div>
-              <input id="lg-team" className="field lg-in" autoComplete="organization" placeholder="Your team"
-                required={creating} disabled={!creating || !!busy} maxLength={80} value={team} {...fault("team")}
-                onChange={(event) => { setTeam(event.target.value); typed("team"); }} />
+              <div className="lg-lr"><label htmlFor="lg-team">{invited ? "Your name" : "Team name"}</label></div>
+              <input id="lg-team" className="field lg-in"
+                autoComplete={invited ? "name" : "organization"} placeholder={invited ? "First and last name" : "Your team"}
+                required={creating} disabled={!creating || !!busy} maxLength={80} value={called} {...fault(who)}
+                onChange={(event) => { setCalled(event.target.value); typed(who); }} />
             </div></div>
           </div>
           <div className="lg-f">

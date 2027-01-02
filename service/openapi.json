@@ -1176,24 +1176,6 @@
         "title": "ClockStretch",
         "type": "object"
       },
-      "Coach": {
-        "properties": {
-          "email": {
-            "title": "Email",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "email"
-        ],
-        "title": "Coach",
-        "type": "object"
-      },
       "CreateAccount": {
         "properties": {
           "email": {
@@ -1201,6 +1183,20 @@
             "pattern": "^[!-?A-~]+@[!-?A-~]+\\.[!-?A-~]+$",
             "title": "Email",
             "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's name, as the others in a shared game see it.",
+            "title": "Name"
           },
           "password": {
             "format": "password",
@@ -1210,16 +1206,23 @@
             "writeOnly": true
           },
           "team": {
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "Team",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The coach's team. Left out by someone who came to join a game, who gives their name.",
+            "title": "Team"
           }
         },
         "required": [
           "email",
-          "password",
-          "team"
+          "password"
         ],
         "title": "CreateAccount",
         "type": "object"
@@ -6253,6 +6256,30 @@
         "title": "SignIn",
         "type": "object"
       },
+      "SignedIn": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "guest": {
+            "description": "Someone invited to a game on the coach's own computer, who reaches only the games shared with them. Always false on the hosted site.",
+            "title": "Guest",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "guest"
+        ],
+        "title": "SignedIn",
+        "type": "object"
+      },
       "SnapshotBlock": {
         "additionalProperties": false,
         "description": "A part of the review the coach took with the camera, and the coach's note. It keeps where it came from, never\nwhat was counted there: the picture is drawn again from the match data each time it is shown (DECISIONS D-037).",
@@ -8517,7 +8544,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Coach"
+                  "$ref": "#/components/schemas/SignedIn"
                 }
               }
             },
@@ -8669,7 +8696,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Coach"
+                  "$ref": "#/components/schemas/SignedIn"
                 }
               }
             },
@@ -8720,7 +8747,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Coach"
+                  "$ref": "#/components/schemas/SignedIn"
                 }
               }
             },

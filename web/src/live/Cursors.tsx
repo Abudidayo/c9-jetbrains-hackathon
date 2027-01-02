@@ -81,6 +81,9 @@ export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPl
         drawn.set(person.id, at);
         node.style.transform = `translate(${at.x}px, ${at.y}px)`;
         delete node.dataset.hidden;
+        // Over the tabs and other controls the name would cover them, so only the arrow shows.
+        if (person.cursor!.over === "page") node.dataset.bare = "";
+        else delete node.dataset.bare;
         if (now - person.cursorAt > stillFor) node.dataset.still = "";
         else delete node.dataset.still;
       }

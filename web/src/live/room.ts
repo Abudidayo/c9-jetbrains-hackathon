@@ -268,7 +268,7 @@ export class LiveRoom {
       case "person":
         if (message.person.id === this.you) return;
         this.upsert(message.person, now);
-        this.emit("people", "cursor");
+        this.emit("people", "cursor", "typing");
         return;
       case "left": {
         const person = this.people.get(message.id);

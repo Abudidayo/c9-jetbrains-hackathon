@@ -80,6 +80,8 @@ class Throttle<T> {
 export class LiveConnection {
   private socket: LiveSocketLike | null = null;
   private stopped = true;
+  /** Counts the starts, so what an earlier one still waits for opens nothing. */
+  private run = 0;
   private attempt = 0;
   private welcomed = false;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -93,11 +95,14 @@ export class LiveConnection {
   start() {
     if (!this.stopped) return;
     this.stopped = false;
+    this.run++;
+    window.addEventListener("online", this.online);
     void this.connect();
   }
 
   stop() {
     this.stopped = true;
+    window.removeEventListener("online", this.online);
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.stopWaiting();
@@ -154,6 +159,15 @@ export class LiveConnection {
     }, delay);
   }
 
+  /** The computer has the internet again: no need to sit out the wait. */
+  private readonly online = () => {
+    if (!this.retryTimer) return;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.attempt = 0;
+    void this.connect();
+  };
+
   /**
    * Connects again once the person is back on this tab. Trying again at once would close another of their tabs, which
    * would do the same to the next.
@@ -180,14 +194,18 @@ export class LiveConnection {
   };
 
   private async connect() {
-    let ticket: LiveTicket;
+    const { run } = this;
+    let ticket: LiveTicket | null;
     try {
       ticket = await this.deps.ticket(this.roomId);
     } catch {
+      ticket = null;
+    }
+    if (this.stopped || run !== this.run) return;
+    if (!ticket) {
       this.retry();
       return;
     }
-    if (this.stopped) return;
     const where = this.deps.location ?? window.location;
     const url = ticket.url ?? `${where.protocol === "https:" ? "wss" : "ws"}://${where.host}/api/live`;
     let socket: LiveSocketLike;

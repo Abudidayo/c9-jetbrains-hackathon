@@ -40,7 +40,7 @@ class People:
         key = email.strip().casefold()
         return Identity(sub=f"invented|{key}", name=NAMES.get(key, key.split("@")[0].title()), email=email.strip())
 
-    def create_account(self, email: str, password: str, team: str):
+    def create_account(self, email: str, password: str, *, team: str | None = None, name: str | None = None):
         self.created.append(email)
 
     def forgot_password(self, email: str):

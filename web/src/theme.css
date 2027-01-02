@@ -240,7 +240,8 @@ body {
   position: relative;
   z-index: 5;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  /* The account's side takes what it needs, so the sections move over before anything wraps. */
+  grid-template-columns: minmax(0, 1fr) auto minmax(min-content, 1fr);
   align-items: center;
   gap: 16px;
   min-height: 56px;
@@ -369,8 +370,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: 16px;
   min-width: 0;
   color: var(--color-muted);
   font-size: 14px;
@@ -511,6 +511,20 @@ body {
   font-weight: 600;
 }
 
+@media (max-width: 64rem) {
+  .app-coach { max-width: 7rem; }
+}
+
+/* A tablet held upright and a phone have no room for the name; a screen reader still says who is signed in. */
+@media (max-width: 54rem) {
+  .app-coach {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
 @media (max-width: 48rem) {
   :root {
     --shell-gutter: 24px;
@@ -552,14 +566,6 @@ body {
     right: 12px;
     gap: 8px;
     height: 37px;
-  }
-
-  /* A phone has no room for the name; a screen reader still says who is signed in. */
-  .app-coach {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
   }
 }
 

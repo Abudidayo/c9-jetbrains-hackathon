@@ -11,6 +11,7 @@ from dataclasses import replace
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from .auth0 import Identity
 from .catalog import Catalog
 from .rooms import LocalRooms
 
@@ -61,6 +62,9 @@ class GuestGate:
         if person is None or self.rooms is None:
             return None
         return self.rooms.guest_games(person)
+
+    def is_guest(self, person: Identity) -> bool:
+        return self.rooms is not None and self.rooms.is_guest(person)
 
     def install(self, app: FastAPI) -> None:
         @app.middleware("http")

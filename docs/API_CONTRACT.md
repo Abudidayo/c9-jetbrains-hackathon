@@ -23,11 +23,15 @@ case, so no look-alike letter passes as another.
 
 | Request | Body | Success |
 |---|---|---|
-| `POST /auth/sign-in` | `email`, `password` | 200 with `name` and `email`. Sets the session cookie. |
-| `POST /auth/create-account` | `email`, `password` (at least 8 characters), `team` (1-80 characters) | 200 with the signed-in coach and session cookie. |
+| `POST /auth/sign-in` | `email`, `password` | 200 with `name`, `email` and `guest`. Sets the session cookie. |
+| `POST /auth/create-account` | `email`, `password` (at least 8 characters), `team` or `name` (1-80 characters, one of them) | 200 with the signed-in coach and session cookie. |
 | `POST /auth/forgot-password` | `email` | 200 with a `message` that says to check for a reset link if an account exists. |
-| `GET /auth/session` | None | 200 with `name` and `email`, or 401 when signed out. |
+| `GET /auth/session` | None | 200 with `name`, `email` and `guest`, or 401 when signed out. |
 | `POST /auth/sign-out` | None | 204. Deletes the local session and clears its cookie. |
+
+A coach gives their team, and someone who came by an invite gives their name, which the others in the game see.
+`guest` is true for someone invited to a game on the coach's own computer, who reaches only the games shared with them;
+the web app then shows no My team and no adding games. It is always false on the hosted site.
 
 Sign-in errors carry a plain `detail` string. Wrong credentials return 401, too many attempts return 429,
 invalid fields return 422, and unavailable sign-in or missing settings return 503. The browser's

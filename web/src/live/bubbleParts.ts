@@ -4,7 +4,17 @@ import type { LiveRoom, Person } from "./room";
 import { momentNow } from "./spot";
 
 export const colourOf = (person: Pick<Person, "colour">) => personColours[person.colour] ?? personColours[0];
-export const initialOf = (name: string) => [...name.trim()][0]?.toUpperCase() ?? "?";
+const firstOf = (word: string) => [...word][0]?.toUpperCase() ?? "";
+export const initialOf = (name: string) => firstOf(name.trim()) || "?";
+
+/** The letter on someone's bubble, or two where another person here starts with the same one. */
+export function lettersOf(name: string, others: Iterable<string>) {
+  const initial = initialOf(name);
+  const clash = [...others].some((other) => other !== name && initialOf(other) === initial);
+  const words = name.trim().split(/\s+/);
+  if (!clash) return initial;
+  return words.length > 1 ? initial + firstOf(words.at(-1)!) : initial + ([...words[0]][1]?.toLowerCase() ?? "");
+}
 
 /** A bubble's width on the timeline, with the room kept between two at the same moment so each can be clicked. */
 const BUBBLE = 16;

@@ -353,6 +353,9 @@ def test_someone_invited_is_a_guest_before_accepting(site):
     assert assistant.get("/games").json()["games"] == []
     assert assistant.post("/rooms", json={"game_id": OTHER_GAME}).status_code == 403
     assert coach.get(f"/work/games/{GAME}/evaluation").status_code == 200
+    # The app is told, so it offers a guest no team of their own and no adding games.
+    assert assistant.get("/auth/session").json()["guest"] is True
+    assert coach.get("/auth/session").json()["guest"] is False
 
 
 class TwoLogins(People):

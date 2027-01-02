@@ -951,7 +951,7 @@ export async function signOut() {
  * share one session, so signing in on either makes the other ready.
  */
 export const signedInEvent = "scouter:signed-in";
-type Coach = components["schemas"]["Coach"];
+type Coach = components["schemas"]["SignedIn"];
 
 async function announceSignIn(signingIn: Promise<Coach>) {
   const coach = await signingIn;

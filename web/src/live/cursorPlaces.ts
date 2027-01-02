@@ -9,6 +9,8 @@ import { gamePointAt, screenPointOf, spotPlace } from "./spot";
 export const stillFor = 10_000;
 /** Where little homie is on the page: nothing over it is sent, as Ask is private. */
 export const askParts = ".ask-panel, .ask-dock, .ask-composer, .ask-picked";
+/** The top bar, where each has their own people, Share and account: a cursor there would only cover the others'. */
+const topBar = ".app-header";
 
 export interface CursorPlaces {
   /** The live map's section and its stage, where the board is. */
@@ -34,9 +36,9 @@ function scrollerOf(panel: HTMLElement) {
 
 const boardBox = (stage: HTMLElement | null) => stage?.querySelector(".map-board")?.getBoundingClientRect() ?? null;
 
-/** What this page's pointer is over, as the others' pages can show it. Null where nothing is shown: over Ask. */
+/** What this page's pointer is over, as the others' pages can show it. Null where nothing is shown: over Ask and the top bar. */
 export function cursorAt(x: number, y: number, target: Element | null, places: CursorPlaces): LiveCursor | null {
-  if (document.body.classList.contains("is-highlighting") || target?.closest(askParts)) return null;
+  if (document.body.classList.contains("is-highlighting") || target?.closest(`${askParts}, ${topBar}`)) return null;
   const map = places.map.current;
   if (map?.contains(target) && places.projection) {
     const board = boardBox(places.stage.current);

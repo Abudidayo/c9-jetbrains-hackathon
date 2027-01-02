@@ -132,14 +132,15 @@ class Auth0:
             raise HTTPException(503, UNAVAILABLE)
         return Identity(sub=subject, name=name, email=email)
 
-    def create_account(self, email: str, password: str, team: str):
+    def create_account(self, email: str, password: str, *, team: str | None = None, name: str | None = None):
         result = self._request(
             "/dbconnections/signup",
             {
                 "email": email,
                 "password": password,
                 "connection": self.connection,
-                "user_metadata": {"team": team},
+                **({"name": name} if name else {}),
+                **({"user_metadata": {"team": team}} if team else {}),
             },
         )
         if not result.get("_id"):

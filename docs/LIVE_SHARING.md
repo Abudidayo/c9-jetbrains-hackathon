@@ -7,7 +7,8 @@ the web app's types are generated from them. This page says how they are used.
 
 - **Share**: the button, and its pop-up. **Invite**: what it sends.
 - **Can view** and **Can edit**: the only two choices. The person who shared the game is its owner.
-- **Bubble**: a small round mark with the first letter of someone's name, in their colour.
+- **Bubble**: a small round mark with the first letter of someone's name, in their colour. Two letters when someone else
+  in the game starts with the same one.
 - **Take control**: seeing what someone else sees, by clicking their bubble.
 
 ## Who may do what
@@ -102,13 +103,16 @@ ETag is empty when the work was taken away.
   connection that sends far more, or a message over 64 KB (`sketch`: 200 KB).
 - A page that loses the connection tries again after 1, 2, 4, 8 and then every 15 seconds, with a new ticket. On every
   `welcome` it reads the evaluation and the drawings again and merges, so nothing saved meanwhile is missed, also after
-  a restart that kept someone else's copy. What it could not save meanwhile goes out then too.
-- Someone with the game open in two tabs is one person: the tab used last counts.
+  a restart that kept someone else's copy. What it could not save meanwhile goes out then too. When the browser says the
+  internet is back, it tries at once.
+- Someone with the game open in two tabs is one person: the tab used last counts. When that one closes, they are where
+  the other tab is.
 - The service closes the connection after two and a half minutes with nothing from the page, as a browser lets a tab out
   of sight ping only once a minute, and refuses a page from another site.
   The hosted site on Render takes only pages from `SCOUTER_PUBLIC_URL`; off Render, and on the coach's computer, pages
   on this computer are taken too. A connection without an `Origin` has only its ticket to go on, as any other client.
-- One person keeps at most 4 connections in a game: a fifth closes their oldest. The service keeps at most 400 in all,
+- One person keeps at most 4 connections in a game: a fifth closes the one they used longest
+  ago. The service keeps at most 400 in all,
   40 from one computer, and 10 from one computer that haven't said `hello` yet. One more is refused before it opens, as
   is a page from another site, so the page only sees that it could not connect, and tries again.
 - Close codes of its own: 4401 the ticket doesn't work (get a new one), 4403 taken out of the game (don't connect
@@ -118,7 +122,7 @@ ETag is empty when the work was taken away.
 - The service runs as one process: rooms, tickets and connections are in its memory.
 - **Little homie is private.** Questions, answers, what the pencil highlights, little homie's marks on the map, and
   whether Ask is open are never sent. An answer reaches others only when it is added to the evaluation. While the
-  pointer is over Ask, the cursor is sent as null. On the coach's computer someone invited keeps their own list of
+  pointer is over Ask, or over the top bar, the cursor is sent as null. On the coach's computer someone invited keeps their own list of
   questions, and when little homie is busy with someone else's question they are only told it is busy.
 
 ## On screen
@@ -126,11 +130,13 @@ ETag is empty when the work was taken away.
 - **Places.** A drawing belongs to where it was drawn: `place` is `Replay:7` for round 7 on the Replay, and `Utility`,
   `Heatmap` or `Stats` for the other tabs. A drawing from before has no `place` and shows everywhere, as it did.
 - **Who sees whose cursor.** Only people at the same place: the same tab, and on the Replay the same round. A cursor over
-  the evaluation shows to those who have it open.
+  the evaluation shows to those who have it open. Over the tabs and other controls the arrow shows without the name,
+  which would cover them.
 - **Bubbles** are at the right of the top bar, beside Share. On the round player, the bubble of someone in the same round
   sits on the line at their moment and moves with it, right beside your own handle when you are at the same moment. In
   the list of rounds, bubbles sit on the round each person is in, and in the evaluation beside the note they are writing.
   Every one of them can be clicked to take control. A phone shows one bubble in the top bar and the rest behind "+2".
+  Beside a note two show, and the rest as a number.
 - **Take control** puts your page where theirs is and keeps it there: tab, round, moment, play and pause, filters, zoom,
   and the evaluation closed, open or full page. A thin frame in their colour goes round the page. Pointing at their
   bubble then shows an X, and clicking it, pressing Escape, or going somewhere else yourself ends it. Drawing, erasing,

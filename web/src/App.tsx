@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { PageTitle } from "./PageTitle";
 import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { AddGamePage } from "./games/AddGamePage";
@@ -6,6 +6,7 @@ import { LibraryPage } from "./games/GamePages";
 import { MyTeamPage } from "./games/MyTeamPage";
 import { HostedSignIn } from "./auth/HostedSignIn";
 import { OpenSession } from "./auth/OpenSession";
+import { SessionContext } from "./auth/session";
 import { SessionGate } from "./auth/SessionGate";
 import { Header } from "./Header";
 import { HeaderPeopleSlot, HeaderSlot } from "./headerSlot";
@@ -69,18 +70,33 @@ function GameReviewPage() {
   return <GameRoom key={gameId} gameId={gameId}><GameReview /></GameRoom>;
 }
 
+/** What a page shows someone invited to a game on the coach's computer: no adding games, and no team of their own. */
+function ForSession({ canAddGames, children }: {
+  canAddGames: boolean; children: (session: { canAddGames: boolean; guest: boolean }) => ReactNode;
+}) {
+  const guest = Boolean(useContext(SessionContext)?.coach?.guest);
+  return children({ guest, canAddGames: canAddGames && !guest });
+}
+
 export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
   const canAddGames = !hosted && !sampleDataLoaded;
   const routes = (
     <Routes>
       <Route element={<AppShell sampleDataLoaded={sampleDataLoaded} hosted={hosted} />}>
         <Route index element={<Navigate to={hosted ? hostedStartPath : "/my-team"} replace />} />
-        <Route path="my-team" element={<MyTeamPage sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />} />
+        <Route path="my-team" element={<ForSession canAddGames={canAddGames}>
+          {({ guest, canAddGames }) => guest ? <Navigate to="/library" replace />
+            : <MyTeamPage sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />}
+        </ForSession>} />
         <Route path="library">
-          <Route index element={<LibraryPage sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />} />
+          <Route index element={<ForSession canAddGames={canAddGames}>
+            {({ canAddGames }) => <LibraryPage sampleDataLoaded={sampleDataLoaded} canAddGames={canAddGames} />}
+          </ForSession>} />
           <Route
             path="add"
-            element={canAddGames ? <AddGamePage /> : <Navigate to="/library" replace />}
+            element={<ForSession canAddGames={canAddGames}>
+              {({ canAddGames }) => canAddGames ? <AddGamePage /> : <Navigate to="/library" replace />}
+            </ForSession>}
           />
           <Route path="games/:gameId" element={<GameReviewPage />} />
         </Route>
