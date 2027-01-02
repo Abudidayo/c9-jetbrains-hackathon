@@ -777,7 +777,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
         stats.setView(view);
         stats.setOpenPair(pair ? { row: pair.row_player_id, col: pair.col_player_id } : undefined);
       },
-      evaluation: evaluationPlace.setPlace,
+      evaluation: (place) => {
+        evaluationPlace.setPlace(place);
+        if (place !== "closed") setEvaluationOpening((count) => count + 1);
+      },
     },
   });
 

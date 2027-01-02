@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { bubblePlaces, lettersOf } from "./bubbleParts";
+import { bubblePlaces, lettersOf, tipPlace } from "./bubbleParts";
 import type { LiveSpot } from "./messages";
 import type { Person } from "./room";
 
@@ -46,4 +46,17 @@ it("gives a bubble one letter, and two only where someone else here starts with 
   expect(lettersOf("Sam", ["Sam"])).toBe("S");
   expect(lettersOf("S", ["S", "Sofia"])).toBe("S");
   expect(lettersOf("  ", [])).toBe("?");
+});
+
+it("keeps a tip on screen and beside its bubble, never over it", () => {
+  const view = { left: 0, top: 0, right: 375, bottom: 667 };
+  const tip = { width: 140, height: 40 };
+  const bubble = (left: number, top: number) => ({ left, top, width: 28, height: 28, right: left + 28, bottom: top + 28 });
+  expect(tipPlace(bubble(180, 14), tip, "below", view)).toEqual({ x: 124, y: 50 });
+  expect(tipPlace(bubble(330, 14), tip, "below", view)).toEqual({ x: 227, y: 50 });
+  expect(tipPlace(bubble(180, 300), tip, "above", view)).toEqual({ x: 124, y: 252 });
+  // No room above, or on the left: the other side.
+  expect(tipPlace(bubble(180, 14), tip, "above", view).y).toBe(50);
+  expect(tipPlace(bubble(100, 300), tip, "left", view)).toEqual({ x: 136, y: 294 });
+  expect(tipPlace(bubble(300, 300), tip, "left", view)).toEqual({ x: 152, y: 294 });
 });

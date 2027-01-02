@@ -137,7 +137,7 @@ it("says where this page is, and shows the others' bubbles with their name and p
   expect(bubble).toHaveTextContent("S");
   expect(bubble).toHaveAccessibleName("Take control: Sam, Round 12");
   await user.hover(bubble);
-  expect(bubble.parentElement).toHaveTextContent("SamRound 12");
+  expect(document.querySelector(".live-tip")).toHaveTextContent("SamRound 12");
 
   await user.click(screen.getByRole("tab", { name: "Heatmap" }));
   await waitFor(() => expect(socket.of("spot").at(-1)?.spot.tab).toBe("Heatmap"));

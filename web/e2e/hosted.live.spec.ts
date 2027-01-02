@@ -399,6 +399,97 @@ test("at 4x with three people moving their cursors the page keeps 60 frames a se
 });
 
 const shots = process.env.LIVE_SHOTS;
+
+/** Whether all of `part` can be seen: on screen, and with nothing over it. */
+async function inSight(page: Page, part: Locator) {
+  const [box, size] = [(await part.boundingBox())!, page.viewportSize()!];
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+  return box;
+}
+
+test("a bubble in the first row of the rounds names its person above the list", async ({ page }) => {
+  const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
+  await openShared(page);
+  await live.welcome();
+  const rounds = await openRounds(page);
+  await rounds.getByRole("button", { name: /^Take control: Sam/ }).hover();
+  const tip = page.locator(".live-tip");
+  await expect(tip).toContainText("Sam");
+  await inSight(page, tip);
+  // The list doesn't cut it off: what is at its corners is the tip or nothing of the list.
+  const clipped = await tip.evaluate((node) => {
+    for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+      if (/auto|scroll|hidden/.test(getComputedStyle(parent).overflowY) && parent !== document.body && parent !== document.documentElement) return true;
+    }
+    return false;
+  });
+  expect(clipped).toBe(false);
+});
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+
+  test("the tip of the bubble you follow stays on screen, with the X on it", async ({ page }) => {
+    const live = await liveService(page, (mine) => [person("sam", "Practice Assistant", 2, { ...mine })]);
+    await openShared(page, "edit", 375, 667);
+    await live.welcome();
+    const bubble = bubbles(page).getByRole("button", { name: /Practice Assistant/ });
+    await expect(bubble).toHaveText("P");
+    await bubble.tap();
+    await expect(page.locator(".live-frame")).toBeVisible();
+    await expect(page.locator(".live-tip")).toContainText("Stop taking control");
+    await inSight(page, page.locator(".live-tip"));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+    // A finger can't point at it first, so the X is there without that, also after a tap elsewhere.
+    await page.locator("#tab-Replay").tap();
+    await expect(bubble.locator("svg")).toBeVisible();
+    if (shots) await page.screenshot({ path: `${shots}/phone-followed.png` });
+    await bubble.tap();
+    await expect(page.locator(".live-frame")).toHaveCount(0);
+  });
+
+  test("the evaluation comes into view when the person you follow opens it", async ({ page }) => {
+    const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
+    await openShared(page, "edit", 375, 667);
+    await live.welcome();
+    const spot = { ...live.lastSpot()!, following: null };
+    await bubbles(page).getByRole("button", { name: /Sam/ }).tap();
+    const panel = page.locator(".review-evaluation-side");
+    for (const evaluation of ["open", "full"] as const) {
+      live.send({ type: "spot", id: "sam", spot: { ...spot, evaluation } });
+      await expect(panel).toBeVisible();
+      await expect(panel.getByRole("textbox", { name: "Title", exact: true })).toBeInViewport({ ratio: 1 });
+      if (shots) await page.screenshot({ path: `${shots}/phone-evaluation-${evaluation}.png` });
+      await expect(page.locator(".live-frame")).toBeVisible();
+      live.send({ type: "spot", id: "sam", spot: { ...spot, evaluation: "closed" } });
+      await expect(panel).toBeHidden();
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
+  });
+
+  test("a finger has room for the small bubbles on the round player and in the list of rounds", async ({ page }) => {
+    const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine, seconds: 60 })]);
+    await openShared(page, "edit", 390, 844);
+    await live.welcome();
+    const reach = (bubble: Locator) => bubble.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+      const hit = (dx: number, dy: number) => node.contains(document.elementFromPoint(x + dx, y + dy));
+      const run = (dx: number, dy: number) => { let at = 0; while (at < 40 && hit(dx * (at + 1), dy * (at + 1))) at += 1; return at; };
+      return { width: run(-1, 0) + run(1, 0), height: run(0, -1) + run(0, 1) };
+    });
+    const line = await reach(page.getByRole("group", { name: "People in this round" }).getByRole("button"));
+    expect(line.width, "on the line").toBeGreaterThanOrEqual(26);
+    expect(line.height, "on the line").toBeGreaterThanOrEqual(30);
+    const rounds = await openRounds(page);
+    const chip = await reach(rounds.getByRole("button", { name: /^Take control: Sam/ }));
+    expect(chip.width, "in the list").toBeGreaterThanOrEqual(26);
+    expect(chip.height, "in the list").toBeGreaterThanOrEqual(26);
+  });
+});
 for (const [width, height] of [[1440, 900], [1920, 1080], [1024, 768], [768, 1024], [390, 844]]) {
   test(`the bubbles fit the top bar at ${width}x${height}`, async ({ page }) => {
     const names = ["Sam", "Lee", "Kit", "Ray", "Noor", "Ada"];

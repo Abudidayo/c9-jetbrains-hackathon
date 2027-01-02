@@ -110,6 +110,28 @@ test("the owner invites, changes and removes people from the keyboard", async ({
   expect(service.called("DELETE", "/rooms/room-e2e/members/m-1")).toHaveLength(1);
 });
 
+for (const [width, height] of [[1440, 900], [375, 667]]) {
+  test(`a long address fits the Share pop-up at ${width}x${height}`, async ({ page }) => {
+    await standInSharing(page, { sent: false, site: "https://scouter.example.test" });
+    await page.setViewportSize({ width, height });
+    await page.goto(game);
+    await roundLoaded(page);
+    await page.getByRole("banner").getByRole("button", { name: "Share" }).click();
+    await signInHere(page);
+    const pop = page.getByRole("dialog", { name: "Share" });
+    await expect(pop.getByRole("textbox", { name: "Invite by email" })).toBeFocused();
+    const email = "practice-avery-montgomery-westminster-1440@example.test";
+    await page.keyboard.type(email);
+    await page.keyboard.press("Enter");
+    const row = pop.getByRole("listitem").filter({ hasText: email });
+    await expect(row).toBeVisible();
+    await shots(page, `long-address-${width}`);
+    expect(await pop.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+    const [box, remove] = [(await pop.boundingBox())!, (await row.getByRole("button", { name: `Remove ${email}` }).boundingBox())!];
+    expect(remove.x + remove.width).toBeLessThanOrEqual(box.x + box.width);
+  });
+}
+
 test("a new person creates an account on the invite page and is in the game", async ({ page }) => {
   const email = "new.person@example.test";
   await standInSharing(page, {

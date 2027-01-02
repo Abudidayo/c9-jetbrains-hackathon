@@ -54,3 +54,26 @@ export function bubblePlaces(people: Person[], now: number, duration: number, wi
   put(right, after, width - after);
   return places;
 }
+
+/** Between a bubble and its tip, and between a tip and the edge of the screen. */
+const gap = 8;
+export type TipSide = "below" | "above" | "left";
+
+/** Where a tip goes beside its bubble: on the side asked for, on the other one where that has no room, and on screen. */
+export function tipPlace(bubble: Pick<DOMRect, "left" | "top" | "right" | "bottom" | "width" | "height">, tip: { width: number; height: number }, side: TipSide,
+  view: { left: number; top: number; right: number; bottom: number }) {
+  const inside = (at: number, size: number, from: number, to: number) => Math.max(from + gap, Math.min(at, to - size - gap));
+  if (side === "left") {
+    const left = bubble.left - gap - tip.width;
+    return {
+      x: left >= view.left + gap ? left : inside(bubble.right + gap, tip.width, view.left, view.right),
+      y: inside(bubble.top + (bubble.height - tip.height) / 2, tip.height, view.top, view.bottom),
+    };
+  }
+  const above = bubble.top - gap - tip.height, below = bubble.bottom + gap;
+  const roomAbove = above >= view.top + gap, roomBelow = below + tip.height <= view.bottom - gap;
+  return {
+    x: inside(bubble.left + (bubble.width - tip.width) / 2, tip.width, view.left, view.right),
+    y: side === "above" ? (roomAbove || !roomBelow ? above : below) : (roomBelow || !roomAbove ? below : above),
+  };
+}

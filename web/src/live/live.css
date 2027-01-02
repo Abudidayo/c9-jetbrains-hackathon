@@ -31,14 +31,22 @@
 .live-bubble-place[data-size="block"] .live-bubble[data-followed] { box-shadow: 0 0 0 1.5px var(--color-canvas), 0 0 0 2.5px var(--person); }
 .live-bubble-place[data-size="round"] .live-bubble[data-followed] { box-shadow: 0 0 0 2px var(--color-canvas), 0 0 0 3px var(--person); }
 
+/* Room for a finger round the small ones. On the round player it goes down, clear of the kills above the line. */
+@media (pointer: coarse) {
+  .live-bubble-place:is([data-size="timeline"], [data-size="round"]) .live-bubble { position: relative; }
+  .live-bubble-place[data-size="timeline"] .live-bubble::before { content: ""; position: absolute; inset: -4px -6px -16px; }
+  .live-bubble-place[data-size="round"] .live-bubble::before { content: ""; position: absolute; inset: -8px -6px -6px; }
+}
+
 /* Two letters, where two people here start with the same one. */
 .live-bubble [data-two] { font-size: .82em; letter-spacing: -.03em; }
 
 /* The name and place, right beside the bubble pointed at. */
 .live-tip {
-  position: absolute;
+  position: fixed;
   z-index: 90;
-  left: 50%;
+  top: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -48,14 +56,12 @@
   box-shadow: var(--shadow-pop);
   color: var(--color-muted);
   font: 500 13px/1.25 var(--font-sans);
-  white-space: nowrap;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 16px));
+  overflow-wrap: anywhere;
   pointer-events: none;
-  transform: translateX(-50%);
 }
 .live-tip b { color: var(--color-ink); font-weight: 600; }
-.live-tip[data-side="below"] { top: calc(100% + 8px); }
-.live-tip[data-side="above"] { bottom: calc(100% + 8px); }
-.live-tip[data-side="left"] { top: 50%; right: calc(100% + 8px); left: auto; transform: translateY(-50%); }
 
 /* In the top bar, before Share. */
 .live-people { order: -1; display: flex; align-items: center; gap: 6px; }
@@ -106,7 +112,6 @@
   pointer-events: auto;
   will-change: transform;
 }
-.live-timeline-person:has(.live-tip) { z-index: 7; }
 
 /* Beside the block of the evaluation someone is writing in. */
 .live-block-people { display: flex; flex-direction: column; gap: 3px; animation: live-fade .16s ease-out both; }
@@ -127,7 +132,6 @@
 .review-half-rounds .review-round .live-round-people span { display: inline-flex; height: auto; border-radius: 0; background: none; font: inherit; }
 .review-half-rounds .review-round .live-round-people .live-bubble-place + .live-bubble-place { margin-left: -4px; }
 .review-half-rounds .review-round .live-round-people .live-bubble span { display: block; }
-.review-half-rounds .review-round .live-round-people .live-tip { flex-direction: column; display: flex; }
 .review-half-rounds .review-round .live-round-people .live-round-more {
   align-self: center;
   margin-left: 2px;

@@ -1,6 +1,7 @@
-import { useState, type CSSProperties, type Ref } from "react";
+import { useRef, useState, type CSSProperties, type Ref } from "react";
 import { colourOf, lettersOf } from "./bubbleParts";
 import { useLiveRoom } from "./LiveContext";
+import { LiveTip } from "./LiveTip";
 import type { Person } from "./room";
 import { spotWords } from "./spot";
 import "./live.css";
@@ -21,12 +22,15 @@ export function Bubble({ person, followed, onToggle, size = "header", tip = "bel
   tabIndex?: number;
 }) {
   const [pointed, setPointed] = useState(false);
+  const place = useRef<HTMLSpanElement>(null);
+  // A finger can't point at the bubble first, so there the X is always on the one you follow.
+  const leaves = followed && (pointed || window.matchMedia?.("(hover: none)").matches);
   const room = useLiveRoom();
   const where = spotWords(person.spot);
   const letters = lettersOf(person.name, [...room?.people.values() ?? []].map(({ name }) => name));
   const label = followed ? `Stop taking control of ${person.name}` : `Take control: ${person.name}, ${where}`;
   return (
-    <span className="live-bubble-place" data-size={size} style={style}>
+    <span ref={place} className="live-bubble-place" data-size={size} style={style}>
       <button ref={buttonRef} type="button" className="live-bubble" aria-label={label} aria-pressed={followed}
         tabIndex={tabIndex} data-followed={followed || undefined}
         style={{ "--person": colourOf(person) } as CSSProperties}
@@ -37,15 +41,15 @@ export function Bubble({ person, followed, onToggle, size = "header", tip = "bel
           event.stopPropagation();
           onToggle();
         }}>
-        {followed && pointed
+        {leaves
           ? <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
           : <span aria-hidden="true" data-two={letters.length > 1 || undefined}>{letters}</span>}
       </button>
       {pointed && (
-        <span className="live-tip" data-side={tip} aria-hidden="true">
+        <LiveTip anchor={place} side={tip}>
           <b>{person.name}</b>
           <span>{followed ? "Stop taking control" : where}</span>
-        </span>
+        </LiveTip>
       )}
     </span>
   );
