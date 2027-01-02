@@ -244,7 +244,11 @@ test("a long evaluation with many notes and snapshots keeps its place going to f
     return { name: block.getAttribute("aria-label"), at: Math.round(block.getBoundingClientRect().top - panelTop) };
   });
   const before = await topBlock();
-  await evaluation.getByRole("button", { name: "Full page" }).click();
+  // Pressed where it is, as a person does. Playwright's own click can first scroll up to where the top bar would be
+  // without staying in view.
+  const fullPage = (await evaluation.getByRole("button", { name: "Full page" }).boundingBox())!;
+  await page.mouse.click(fullPage.x + fullPage.width / 2, fullPage.y + fullPage.height / 2);
+  await expect(panel).toHaveAttribute("data-place", "full");
   await expect.poll(() => panel.evaluate(element => element.getAnimations().length)).toBe(0);
   expect(await scrollsSideways(page, ".review-evaluation-side")).toBe(false);
   // The same words stay in the same place each way, once the text has taken its new width.
