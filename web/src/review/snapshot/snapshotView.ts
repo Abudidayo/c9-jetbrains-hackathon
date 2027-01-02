@@ -15,6 +15,15 @@ export type RoundMoment = components["schemas"]["RoundMoment"];
 export type StatsPair = components["schemas"]["StatsPair"];
 export type MapSnapshotView = Extract<SnapshotView, { kind: "replay_map" | "utility_map" | "heat_map" | "stats_map" }>;
 
+/** The visible part of the layout window, which can shrink or move when a phone opens its keyboard. */
+export function visibleViewport(): Rect {
+  const viewport = window.visualViewport;
+  const left = viewport?.offsetLeft ?? 0;
+  const top = viewport?.offsetTop ?? 0;
+  return { left, top, right: left + (viewport?.width ?? window.innerWidth),
+    bottom: top + (viewport?.height ?? window.innerHeight) };
+}
+
 /**
  * What the coach picked: the map, or a part that is taken whole. A part names itself, so its snapshot can be titled
  * the way the screen names it.
@@ -236,17 +245,19 @@ type Way = "left" | "right" | "below" | "above";
  * never over the pick.
  */
 export function placeNote(pick: Rect, height: number, bounds: Rect, prefer: "left" | "right"): NotePlace {
-  const fullHeight = bounds.bottom - bounds.top - 2 * MARGIN;
-  const fullWidth = bounds.right - bounds.left - 2 * MARGIN;
+  const fullHeight = Math.max(0, bounds.bottom - bounds.top - 2 * MARGIN);
+  const fullWidth = Math.max(0, bounds.right - bounds.left - 2 * MARGIN);
+  // Only count the gap between the pick and the edge that is actually on screen.
   const room: Record<Way, number> = {
-    right: bounds.right - MARGIN - (pick.right + GAP),
-    left: pick.left - GAP - (bounds.left + MARGIN),
-    below: bounds.bottom - MARGIN - (pick.bottom + GAP),
-    above: pick.top - GAP - (bounds.top + MARGIN),
+    right: clamp(bounds.right - MARGIN - (pick.right + GAP), 0, fullWidth),
+    left: clamp(pick.left - GAP - (bounds.left + MARGIN), 0, fullWidth),
+    below: clamp(bounds.bottom - MARGIN - (pick.bottom + GAP), 0, fullHeight),
+    above: clamp(pick.top - GAP - (bounds.top + MARGIN), 0, fullHeight),
   };
   const sides = prefer === "left" ? (["left", "right"] as const) : (["right", "left"] as const);
   const across = (way: "left" | "right", width: number, cramped: boolean): NotePlace => {
-    const left = way === "right" ? pick.right + GAP : pick.left - GAP - width;
+    const left = clamp(way === "right" ? pick.right + GAP : pick.left - GAP - width,
+      bounds.left + MARGIN, bounds.right - MARGIN - width);
     const top = clamp(pick.top, bounds.top + MARGIN, bounds.bottom - MARGIN - Math.min(height, fullHeight));
     return { left, top, width, maxHeight: Math.max(0, fullHeight), cramped };
   };
@@ -254,7 +265,8 @@ export function placeNote(pick: Rect, height: number, bounds: Rect, prefer: "lef
     const width = Math.min(NOTE_WIDTH, fullWidth);
     const left = clamp((pick.left + pick.right) / 2 - width / 2, bounds.left + MARGIN, bounds.right - MARGIN - width);
     const shown = Math.min(height, room[way]);
-    const top = way === "below" ? pick.bottom + GAP : pick.top - GAP - shown;
+    const top = clamp(way === "below" ? pick.bottom + GAP : pick.top - GAP - shown,
+      bounds.top + MARGIN, bounds.bottom - MARGIN - shown);
     return { left, top, width, maxHeight: room[way], cramped };
   };
   for (const way of sides) {
