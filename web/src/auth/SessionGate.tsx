@@ -17,6 +17,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const [coach, setCoach] = useState<Coach | null | undefined>(remembered);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [asks, setAsks] = useState(0);
   const [signedOutHere, setSignedOutHere] = useState(false);
   const channel = useRef<BroadcastChannel | null>(null);
   const known = coach !== undefined;
@@ -25,6 +26,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   useSignInElsewhere(coach, () => {
     rememberCoach(null);
     setCoach(undefined);
+    setAsks((count) => count + 1);
   });
 
   useEffect(() => {
@@ -81,7 +83,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [known, attempt]);
+  }, [known, attempt, asks]);
 
   if (!known && !error) {
     return (

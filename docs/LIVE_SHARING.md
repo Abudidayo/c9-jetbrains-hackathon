@@ -145,8 +145,8 @@ during a save of its own, it reads once more after it, as the answer on its way 
   ended. Nothing of the person before them is shown or sent, and what that person hadn't saved is dropped. On the
   hosted site a person's own work on a sample game is put away in the tab until they are back. Work made before anyone
   signed in goes to the first who does.
-- **Two tabs share one sign-in.** When someone signs in in one tab, a tab that shows someone else asks the service again
-  who is here.
+- **Two tabs share one sign-in.** When someone signs in in one tab, a tab that still has someone else's work asks the
+  service again who is here, also when it is signed out. A question waiting there for a sign-in is not taken along.
 
 ## On screen
 

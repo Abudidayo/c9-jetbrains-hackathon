@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useContext } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getSession, signIn } from "../api/client";
+import { getSession, signIn, signOut } from "../api/client";
 import { AskSignIn } from "../review/ask/AskSignIn";
 import { coach, standIn } from "../share/data.testing";
 import { OpenSession } from "./OpenSession";
@@ -84,4 +84,42 @@ it("hears a sign-in made anywhere on the page, and a session that ended", async 
   // Any call that finds the session ended says so to the whole page.
   await act(() => getSession().catch(() => undefined));
   expect(screen.getByText("signed out")).toBeVisible();
+});
+
+it.each(["signed out", "signed in"])("asks who is here when someone else signs in in another tab while %s", async (state) => {
+  const service = standIn();
+  const first = { ...coach, name: "First", email: "first@example.test" };
+  const second = { ...coach, name: "Second", email: "second@example.test" };
+  service.on("POST", "/auth/sign-in", first);
+  service.on("POST", "/auth/sign-out", null);
+  service.on("GET", "/auth/session", second);
+  render(<OpenSession><Who /></OpenSession>);
+  await act(() => signIn({ email: first.email, password: "invented password" }));
+  expect(screen.getByText("signed in as First")).toBeVisible();
+  if (state === "signed out") await act(() => signOut());
+  const elsewhere = new BroadcastChannel("scouter:signed-in");
+  const asked = () => service.calls.filter(({ path }) => path === "/auth/session").length;
+  // The person themselves coming back in another tab changes nothing here.
+  elsewhere.postMessage(first.email);
+  elsewhere.postMessage(second.email);
+  expect(await screen.findByText("signed in as Second")).toBeVisible();
+  expect(asked()).toBe(1);
+  elsewhere.close();
+});
+
+it("doesn't believe an answer about who is here from before someone signed in in another tab", async () => {
+  window.localStorage.setItem("scouter:signed-in", "1");
+  const second = { ...coach, name: "Second", email: "second@example.test" };
+  const service = standIn();
+  let answerFirst!: () => void;
+  const slow = new Promise<Response>((resolve) => { answerFirst = () => resolve(Response.json(coach)); });
+  service.on("GET", "/auth/session", () => service.called("GET", "/auth/session").length === 1 ? slow : Response.json(second));
+  render(<OpenSession><Who /></OpenSession>);
+  expect(screen.getByText("checking")).toBeVisible();
+  const elsewhere = new BroadcastChannel("scouter:signed-in");
+  elsewhere.postMessage(second.email);
+  expect(await screen.findByText("signed in as Second")).toBeVisible();
+  await act(async () => answerFirst());
+  expect(screen.getByText("signed in as Second")).toBeVisible();
+  elsewhere.close();
 });
