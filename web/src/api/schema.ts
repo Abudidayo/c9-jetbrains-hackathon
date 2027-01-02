@@ -1296,6 +1296,27 @@ export interface components {
              */
             team?: string | null;
         };
+        /**
+         * CursorItem
+         * @description The block or row of the panel the pointer is over, so it lands on the same one in a window laid out otherwise.
+         */
+        CursorItem: {
+            /**
+             * Key
+             * @description `block:{id}` for a block of the evaluation, `item:{n}` for the panel's row n, counted from 0.
+             */
+            key: string;
+            /**
+             * X
+             * @description 0 to 1 across it.
+             */
+            x: number;
+            /**
+             * Y
+             * @description 0 to 1 down it.
+             */
+            y: number;
+        };
         /** DuelExcludedKill */
         DuelExcludedKill: {
             /**
@@ -2305,6 +2326,8 @@ export interface components {
          * @description Where someone's pointer is. On the map it is in game coordinates, so it points at the same place for everyone.
          */
         LiveCursor: {
+            /** @description Over a block or row of the panel, where in it. Without it, as from an older page, x and y say. */
+            item?: components["schemas"]["CursorItem"] | null;
             /**
              * Over
              * @enum {string}

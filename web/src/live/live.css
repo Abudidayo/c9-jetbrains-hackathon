@@ -155,10 +155,15 @@
 }
 .live-cursor[data-hidden] { visibility: hidden; }
 .live-cursor[data-bare] span { visibility: hidden; }
+/* At the window's right or bottom edge the name goes to the left of the arrow's tip, or above it. */
+.live-cursor[data-left] span { right: calc(100% - 2px); left: auto; }
+.live-cursor[data-up] span { top: auto; bottom: 22px; }
 .live-cursor[data-still] { opacity: 0; transition-duration: 1.2s; }
 .live-cursor svg { display: block; flex: none; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .5)); }
 .live-cursor span {
-  margin-top: 14px;
+  position: absolute;
+  top: 14px;
+  left: 18px;
   padding: 2px 6px;
   border-radius: 9px;
   background: var(--person);
@@ -195,6 +200,7 @@
   pointer-events: none;
 }
 .live-notice:not([data-shown]) { display: none; }
+.live-arrival { position: fixed; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
   .live-person, .live-person[data-leaving], .live-frame, .live-block-people { animation: none; }

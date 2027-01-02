@@ -100,7 +100,8 @@ function MorePeople({ people, room }: { people: Shown[]; room: LiveRoom }) {
 
 /**
  * The bubbles of everyone else in the game at the right of the top bar, before Share. A thin frame in the colour of the
- * person whose page you follow goes round the page, and a short notice says when take control ended by itself.
+ * person whose page you follow goes round the page, and a short notice says when take control ended by itself. Someone
+ * arriving is said to a screen reader only.
  */
 export function LivePeople({ room }: { room: LiveRoom }) {
   const slot = useContext(HeaderPeopleSlot);
@@ -114,6 +115,12 @@ export function LivePeople({ room }: { room: LiveRoom }) {
     const timer = setTimeout(() => room.clearNotice(), 4_000);
     return () => clearTimeout(timer);
   }, [notice, room]);
+  const { arrival } = room;
+  useEffect(() => {
+    if (!arrival) return;
+    const timer = setTimeout(() => room.clearArrival(), 4_000);
+    return () => clearTimeout(timer);
+  }, [arrival, room]);
   const count = useBubbleCount();
   const first = people.slice(0, count);
   const rest = people.slice(count).filter((person) => !person.leaving);
@@ -136,6 +143,7 @@ export function LivePeople({ room }: { room: LiveRoom }) {
         document.body,
       )}
       <p className="live-notice" role="status" data-shown={notice ? true : undefined}>{notice}</p>
+      <p className="live-arrival" role="status">{arrival}</p>
     </>
   );
 }

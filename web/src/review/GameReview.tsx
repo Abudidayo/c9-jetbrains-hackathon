@@ -61,7 +61,7 @@ import { clockLabel } from "./roundClock";
 import { roundTotal } from "./roundHalves";
 import { roundResult } from "./roundResult";
 import { RoundRoster } from "./RoundRoster";
-import { heatChoiceOf, heatWords, snapshotOf, utilityChoiceOf, type MapNow } from "./snapshot/describe";
+import { heatAskedOf, heatChoiceOf, heatWords, snapshotOf, utilityChoiceOf, type MapNow } from "./snapshot/describe";
 import { SnapshotCamera, SnapshotToast } from "./snapshot/SnapshotCamera";
 import { SnapshotNote } from "./snapshot/SnapshotNote";
 import { keepSnapshotNote, keptSnapshotNote } from "./snapshot/keptNote";
@@ -650,7 +650,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     showMap();
   }
 
-  // On a tablet or a phone the map is above Ask, and can be out of sight when something in an answer changes it.
+  // On a tablet or a phone the map is above Ask and the evaluation, and can be out of sight when something in an answer
+  // changes it, or when take control closes the evaluation.
   function showMap() {
     // After the panel it changes to has its place on the page.
     requestAnimationFrame(() => mapArea.current?.scrollIntoView?.({ block: "nearest" }));
@@ -788,8 +789,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 
   // In a shared game: this page's spot goes to the others, and take control brings the review to theirs.
   const utilityTeamId = opponentTeam?.id ?? coachTeam?.id;
-  const utilityChoice = useMemo(() => utilityChoiceOf(utility, utilityTeamId).choice, [utility, utilityTeamId]);
-  const heatChoice = useMemo(() => heatChoiceOf(heat), [heat]);
+  // The filters asked for, not the ones still drawn while their answer is counted.
+  const utilityChoice = useMemo(() => utilityChoiceOf(utility, utilityTeamId, { asked: true }).choice, [utility, utilityTeamId]);
+  const heatChoice = useMemo(() => heatAskedOf(heat), [heat]);
   const live = useLiveReview({
     gameId: detail.game.id, rounds: detail.rounds, tab, roundIndex: index, roundNumber: round?.number ?? null, seconds,
     duration, playing: playback.playing, running: playback.running, speed: playback.speed, evaluation: evaluationPlace.place,
@@ -810,6 +812,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       evaluation: (place) => {
         evaluationPlace.setPlace(place);
         if (place !== "closed") setEvaluationOpening((count) => count + 1);
+        // On a phone the page was scrolled down to the evaluation, below the map.
+        else showMap();
       },
     },
   });

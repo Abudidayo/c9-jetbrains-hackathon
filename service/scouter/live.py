@@ -499,7 +499,8 @@ def install_live(
                 ):
                     hub.said(conn, "spot", spot.model_dump(mode="json"))
                 case MyCursor(cursor=cursor):
-                    hub.said(conn, "cursor", cursor.model_dump(mode="json") if cursor else None)
+                    # Without `item` when the page sent none, as an older page sends it.
+                    hub.said(conn, "cursor", cursor.model_dump(mode="json", exclude_none=True) if cursor else None)
                 case MySketch(drawing=drawing) if role != "view":
                     hub.said(conn, "sketch", drawing)
                 case MyTyping(block=block) if role != "view":

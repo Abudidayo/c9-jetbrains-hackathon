@@ -154,6 +154,18 @@ class LiveSpot(Strict):
     )
 
 
+class CursorItem(Strict):
+    """The block or row of the panel the pointer is over, so it lands on the same one in a window laid out otherwise."""
+
+    key: str = Field(
+        max_length=100,
+        pattern=r"^(block:.+|item:\d+)$",
+        description="`block:{id}` for a block of the evaluation, `item:{n}` for the panel's row n, counted from 0.",
+    )
+    x: Annotated[float, Field(ge=0, le=1, description="0 to 1 across it.")]
+    y: Annotated[float, Field(ge=0, le=1, description="0 to 1 down it.")]
+
+
 class LiveCursor(Strict):
     """Where someone's pointer is. On the map it is in game coordinates, so it points at the same place for everyone."""
 
@@ -161,6 +173,10 @@ class LiveCursor(Strict):
     x: float = Field(description="On the map, game coordinates. Elsewhere, 0 to 1 across the part it is over.")
     y: float = Field(
         description="On the map, game coordinates. Over the panel, pixels down its content. Elsewhere, 0 to 1 down."
+    )
+    item: CursorItem | None = Field(
+        default=None,
+        description="Over a block or row of the panel, where in it. Without it, as from an older page, x and y say.",
     )
 
 

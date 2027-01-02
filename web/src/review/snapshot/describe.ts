@@ -62,6 +62,15 @@ export function heatChoiceOf(state: Pick<HeatmapState, "teamId" | "playerId" | "
   };
 }
 
+/**
+ * The Heatmap tab's filters as asked for, also while their answer is still counted: what take control sends and
+ * follows, so a filter changed and changed back quickly is never missed, and a change of the person's own counts at once.
+ */
+export function heatAskedOf(state: Pick<HeatmapState, "teamId" | "playerId" | "kind" | "side" | "part" | "picking" | "picked" | "otherGames">): HeatChoice {
+  const { side, part, picking, picked, otherGames } = state;
+  return heatChoiceOf({ ...state, drawn: { side, part, rounds: picking ? picked : null, otherGames } });
+}
+
 const kindWords = { positions: "positions", kills: "kills", deaths: "deaths" } as const;
 
 const listed = (numbers: number[]) =>
@@ -100,12 +109,13 @@ export interface UtilityNow {
  * The Utility tab's choices as a snapshot keeps them: the team, player and ability on screen, which are the coach's
  * choices or the first ones the tab made, so the picture shows what the coach saw.
  */
-export function utilityChoiceOf(state: UtilityState, firstTeamId: string | undefined): UtilityNow {
+export function utilityChoiceOf(state: UtilityState, firstTeamId: string | undefined, { asked = false } = {}): UtilityNow {
   const view = state.shown ? utilityView(state.shown, state, firstTeamId) : undefined;
   const player = view?.player;
   const ability = view?.ability;
-  // The side and part of the answer on screen: while the next one is counted, the map still shows the last one.
-  const filters = state.shown?.filters ?? state;
+  // The side and part of the answer on screen: while the next one is counted, the map still shows the last one. Take
+  // control sends the ones asked for, as `heatAskedOf`.
+  const filters = asked ? state : state.shown?.filters ?? state;
   const choice: UtilityChoice = {
     side: filters.side,
     part: filters.part,
