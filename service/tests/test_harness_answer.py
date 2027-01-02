@@ -309,15 +309,30 @@ def test_rounds_the_recording_lacks_are_said_beside_the_fact():
     assert answer.claims[0].not_counted == [problem]
 
 
-def test_a_team_that_shares_its_name_is_shown_without_its_id():
-    listing = sample_catalog()
-    entry = listing.entries[GAME]
-    # Invented: another game in the library has a different team also called Sentinels.
+def shared_names():
+    """Invented: another game in the library has two different teams, also called Cloud9 and Sentinels."""
+    entries = sample_catalog().entries
+    entry = entries[GAME]
     teams = [team.model_copy(update={"id": f"other-{team.id}"}) for team in entry.game.teams]
     other = replace(entry, game=entry.game.model_copy(update={"id": "invented.other", "teams": teams}))
-    source = CatalogGameSource(Catalog({GAME: entry, "invented.other": other}, []))
+    return CatalogGameSource(Catalog({**entries, "invented.other": other}, []))
+
+
+@pytest.mark.parametrize("case", QUESTIONS, ids=[case["id"] for case in QUESTIONS])
+def test_no_answer_says_a_teams_id(case):
+    calls = [call(step["tool"], **with_team_ids(step["arguments"])) for step in case["expected_calls"]]
+    model = ScriptedModel([*calls, *(call("write_answer", **draft) for draft in case["drafts"])])
+    seen = {"highlighted": case["highlighted"], "view": case.get("view")}
+    answer = ask(model, source=shared_names(), question=case["question"], **seen)
+    assert answer.status == case["expected_answer"]["status"]
+    assert [claim.text for claim in answer.claims] == case["expected_answer"]["facts"]
+    assert not [claim.text for claim in answer.claims if "(id" in claim.text]
+    assert not [claim.counted_over for claim in answer.claims if "(id" in claim.counted_over]
+
+
+def test_a_team_that_shares_its_name_is_shown_without_its_id():
     model = ScriptedModel([*COUNT_CALLS, call("write_answer", rows=[GOOD])])
-    answer = ask(model, source=source)
+    answer = ask(model, source=shared_names())
     assert "Sentinels (id sentinels) on defense" in model.turns[0].messages[0]["content"]
     assert (answer.claims[0].text, answer.claims[0].counted_over) == (GOOD_TEXT, "Sentinels on defense")
     assert "(id" not in answer.model_dump_json()

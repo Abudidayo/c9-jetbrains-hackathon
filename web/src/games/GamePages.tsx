@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PageTitle } from "../PageTitle";
 import { Link, useLocation, useNavigationType } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
+import { ViewBoundary } from "../ViewBoundary";
 import { LIBRARY_PAGE_SIZE, listLibraryGames, type LibraryQuery } from "../api/client";
-import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
 import { GameCardPages, GameListError } from "./MoreOnScroll";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
 import { homeTeamIn } from "../teams/cloud9";
-import { readTeamChoice } from "../teams/teamChoice";
+import { useTeamChoice } from "../teams/teamChoice";
 import { mapInAddress, teamAddressName, teamInAddress, useGameListAddress, useGameListTop } from "./gameListAddress";
 import { useRetryableApi } from "./useRetryableApi";
 import { Icon } from "./Icon";
@@ -63,7 +64,7 @@ function GameList({ source, canAddGames }: {
   // The search the service was asked for. It follows the box once typing pauses.
   const [searched, setSearched] = useState(initialSearch);
   const searchInput = useRef<HTMLInputElement>(null);
-  const savedTeam = useApi(readTeamChoice);
+  const savedTeam = useTeamChoice();
   const [answer, setAnswer] = useState<LibraryAnswer | null>(null);
   // Each answer shown starts its cards again from its first page.
   const [answers, setAnswers] = useState(0);
@@ -279,9 +280,9 @@ export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
 
   return (
     <div className="library-page">
-      <title>Library | Team Scouter</title>
+      <PageTitle>Library</PageTitle>
       <h1 className="page-title">Library</h1>
-      <GameList key={source} source={source} canAddGames={canAddGames} />
+      <ViewBoundary key={source}><GameList source={source} canAddGames={canAddGames} /></ViewBoundary>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import type { components } from "../api/schema";
 import type { ApiResult } from "../api/useApi";
 import { Popover } from "./Popover";
@@ -61,7 +61,7 @@ function MarkWords({ mark }: { mark: RoundMark }) {
     ? <b key={index} data-team={team}>{text}</b> : <span key={index}>{text}</span>);
 }
 
-type Tip = { x: number; top: number; content: ReactNode; marks?: RoundMark[] };
+type Tip = { x: number; top: number; content: ReactNode; marks?: RoundMark[]; touch?: { round: number; playing: boolean } };
 
 /** A small box above what it explains, kept inside the player. */
 function PlayerTip({ tip, frame }: { tip: Tip; frame: RefObject<HTMLElement | null> }) {
@@ -103,8 +103,9 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
   playback: RoundPlayback; duration: number; marks: RoundMark[]; enabled: boolean; describedBy?: string;
   showTip: (tip: Tip | null) => void; roundButton: RefObject<HTMLButtonElement | null>;
 }) {
-  const { index, seconds, seek, setScrubbing } = playback;
+  const { index, seconds, seek, setScrubbing, playing } = playback;
   const bar = useRef<HTMLDivElement>(null);
+  const pressedBy = useRef<string | null>(null);
   // The old round's marks can leave. Give back focus before the browser drops it.
   const markGroup = useCallback((element: HTMLDivElement | null) => {
     if (!element) return;
@@ -131,11 +132,18 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
   }, []);
   const [focused, setFocused] = useState(0);
   const placed = useMemo(() => {
-    const at = new Map<RoundMark, { x: number; width: number }>();
+    const at = new Map<RoundMark, { x: number; width: number; hitWidth?: number }>();
     for (const row of [marks.filter(mark => mark.kind === "kill"), marks.filter(mark => mark.kind !== "kill")]) {
       const spread = spreadOut(row.map(mark => fractionOf(mark.seconds, duration) * width),
         row.map(mark => MARK_WIDTH[mark.kind]), width);
-      row.forEach((mark, index) => at.set(mark, spread[index]));
+      row.forEach((mark, index) => {
+        const position = spread[index];
+        if (mark.kind !== "kill") return at.set(mark, position);
+        const previous = spread[index - 1];
+        const next = spread[index + 1];
+        const hitWidth = Math.min(24, previous ? position.x - previous.x : Infinity, next ? next.x - position.x : Infinity);
+        at.set(mark, { ...position, hitWidth });
+      });
     }
     return marks.map(mark => ({ mark, ...at.get(mark)! }));
   }, [marks, width, duration]);
@@ -154,24 +162,27 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
     bar.current?.querySelectorAll<HTMLButtonElement>(".round-player-mark")[next]?.focus();
   }
 
-  function hoverTime(event: PointerEvent<HTMLDivElement>) {
-    if (event.pointerType === "touch" || !enabled || (event.target as Element).closest(".round-player-mark")) return;
+  function pointAtTime(event: PointerEvent<HTMLDivElement>) {
+    if (!enabled || (event.target as Element).closest(".round-player-mark")) return;
     const box = bar.current?.getBoundingClientRect();
     if (!box?.width) return;
     const x = event.clientX - box.left;
     const near = Math.abs(event.clientY - box.top - LINE) > CAST_REACH + 2 ? -1 : placed.reduce((best, { mark, x: at }, index) =>
       mark.kind === "cast" && Math.abs(at - x) <= CAST_REACH && (best < 0 || Math.abs(at - x) < Math.abs(placed[best].x - x))
         ? index : best, -1);
-    if (near >= 0) return markTip(near);
+    if (near >= 0) return markTip(near, event.pointerType === "touch");
+    if (event.pointerType === "touch") return;
     // zero-ok: a pixel offset
     showTip({ marks, x: x + (bar.current?.offsetLeft ?? 0), top: 0,
       content: <span className="round-player-tip-clock">{clockLabel(Math.max(0, Math.min(1, x / box.width)) * duration)}</span> });
   }
 
-  function markTip(index: number) {
-    const { mark, x } = placed[index];
+  function markTip(at: number, touch = false) {
+    const { mark, x } = placed[at];
     // zero-ok: a pixel offset
-    showTip({ marks, x: x + (bar.current?.offsetLeft ?? 0), top: mark.kind === "kill" ? -5 : 8, content: (
+    const left = bar.current?.offsetLeft ?? 0;
+    showTip({ marks, touch: touch ? { round: index, playing } : undefined,
+      x: x + left, top: mark.kind === "kill" ? -5 : 8, content: (
       <span className="round-player-tip-row">
         <span><MarkWords mark={mark} /></span>
         <span className="round-player-tip-time">{mark.timed ? clockLabel(mark.seconds) : "Time not recorded"}</span>
@@ -181,7 +192,9 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
 
   return (
     <div ref={bar} className="round-player-bar" data-low={low || undefined}
-      onPointerMove={hoverTime} onPointerLeave={() => showTip(null)}>
+      onPointerMove={event => { if (event.pointerType !== "touch") pointAtTime(event); }}
+      onPointerDown={event => { if (event.pointerType === "touch") pointAtTime(event); }}
+      onPointerLeave={event => { if (event.pointerType !== "touch") showTip(null); }}>
       <div className="round-player-track" aria-hidden="true">
         <div className="round-player-fill" style={{ width: `${progress}%` }} />
       </div>
@@ -199,19 +212,28 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
           event.preventDefault();
           seek(next);
         }}
-        onPointerDown={event => { if (event.button === 0) { showTip(null); setScrubbing(true); } }} />
+        onPointerDown={event => {
+          if (event.button !== 0) return;
+          showTip(null);
+          setScrubbing(true);
+        }} />
       <div className="round-player-handle" aria-hidden="true" style={{ left: `${progress}%` }} />
       {placed.length > 0 && (
         <div key={`${index}:${enabled}`} ref={markGroup} className="round-player-marks" role="group" aria-label="What happened" onKeyDown={markKeys}>
-          {placed.map(({ mark, x, width: room }, index) => (
+          {placed.map(({ mark, x, width: room, hitWidth }, index) => (
             <button key={index} type="button" className="round-player-mark" data-kind={mark.kind} data-team={mark.team}
-              style={{ left: x, width: room }} tabIndex={index === Math.min(focused, placed.length - 1) ? 0 : -1} disabled={!enabled}
+              style={{ left: x, "--mark-width": `${room}px`, "--kill-hit-width": hitWidth === undefined ? undefined : `${hitWidth}px` } as CSSProperties}
+              tabIndex={index === Math.min(focused, placed.length - 1) ? 0 : -1} disabled={!enabled}
               aria-label={`${markText(mark)}, ${mark.timed ? clockLabel(mark.seconds) : "time not recorded"}`}
               onPointerEnter={event => { if (event.pointerType !== "touch") markTip(index); }}
-              onPointerLeave={() => showTip(null)}
+              onPointerLeave={event => { if (event.pointerType !== "touch") showTip(null); }}
               onFocus={() => { setFocused(index); markTip(index); }} onBlur={() => showTip(null)}
-              onPointerDown={event => event.stopPropagation()}
-              onClick={() => { showTip(null); seek(Math.max(0, mark.seconds - 2)); }}>
+              onPointerDown={event => { pressedBy.current = event.pointerType; event.stopPropagation(); }}
+              onClick={event => {
+                if (event.detail && pressedBy.current === "touch") markTip(index, true);
+                else showTip(null);
+                seek(Math.max(0, mark.seconds - 2));
+              }}>
               {mark.kind === "kill" ? <Glyph name="skull" size={14} />
                 : mark.kind === "plant" ? <SpikeMark />
                   : mark.kind === "defused" ? <Glyph name="check" size={12} /> : <i />}
@@ -300,6 +322,14 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
   const pickedBy = useRef<string | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
   if (tip?.marks && (!active || tip.marks !== marks)) setTip(null);
+  else if (tip?.touch && (tip.touch.round !== index || (playing && !tip.touch.playing))) setTip(null);
+  const touchTip = Boolean(tip?.touch);
+  useEffect(() => {
+    if (!touchTip) return;
+    const dismiss = () => setTip(null);
+    document.addEventListener("pointerdown", dismiss, true);
+    return () => document.removeEventListener("pointerdown", dismiss, true);
+  }, [touchTip]);
   const count = rounds?.length;
   const canPlay = active && Boolean(duration) && request.error === null;
 
@@ -373,7 +403,7 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
         <div className="round-player-end">
           {round && duration !== null && (
             <span className="round-player-clock">
-              <output htmlFor="review-time">{clockLabel(seconds)}</output>
+              <span>{clockLabel(seconds)}</span>
               <span className="round-player-total">
                 <span aria-hidden="true"> / </span><span className="sr-only"> of </span>{clockLabel(duration)}
               </span>

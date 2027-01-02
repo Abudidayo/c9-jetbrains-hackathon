@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { PageTitle } from "./PageTitle";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { AddGamePage } from "./games/AddGamePage";
 import { LibraryPage } from "./games/GamePages";
@@ -45,7 +46,7 @@ interface PageProps {
 function Page({ title, description, children }: PageProps) {
   return (
     <>
-      <title>{`${title} | Team Scouter`}</title>
+      <PageTitle>{title}</PageTitle>
       <h1 className="page-title">{title}</h1>
       <p className="mt-2 text-muted">{description}</p>
       {children}

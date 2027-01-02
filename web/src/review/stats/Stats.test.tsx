@@ -116,7 +116,11 @@ async function openStatsTab({ detail: shown = detail, stats = duels, statsRespon
     // Stats shows the map with the coach's drawings, as the Replay does. This game has none saved.
     if (url === `/api/work${path}/drawings`) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
     if (url.startsWith(`/api${path}/rounds/`)) {
-      return Response.json(timeline ?? { game_id: gameId, round_number: 12, players: [], events: [], missing: {} });
+      const round_number = Number(url.split("/").at(-1));
+      return Response.json({
+        ...(timeline ?? { game_id: gameId, players: [], events: [], missing: {} }),
+        round_number,
+      });
     }
     throw new Error(`Unexpected URL: ${url}`);
   });
@@ -690,7 +694,7 @@ it("shows the fights of the cell pointed at on the Stats map, and not the Replay
   // The pair, by name. Lines and tags explain themselves.
   expect(map.getByText("Ana vs Cy")).toBeVisible();
   expect(await map.findByRole("img", { name: "Round 12: Ana killed Cy" })).toHaveAttribute("data-team", "coach");
-  expect(map.getAllByRole("img", { name: /^Round 13: / }).map((fight) => fight.getAttribute("aria-label"))).toEqual([
+  expect((await map.findAllByRole("img", { name: /^Round 13: / })).map((fight) => fight.getAttribute("aria-label"))).toEqual([
     "Round 13: Cy killed Ana", "Round 13: Ana killed Cy",
   ]);
   expect(map.getByRole("img", { name: "Round 13: Cy killed Ana" })).toHaveAttribute("data-team", "opponent");

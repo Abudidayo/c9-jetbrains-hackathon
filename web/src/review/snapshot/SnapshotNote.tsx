@@ -109,12 +109,23 @@ export function SnapshotNote({
         ? current : next);
     };
     fit();
+    let frame = 0;
+    const afterResize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
     const content = element.firstElementChild;
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(afterResize);
     if (content) observer?.observe(content);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", afterResize);
+    viewport?.addEventListener("scroll", afterResize);
     window.addEventListener("resize", fit);
     return () => {
       observer?.disconnect();
+      cancelAnimationFrame(frame);
+      viewport?.removeEventListener("resize", afterResize);
+      viewport?.removeEventListener("scroll", afterResize);
       window.removeEventListener("resize", fit);
     };
   }, []);

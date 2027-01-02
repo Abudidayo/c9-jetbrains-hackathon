@@ -231,7 +231,10 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
     },
     answer,
     drawn,
-    retry: () => setAnswers((previous) => previous.filter((item) => item.key !== key)),
+    retry: () => {
+      setAnswers((previous) => previous.filter((item) => item.key !== key));
+      setLastDrawn((previous) => previous?.key === key ? null : previous);
+    },
     restore: (choice) => {
       const team = choice.team_id ?? coachTeamId ?? "";
       setTeam(choice.team_id ?? coachTeamId);

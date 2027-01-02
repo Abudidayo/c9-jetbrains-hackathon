@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
-import type { Rect } from "../snapshot/snapshotView";
+import { visibleViewport, type Rect } from "../snapshot/snapshotView";
 import { useFocusTrap } from "../snapshot/useFocusTrap";
 import { questionLimit } from "./useQuestions";
 
@@ -12,23 +12,23 @@ const EDGE = 8;
 const GUTTER = 16;
 const SUGGESTION_ROW = 32;
 
-const composerWidth = () => Math.min(WIDTH, window.innerWidth - 2 * GUTTER);
-// The box is never taller than the screen less 8 pixels above and below. A taller one scrolls its suggestions, so the
-// question field and Send stay in sight.
-const composerMaxHeight = () => Math.max(0, window.innerHeight - 2 * EDGE);
+const composerWidth = (viewport: Rect) => Math.min(WIDTH, Math.max(0, viewport.right - viewport.left - 2 * GUTTER));
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 const overlap = (start: number, size: number, from: number, to: number) =>
   Math.max(0, Math.min(start + size, to) - Math.max(start, from));
 
 /** Prefer the board's position beside the highlight, then keep it clear above or below on narrow screens. */
-function composerPlace(pick: Rect, fullHeight: number, formHeight: number, width: number, bounds: Rect,
+function composerPlace(pick: Rect, fullHeight: number, formHeight: number, width: number, bounds: Rect, viewport: Rect,
   prefer: "left" | "right", stopAt: number) {
-  const maxHeight = composerMaxHeight();
+  const topEdge = viewport.top + EDGE;
+  const bottomEdge = viewport.bottom - EDGE;
+  const maxHeight = Math.max(0, bottomEdge - topEdge);
   const height = Math.min(fullHeight, maxHeight);
-  const bottomEdge = window.innerHeight - EDGE;
-  const minLeft = Math.max(bounds.left + EDGE, GUTTER);
-  const maxLeft = Math.min(bounds.right - EDGE, window.innerWidth - GUTTER) - width;
+  const screenLeft = viewport.left + GUTTER;
+  const screenRight = viewport.right - GUTTER - width;
+  const minLeft = clamp(bounds.left + EDGE, screenLeft, screenRight);
+  const maxLeft = Math.max(minLeft, Math.min(bounds.right - EDGE - width, screenRight));
   const sidePlace = (gap: number) => {
     const left = pick.left - gap - width;
     const right = pick.right + gap;
@@ -36,15 +36,15 @@ function composerPlace(pick: Rect, fullHeight: number, formHeight: number, width
     const x = sides.find(x => x >= minLeft && x <= maxLeft && (x !== right || prefer === "left" || x + width <= stopAt));
     if (x === undefined) return null;
     const top = clamp(pick.top, bounds.top + 10, bounds.bottom - height - 10);
-    return { left: x, top: clamp(top, EDGE, bottomEdge - height), width, maxHeight };
+    return { left: x, top: clamp(top, topEdge, bottomEdge - height), width, maxHeight };
   };
   const beside = sidePlace(GAP);
   if (beside) return beside;
 
   const centred = clamp((pick.left + pick.right - width) / 2, minLeft, maxLeft);
   const above = Math.min(pick.top, bottomEdge);
-  const below = Math.max(pick.bottom, EDGE);
-  const roomAbove = above - EDGE;
+  const below = Math.max(pick.bottom, topEdge);
+  const roomAbove = above - topEdge;
   const roomBelow = bottomEdge - below;
   // If the full box does not fit, let its suggestions scroll while keeping the form clear.
   const putBelow = roomBelow >= height + GAP || roomBelow >= roomAbove;
@@ -64,7 +64,8 @@ function composerPlace(pick: Rect, fullHeight: number, formHeight: number, width
     [at, min, max].reduce((best, next) => overlap(next, size, from, to) < overlap(best, size, from, to) ? next : best);
   return {
     left: leastOverlap(centred, minLeft, maxLeft, width, pick.left, pick.right),
-    top: leastOverlap(clamp(pick.top, EDGE, bottomEdge - shortHeight), EDGE, bottomEdge - shortHeight, shortHeight, pick.top, pick.bottom),
+    top: leastOverlap(clamp(pick.top, topEdge, bottomEdge - shortHeight), topEdge, bottomEdge - shortHeight,
+      shortHeight, pick.top, pick.bottom),
     width, maxHeight: shortHeight,
   };
 }
@@ -122,7 +123,8 @@ export function HighlightComposer({ name, pick, anchor, prefer, bounds, stopAt, 
       const { pick, anchor, prefer, bounds, stopAt } = latest.current;
       const picked = anchor?.()?.getBoundingClientRect() ?? pick();
       setOutline(picked);
-      const width = composerWidth();
+      const viewport = visibleViewport();
+      const width = composerWidth(viewport);
       // The height is read at the width the box will have, as a narrower box wraps its questions onto more lines, and
       // in full, before any cap on it.
       element.style.width = `${width}px`;
@@ -132,7 +134,7 @@ export function HighlightComposer({ name, pick, anchor, prefer, bounds, stopAt, 
       const picks = element.querySelector<HTMLElement>(".ask-composer-picks");
       const formHeight = picks ? height - picks.offsetHeight : height;
       element.style.maxHeight = cap;
-      setPlace(composerPlace(picked, height, formHeight, width, bounds(), prefer, stopAt()));
+      setPlace(composerPlace(picked, height, formHeight, width, bounds(), viewport, prefer, stopAt()));
     };
     fit();
     let frame = 0;
@@ -143,10 +145,15 @@ export function HighlightComposer({ name, pick, anchor, prefer, bounds, stopAt, 
     const board = latest.current.anchor?.()?.ownerSVGElement;
     const resized = board && typeof ResizeObserver !== "undefined" ? new ResizeObserver(afterResize) : null;
     if (board) resized?.observe(board);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", afterResize);
+    viewport?.addEventListener("scroll", afterResize);
     window.addEventListener("resize", afterResize);
     return () => {
       resized?.disconnect();
       cancelAnimationFrame(frame);
+      viewport?.removeEventListener("resize", afterResize);
+      viewport?.removeEventListener("scroll", afterResize);
       window.removeEventListener("resize", afterResize);
     };
   }, []);
@@ -175,7 +182,7 @@ export function HighlightComposer({ name, pick, anchor, prefer, bounds, stopAt, 
     if (question && canAsk) ask(question);
   }
 
-  const style: CSSProperties = place ?? { left: -9999, top: 0, width: composerWidth(), visibility: "hidden" };
+  const style: CSSProperties = place ?? { left: -9999, top: 0, width: WIDTH, visibility: "hidden" };
   return (
     <>
       {outlined && outline && (

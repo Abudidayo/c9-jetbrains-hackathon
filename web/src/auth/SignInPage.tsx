@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { PageTitle } from "../PageTitle";
 import { AppMark } from "../Header";
 import { ApiError, createAccount, forgotPassword, signIn } from "../api/client";
 import { KineticType } from "./KineticType";
@@ -106,7 +107,7 @@ export function SignInPage({ serviceError }: { serviceError: string }) {
   }
   return (
     <main className="sign-in">
-      <title>{action} | Team Scouter</title>
+      <PageTitle>{action}</PageTitle>
       <KineticType />
       <section className="lg-panel" aria-labelledby="lg-heading">
         <p className="lg-brand"><AppMark />Team Scouter</p>

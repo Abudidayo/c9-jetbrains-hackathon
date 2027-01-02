@@ -28,6 +28,8 @@ test("Space activates settings, tabs and round choices without toggling playback
   const settings = await openSettings(page);
   const play = page.getByRole("button", { name: "Play", exact: true });
   const mapKey = settings.locator("summary").filter({ hasText: "Map key" });
+  // The line comes in with the map's own key, a moment after the pop-up.
+  await expect(mapKey).toBeVisible();
   await mapKey.press("Space");
   await expect(mapKey.locator("..")).toHaveAttribute("open", "");
   await expect(play).toBeEnabled();
@@ -67,3 +69,24 @@ test("the Settings gear uses the round player's tip and hides it when open", asy
   await gear.focus();
   await expect(tip).toHaveText("Settings");
 });
+
+for (const [width, height] of [[1440, 600], [844, 390], [390, 844]]) {
+  test(`Settings never covers its own gear with everything in it open, at ${width} by ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(game);
+    const gear = page.getByRole("button", { name: "Settings", exact: true });
+    const settings = await openSettings(page);
+    for (const name of ["More map settings", "Map key"]) {
+      await settings.locator("summary").filter({ hasText: name }).click();
+    }
+    await expect.poll(async () => {
+      const [pop, button] = [await settings.boundingBox(), await gear.boundingBox()];
+      return pop!.y >= 0 && pop!.y + pop!.height <= height
+        && (pop!.y + pop!.height <= button!.y || pop!.y >= button!.y + button!.height);
+    }).toBe(true);
+    await settings.locator("details").last().locator(":scope > :last-child").scrollIntoViewIfNeeded();
+    await expect(settings.locator("details").last().locator(":scope > :last-child")).toBeInViewport();
+    await gear.click();
+    await expect(settings).toBeHidden();
+  });
+}

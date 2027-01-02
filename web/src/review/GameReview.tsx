@@ -1,5 +1,7 @@
 import { memo, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { PageTitle } from "../PageTitle";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
+import { ViewBoundary } from "../ViewBoundary";
 import type { KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -53,7 +55,7 @@ import { SnapshotClock } from "./snapshot/SnapshotClock";
 import { SnapshotPicture, type PictureGame } from "./snapshot/SnapshotPicture";
 import { endPictureVisit, newPictureCache } from "./snapshot/pictureData";
 import { mapSquare, pickedNow, SnapshotContext, type SnapshotControls } from "./snapshot/snapshotParts";
-import { isMapView, type PartTarget, type Rect, type SnapshotView, type Taken } from "./snapshot/snapshotView";
+import { isMapView, visibleViewport, type PartTarget, type Rect, type SnapshotView, type Taken } from "./snapshot/snapshotView";
 import "./snapshot/snapshot.css";
 import { shownPair } from "./stats/shownPair";
 import { StatsMap } from "./stats/StatsMap";
@@ -145,15 +147,14 @@ function notSavedWords(result: Exclude<SnapshotSave, { saved: true }>) {
 
 /** The part of the window the review takes, so the note stays in it. */
 function onScreen(element: HTMLElement | null): Rect {
+  const viewport = visibleViewport();
   const box = element?.getBoundingClientRect();
-  return {
-    // zero-ok: with no review on screen the note keeps to the window's own edges, which start at 0.
-    left: Math.max(0, box?.left ?? 0),
-    // zero-ok: as above, the window's top edge.
-    top: Math.max(0, box?.top ?? 0),
-    right: Math.min(window.innerWidth, box?.right ?? window.innerWidth),
-    bottom: Math.min(window.innerHeight, box?.bottom ?? window.innerHeight),
-  };
+  if (!box) return viewport;
+  const left = Math.max(viewport.left, box.left);
+  const top = Math.max(viewport.top, box.top);
+  const right = Math.min(viewport.right, box.right);
+  const bottom = Math.min(viewport.bottom, box.bottom);
+  return right > left && bottom > top ? { left, top, right, bottom } : viewport;
 }
 
 // Keep the scoreline above the tabs when it would crowd the centred navigation.
@@ -346,6 +347,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // The side panel of the Utility, Stats or Heatmap tab: only one is on screen at a time.
   const sidePanel = useRef<HTMLElement>(null);
   const economy = tab === "Stats" && stats.view === "Economy";
+  const retryView = tab === "Heatmap" ? heat.retry
+    : tab === "Utility" ? utility.retry
+      : tab === "Stats" ? (economy ? stats.retryEconomy : stats.retryDuels)
+        : playback.retryRound;
   // The Economy view shows each team’s loadout. The winner of the same round would read as the buy's result.
   const showWinner = !economy;
 
@@ -738,26 +743,28 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           <section ref={mapArea} className="review-map" aria-label={tab === "Heatmap" ? "Heat map" : `${tab} map`}>
             <div ref={mapStage} className="review-map-stage" {...zoom.stageProps}>
               <MapZoomContext value={zoom.store}>
-              {tab === "Heatmap" ? (
-                <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
-                  {drawingLayer}
-                </HeatmapMap>
-              ) : tab === "Stats" ? (
-                <StatsMap game={detail.game} rounds={detail.rounds} coachTeamId={coachTeam?.id} opponentTeamId={opponentTeam?.id}
-                  state={stats} round={round} request={request}>
-                  {drawingLayer}
-                </StatsMap>
-              ) : tab === "Utility" ? (
-                <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={utility}
-                  watch={watch}>
-                  {drawingLayer}
-                </UtilityMap>
-              ) : (
-                <ReplayMap game={detail.game} round={round} frame={frame} frameAt={playback.frameAt} start={start}
-                  seconds={seconds} request={request} blueTeamId={blueTeamId} glide={playback.glide} keySlot={{ element: mapKey }}>
-                  {drawingLayer}
-                </ReplayMap>
-              )}
+              <ViewBoundary resetKey={tab === "Stats" ? stats.view : tab} onRetry={retryView}>
+                {tab === "Heatmap" ? (
+                  <HeatmapMap game={detail.game} state={heat} coachTeamId={blueTeamId ?? ""}>
+                    {drawingLayer}
+                  </HeatmapMap>
+                ) : tab === "Stats" ? (
+                  <StatsMap game={detail.game} rounds={detail.rounds} coachTeamId={coachTeam?.id} opponentTeamId={opponentTeam?.id}
+                    state={stats} round={round} request={request}>
+                    {drawingLayer}
+                  </StatsMap>
+                ) : tab === "Utility" ? (
+                  <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={utility}
+                    watch={watch}>
+                    {drawingLayer}
+                  </UtilityMap>
+                ) : (
+                  <ReplayMap game={detail.game} round={round} frame={frame} frameAt={playback.frameAt} start={start}
+                    seconds={seconds} request={request} blueTeamId={blueTeamId} glide={playback.glide} keySlot={{ element: mapKey }}>
+                    {drawingLayer}
+                  </ReplayMap>
+                )}
+              </ViewBoundary>
               </MapZoomContext>
             </div>
             <ZoomControls zoom={zoom} />
@@ -770,50 +777,58 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
               {pencilButton}
             </AskDock>
           </section>
-          <RoundPlayer detail={detail} colours={colours} playback={playback} settings={settings}
-            selectRoundNumber={selectRound} tab={tab} showResult={showWinner} pick={pickingRounds ? heat : undefined}
-            askedToPick={heat.askedToPick} economy={stats.economy} settingsMenu={settingsMenu} />
+          <ViewBoundary resetKey={tab === "Stats" ? stats.view : tab} onRetry={retryView}>
+            <RoundPlayer detail={detail} colours={colours} playback={playback} settings={settings}
+              selectRoundNumber={selectRound} tab={tab} showResult={showWinner} pick={pickingRounds ? heat : undefined}
+              askedToPick={heat.askedToPick} economy={stats.economy} settingsMenu={settingsMenu} />
+          </ViewBoundary>
           {teamError && <p className="review-team-error form-error" role="alert">Team colours didn't load. {teamError.message}</p>}
         </div>
         <div className="review-side-column">
           <div className="review-view-panel" hidden={covered} inert={covered}>
-            {tab === "Heatmap" ? (
-              <aside ref={sidePanel} className="review-heat-side" aria-label="Heatmap filters">
-                <HeatmapPanel game={detail.game} colours={colours} state={heat} covered={covered} />
-              </aside>
-            ) : tab === "Utility" ? (
-              <UtilityPanel ref={sidePanel} coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} />
-            ) : tab === "Stats" ? (
-              <StatsPanel ref={sidePanel} gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
-                opponentTeam={opponentTeam} selectedRound={round?.number} selectRound={selectRound}
-                watch={watch} state={stats} />
-            ) : (
-              <aside className="review-side" aria-label="Round details">
-                <RoundRoster round={round} rounds={detail.rounds?.length} frame={frame} teams={detail.game.teams}
-                  colours={colours} seconds={seconds} hasSamples={Boolean(request.data?.players?.length)}
-                  loading={request.loading} abilities={request.data?.abilities}
-                  retry={request.error ? () => {
-                    document.getElementById("review-panel")?.focus({ preventScroll: true });
-                    playback.retryRound();
-                  } : undefined} />
-              </aside>
-            )}
+            <ViewBoundary key={tab} onRetry={retryView}>
+              {tab === "Heatmap" ? (
+                <aside ref={sidePanel} className="review-heat-side" aria-label="Heatmap filters">
+                  <HeatmapPanel game={detail.game} colours={colours} state={heat} covered={covered} />
+                </aside>
+              ) : tab === "Utility" ? (
+                <UtilityPanel ref={sidePanel} coachTeam={coachTeam} opponentTeam={opponentTeam} watch={watch} state={utility} />
+              ) : tab === "Stats" ? (
+                <StatsPanel ref={sidePanel} gameId={detail.game.id} rounds={detail.rounds} coachTeam={coachTeam}
+                  opponentTeam={opponentTeam} selectedRound={round?.number} selectRound={selectRound}
+                  watch={watch} state={stats} />
+              ) : (
+                <aside className="review-side" aria-label="Round details">
+                  <RoundRoster round={round} rounds={detail.rounds?.length} frame={frame} teams={detail.game.teams}
+                    colours={colours} seconds={seconds} hasSamples={Boolean(request.data?.players?.length)}
+                    loading={request.loading} abilities={request.data?.abilities}
+                    retry={request.error ? () => {
+                      document.getElementById("review-panel")?.focus({ preventScroll: true });
+                      playback.retryRound();
+                    } : undefined} />
+                </aside>
+              )}
+            </ViewBoundary>
           </div>
-          <AskPanel open={showAsk} economy={economy} work={questions} field={askField} onTyping={setTyping}
-            highlight={highlight} clearHighlight={forgetHighlight}
-            picture={(view) => <SnapshotPicture view={view} game={pictureGame} />}
-            about={askAbout} gameId={detail.game.id} mapName={detail.game.map}
-            openRound={openAnswerRound} openView={openAnswerView} revealed={revealed} onAnswer={markAnswer} showOnMap={(marks) => { showPlan(marks); showMap(); }} />
+          <ViewBoundary resetKey={showAsk ? "open" : "closed"}>
+            <AskPanel open={showAsk} economy={economy} work={questions} field={askField} onTyping={setTyping}
+              highlight={highlight} clearHighlight={forgetHighlight}
+              picture={(view) => <SnapshotPicture view={view} game={pictureGame} />}
+              about={askAbout} gameId={detail.game.id} mapName={detail.game.map}
+              openRound={openAnswerRound} openView={openAnswerView} revealed={revealed} onAnswer={markAnswer} showOnMap={(marks) => { showPlan(marks); showMap(); }} />
+          </ViewBoundary>
           {/* Out of sight while the camera is used, and as it was after: its place on the page, and a removal to undo. */}
           {side === "Evaluation" && (
             <div ref={evaluationPanel} className="review-evaluation-side" hidden={!showEvaluation}>
-              <EvaluationPage editor={evaluation} matchTitle={publicMatch.title} match={publicMatch}
-                snapshots={{
-                  picture: (view) => <SnapshotPicture view={view} game={pictureGame} />,
-                  clock: (view) => <SnapshotClock view={view} rounds={detail.rounds} />,
-                  open: openSnapshot,
-                  take: startPicking,
-                }} />
+              <ViewBoundary>
+                <EvaluationPage editor={evaluation} matchTitle={publicMatch.title} match={publicMatch}
+                  snapshots={{
+                    picture: (view) => <SnapshotPicture view={view} game={pictureGame} />,
+                    clock: (view) => <SnapshotClock view={view} rounds={detail.rounds} />,
+                    open: openSnapshot,
+                    take: startPicking,
+                  }} />
+              </ViewBoundary>
             </div>
           )}
         </div>
@@ -880,7 +895,7 @@ function ReviewWithDrawings({ detail, team }: ReviewProps) {
   );
 }
 
-export function GameReview() {
+function GameReviewPage() {
   const { gameId = "" } = useParams();
   const { back } = (useLocation().state ?? {}) as Visit;
   const load = useCallback((signal: AbortSignal) => getGame(gameId, signal), [gameId]);
@@ -888,7 +903,7 @@ export function GameReview() {
   const team = useCoachTeam(data?.game.teams ?? []);
   return (
     <>
-      <title>Game review | Team Scouter</title>
+      <PageTitle>Game review</PageTitle>
       {!error && (loading || team.loading) && <LoadingPlaceholder label="Loading game..." variant="review" />}
       {error && (error instanceof ApiError && error.status === 404
         ? <p role="alert" className="form-notice form-error">{error.message}</p>
@@ -897,4 +912,9 @@ export function GameReview() {
       {data && !team.loading && <ReviewWithDrawings key={gameId} detail={data} team={team} />}
     </>
   );
+}
+
+export function GameReview() {
+  const { gameId } = useParams();
+  return <ViewBoundary key={gameId}><GameReviewPage /></ViewBoundary>;
 }

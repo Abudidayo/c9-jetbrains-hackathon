@@ -35,7 +35,7 @@ function PencilIcon() {
     </svg>
   );
 }
-type Drag = { square: Square; from: Point; to: Point };
+type Drag = { pointerId: number; square: Square; from: Point; to: Point };
 
 export const MAP_LABEL = "Map: click for all of it, or drag a box";
 
@@ -170,6 +170,7 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
     function point(event: PointerEvent) {
       const active = dragging.current;
       if (active) {
+        if (event.pointerId !== active.pointerId) return;
         setDrag({ ...active, to: toBoard(active.square, event.clientX, event.clientY) });
         return;
       }
@@ -181,13 +182,14 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       setShown(hole ? { rect: hole, label: MAP_LABEL } : null);
     }
 
-    function letGo() {
+    function letGo(event: PointerEvent) {
       const active = dragging.current;
-      if (!active) return;
+      if (!active || event.pointerId !== active.pointerId) return;
       setDrag(null);
       swallowNextClick();
       // A click takes the whole map for a snapshot, and highlights the spot around it for a question.
-      const box = dragBox(active.from, active.to) ?? (latest.current.highlighting ? spotBox(active.from) : null);
+      const end = toBoard(active.square, event.clientX, event.clientY);
+      const box = dragBox(active.from, end) ?? (latest.current.highlighting ? spotBox(active.from) : null);
       if (box) latest.current.take({ part: "map", box }, screenBox(active.square, box), null);
       else latest.current.take({ part: "map" }, mapOutline(latest.current.mapArea()) ?? active.square, null);
     }
@@ -197,14 +199,17 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       event.preventDefault();
       event.stopPropagation();
       if (event.type === "pointerdown") {
+        const { button, pointerId, pointerType, isPrimary, clientX, clientY } = event as PointerEvent;
+        if (button !== 0 || dragging.current) return;
+        if (pointerType === "touch" && (!isPrimary || !elementOf(event.target)?.closest(".map-board"))) return;
         const square = onMap(event.target);
-        if (square && (event as PointerEvent).button === 0 && !partOf(elementOf(event.target))) {
-          const from = toBoard(square, (event as PointerEvent).clientX, (event as PointerEvent).clientY);
-          setDrag({ square, from, to: from });
+        if (square && !partOf(elementOf(event.target))) {
+          const from = toBoard(square, clientX, clientY);
+          setDrag({ pointerId, square, from, to: from });
           setShown(latest.current.highlighting ? null : { rect: mapHole() ?? square, label: MAP_LABEL });
         }
       } else if (event.type === "pointerup") {
-        letGo();
+        letGo(event as PointerEvent);
       } else if (event.type === "click") {
         const part = partOf(elementOf(event.target));
         if (part) latest.current.take(part.target, part.element.getBoundingClientRect(), part.element);
@@ -256,7 +261,9 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       event.stopPropagation();
     }
 
-    const lost = () => setDrag(null);
+    const lost = (event: PointerEvent) => {
+      if (dragging.current?.pointerId === event.pointerId) setDrag(null);
+    };
     document.addEventListener("pointermove", point, true);
     document.addEventListener("pointercancel", lost, true);
     for (const type of blocked) document.addEventListener(type, press, true);

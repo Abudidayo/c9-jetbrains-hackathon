@@ -100,6 +100,7 @@ body.is-snapshot-picking .ask-dock { z-index: 46; }
 
 /* ---- Picking ---- */
 body.is-snapshot-picking, body.is-snapshot-picking * { cursor: crosshair !important; }
+body:is(.is-snapshot-picking, .is-highlighting) .review-map-stage .map-board { touch-action: none; }
 body.is-snapshot-picking .snapshot-hint, body.is-snapshot-picking .snapshot-hint * { cursor: default !important; }
 body.is-snapshot-picking .snapshot-hint button, body.is-snapshot-picking .snapshot-camera { cursor: pointer !important; }
 /* Little homie's pencil picks with the board's pencil pointer, its tip on the spot. */
@@ -217,6 +218,7 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   position: fixed;
   z-index: 50;
   overflow: auto;
+  overscroll-behavior: contain;
   border-radius: var(--radius-box);
   background: var(--color-raised);
   box-shadow: 0 0 0 1px var(--color-border-strong), 0 18px 48px rgb(0 0 0 / .55);

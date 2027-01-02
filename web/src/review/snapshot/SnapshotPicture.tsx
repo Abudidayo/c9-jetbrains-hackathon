@@ -443,9 +443,8 @@ function useEconomyPicture(game: PictureGame) {
   const gameId = game.detail.game.id;
   const answer = usePictureData(game.cache, `economy|${gameId}`, (signal) => getEconomy(gameId, signal));
   const data = answer.data;
-  const missing = !data ? null
-    : !data.buys ? data.missing.buys ?? "Rounds not recorded"
-      : !data.buys.length ? "No rounds recorded" : null;
+  const missing = !data || data.buys?.length ? null : game.detail.rounds?.length
+    ? "No buys were recorded for this game." : data.missing.buys ?? "No rounds recorded";
   return { answer, missing };
 }
 

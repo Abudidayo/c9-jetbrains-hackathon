@@ -89,3 +89,31 @@ test("sign-in and sign-out still work when channels and storage are blocked", as
   await submitSignIn(page);
   await expect(page).toHaveURL("/my-team");
 });
+
+test("70: the first HTML has sharing details and each route keeps one title", async ({ page }) => {
+  const html = await (await page.request.get("/")).text();
+  expect(html).toContain("<title>Team Scouter</title>");
+  expect(html).toMatch(/name="description" content="Review any pro game\."/);
+  expect(html).toMatch(/property="og:title" content="Team Scouter"/);
+  expect(html).toMatch(/property="og:description" content="Review any pro game\."/);
+  expect(html).toMatch(/property="og:type" content="website"/);
+
+  async function expectTitle(title: string) {
+    await expect(page).toHaveTitle(`${title} | Team Scouter`);
+    await expect(page.locator("head > title")).toHaveCount(1);
+  }
+  await page.goto("/sign-in");
+  await expectTitle("Sign in");
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await expectTitle("Create account");
+  await signIn(page);
+  await expectTitle("My team");
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await expectTitle("Library");
+  await page.getByRole("link", { name: "Add a game" }).click();
+  await expectTitle("Add a game");
+  await page.goto(game);
+  await expectTitle("Game review");
+  await page.goto("/invented-missing-page");
+  await expectTitle("Page not found");
+});
