@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { buyBands, CHART_TOP, formatValue, type EconomyRule } from "./economy";
 
 type Level = ReturnType<typeof buyBands>[number]["id"];
@@ -25,14 +25,14 @@ function bounds(level: Level, rule: EconomyRule) {
  * The board's Buy levels card: the three levels, bounded by the rule the service sent, and how pistol rounds are
  * counted. With a level given, the other two fade, as when the coach points at one level's name on the chart.
  */
-function BuyLevelsCard({ rule, id, open, level, className }: {
-  rule: EconomyRule; id: string; open: boolean; level?: Level; className?: string;
+function BuyLevelsCard({ rule, id, open, level, className, card }: {
+  rule: EconomyRule; id: string; open: boolean; level?: Level; className?: string; card?: RefObject<HTMLSpanElement | null>;
 }) {
   // The bar runs to the chart's usual top, so its parts are in the same proportion as the chart's levels.
   const end = Math.max(CHART_TOP, rule.full_buy_from * 1.25);
   const share = (value: number) => `${value / end * 100}%`;
   return (
-    <span id={id} className={["buy-levels-card", className].filter(Boolean).join(" ")} role="region"
+    <span ref={card} id={id} className={["buy-levels-card", className].filter(Boolean).join(" ")} role="region"
       aria-label="Buy levels" data-open={open || undefined} data-level={level}>
       <b className="buy-levels-title">Buy levels</b>
       <span className="buy-levels-lead">Height: the value of everything the team took into the round at barrier drop, saved and gifted gear included.</span>
@@ -119,6 +119,12 @@ function useCard<T>() {
 export function BuyLevelNames({ rule, top }: { rule: EconomyRule; top: number }) {
   const id = useId();
   const { open, handlers, leave } = useCard<Level>();
+  const card = useRef<HTMLSpanElement>(null);
+  // Asked for with a click or a key, the card comes into view. Only pointing at a name never moves the page.
+  const asked = Boolean(open) && open?.how !== "hover";
+  useEffect(() => {
+    if (asked) card.current?.scrollIntoView?.({ block: "nearest" });
+  }, [asked]);
   return (
     <div className="economy-axis" onBlur={leave}>
       {buyBands(rule, top).map((band) => (
@@ -128,7 +134,8 @@ export function BuyLevelNames({ rule, top }: { rule: EconomyRule; top: number })
           {band.name.replace(/ buy$/, "")}
         </button>
       ))}
-      <BuyLevelsCard rule={rule} id={id} open={Boolean(open)} level={open?.what} className="economy-levels-card" />
+      <BuyLevelsCard rule={rule} id={id} open={Boolean(open)} level={open?.what} className="economy-levels-card"
+        card={card} />
     </div>
   );
 }

@@ -881,10 +881,12 @@ it("explains a failed Economy request", async () => {
 
 /** The centre of each face of a kill on the map, the killer's first, in the map's board units. */
 function faceCentres(kill: HTMLElement) {
-  return [...kill.querySelectorAll("foreignObject")].reverse().map((face) => ({
-    x: Number(face.getAttribute("x")) + Number(face.getAttribute("width")) / 2,
-    y: Number(face.getAttribute("y")) + Number(face.getAttribute("height")) / 2,
-  }));
+  const killer = kill.querySelector("foreignObject")!;
+  const [x, y] = kill.querySelector(".stats-kill-dead")!.getAttribute("transform")!.match(/-?[\d.]+/g)!.map(Number);
+  return [{
+    x: Number(killer.getAttribute("x")) + Number(killer.getAttribute("width")) / 2,
+    y: Number(killer.getAttribute("y")) + Number(killer.getAttribute("height")) / 2,
+  }, { x, y }];
 }
 
 it("draws a kill where both players were at or before it, never from a place recorded after it", async () => {

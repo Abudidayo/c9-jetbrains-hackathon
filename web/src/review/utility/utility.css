@@ -181,7 +181,6 @@
 /* A mark on the map: the ability's icon in white on a dark disc, ringed in the ability's colour, where the player
    stood. Sizes are in map units. */
 .utility-mark {
-  position: relative;
   display: grid;
   place-items: center;
   width: 100%;
@@ -194,16 +193,17 @@
   color: var(--color-ink);
   cursor: pointer;
   font: 600 15px/1 var(--font-number);
-  filter: drop-shadow(0 1px 2px rgb(0 0 0 / .55));
-  transition: opacity .2s ease-out, background-color .15s ease-out;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .55);
+  transition: background-color .15s ease-out;
 }
 .utility-mark:hover, .utility-mark:focus-visible { background: var(--color-selected); }
+.utility-mark > * { grid-area: 1 / 1; }
 .utility-mark .utility-icon { width: 64%; height: 64%; }
-/* Uses so close their marks would cover one another are one mark with their number. */
+/* Uses so close their marks would cover one another are one mark with their number. It is placed by its margins, as
+   Safari misplaces a positioned element on the map (map.css). */
 .utility-mark-count {
-  position: absolute;
-  top: -9px;
-  right: -9px;
+  place-self: start end;
+  margin: -9px -9px 0 0;
   min-width: 22px;
   height: 20px;
   padding: 0 5px;
@@ -217,7 +217,9 @@
 }
 
 /* The uses of one mark, each a way into the Replay. Sized in screen pixels beside the mark. */
+.utility-uses-place { pointer-events: none; }
 .utility-uses {
+  position: absolute;
   display: flex;
   flex-direction: column;
   gap: 2px;

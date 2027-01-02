@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { getRound } from "../../api/client";
 import type { components } from "../../api/schema";
@@ -159,17 +159,40 @@ function useTimelines(gameId: string, wanted: readonly number[], known: { round:
   return { timelineOf, retry };
 }
 
+/** The killer's face, in a ring in their team's colour. */
 function Face({ agent, size, at, team }: { agent: string | null; size: number; at: { x: number; y: number }; team?: Colour }) {
   const [broken, setBroken] = useState(false);
   const url = agentPortraitUrl(agent);
   return (
     <foreignObject x={at.x - size / 2} y={at.y - size / 2} width={size} height={size} overflow="visible">
-      <span className="stats-kill-face" data-team={team} data-dead={team ? undefined : true}>
+      <span className="stats-kill-face" data-team={team}>
         {url && !broken
           ? <img src={url} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
-          : (agentDisplayName(agent) ?? "?").slice(0, 2)}
+          : agentLetters(agent)}
       </span>
     </foreignObject>
+  );
+}
+
+const agentLetters = (agent: string | null) => (agentDisplayName(agent) ?? "?").slice(0, 2);
+
+/** The face of the player who died: smaller, grey and faint. All of it is SVG, as Safari misplaces HTML on the map that
+ *  is see-through or filtered (map.css), and only filters SVG through a filter of its own. */
+function DeadFace({ agent, size, at }: { agent: string | null; size: number; at: { x: number; y: number } }) {
+  const [broken, setBroken] = useState(false);
+  const url = agentPortraitUrl(agent);
+  const id = useId();
+  const inside = size / 2 - 2;
+  return (
+    <g className="stats-kill-dead" transform={`translate(${at.x} ${at.y})`}>
+      <circle r={inside + 1} />
+      {url && !broken ? <>
+        <filter id={`${id}-grey`}><feColorMatrix type="saturate" values="0" /></filter>
+        <clipPath id={`${id}-round`}><circle r={inside} /></clipPath>
+        <image href={url} x={-inside} y={-inside} width={inside * 2} height={inside * 2} preserveAspectRatio="xMidYMid slice"
+          filter={`url(#${id}-grey)`} clipPath={`url(#${id}-round)`} onError={() => setBroken(true)} />
+      </> : <text>{agentLetters(agent)}</text>}
+    </g>
   );
 }
 
@@ -242,7 +265,7 @@ function KillMarks({ kills, project }: { kills: Located[]; project: (point: Game
                 <path className="stats-kill-head" d={`M${end} 0l${-HEAD_LENGTH} 5v-10z`} />
               </g>
             )}
-            <Face agent={kill.victimAgent} size={victim} at={to} />
+            <DeadFace agent={kill.victimAgent} size={victim} at={to} />
             <Face agent={kill.killerAgent} size={killer} at={from} team={kill.team} />
           </g>
         );

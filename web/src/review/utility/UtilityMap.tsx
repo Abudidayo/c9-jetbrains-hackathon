@@ -1,6 +1,6 @@
 import { isPlacedFromAfar, isToxicScreen } from "../../map/abilities";
-import { useContext, useRef, useState, type KeyboardEvent } from "react";
-import { flushSync } from "react-dom";
+import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { createPortal, flushSync } from "react-dom";
 import type { components } from "../../api/schema";
 import { getMapByName, MapView, type BoardBox, type MapLayer } from "../../map";
 import { AppearanceContext, iconScale } from "../../map/appearance";
@@ -108,18 +108,43 @@ function stackLabel(ability: AbilityChoice, stack: Stack) {
   return `${ability.info.name}, ${stack.uses.length} ${samePlace ? "uses here" : "nearby uses"}`;
 }
 
-/** The uses of one stack, each a way into the Replay, beside the mark at the size it has on screen. */
+/** Where `place`, a box drawn on the board, is on screen, from the top left of the map's frame that holds the board. */
+function useFramePlace(place: RefObject<SVGElement | null>) {
+  const [at, setAt] = useState<{ frame: HTMLElement; left: number; top: number }>();
+  useLayoutEffect(() => {
+    const measure = () => {
+      const frame = place.current?.closest<HTMLElement>(".map-view");
+      const box = place.current?.getBoundingClientRect();
+      if (!frame || !box) return;
+      const edge = frame.getBoundingClientRect();
+      const [left, top] = [box.left - edge.left, box.top - edge.top];
+      setAt((now) => now?.frame === frame && now.left === left && now.top === top ? now : { frame, left, top });
+    };
+    measure();
+    const board = place.current?.ownerSVGElement;
+    if (!board || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(board);
+    return () => observer.disconnect();
+  });
+  return at;
+}
+
+/** The uses of one stack, each a way into the Replay, beside the mark at the size it has on screen. The list scrolls, so
+ *  it lies over the board, in the map's frame: inside the board Safari would misplace it (map.css). */
 function StackList({ stack, size, ability, watch, close }: {
   stack: Stack; size: number; ability: AbilityChoice; watch: Watch; close: () => void;
 }) {
-  const anchor = useRef<SVGGElement>(null);
-  const unit = useScreenUnit(anchor);
+  const place = useRef<SVGRectElement>(null);
+  const unit = useScreenUnit(place);
   const box = stackListBox(stack, size, stack.uses.length, unit);
+  const at = useFramePlace(place);
   return (
-    <g ref={anchor} transform={`translate(${stack.x} ${stack.y}) scale(${unit})`}>
-      <foreignObject x={box.x} y={box.y} width={box.width} height={box.height} overflow="visible">
+    <g transform={`translate(${stack.x} ${stack.y}) scale(${unit})`}>
+      <rect ref={place} className="utility-uses-place" x={box.x} y={box.y} width={box.width} height={box.height} fill="none" />
+      {at && createPortal(
         <div id={`${stackId(stack.key)}-list`} className="utility-uses" role="group" aria-label={stackLabel(ability, stack)}
-          style={{ maxHeight: `${box.height}px` }}
+          style={{ left: at.left, top: at.top, width: box.width, maxHeight: `${box.height}px` }}
           onKeyDown={(event) => event.key === "Escape" && close()}>
           {stack.uses.map(({ use, index }) => (
             <button key={index} type="button" aria-label={markLabel(ability, use)}
@@ -127,8 +152,7 @@ function StackList({ stack, size, ability, watch, close }: {
               Round {use.round_number}, {whenText(use)}
             </button>
           ))}
-        </div>
-      </foreignObject>
+        </div>, at.frame)}
     </g>
   );
 }

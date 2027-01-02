@@ -66,7 +66,7 @@
 }
 .economy-band-name:hover, .economy-band-name:focus-visible, .economy-band-name[aria-expanded="true"] { color: var(--color-ink); }
 /* The card hangs under the names, across the chart, never wider than the panel. */
-.economy-levels-card.buy-levels-card { top: calc(var(--plot-top) + var(--plot-h) + 8px); left: 0; width: min(308px, 100cqi); }
+.economy-levels-card.buy-levels-card { top: calc(var(--plot-top) + var(--plot-h) + 8px); left: 0; width: min(308px, 100cqi); scroll-margin: 8px; }
 
 .economy-lines {
   position: absolute;
@@ -83,6 +83,8 @@
 /* Where the teams swap sides: before the second half and before overtime. */
 .economy-half { stroke: var(--color-border-hover); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
 .economy-line { fill: none; stroke: var(--team-colour); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+/* Both teams on the same value: the first team's dashes over the other's line, and half a point each. */
+.economy-line-shared { stroke-dasharray: 4 4; stroke-linecap: butt; }
 
 .economy-columns { position: absolute; inset: 0; display: flex; }
 .economy-round {
@@ -132,6 +134,7 @@
   transform: translate(-50%, 50%);
   pointer-events: none;
 }
+.economy-point[data-shared] { clip-path: inset(0 0 0 50%); }
 /* A team with no value in a round the other team has one: a dashed ring in its colour at the foot of the column. */
 .economy-missing {
   position: absolute;
