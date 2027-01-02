@@ -259,7 +259,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   }
 
   function pointerDown(event: PointerEvent<SVGGElement>) {
-    if (!enabled || event.button !== 0 || event.isPrimary === false || gesture.current) return;
+    if (!enabled || event.button !== 0 || gesture.current || (event.pointerType === "touch" && !event.isPrimary)) return;
     const start = readPoint(event);
     if (!start) return;
     const point = unproject(start);

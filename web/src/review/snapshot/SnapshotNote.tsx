@@ -120,13 +120,13 @@ export function SnapshotNote({
     const viewport = window.visualViewport;
     viewport?.addEventListener("resize", afterResize);
     viewport?.addEventListener("scroll", afterResize);
-    window.addEventListener("resize", afterResize);
+    window.addEventListener("resize", fit);
     return () => {
       observer?.disconnect();
       cancelAnimationFrame(frame);
       viewport?.removeEventListener("resize", afterResize);
       viewport?.removeEventListener("scroll", afterResize);
-      window.removeEventListener("resize", afterResize);
+      window.removeEventListener("resize", fit);
     };
   }, []);
 

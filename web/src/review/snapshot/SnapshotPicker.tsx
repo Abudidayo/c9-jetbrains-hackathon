@@ -197,8 +197,8 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       event.stopPropagation();
       if (event.type === "pointerdown") {
         const { button, pointerId, pointerType, isPrimary, clientX, clientY } = event as PointerEvent;
-        if (button !== 0 || dragging.current || isPrimary === false) return;
-        if (pointerType === "touch" && !elementOf(event.target)?.closest(".map-board")) return;
+        if (button !== 0 || dragging.current) return;
+        if (pointerType === "touch" && (!isPrimary || !elementOf(event.target)?.closest(".map-board"))) return;
         const square = onMap(event.target);
         if (square && !partOf(elementOf(event.target))) {
           const from = toBoard(square, clientX, clientY);

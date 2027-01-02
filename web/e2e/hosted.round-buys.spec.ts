@@ -40,7 +40,7 @@ for (const width of [1280, 1640]) {
     await checkCardPlace(page, five);
     const ultimate = card.locator(".round-buy-ult").first();
     await ultimate.hover();
-    await expect(ultimate).toHaveAttribute("title", /ultimate/i);
+    await expect(page.locator(".round-buy-tip")).toContainText(/ultimate/i);
     await expect(ultimate).toBeVisible();
     await (await roundChip(page, 6)).hover();
     await expect(card).toContainText("Round 6");

@@ -180,8 +180,9 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
   function markTip(at: number, touch = false) {
     const { mark, x } = placed[at];
     // zero-ok: a pixel offset
+    const left = bar.current?.offsetLeft ?? 0;
     showTip({ marks, touch: touch ? { round: index, playing } : undefined,
-      x: x + (bar.current?.offsetLeft ?? 0), top: mark.kind === "kill" ? -5 : 8, content: (
+      x: x + left, top: mark.kind === "kill" ? -5 : 8, content: (
       <span className="round-player-tip-row">
         <span><MarkWords mark={mark} /></span>
         <span className="round-player-tip-time">{mark.timed ? clockLabel(mark.seconds) : "Time not recorded"}</span>

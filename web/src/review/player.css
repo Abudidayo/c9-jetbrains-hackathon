@@ -87,6 +87,7 @@
   .round-player-mark[data-kind="kill"]:hover:not(:disabled)::before {
     content: "";
     position: absolute;
+    z-index: -1;
     top: 7px;
     left: 50%;
     width: var(--mark-width);

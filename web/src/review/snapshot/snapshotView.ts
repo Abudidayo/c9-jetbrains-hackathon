@@ -18,10 +18,9 @@ export type MapSnapshotView = Extract<SnapshotView, { kind: "replay_map" | "util
 /** The visible part of the layout window, which can shrink or move when a phone opens its keyboard. */
 export function visibleViewport(): Rect {
   const viewport = window.visualViewport;
-  const left = viewport?.offsetLeft ?? 0;
-  const top = viewport?.offsetTop ?? 0;
-  return { left, top, right: left + (viewport?.width ?? window.innerWidth),
-    bottom: top + (viewport?.height ?? window.innerHeight) };
+  if (!viewport) return { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+  const { offsetLeft: left, offsetTop: top, width, height } = viewport;
+  return { left, top, right: left + width, bottom: top + height };
 }
 
 /**

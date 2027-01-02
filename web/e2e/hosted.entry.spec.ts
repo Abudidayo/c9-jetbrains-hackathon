@@ -13,7 +13,7 @@ test("the clock stays clear of the speed button on narrow screens", async ({ pag
   await page.goto("/library/games/showmatch.1.ascent?round=12");
   await roundLoaded(page);
   await page.evaluate(() => document.fonts.ready);
-  const clock = page.locator(".round-player-clock output");
+  const clock = page.locator(".round-player-clock > span").first();
   const fast = page.getByRole("button", { name: /^Fast forward/ });
   const slider = page.getByRole("slider");
   await slider.press("End");
