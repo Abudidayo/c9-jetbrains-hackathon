@@ -1,7 +1,9 @@
-/* The evaluation: a plain document beside the map, edited where it stands. A bar at the top keeps whether it is
-   saved, Share, and Lock in; the page holds the title, headings, text and snapshots, and three quiet ways to add. */
+/* The evaluation: a plain document beside the map, edited where it stands. A bar at the top keeps Full page on the
+   left, Copy link and Lock in on the right, and words only when a save fails; the page holds the title, headings, text
+   and snapshots, and three quiet ways to add. */
 @keyframes evaluation-in { from { opacity: 0; transform: translateY(4px); } }
 @keyframes evaluation-undo-in { from { opacity: 0; transform: translate(-50%, 6px); } }
+@keyframes evaluation-notice-in { from { opacity: 0; transform: translateY(-3px); } }
 
 .evaluation-page { --gut: 36px; position: relative; flex: 1; display: flex; flex-direction: column; min-height: 100%; }
 
@@ -11,13 +13,13 @@
   z-index: 3;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 12px;
   min-height: 52px;
-  padding: 10px calc(12px + var(--gut));
+  padding: 10px calc(12px + var(--gut)) 10px 11px;
   background: var(--color-raised);
 }
-/* The whole note wraps rather than being cut off: on the sample site it says the work is kept in this tab only. */
+.evaluation-top-end { display: flex; flex: none; align-items: center; gap: 12px; margin-left: auto; }
+/* A save that failed wraps rather than being cut off. */
 .evaluation-saved { flex: 1; min-width: 0; color: var(--color-faint); font-size: 12px; line-height: 1.35; text-wrap: pretty; }
 .evaluation-saved.is-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--color-error); font-weight: 500; }
 .evaluation-saved button { color: var(--color-accent); font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
@@ -42,6 +44,53 @@
 .evaluation-button.is-primary { background: var(--color-accent); box-shadow: none; color: var(--color-accent-ink); }
 .evaluation-button.is-primary:hover:not(:disabled) { background: var(--color-accent-hover); }
 .evaluation-button:disabled { cursor: default; opacity: .45; }
+.evaluation-icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  transition: color .12s, background-color .12s;
+}
+.evaluation-icon-button svg { width: 16px; height: 16px; }
+.evaluation-icon-button:hover { background: var(--color-selected); color: var(--color-ink); }
+
+/* Copy link, and the small notice under it that says how it went. */
+.evaluation-copy { position: relative; display: flex; }
+.evaluation-notice {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: -4px;
+  z-index: 6;
+  width: max-content;
+  max-width: 250px;
+  padding: 7px 10px;
+  border-radius: var(--radius-box);
+  background: var(--color-selected);
+  box-shadow: var(--shadow-pop);
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  animation: evaluation-notice-in .14s ease-out;
+}
+.evaluation-notice:empty { display: none; }
+.evaluation-notice > span { display: flex; align-items: flex-start; gap: 6px; }
+.evaluation-notice svg { flex: none; margin-top: 1px; }
+.evaluation-notice label { display: grid; gap: 6px; }
+.evaluation-notice input {
+  width: 228px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-control);
+  color: var(--color-ink);
+  font: 400 13px var(--font-sans);
+}
+.evaluation-notice input:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 
 .evaluation-scroll { flex: 1; padding: 4px 12px 40px; }
 
@@ -112,6 +161,28 @@
 .evaluation-block.is-dragging > .evaluation-grip { opacity: 1; color: var(--color-ink); }
 .evaluation-drop { position: absolute; left: var(--gut); right: var(--gut); z-index: 6; display: none; height: 2px; margin-top: -1px; background: var(--color-accent); pointer-events: none; }
 .evaluation-drop.is-shown { display: block; }
+
+/* Something small beside a block, in the margin under Remove. */
+.evaluation-beside { grid-column: 3; grid-row: 1; justify-self: end; margin-top: 30px; }
+
+/* A note from the note bar: its round and moment, and the way back to them. */
+.evaluation-moment {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  margin: 2px 0 4px;
+  padding: 0 7px;
+  border-radius: var(--radius-control);
+  background: var(--color-control);
+  color: var(--color-muted);
+  font: 500 12px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: color .12s, background-color .12s;
+}
+button.evaluation-moment:hover { background: var(--color-selected); color: var(--color-ink); }
+span.evaluation-moment { background: none; padding-left: 0; }
 
 .evaluation-homie { display: inline-flex; align-items: center; gap: 8px; color: var(--color-faint); font-size: 12.5px; }
 .evaluation-homie .little-homie-face { flex: none; }
@@ -208,14 +279,33 @@
 .evaluation-undo button:hover { background: var(--color-control); }
 .evaluation-undo button[aria-disabled="true"] { cursor: default; opacity: .4; }
 
+/* Full page: the panel lies over the whole review, under the tabs, with the page a reading width in the middle. On its
+   way back the page already has the column's width, so it lands without a jump (EvaluationPanel). In a narrow window
+   the evaluation already fills the width, so it stays in its place under the map. */
+.review-evaluation-side { --evaluation-reading: 760px; }
+@media (min-width: 761px) {
+  .review-side-column:has(> .review-evaluation-side:is([data-place="full"], [data-place="shrinking"])) { position: static; }
+  .review-evaluation-side:is([data-place="full"], [data-place="shrinking"]) {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    background: var(--color-raised);
+  }
+  .review-evaluation-side[data-place="full"] > .evaluation-page { width: 100%; max-width: var(--evaluation-reading); margin-inline: auto; }
+  .review-evaluation-side[data-place="shrinking"] > .evaluation-page { width: var(--evaluation-column); margin-left: auto; }
+}
+
 @media (max-width: 760px) {
+  .evaluation-full-page { display: none; }
   .evaluation-page { --gut: 30px; }
   .evaluation-scroll { padding: 0 6px 24px; }
   .evaluation-top { position: static; flex-wrap: wrap; padding: 10px calc(6px + var(--gut)) 6px; }
+  .evaluation-notice { right: auto; left: -4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .evaluation-undo { animation: none; }
+  .evaluation-undo, .evaluation-notice { animation: none; }
   .evaluation-text, .evaluation-grip, .evaluation-remove, .evaluation-insert, .evaluation-add, .evaluation-button,
-  .evaluation-snapshot-title.is-editable svg, .evaluation-edit-title, .evaluation-open { transition: none; }
+  .evaluation-snapshot-title.is-editable svg, .evaluation-edit-title, .evaluation-open, .evaluation-icon-button,
+  .evaluation-moment { transition: none; }
 }

@@ -129,16 +129,15 @@
 
 /* Everything under the tabs: the map with the player under it, and the panel at the right. */
 .review-body { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+/* One width for every panel, the evaluation's too, so opening one never moves the map (D-069). */
 .review-grid {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 336px;
+  grid-template-columns: minmax(0, 1fr) 400px;
   grid-template-rows: minmax(0, 1fr);
   min-height: 300px;
 }
 .review-grid:focus-visible { outline-offset: -3px; }
-/* The evaluation is a page to write on, so its column widens and the map gives way. */
-.review-grid[data-side="Evaluation"] { grid-template-columns: minmax(0, 1fr) clamp(440px, 38vw, 560px); }
 .review-mapcol { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .review-map {
   position: relative;
@@ -364,9 +363,6 @@
   .review-roster-player { padding: 2px 0; }
 }
 
-@media (min-width: 1800px) {
-  .review-grid { grid-template-columns: minmax(0, 1fr) 380px; }
-}
 @media (max-width: 1100px) {
   .review-grid { grid-template-columns: minmax(0, 1fr) 320px; }
   .review-tab { padding: 0 9px; }
@@ -378,7 +374,7 @@
 }
 /* Narrow: the map on top, the player under it, the panel below; the page scrolls. */
 @media (max-width: 760px) {
-  .review-grid, .review-grid[data-side="Evaluation"] { display: block; flex: none; }
+  .review-grid { display: block; flex: none; }
   .review-map { flex: none; height: min(100vw, 62vh); }
   .review-map-stage { inset: 8px 8px 8px 52px; }
   /* The heat map keeps its note above the board and its scale under it, so the map grows to hold all three. */

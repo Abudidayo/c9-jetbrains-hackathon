@@ -4,14 +4,22 @@ import {
 } from "../../api/client";
 import { blockLimit, textLimit } from "../../api/limits";
 import type { components } from "../../api/schema";
+import { useRoom } from "../../share/room";
+import { mergeEvaluations } from "./mergeEvaluation";
 
 export type EvaluationBlock = components["schemas"]["EvaluationBlock"];
 export type EvaluationStatus = components["schemas"]["EvaluationStatus"];
 /** The blocks a coach adds with the add buttons. Snapshots come from the camera, and little homie's text after C9-46. */
 export type NewBlockKind = "heading" | "text";
 export type SnapshotView = components["schemas"]["SnapshotView"];
-/** "failed" can be tried again as it is. "refused" can't: the coach has to change something first. */
-export type SaveState = "idle" | "waiting" | "saving" | "saved" | "failed" | "refused";
+export type RoundMoment = components["schemas"]["RoundMoment"];
+/**
+ * "failed" can be tried again as it is. "refused" can't: the coach has to change something first. "held": it was
+ * locked in elsewhere, so this page's changes wait until the coach unlocks it here.
+ */
+export type SaveState = "idle" | "waiting" | "saving" | "saved" | "failed" | "refused" | "held";
+/** How adding a note from the note bar went. */
+export type NoteAdd = "added" | "locked" | "full" | "unread" | "loading" | "view_only";
 
 export interface Evaluation {
   title: string;
@@ -82,7 +90,7 @@ interface Saved {
 interface Kept {
   evaluation: Evaluation;
   saved: Saved;
-  state: "failed" | "refused";
+  state: "failed" | "refused" | "held";
   message: string;
 }
 
@@ -123,21 +131,6 @@ function allSaved(gameId: string) {
 const nothingYet: Evaluation = { title: "", blocks: [], status: "Not started" };
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-/**
- * This tab's changes on top of what another tab saved since this one read the evaluation: each part this tab
- * changed (the title, the blocks, the status) is this tab's, every other part is the other tab's. Moving the status
- * to In progress by itself is not a change of the coach's.
- */
-function merge(mine: Evaluation, base: Evaluation | null, saved: Evaluation, statusChosen: boolean): Evaluation {
-  const from = base ?? nothingYet;
-  const statusChanged = base ? mine.status !== base.status : statusChosen;
-  return {
-    title: same(mine.title, from.title) ? saved.title : mine.title,
-    blocks: same(mine.blocks, from.blocks) ? saved.blocks : mine.blocks,
-    status: statusChanged ? mine.status : saved.status,
-  };
-}
-
 function fromDocument(document: { content: { title: string; blocks: EvaluationBlock[] }; status: EvaluationStatus }) {
   return { title: document.content.title, blocks: document.content.blocks, status: document.status };
 }
@@ -166,6 +159,7 @@ const notSaved = "Your evaluation could not be saved.";
 const shorten = "A text is too long. Shorten the one marked below.";
 const changedElsewhere = 412;
 const refusedVersion = "The local match service would not take this version. Your next change is tried again.";
+export const heldWords = "Locked in elsewhere. Your changes are not saved.";
 
 type Load = { state: "loading" } | { state: "ready" } | { state: "failed"; message: string };
 
@@ -176,6 +170,12 @@ type Load = { state: "loading" } | { state: "ready" } | { state: "failed"; messa
  * title: the page shows the match in its place, and only what the coach types is saved (DECISIONS D-036).
  */
 export function useEvaluation(gameId: string, active: boolean) {
+  // Someone invited with Can view reads the evaluation and never saves it (docs/LIVE_SHARING.md).
+  const { canEdit } = useRoom();
+  const editable = useRef(canEdit);
+  useEffect(() => {
+    editable.current = canEdit;
+  }, [canEdit]);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [evaluation, setEvaluation] = useState<Evaluation>({ title: "", blocks: [], status: "Not started" });
@@ -206,7 +206,8 @@ export function useEvaluation(gameId: string, active: boolean) {
         next = kept.evaluation;
         saved.current = kept.saved;
         statusSettled.current = true;
-        dirty.current = true;
+        // Changes held by a lock from elsewhere wait for Unlock and save.
+        dirty.current = kept.state !== "held";
         setSave({ state: kept.state, message: kept.message });
       } else {
         try {
@@ -234,10 +235,23 @@ export function useEvaluation(gameId: string, active: boolean) {
     return () => controller.abort();
   }, [active, attempt, gameId]);
 
+  /**
+   * Locked in elsewhere while this page had changes: they stay on the page and in this tab, and nothing is sent until
+   * the coach unlocks it here. The browser still asks before the page closes.
+   */
+  const hold = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    dirty.current = false;
+    unsaved.set(gameId, { evaluation: latest.current, saved: saved.current, state: "held", message: heldWords });
+    changedUnsaved(gameId);
+    setSave({ state: "held", message: heldWords });
+  }, [gameId]);
+
   const flush = useCallback(() => {
     clearTimeout(timer.current);
     timer.current = undefined;
-    if (running.current || !dirty.current) return;
+    if (running.current || !dirty.current || !editable.current) return;
     const run = (async () => {
       while (dirty.current) {
         const draft = latest.current;
@@ -268,10 +282,12 @@ export function useEvaluation(gameId: string, active: boolean) {
             try {
               const read = await getEvaluation(gameId);
               const theirs = fromDocument(read.document);
-              const next = merge(latest.current, saved.current.evaluation, theirs, statusChosen.current);
+              const { evaluation: next, held } =
+                mergeEvaluations(latest.current, saved.current.evaluation, theirs, statusChosen.current);
               saved.current = { evaluation: theirs, etag: read.etag };
               latest.current = next;
               setEvaluation(next);
+              if (held) return hold();
               continue;
             } catch (readError) {
               error = readError;
@@ -291,9 +307,10 @@ export function useEvaluation(gameId: string, active: boolean) {
     })().finally(() => { running.current = null; });
     running.current = run;
     trackEvaluationSave(run);
-  }, [gameId]);
+  }, [gameId, hold]);
 
   const change = useCallback((update: (current: Evaluation) => Evaluation, delay = 0) => {
+    if (!editable.current) return;
     let next = update(latest.current);
     if (next === latest.current) return;
     if (!statusSettled.current && next.status === "Not started") next = { ...next, status: "In progress" };
@@ -347,6 +364,7 @@ export function useEvaluation(gameId: string, active: boolean) {
     snapshot: { view: SnapshotView; title: string; note: string; note_by_little_homie?: boolean },
     unlock = false,
   ): Promise<SnapshotSave> => {
+    if (!editable.current) return { saved: false, reason: "refused" };
     if (tooMuchDrawing(snapshot.view)) return { saved: false, reason: "too_much_drawing" };
     const block: EvaluationBlock = { id: newBlockId(), kind: "snapshot", note_by_little_homie: false, ...snapshot };
     // What is waiting for the typing pause goes first, then one save after another.
@@ -392,7 +410,8 @@ export function useEvaluation(gameId: string, active: boolean) {
             try {
               const read = await getEvaluation(gameId);
               const theirs = fromDocument(read.document);
-              source = merge(latest.current, saved.current.evaluation, theirs, statusChosen.current);
+              const merged = mergeEvaluations(latest.current, saved.current.evaluation, theirs, statusChosen.current);
+              source = merged.evaluation;
               // A plain Save doesn't grant permission to unlock a version another tab locked.
               if (theirs.status === "Done" && !unlock) source = { ...source, status: "Done" };
               saved.current = { evaluation: theirs, etag: read.etag };
@@ -400,6 +419,8 @@ export function useEvaluation(gameId: string, active: boolean) {
               statusSettled.current = true;
               latest.current = source;
               setEvaluation(source);
+              // This page's other changes wait for Unlock and save too.
+              if (merged.held && !unlock) hold();
               if (source.status === "Done" && !unlock) return notAdded({ saved: false, reason: "locked" });
               if (source.blocks.length >= blockLimit) return notAdded({ saved: false, reason: "full" });
               draft = withSnapshot(source);
@@ -436,7 +457,7 @@ export function useEvaluation(gameId: string, active: boolean) {
     await run;
     if (dirty.current && latest.current !== source) flush();
     return outcome;
-  }, [flush, gameId]);
+  }, [flush, gameId, hold]);
 
   const moveTo = useCallback((from: number, to: number) => change(current => {
     if (from === to || from < 0 || to < 0 || from >= current.blocks.length || to >= current.blocks.length) return current;
@@ -468,6 +489,74 @@ export function useEvaluation(gameId: string, active: boolean) {
     change(current => current.status === status && !firstChoice ? current : { ...current, status });
   }, [change]);
 
+  /**
+   * Adds a note from the note bar at the end, with the round and moment the coach was watching when they started to
+   * write it. It goes in as text and is saved as any change is.
+   */
+  const addNote = useCallback((text: string, moment: RoundMoment | null): NoteAdd => {
+    if (!editable.current) return "view_only";
+    if (load.state === "failed") return "unread";
+    if (load.state === "loading") return "loading";
+    if (latest.current.status === "Done") return "locked";
+    if (latest.current.blocks.length >= blockLimit) return "full";
+    const block: EvaluationBlock = moment
+      ? { id: newBlockId(), kind: "text", text, moment: { round_number: moment.round_number, seconds: moment.seconds } }
+      : { id: newBlockId(), kind: "text", text };
+    change(current => ({ ...current, blocks: [...current.blocks, block] }));
+    return "added";
+  }, [change, load.state]);
+
+  /**
+   * Reads the saved evaluation again, as when someone else saved it, and merges it in block by block. What is being
+   * typed stays, and a lock from elsewhere holds this page's changes as a save would.
+   */
+  const refresh = useCallback(async () => {
+    if (!loaded.current) return;
+    while (running.current) await running.current;
+    const before = saved.current.etag;
+    let read;
+    try {
+      read = await getEvaluation(gameId);
+    } catch {
+      // Nothing saved yet, or out of reach: the next save reads it again anyway.
+      return;
+    }
+    // Saved from here meanwhile, or nothing new: this page already has the newer version.
+    if (saved.current.etag !== before || (read.etag !== null && read.etag === before)) return;
+    const theirs = fromDocument(read.document);
+    if (!editable.current) {
+      saved.current = { evaluation: theirs, etag: read.etag };
+      latest.current = theirs;
+      setEvaluation(theirs);
+      return;
+    }
+    const { evaluation: next, held } =
+      mergeEvaluations(latest.current, saved.current.evaluation, theirs, statusChosen.current);
+    saved.current = { evaluation: theirs, etag: read.etag };
+    statusSettled.current = true;
+    if (!same(next, latest.current)) {
+      latest.current = next;
+      setEvaluation(next);
+    }
+    if (held) return hold();
+    if (same(next, theirs)) return;
+    dirty.current = true;
+    changedUnsaved(gameId);
+    if (timer.current === undefined && !running.current) flush();
+  }, [flush, gameId, hold]);
+
+  // Back to this tab, the evaluation is read again: another tab may have saved it meanwhile.
+  useEffect(() => {
+    const visible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", visible);
+    return () => document.removeEventListener("visibilitychange", visible);
+  }, [refresh]);
+
+  /** The version of the saved evaluation this page has, as its ETag. Null before anything is saved. */
+  const etag = useCallback(() => saved.current.etag, []);
+
   const retryLoad = useCallback(() => {
     setLoad({ state: "loading" });
     setAttempt(value => value + 1);
@@ -475,7 +564,7 @@ export function useEvaluation(gameId: string, active: boolean) {
 
   return {
     load, evaluation, save, flush, retryLoad, setTitle, setText, setSnapshotTitle, add, addSnapshot, moveTo, remove,
-    restore, setStatus,
+    restore, setStatus, addNote, refresh, etag, canEdit,
   };
 }
 

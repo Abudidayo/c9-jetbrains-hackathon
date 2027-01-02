@@ -26,12 +26,16 @@ import { EraseArea } from "./draw/EraseArea";
 import { DrawingTools } from "./draw/DrawingTools";
 import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
 import { EvaluationPage } from "./evaluation/EvaluationPage";
+import { EvaluationPanel } from "./evaluation/EvaluationPanel";
 import { sharedMatch } from "./evaluation/EvaluationShareMatch";
+import { useEvaluationPlace } from "./evaluation/evaluationPlace";
 import { AskDock } from "./ask/AskDock";
 import { blockLimit, textLimit, useEvaluation, type SnapshotSave } from "./evaluation/useEvaluation";
 import { ClearHomieDrawing, HomieLayer } from "./homie/HomieLayer";
 import type { Mark } from "./homie/homieDrawings";
 import { useHomieLayer } from "./homie/useHomieLayer";
+import { NoteBar } from "./notebar/NoteBar";
+import { useRoom } from "../share/room";
 import { HeatmapMap } from "./heatmap/HeatmapMap";
 import { HeatmapPanel } from "./heatmap/HeatmapPanel";
 import { shownOf } from "./heatmap/shown";
@@ -246,8 +250,11 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // Each save shows "Saved to Evaluation" afresh. Zero: nothing to say.
   const [savedCount, setSavedCount] = useState(0);
   const toastDone = useCallback(() => setSavedCount(0), []);
-  // The evaluation is read as soon as the camera is used, so the snapshot can be saved to it.
-  const evaluation = useEvaluation(detail.game.id, side === "Evaluation" || snapshot.step !== "idle");
+  // Write while you watch: the note bar over the player on the Replay, for someone who can edit (D-069).
+  const { canEdit } = useRoom();
+  const noteBarShown = canEdit && active && settings.noteBar;
+  // The evaluation is read as soon as the camera or the note bar is used, so what they add can be saved to it.
+  const evaluation = useEvaluation(detail.game.id, side === "Evaluation" || snapshot.step !== "idle" || noteBarShown);
   const camera = useRef<HTMLButtonElement>(null);
   const pencil = useRef<HTMLButtonElement>(null);
   const focusPencil = useRef(false);
@@ -288,6 +295,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     setSide(next);
   }, [side, flushEvaluation, visit.ask, navigate, location]);
   const openEvaluation = useCallback(() => changeSide("Evaluation"), [changeSide]);
+  // Closed, beside the map, or filling the review: readable and settable from outside the evaluation.
+  const evaluationPlace = useEvaluationPlace(side === "Evaluation", open => changeSide(open ? "Evaluation" : null));
   const selectTab = useCallback((next: ReviewTab) => {
     if (next !== "Replay") pause();
     setTab(next);
@@ -710,7 +719,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     <SettingsMenu change={getMapByName(detail.game.map) ? setAppearance : undefined}
       keyList={tab === "Replay" ? setMapKey : undefined} settings={settings} setSettings={setSettings}
       slow={playback.speed === 0.5} setSlow={playback.setSlow}
-      dropKnown={typeof round?.clock?.barriers_drop === "number"} />
+      dropKnown={typeof round?.clock?.barriers_drop === "number"} noteBar={canEdit && active} />
   );
 
   return (
@@ -722,7 +731,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       <SnapshotContext.Provider value={controls}>
       <div id="review-panel" role="tabpanel" aria-labelledby={`tab-${side ?? tab}`} tabIndex={0} className="review-grid"
         data-side={sideShown ?? undefined}>
-        <div className="review-mapcol">
+        {/* Under the evaluation's full page, the map and the round player keep their place but can't be reached. */}
+        <div className="review-mapcol" inert={showEvaluation && evaluationPlace.full}>
           <section ref={mapArea} className="review-map" aria-label={tab === "Heatmap" ? "Heat map" : `${tab} map`}>
             <div ref={mapStage} className="review-map-stage" {...zoom.stageProps}>
               <MapZoomContext value={zoom.store}>
@@ -758,9 +768,14 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
               {pencilButton}
             </AskDock>
           </section>
+          {canEdit && active && (
+            <NoteBar open={settings.noteBar} now={round ? { round_number: round.number, seconds: Math.round(seconds * 10) / 10 } : null}
+              add={evaluation.addNote} />
+          )}
           <RoundPlayer detail={detail} colours={colours} playback={playback} settings={settings}
             selectRoundNumber={selectRound} tab={tab} showResult={showWinner} pick={pickingRounds ? heat : undefined}
-            economy={stats.economy} settingsMenu={settingsMenu} />
+            economy={stats.economy} settingsMenu={settingsMenu}
+            noteBar={canEdit ? { on: settings.noteBar, toggle: () => setSettings({ ...settings, noteBar: !settings.noteBar }) } : undefined} />
           {teamError && <p className="review-team-error" role="alert">Team colours didn't load. {teamError.message}</p>}
         </div>
         <div className="review-side-column">
@@ -794,15 +809,18 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             openRound={openAnswerRound} openView={openAnswerView} revealed={revealed} onAnswer={markAnswer} showOnMap={(marks) => { showPlan(marks); showMap(); }} />
           {/* Out of sight while the camera is used, and as it was after: its place on the page, and a removal to undo. */}
           {side === "Evaluation" && (
-            <div ref={evaluationPanel} className="review-evaluation-side" hidden={!showEvaluation}>
+            <EvaluationPanel ref={evaluationPanel} hidden={!showEvaluation} full={evaluationPlace.full}
+              leaveFull={() => evaluationPlace.setFull(false)}>
               <EvaluationPage editor={evaluation} matchTitle={publicMatch.title} match={publicMatch}
+                full={evaluationPlace.full} setFull={evaluationPlace.setFull}
+                openMoment={(moment) => evaluationPlace.afterShrink(() => watch(moment.round_number, moment.seconds))}
                 snapshots={{
                   picture: (view) => <SnapshotPicture view={view} game={pictureGame} />,
                   clock: (view) => <SnapshotClock view={view} rounds={detail.rounds} />,
-                  open: openSnapshot,
+                  open: (view) => evaluationPlace.afterShrink(() => openSnapshot(view)),
                   take: startPicking,
                 }} />
-            </div>
+            </EvaluationPanel>
           )}
         </div>
       </div>

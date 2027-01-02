@@ -1,0 +1,60 @@
+/* Write while you watch: a one-line field over the round player. It opens and closes by its height, so the map gives
+   up its room and nothing covers the map or the timeline. */
+.note-bar {
+  flex: none;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  background: var(--color-canvas);
+  transition: grid-template-rows .18s ease-out, opacity .14s ease-out, visibility 0s linear .18s;
+}
+.note-bar[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition: grid-template-rows .18s ease-out, opacity .18s ease-out .04s, visibility 0s;
+}
+.note-bar-inner { min-height: 0; overflow: hidden; }
+.note-bar-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  margin: 6px 12px 8px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: var(--color-control);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  cursor: text;
+  transition: box-shadow .12s;
+}
+.note-bar-field:hover { box-shadow: inset 0 0 0 1px var(--color-border-hover); }
+.note-bar-field:focus-within { box-shadow: inset 0 0 0 1px var(--color-ink); }
+.note-bar-field[data-invalid] { box-shadow: inset 0 0 0 1px var(--color-error); }
+.note-bar-moment { flex: none; color: var(--color-faint); font: 500 12.5px/1 var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.note-bar-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: 400 14px var(--font-sans);
+}
+.note-bar-field input:focus { outline: none; }
+.note-bar-field input::placeholder { color: var(--color-faint); opacity: 1; }
+.note-bar-added { flex: none; color: var(--color-muted); font-size: 12.5px; font-weight: 500; }
+.note-bar-added > span { display: inline-flex; align-items: center; gap: 5px; animation: note-bar-added 1.6s ease-out forwards; }
+@keyframes note-bar-added {
+  from { opacity: 0; transform: translateY(2px); }
+  12% { opacity: 1; transform: none; }
+  75% { opacity: 1; }
+  to { opacity: 0; }
+}
+.note-bar-problem { margin: -4px 12px 8px; font-size: 12.5px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .note-bar, .note-bar[data-open], .note-bar-field { transition: none; }
+  .note-bar-added > span { animation: none; }
+}

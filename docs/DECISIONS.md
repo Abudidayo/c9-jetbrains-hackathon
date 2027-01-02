@@ -217,8 +217,11 @@ Proposed on 2026-12-11 (C9-51) and decided by Abudi on 2026-12-14.
   its way, so a card always shows the status the coach just set. Changes that could not be saved, even after the coach
   has left the review, are kept in the tab and offered again when the evaluation is next opened. While a change is
   not saved yet, wherever the coach is in the app, the browser asks before the page closes. A save only replaces the
-  version it was made from: if another tab saved the evaluation in between, the parts this tab didn't change (the
-  title, the blocks, the status) keep the other tab's version.
+  version it was made from: if another tab saved the evaluation in between, the two are put together block by block
+  (`web/src/review/evaluation/mergeEvaluation.ts`). A block changed on one side keeps that change, a block removed on
+  one side stays removed unless the other side changed it, and new blocks from both sides stay. If the other tab
+  locked it in, nothing of this tab's changes is saved: they stay on the page with "Locked in elsewhere. Your changes
+  are not saved." and one button, **Unlock and save** (2027-01-02). Coming back to the tab reads the evaluation again.
 - **The status is the coach's:** Not started, In progress or Done. It moves to In progress on the first save of an edit
   and never moves to Done by itself. Once the coach has chosen a status, or an evaluation is saved, it only changes
   when the coach changes it. The coach's first choice is saved even when it is the status already shown.
@@ -376,6 +379,8 @@ Decided by Abudi on 2026-12-15 ("Keep Cloud9 fixed and let me browse other teams
 
 - When both Cloud9 and Cloud9 GC are available, My team offers both rosters. A switch changes the current
   view without overwriting the coach's saved team. A game with either roster treats that roster as home.
+- Replaced on 2027-01-02 by D-069: Copy link copies at once, with no checklist and no Public title. A title or note
+  that names the match, by the rule below, is left out, and the notice says so. What goes in the link is unchanged.
 - Copy public link shows the coach a checklist of heading and body text. The selected text goes into
   a read-only URL fragment. The reader has no connection to the local service. It neither loads a game nor
   accepts writes. Snapshot titles, images, notes on snapshots, match references, status, team IDs and assistant

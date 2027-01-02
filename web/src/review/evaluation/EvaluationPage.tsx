@@ -1,4 +1,4 @@
-import { EvaluationShare } from "./EvaluationShare";
+import { CopyLink } from "./CopyLink";
 import { noMatch, type SharedMatch } from "./EvaluationShareMatch";
 import {
   useEffect, useId, useLayoutEffect, useRef, useState,
@@ -8,10 +8,11 @@ import { flushSync } from "react-dom";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { keepsWorkInTab } from "../../api/client";
 import { evaluationStatusWords } from "../../games/teamLabels";
+import { clockLabel } from "../roundClock";
 import { LittleHomieFace } from "./LittleHomieFace";
 import {
   blockLimit, characters, textLimit, tooManyBlocks, useConfirmLeave,
-  type EvaluationBlock, type EvaluationEditor, type NewBlockKind, type RemovedBlock, type SnapshotView,
+  type EvaluationBlock, type EvaluationEditor, type NewBlockKind, type RemovedBlock, type RoundMoment, type SnapshotView,
 } from "./useEvaluation";
 import "./evaluation.css";
 
@@ -36,9 +37,36 @@ function reducedMotion() {
   return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+/** What scrolls the page around an element: the panel it is in, or the window on a narrow screen. */
+function scrollerOf(element: HTMLElement | null) {
+  for (let parent = element?.parentElement; parent; parent = parent.parentElement) {
+    const { overflowY } = getComputedStyle(parent);
+    if ((overflowY === "auto" || overflowY === "scroll") && parent.scrollHeight > parent.clientHeight) return parent;
+  }
+  return document.scrollingElement as HTMLElement | null;
+}
+
+// How near the top or bottom edge a dragged block scrolls the page, and how far it scrolls each frame at most.
+const dragEdge = 48;
+const dragSpeed = 18;
+
 /** A text box that grows with its text, so the document reads as a page and not as a form. */
 function GrowingText(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  // Where the coach's caret is, so a change saved by someone else leaves it there.
+  const caret = useRef<[number, number] | null>(null);
+  const remember = () => {
+    const element = ref.current;
+    if (element && document.activeElement === element) caret.current = [element.selectionStart, element.selectionEnd];
+  };
+  useLayoutEffect(() => {
+    const element = ref.current;
+    const at = caret.current;
+    if (!element || !at || document.activeElement !== element) return;
+    if (element.selectionStart === at[0] && element.selectionEnd === at[1]) return;
+    const length = element.value.length;
+    element.setSelectionRange(Math.min(at[0], length), Math.min(at[1], length));
+  }, [props.value]);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
@@ -56,16 +84,28 @@ function GrowingText(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { valu
     const element = ref.current;
     if (!element || typeof ResizeObserver !== "function") return;
     let width = element.clientWidth;
+    let frame = 0;
+    // Refitted on the next frame, so the new height never changes the layout while it is being watched.
     const watcher = new ResizeObserver(() => {
-      if (element.clientWidth === width) return;
-      width = element.clientWidth;
-      element.style.height = "auto";
-      element.style.height = `${element.scrollHeight + 2}px`;
+      if (element.clientWidth === width || frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        width = element.clientWidth;
+        element.style.height = "auto";
+        element.style.height = `${element.scrollHeight + 2}px`;
+      });
     });
     watcher.observe(element);
-    return () => watcher.disconnect();
+    return () => {
+      watcher.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, []);
-  return <textarea ref={ref} rows={1} {...props} />;
+  return (
+    <textarea ref={ref} rows={1} {...props}
+      onSelect={event => { remember(); props.onSelect?.(event); }}
+      onChange={event => { remember(); props.onChange?.(event); }} />
+  );
 }
 
 const number = new Intl.NumberFormat("en-GB");
@@ -157,7 +197,7 @@ function LockControl({ editor, written }: { editor: EvaluationEditor; written: b
     <>
       {words && <span className="evaluation-state" data-locked={locked || undefined}>{words}</span>}
       {/* One button that changes its words, so the focus stays on it. */}
-      {(locked || written) && (
+      {(locked || written) && editor.canEdit && (
         <button type="button" className={`evaluation-button${locked ? "" : " is-primary"}`}
           onClick={(event) => {
             // Keyboard clicks have detail 0. Ignore the second and subsequent clicks in a pointer sequence.
@@ -170,23 +210,57 @@ function LockControl({ editor, written }: { editor: EvaluationEditor; written: b
   );
 }
 
+/**
+ * Says nothing on the page while saving goes well: the evaluation saves by itself (D-069). A save that failed or was
+ * refused says so in red with its way on, and so does a lock from elsewhere that holds this page's changes.
+ */
 function SaveNote({ editor }: { editor: EvaluationEditor }) {
   const { state, message } = editor.save;
-  if (state === "failed" || state === "refused") {
+  if (state === "failed" || state === "refused" || state === "held") {
     return (
       <span className="evaluation-saved is-failed" role="alert">
-        <span className="form-error" title={message ?? undefined}><span>Not saved. {message}</span></span>
+        <span className="form-error" title={message ?? undefined}>
+          <span>{state === "held" ? message : `Not saved. ${message}`}</span>
+        </span>
         {/* What was refused would be refused again, so only a change of the coach's tries again. */}
         {state === "failed" && <button type="button" onClick={editor.flush}>Try again</button>}
+        {state === "held" && editor.canEdit && (
+          <button type="button" onClick={() => editor.setStatus("In progress")}>Unlock and save</button>
+        )}
       </span>
     );
   }
-  const [text, title] = state === "waiting" || state === "saving" ? ["Saving...", "Saving on this machine"]
-    : keepsWorkInTab() ? ["Clears on reload", "Kept in this tab only. Reloading the page clears it."]
-      : state === "saved" ? ["Saved", "Saved on this machine"] : ["Saves as you write", "Saves on this machine as you write"];
-  // Only what just happened is worth a word on the page (D-065). The rest is for screen readers, and About says it.
-  const quiet = state !== "waiting" && state !== "saving" && (keepsWorkInTab() || state !== "saved");
-  return <span className={quiet ? "sr-only" : "evaluation-saved"} role="status" title={title}>{text}</span>;
+  const text = state === "waiting" || state === "saving" ? "Saving..."
+    : keepsWorkInTab() ? "Clears on reload" : state === "saved" ? "Saved" : "Saves as you write";
+  // For screen readers only. About says where the work is kept.
+  return <span className="sr-only" role="status">{text}</span>;
+}
+
+/** Fills the whole review with the page, or puts it back beside the map. */
+function FullPageButton({ full, toggle }: { full: boolean; toggle: () => void }) {
+  return (
+    <button type="button" className="evaluation-icon-button evaluation-full-page" aria-label="Full page" aria-pressed={full}
+      title={full ? "Back beside the map (Esc)" : "Full page"} onClick={toggle}>
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"
+        strokeLinejoin="round" aria-hidden="true">
+        {full
+          ? <path d="M8.5 3.5v5h-5M8.5 8.5 3 3M11.5 16.5v-5h5M11.5 11.5 17 17" />
+          : <path d="M3.5 8.5v-5h5M3.5 3.5 9 9M16.5 11.5v5h-5M16.5 16.5 11 11" />}
+      </svg>
+    </button>
+  );
+}
+
+/** A note written in the note bar: its round and moment, and the way back to them on the Replay. */
+function MomentButton({ moment, open }: { moment: RoundMoment; open?: (moment: RoundMoment) => void }) {
+  const words = `Round ${moment.round_number}, ${clockLabel(moment.seconds)}`;
+  if (!open) return <span className="evaluation-moment">{words}</span>;
+  return (
+    <button type="button" className="evaluation-moment" title="Watch on the Replay" onClick={() => open(moment)}>
+      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 3v10l8-5z" fill="currentColor" /></svg>
+      {words}
+    </button>
+  );
 }
 
 /**
@@ -267,9 +341,13 @@ interface BlockProps {
   remove: (id: string) => void;
   grab: (event: ReactPointerEvent<HTMLButtonElement>, id: string) => void;
   snapshots?: SnapshotTools;
+  openMoment?: (moment: RoundMoment) => void;
+  beside?: ReactNode;
 }
 
-function Block({ block, index, count, editor, register, locked, full, add, move, remove, grab, snapshots }: BlockProps) {
+function Block({
+  block, index, count, editor, register, locked, full, add, move, remove, grab, snapshots, openMoment, beside,
+}: BlockProps) {
   const [editingNote, setEditingNote] = useState(false);
   const snapshotBody = useRef<HTMLDivElement>(null);
   // Add note puts the note's box on screen at once and the cursor in it.
@@ -323,6 +401,7 @@ function Block({ block, index, count, editor, register, locked, full, add, move,
       )}
       <div className="evaluation-block-body">
         {block.kind === "little_homie" && <p className="evaluation-homie-head"><LittleHomieMark /></p>}
+        {block.kind === "text" && block.moment && <MomentButton moment={block.moment} open={openMoment} />}
         {block.kind === "snapshot" ? (
           <div ref={snapshotBody} className="evaluation-snapshot">
             {/* The title heads the picture, as on the board. Clicking it edits it where it stands. */}
@@ -375,6 +454,7 @@ function Block({ block, index, count, editor, register, locked, full, add, move,
           </svg>
         </button>
       )}
+      {beside != null && <div className="evaluation-beside">{beside}</div>}
     </div>
   );
 }
@@ -387,10 +467,21 @@ interface EvaluationPageProps {
   match?: SharedMatch;
   /** Snapshots' pictures and ways back into the review. Without them a snapshot shows its title and note. */
   snapshots?: SnapshotTools;
+  /** The way from a note to the round and moment it was written at, on the Replay. */
+  openMoment?: (moment: RoundMoment) => void;
+  /** Whether the page fills the review, and the way to change it. Without `setFull` there is no Full page button. */
+  full?: boolean;
+  setFull?: (full: boolean) => void;
+  /** Told the block the caret is in as it enters or leaves one: null once it is in no block. */
+  onWriting?: (blockId: string | null) => void;
+  /** Something small to show in the margin beside a block, or nothing. */
+  besideBlock?: (blockId: string) => ReactNode;
 }
 
 /** The coach's write-up of the game: a plain document beside the map, edited where it stands. */
-export function EvaluationPage({ editor, matchTitle, match, snapshots }: EvaluationPageProps) {
+export function EvaluationPage({
+  editor, matchTitle, match, snapshots, openMoment, full = false, setFull, onWriting, besideBlock,
+}: EvaluationPageProps) {
   const { evaluation, load } = editor;
   const { blocks } = evaluation;
   const list = useRef<HTMLDivElement>(null);
@@ -401,7 +492,7 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
   const before = useRef<Map<string, number> | null>(null);
   // What gets the focus once the change is on screen: a block's text box, or the button that moved it.
   const focusAfter = useRef<{ id: string; tool?: string } | (() => void) | null>(null);
-  const full = blocks.length >= blockLimit;
+  const blocksFull = blocks.length >= blockLimit;
   // The title shows the match until the coach writes one, as on the board. The match is only ever shown in the box's
   // place, never put in it as text: the box holds just what the coach types, so the saved evaluation can never hold
   // the match (D-036). The public link starts with the saved title only when it does not name the match (D-042). A title
@@ -414,6 +505,23 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
   const cancelDrag = useRef<(() => void) | null>(null);
 
   useEffect(() => () => cancelDrag.current?.(), []);
+
+  // The block the caret is in, told to `onWriting` as it changes.
+  const writing = useRef<string | null>(null);
+  const writingTo = useRef(onWriting);
+  useEffect(() => {
+    writingTo.current = onWriting;
+  });
+  function caretIn(target: EventTarget | null) {
+    const id = target instanceof HTMLTextAreaElement
+      ? target.closest<HTMLElement>(".evaluation-block")?.dataset.id ?? null : null;
+    if (id === writing.current) return;
+    writing.current = id;
+    writingTo.current?.(id);
+  }
+  useEffect(() => () => {
+    if (writing.current !== null) writingTo.current?.(null);
+  }, []);
 
   // Undo stays offered for a while, and for as long as the pointer or the keyboard is on it.
   useEffect(() => {
@@ -495,7 +603,7 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
   }
 
   function undo() {
-    if (!removed || full) return;
+    if (!removed || blocksFull) return;
     rememberPositions();
     editor.restore(removed);
     focusAfter.current = { id: removed.block.id };
@@ -513,15 +621,23 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
     if (items.length !== order.length) return;
     const from = order.indexOf(id);
     const dragged = items[from];
-    const rects = items.map(element => element.getBoundingClientRect());
+    // Everything is measured in the list's own coordinates, so a scroll during the drag moves nothing out of place.
+    // zero-ok: a pixel offset, for a list that is not on the page
+    const listTop = () => list.current?.getBoundingClientRect().top ?? 0;
+    const startTop = listTop();
+    const rects = items.map(element => {
+      const { top, bottom, height } = element.getBoundingClientRect();
+      return { top: top - startTop, bottom: bottom - startTop, height };
+    });
     const height = rects[from].height;
-    const startY = event.clientY;
+    const startY = event.clientY - startTop;
+    let pointerY = event.clientY;
     let to = from;
     dragged.classList.add("is-dragging");
     document.body.style.cursor = "grabbing";
 
-    const follow = (moveEvent: PointerEvent) => {
-      const shift = moveEvent.clientY - startY;
+    const follow = () => {
+      const shift = pointerY - listTop() - startY;
       const centre = rects[from].top + rects[from].height / 2 + shift;
       dragged.style.transition = "none";
       dragged.style.transform = `translateY(${shift}px)`;
@@ -534,20 +650,50 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
         element.style.transform = by ? `translateY(${by}px)` : "";
       });
       const line = dropLine.current;
-      const box = list.current;
-      if (!line || !box) return;
+      if (!line) return;
       if (to === from) {
         line.classList.remove("is-shown");
         return;
       }
       const land = to < from ? rects[to].top : rects[to].bottom - height;
-      line.style.top = `${Math.round(land - box.getBoundingClientRect().top + 8)}px`;
+      line.style.top = `${Math.round(land + 8)}px`;
       line.classList.add("is-shown");
+    };
+    // Held near the top or bottom edge, the block scrolls the page, faster the nearer it is.
+    const scroller = scrollerOf(list.current);
+    let frame = 0;
+    const scrollAtEdge = () => {
+      frame = 0;
+      if (!scroller) return;
+      const whole = scroller === document.scrollingElement;
+      const bounds = whole ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
+      // Under the page's top bar, which stays in view over the panel.
+      // zero-ok: a pixel position, for a page without its top bar
+      const bar = list.current?.closest(".evaluation-page")?.querySelector(".evaluation-top")?.getBoundingClientRect().bottom ?? 0;
+      const top = Math.max(bounds.top, bar);
+      const bottom = Math.min(bounds.bottom, window.innerHeight);
+      const edge = Math.min(dragEdge, (bottom - top) / 2);
+      if (edge <= 0) return;
+      const depth = Math.max(-edge, Math.min(edge,
+        pointerY > bottom - edge ? pointerY - (bottom - edge) : pointerY < top + edge ? pointerY - (top + edge) : 0));
+      if (!depth) return;
+      const before = scroller.scrollTop;
+      scroller.scrollBy({ top: dragSpeed * depth / edge, behavior: "instant" });
+      if (scroller.scrollTop === before) return;
+      follow();
+      frame = requestAnimationFrame(scrollAtEdge);
+    };
+    const pointerMoved = (moveEvent: PointerEvent) => {
+      pointerY = moveEvent.clientY;
+      follow();
+      if (!frame) frame = requestAnimationFrame(scrollAtEdge);
     };
 
     const end = (keep: boolean) => {
       cancelDrag.current = null;
-      document.removeEventListener("pointermove", follow);
+      cancelAnimationFrame(frame);
+      document.removeEventListener("pointermove", pointerMoved);
+      document.removeEventListener("scroll", follow, true);
       document.removeEventListener("pointerup", drop);
       document.removeEventListener("pointercancel", cancel);
       document.removeEventListener("keydown", escape, true);
@@ -574,24 +720,31 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
 
     cancelDrag.current?.();
     cancelDrag.current = cancel;
-    document.addEventListener("pointermove", follow);
+    document.addEventListener("pointermove", pointerMoved);
+    document.addEventListener("scroll", follow, true);
     document.addEventListener("pointerup", drop);
     document.addEventListener("pointercancel", cancel);
     document.addEventListener("keydown", escape, true);
   }
 
-  const locked = evaluation.status === "Done";
+  // Nothing changes in an evaluation that is locked in, or for someone who can only view it.
+  const locked = evaluation.status === "Done" || !editor.canEdit;
   // Nothing written yet: there is nothing to lock in.
   const written = Boolean(evaluation.title.trim())
     || blocks.some(block => block.kind === "snapshot" || block.text.trim());
 
   return (
-    <section className="evaluation-page" aria-label="Evaluation" data-locked={locked || undefined}>
+    <section className="evaluation-page" aria-label="Evaluation" data-locked={locked || undefined}
+      onFocus={event => caretIn(event.target)}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) caretIn(null); }}>
       <div className="evaluation-top">
+        {setFull && <FullPageButton full={full} toggle={() => setFull(!full)} />}
         {load.state === "ready" && <>
           <SaveNote editor={editor} />
-          <EvaluationShare evaluation={evaluation} match={match ?? { ...noMatch, title: matchTitle }} />
-          <LockControl editor={editor} written={written} />
+          <div className="evaluation-top-end">
+            {editor.canEdit && <CopyLink evaluation={evaluation} match={match ?? { ...noMatch, title: matchTitle }} />}
+            <LockControl editor={editor} written={written} />
+          </div>
         </>}
       </div>
       <div className="evaluation-scroll">
@@ -621,14 +774,15 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
             <div ref={list} className="evaluation-blocks">
               {blocks.map((block, index) => (
                 <Block key={block.id} block={block} index={index} count={blocks.length} editor={editor}
-                  register={register} locked={locked} full={full} add={add} move={move} remove={remove} grab={grab} snapshots={snapshots} />
+                  register={register} locked={locked} full={blocksFull} add={add} move={move} remove={remove} grab={grab}
+                  snapshots={snapshots} openMoment={openMoment} beside={besideBlock?.(block.id)} />
               ))}
               <div ref={dropLine} className="evaluation-drop" />
             </div>
             {!locked && (
               <div className="evaluation-end">
-                <AddButtons add={kind => add(kind)} full={full} take={snapshots?.take} />
-                {full && (
+                <AddButtons add={kind => add(kind)} full={blocksFull} take={snapshots?.take} />
+                {blocksFull && (
                   <p className="evaluation-full form-error">
                     {blocks.length > blockLimit ? tooManyBlocks(blocks.length - blockLimit)
                       : `Full: ${number.format(blockLimit)} blocks`}
@@ -646,8 +800,8 @@ export function EvaluationPage({ editor, matchTitle, match, snapshots }: Evaluat
           onBlur={() => setUndoHeld(false)}>
           {/* Putting the block back would go over the limit, so Undo waits until there is room. */}
           <span>Block removed</span>
-          <button ref={undoButton} type="button" aria-disabled={full || undefined} onClick={undo}
-            title={full ? "Remove another block to put it back" : undefined}>Undo</button>
+          <button ref={undoButton} type="button" aria-disabled={blocksFull || undefined} onClick={undo}
+            title={blocksFull ? "Remove another block to put it back" : undefined}>Undo</button>
         </div>
       )}
     </section>

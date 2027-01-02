@@ -97,9 +97,10 @@ Code: MIT (`LICENSE`). The licence does not extend to the hackathon data.
 
 ## Sharing an evaluation
 
-In Evaluations select **Copy public link**. Review the checked text and deselect anything private or based on
-restricted match data. Select **Copy link** to copy a fixed, read-only version. Anyone who gets the URL can read
-it without an account. A copied link cannot be revoked or updated. Select fewer blocks if the link is too long.
+In Evaluations select the **Copy link** icon. It copies a fixed, read-only version at once, and a small notice says
+so. A title or note that names the match is left out, and the notice says how many notes were. Keep private text and
+text based on restricted match data out of the evaluation before copying. Anyone who gets the URL can read it without
+an account. A copied link cannot be revoked or updated. Shorten the text if the link is too long.
 
 Only the selected title, headings and body text are carried in the URL fragment. Snapshots, captions,
 assistant replies and game records remain local. The reader runs entirely in the recipient's browser.
