@@ -131,6 +131,10 @@ class LiveSpot(Strict):
     heatmap: HeatChoice | None = None
     stats: LiveStats | None = None
     zoom: LiveZoom | None = Field(default=None, description="Null for the whole map.")
+    following: MemberId | None = Field(
+        default=None,
+        description="Whose page this one follows with take control, so following round in a circle never loops.",
+    )
 
 
 class LiveCursor(Strict):

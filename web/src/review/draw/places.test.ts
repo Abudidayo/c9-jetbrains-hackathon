@@ -1,0 +1,103 @@
+import "@testing-library/jest-dom/vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { readDrawings, shownAt, withPlaceShown, type Drawing } from "./drawings";
+import { useDrawingEditor } from "./useDrawingEditor";
+
+// Invented map drawings.
+const line = (id: string, place?: string): Drawing => ({
+  id, kind: "Line", colour: "White", size: "Medium", points: [{ x: 1, y: 0 }, { x: 1, y: 9 }], ...place && { place },
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it("shows a drawing where it was drawn, and one from before places everywhere", () => {
+  expect(shownAt(line("a", "Replay:3"), "Replay:3")).toBe(true);
+  expect(shownAt(line("a", "Replay:3"), "Replay:4")).toBe(false);
+  expect(shownAt(line("a", "Replay:3"), "Utility")).toBe(false);
+  expect(shownAt(line("old"), "Heatmap")).toBe(true);
+});
+
+it("puts back the place's drawings without touching or moving the other places'", () => {
+  const all = [line("r3", "Replay:3"), line("old"), line("u", "Utility"), line("r3b", "Replay:3")];
+  const next = withPlaceShown(all, [line("r3b", "Replay:3"), line("new")], "Replay:3");
+  expect(next).toEqual([line("r3b", "Replay:3"), line("new", "Replay:3"), line("u", "Utility")]);
+  // A place with nothing shown yet adds at the end.
+  expect(withPlaceShown([line("u", "Utility")], [line("n")], "Replay:9")).toEqual([line("u", "Utility"), line("n", "Replay:9")]);
+});
+
+it("still opens drawings saved before places, and refuses a place that isn't words", () => {
+  const document = (content: unknown[]) => ({ schema_version: 2, updated_at: "2030-01-01T00:00:00Z", content });
+  expect(readDrawings(document([line("old")]))).toEqual([line("old")]);
+  expect(readDrawings(document([line("r", "Replay:2")]))).toEqual([line("r", "Replay:2")]);
+  expect(() => readDrawings(document([{ ...line("bad"), place: 3 }]))).toThrow();
+});
+
+function savedDrawings(start: Drawing[]) {
+  let saved = { schema_version: 2, updated_at: "2030-01-01T00:00:00Z", content: start };
+  const puts: Drawing[][] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, options?: RequestInit) => {
+    if (options?.method === "PUT") {
+      saved = JSON.parse(String(options.body));
+      puts.push(saved.content);
+      return new Response(null, { status: 204, headers: { ETag: `"${puts.length}"` } });
+    }
+    return Response.json(saved, { headers: { ETag: `"${puts.length}"` } });
+  }));
+  return { puts, saved: () => saved.content };
+}
+
+it("undoes and redoes only the place on screen, so Undo never changes another round out of sight", async () => {
+  const store = savedDrawings([line("old")]);
+  const { result } = renderHook(() => useDrawingEditor("invented-places", true));
+  await waitFor(() => expect(result.current.enabled).toBe(true));
+  act(() => result.current.setPlace("Replay:3"));
+  act(() => result.current.commit([...result.current.drawings, line("a")]));
+  act(() => result.current.setPlace("Replay:5"));
+  expect(result.current.drawings.map((drawing) => drawing.id)).toEqual(["old"]);
+  expect(result.current.canUndo).toBe(false);
+  act(() => result.current.commit([...result.current.drawings, line("b")]));
+  act(() => result.current.commit([...result.current.drawings, line("c")]));
+
+  act(() => result.current.setPlace("Replay:3"));
+  expect(result.current.drawings.map((drawing) => drawing.id)).toEqual(["old", "a"]);
+  act(() => result.current.undo());
+  // Round 3's line goes; round 5's two stay.
+  expect(result.current.drawings.map((drawing) => drawing.id)).toEqual(["old"]);
+  await waitFor(() => expect(store.saved().map((drawing) => drawing.id).sort()).toEqual(["b", "c", "old"]));
+
+  act(() => result.current.setPlace("Replay:5"));
+  act(() => result.current.undo());
+  expect(result.current.drawings.map((drawing) => drawing.id)).toEqual(["old", "b"]);
+  act(() => result.current.clear());
+  expect(result.current.drawings).toEqual([]);
+  // Clear takes the place's drawings, and the one from before places that showed here; the others stay.
+  act(() => result.current.setPlace("Replay:3"));
+  expect(result.current.drawings).toEqual([]);
+  act(() => result.current.undo());
+  expect(result.current.drawings).toEqual([]);
+  act(() => result.current.setPlace("Replay:5"));
+  act(() => result.current.undo());
+  expect(result.current.drawings.map((drawing) => drawing.id)).toEqual(["old", "b"]);
+  await waitFor(() => expect(store.saved().map((drawing) => drawing.place ?? "none").sort()).toEqual(["Replay:5", "none"]));
+});
+
+it("saves nothing and draws nothing for someone who can only view", async () => {
+  const store = savedDrawings([line("r", "Replay:1")]);
+  const { result, rerender } = renderHook(({ canEdit }) => useDrawingEditor("invented-view-only", true, canEdit),
+    { initialProps: { canEdit: false } });
+  await waitFor(() => expect(result.current.drawings).toHaveLength(1));
+  act(() => result.current.setPlace("Replay:1"));
+  expect(result.current.enabled).toBe(false);
+  act(() => result.current.commit([]));
+  act(() => result.current.clear());
+  act(() => result.current.retrySave());
+  expect(result.current.drawings).toHaveLength(1);
+  // Given Can edit, the same page can draw again.
+  rerender({ canEdit: true });
+  expect(result.current.enabled).toBe(true);
+  expect(store.puts).toHaveLength(0);
+});

@@ -2329,6 +2329,8 @@ export interface components {
              * @enum {string}
              */
             evaluation: "closed" | "open" | "full";
+            /** @description Whose page this one follows with take control, so following round in a circle never loops. */
+            following?: components["schemas"]["MemberId"] | null;
             heatmap?: components["schemas"]["HeatChoice"] | null;
             /** Playing */
             playing: boolean;

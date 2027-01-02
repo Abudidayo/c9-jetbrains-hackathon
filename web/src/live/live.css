@@ -1,0 +1,184 @@
+/* Working on a game together (D-068): bubbles, cursors, and the frame of take control. A person's colour is
+   `--person`; it is never a team's teal or red, or little homie's purple. */
+
+/* A bubble: the first letter of a name on the person's colour. */
+.live-bubble-place { position: relative; display: inline-flex; flex: none; }
+.live-bubble {
+  --size: 28px;
+  display: inline-grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  padding: 0;
+  border-radius: 50%;
+  background: var(--person);
+  box-shadow: 0 0 0 2px var(--color-header);
+  color: var(--color-accent-ink);
+  cursor: pointer;
+  font: 600 13px/1 var(--font-sans);
+  transition: transform .12s, box-shadow .12s;
+}
+.live-bubble:hover { transform: scale(1.08); }
+.live-bubble:focus-visible { outline: var(--focus-ring); outline-offset: 3px; }
+.live-bubble[data-followed] { box-shadow: 0 0 0 2px var(--color-header), 0 0 0 4px var(--person); }
+.live-bubble svg { display: block; }
+.live-bubble-place[data-size="timeline"] .live-bubble { --size: 16px; font-size: 10px; box-shadow: 0 0 0 1.5px var(--color-canvas); }
+.live-bubble-place[data-size="round"] .live-bubble { --size: 16px; font-size: 10px; box-shadow: 0 0 0 2px var(--color-control); }
+.live-bubble-place[data-size="timeline"] .live-bubble[data-followed] { box-shadow: 0 0 0 1.5px var(--color-canvas), 0 0 0 2.5px var(--person); }
+.live-bubble-place[data-size="round"] .live-bubble[data-followed] { box-shadow: 0 0 0 2px var(--color-canvas), 0 0 0 3px var(--person); }
+
+/* The name and place, right beside the bubble pointed at. */
+.live-tip {
+  position: absolute;
+  z-index: 90;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 9px;
+  border-radius: var(--radius-box);
+  background: var(--color-control);
+  box-shadow: var(--shadow-pop);
+  color: var(--color-muted);
+  font: 500 13px/1.25 var(--font-sans);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.live-tip b { color: var(--color-ink); font-weight: 600; }
+.live-tip[data-side="below"] { top: calc(100% + 8px); }
+.live-tip[data-side="above"] { bottom: calc(100% + 8px); }
+
+/* In the top bar, before Share. */
+.live-people { order: -1; display: flex; align-items: center; gap: 6px; }
+.live-person { display: inline-flex; animation: live-in .16s ease-out both; }
+.live-person[data-leaving] { animation: live-out .16s ease-in both; pointer-events: none; }
+@keyframes live-in { from { opacity: 0; transform: scale(.6); } }
+@keyframes live-out { to { opacity: 0; transform: scale(.6); } }
+.live-more {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 14px;
+  background: var(--color-selected);
+  color: var(--color-ink);
+  cursor: pointer;
+  font: 600 12px/1 var(--font-number);
+}
+.live-more:hover, .live-more[aria-expanded="true"] { background: var(--color-border-strong); }
+.live-more-pop { min-width: 200px; padding: 6px; }
+.live-more-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.live-more-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  cursor: pointer;
+  text-align: left;
+}
+.live-more-row:hover, .live-more-row[aria-pressed="true"] { background: var(--color-selected); }
+.live-more-row b { color: var(--color-ink); font-weight: 600; }
+.live-more-row .live-bubble { --size: 22px; font-size: 11px; box-shadow: none; cursor: inherit; }
+
+/* On the timeline: under the line, clear of the kills above it. Only the bubbles take the pointer. */
+/* On the round player: on the line at each person's moment, like a second handle. It stays clear of the kills above
+   the line and the words under it, under your own handle and the spike. */
+.live-timeline { position: absolute; inset: 0; pointer-events: none; }
+.live-timeline-person {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--line) - 8px);
+  left: -8px;
+  display: flex;
+  pointer-events: auto;
+  will-change: transform;
+}
+.live-timeline-person:has(.live-tip) { z-index: 7; }
+
+/* In the list of rounds: at the round's top right corner. The chip's own styles don't reach them. */
+.review-half-rounds .review-round .live-round-people {
+  position: absolute;
+  z-index: 2;
+  top: -6px;
+  right: -6px;
+  display: flex;
+  height: auto;
+  gap: 0;
+  background: none;
+  font: inherit;
+}
+.review-half-rounds .review-round .live-round-people span { display: inline-flex; height: auto; border-radius: 0; background: none; font: inherit; }
+.review-half-rounds .review-round .live-round-people .live-bubble-place + .live-bubble-place { margin-left: -4px; }
+.review-half-rounds .review-round .live-round-people .live-bubble span { display: block; }
+.review-half-rounds .review-round .live-round-people .live-tip { flex-direction: column; display: flex; }
+.review-half-rounds .review-round .live-round-people .live-round-more {
+  align-self: center;
+  margin-left: 2px;
+  color: var(--color-muted);
+  font: 600 10px/1 var(--font-number);
+}
+
+/* The others' cursors: an arrow and a small name, over everything, never taking the pointer. */
+.live-cursors { position: fixed; inset: 0; z-index: 95; overflow: hidden; pointer-events: none; }
+.live-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  transition: opacity .4s;
+  will-change: transform;
+}
+.live-cursor[data-hidden] { visibility: hidden; }
+.live-cursor[data-still] { opacity: 0; transition-duration: 1.2s; }
+.live-cursor svg { display: block; flex: none; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .5)); }
+.live-cursor span {
+  margin-top: 14px;
+  padding: 2px 6px;
+  border-radius: 9px;
+  background: var(--person);
+  color: var(--color-accent-ink);
+  font: 600 11px/1.2 var(--font-sans);
+  white-space: nowrap;
+}
+
+/* Take control: a thin frame in the colour of the person followed, inside the window's edges. */
+.live-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 96;
+  box-shadow: inset 0 0 0 3px var(--person);
+  pointer-events: none;
+  animation: live-fade .2s ease-out both;
+}
+@keyframes live-fade { from { opacity: 0; } }
+
+/* Said when take control ended by itself: "Sam left". */
+.live-notice {
+  position: fixed;
+  z-index: 97;
+  top: 64px;
+  left: 50%;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: var(--radius-box);
+  background: var(--color-control);
+  box-shadow: var(--shadow-pop);
+  color: var(--color-ink);
+  font: 500 13px/1.3 var(--font-sans);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.live-notice:not([data-shown]) { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .live-person, .live-person[data-leaving], .live-frame { animation: none; }
+  .live-bubble, .live-cursor { transition: none; }
+}

@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
 import { ApiError, getDrawings, isNothingSaved, saveDrawings } from "../../api/client";
 import { useApi } from "../../api/useApi";
 import type { GamePoint } from "../../map/types";
 import {
-  describeDrawing, drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings, sameDrawingsInAnyOrder, withUnansweredSaves,
+  describeDrawing, drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings, sameDrawingsInAnyOrder, shownAt,
+  withPlaceShown, withUnansweredSaves,
 } from "./drawings";
 import type { Colour, Drawing, DrawTool, Size, Tool, UnansweredSave } from "./drawings";
 
-type History = { past: Drawing[][]; present: Drawing[]; future: Drawing[][] };
+/** Undo and Redo of one place. Each step is the whole list, so other tabs' changes can be merged into it. */
+type Steps = { past: Drawing[][]; future: Drawing[][] };
+/** The drawings, and the steps of each place: Undo on round 3 never changes round 5 out of sight (D-068). */
+type History = { present: Drawing[]; steps: Record<string, Steps> };
 type DrawingState = { synced: Drawing[]; latest: Drawing[]; revision: number; unanswered: UnansweredSave[] };
 /** The drawing being carried, and whether it is over the erase area. */
 export type Carry = { id: string; over: boolean } | null;
@@ -20,6 +24,10 @@ const pendingSaves = new Map<string, Promise<void>>();
 const failedSaves = new Map<string, string>();
 const failureListeners = new Set<() => void>();
 const rebaseListeners = new Map<string, Set<Rebase>>();
+const refreshListeners = new Map<string, Set<() => Promise<void>>>();
+const noSteps: Steps = { past: [], future: [] };
+// The steps of drawings shown everywhere, before the review says where it is.
+const everywhere = "*";
 const historyLimit = 50;
 const saveAttempts = 3;
 
@@ -161,13 +169,22 @@ function queueSave(gameId: string, drawings: Drawing[]) {
   guardLeaving();
 }
 
+/** Reads the saved drawings again now and merges them in, as on focus: someone else in a shared game saved them. */
+export async function refreshDrawings(gameId: string) {
+  await Promise.all([...refreshListeners.get(gameId) ?? []].map(refresh => refresh()));
+}
+
 export const undoShortcut = "Control+Z Meta+Z";
 // Fields the coach types into keep their own keys. The time slider and the round choices are inputs that aren't typed
 // into, so the drawing shortcuts still work while one has focus.
 export const typingFields =
   "input:not([type='range']):not([type='radio']):not([type='checkbox']), textarea, select, [contenteditable]";
 
-export function useDrawingEditor(gameId: string, available: boolean) {
+/**
+ * The coach's drawings for one game. `canEdit` is false for someone who can only view a shared game: nothing can be
+ * drawn and nothing is saved. `setPlace` says where the review is; the map shows and edits the drawings of that place.
+ */
+export function useDrawingEditor(gameId: string, available: boolean, canEdit = true) {
   const [attempt, setAttempt] = useState(0);
   const load = useCallback((signal: AbortSignal) => {
     void attempt; // Give useApi a new request identity on retry.
@@ -185,21 +202,26 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   const [carry, setCarry] = useState<Carry>(null);
   // What the last drag to the erase area took away, for screen readers.
   const [erasedNote, setErasedNote] = useState("");
-  const current = history ?? { past: [], present: data ?? [], future: [] };
-  const enabled = data !== null && available;
+  const [place, setPlace] = useState<string | null>(null);
+  const current: History = history ?? { present: data ?? [], steps: {} };
+  const enabled = data !== null && available && canEdit;
+  const key = place ?? everywhere;
+  const steps = current.steps[key] ?? noSteps;
+  const all = current.present;
+  const shown = useMemo(() => place === null ? all : all.filter(drawing => shownAt(drawing, place)), [all, place]);
 
   // Bring in other tabs' changes on focus or save without losing this tab's Undo and Redo steps.
   useEffect(() => {
     const state = drawingStates.get(gameId);
     if (data == null || !state) return;
     let reload: AbortController | undefined;
-    const refresh = () => {
+    const refresh = async () => {
       if (document.visibilityState === "hidden" || pendingSaves.has(gameId) || failedSaves.has(gameId)) return;
       reload?.abort();
       const controller = new AbortController();
       reload = controller;
       const revision = state.revision;
-      readSaved(gameId, controller.signal).then(({ drawings: saved }) => {
+      await readSaved(gameId, controller.signal).then(({ drawings: saved }) => {
         if (controller.signal.aborted || state.revision !== revision || sameDrawings(state.synced, saved)) return;
         const base = state.synced;
         state.synced = saved;
@@ -210,19 +232,27 @@ export function useDrawingEditor(gameId: string, available: boolean) {
     const applyRebase: Rebase = (base, theirs) => {
       const merge = (snapshot: Drawing[]) => mergeDrawings(base, snapshot, theirs);
       setHistory(shown => ({
-        past: shown?.past.map(merge) ?? [], present: merge(shown?.present ?? data), future: shown?.future.map(merge) ?? [],
+        present: merge(shown?.present ?? data),
+        steps: Object.fromEntries(Object.entries(shown?.steps ?? {}).map(([at, { past, future }]) =>
+          [at, { past: past.map(merge), future: future.map(merge) }])),
       }));
     };
     const listeners = rebaseListeners.get(gameId) ?? new Set<Rebase>();
     listeners.add(applyRebase);
     rebaseListeners.set(gameId, listeners);
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
+    const refreshers = refreshListeners.get(gameId) ?? new Set<() => Promise<void>>();
+    refreshers.add(refresh);
+    refreshListeners.set(gameId, refreshers);
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
     return () => {
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
       listeners.delete(applyRebase);
       if (!listeners.size) rebaseListeners.delete(gameId);
+      refreshers.delete(refresh);
+      if (!refreshers.size) refreshListeners.delete(gameId);
       reload?.abort();
     };
   }, [gameId, data]);
@@ -234,23 +264,34 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   }
 
   // A gesture that began before another tab's change arrived puts its own change on top of what the
-  // map shows now, so that change stays. Where both changed one drawing, the gesture wins.
-  function commit(drawings: Drawing[], from = current.present) {
+  // map shows now, so that change stays. Where both changed one drawing, the gesture wins. `drawings` and `from` are
+  // the drawings shown at this place; the other places' stay as they are.
+  function commit(drawings: Drawing[], from = shown) {
     if (!enabled || drawings === from) return;
-    const present = from === current.present ? drawings : mergeDrawings(from, drawings, current.present);
-    update({ past: [...current.past, current.present].slice(-historyLimit), present, future: [] });
+    const next = from === shown ? drawings : mergeDrawings(from, drawings, shown);
+    update({
+      present: withPlaceShown(all, next, place),
+      steps: { ...current.steps, [key]: { past: [...steps.past, all].slice(-historyLimit), future: [] } },
+    });
   }
 
+  // Undo and Redo bring back this place's drawings as they were, and leave the other places' as they are now.
   function undo() {
-    const previous = current.past.at(-1);
+    const previous = steps.past.at(-1);
     if (!enabled || !previous) return;
-    update({ past: current.past.slice(0, -1), present: previous, future: [current.present, ...current.future] });
+    update({
+      present: withPlaceShown(all, previous, place, false),
+      steps: { ...current.steps, [key]: { past: steps.past.slice(0, -1), future: [all, ...steps.future] } },
+    });
   }
 
   function redo() {
-    const [next, ...future] = current.future;
+    const [next, ...future] = steps.future;
     if (!enabled || !next) return;
-    update({ past: [...current.past, current.present], present: next, future });
+    update({
+      present: withPlaceShown(all, next, place, false),
+      steps: { ...current.steps, [key]: { past: [...steps.past, all], future } },
+    });
   }
 
   function select(next: Tool, label?: string) {
@@ -262,7 +303,7 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   function submitText(value: string) {
     const label = value.trim();
     if (textPoint && label) {
-      commit([...current.present, { id: crypto.randomUUID(), kind: "Text", points: [textPoint], colour, size, label }]);
+      commit([...shown, { id: crypto.randomUUID(), kind: "Text", points: [textPoint], colour, size, label }]);
     }
     setTextPoint(null);
   }
@@ -290,7 +331,7 @@ export function useDrawingEditor(gameId: string, available: boolean) {
   }
 
   return {
-    drawings: current.present, enabled, tool, select, colour, setColour, size, setSize, markerLabel, setMarkerLabel,
+    drawings: shown, place, setPlace, enabled, tool, select, colour, setColour, size, setSize, markerLabel, setMarkerLabel,
     textPoint, setTextPoint, submitText, onKeyDown, commit, undo,
     carry, erasedNote,
     setCarry: (next: Carry) => {
@@ -302,10 +343,10 @@ export function useDrawingEditor(gameId: string, available: boolean) {
       commit(drawings, from);
       setErasedNote(`Erased ${describeDrawing(erased)}. Undo brings it back.`);
     },
-    canUndo: current.past.length > 0,
-    clear: () => { if (current.present.length) commit([]); },
+    canUndo: steps.past.length > 0,
+    clear: () => { if (shown.length) commit([]); },
     loading, error, retryLoad: () => setAttempt(value => value + 1),
-    saveError, retrySave: () => queueSave(gameId, current.present),
+    saveError, retrySave: () => { if (canEdit) queueSave(gameId, all); },
   };
 }
 

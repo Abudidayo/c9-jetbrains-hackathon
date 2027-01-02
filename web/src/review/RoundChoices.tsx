@@ -7,6 +7,7 @@ import { buyWords, roundBuys } from "./roundBuys";
 import { roundResult } from "./roundResult";
 import { roundHalves } from "./roundHalves";
 import { kindGlow } from "./stats/economy";
+import { RoundPeople } from "../live/TimelinePeople";
 import type { TeamColours } from "./useCoachTeam";
 
 type Economy = components["schemas"]["Economy"];
@@ -216,6 +217,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                         checked={checked} onChange={() => selectRound(item.number)}
                         onClick={checked ? () => selectRound(item.number) : undefined} />
                       <span>{item.number}</span>
+                      <RoundPeople roundNumber={item.number} />
                     </label>
                   );
                 })}
