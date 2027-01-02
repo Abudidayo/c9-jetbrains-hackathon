@@ -204,7 +204,7 @@ test("My team retries its overview and a failed filter without losing choices", 
   await retry(page, restoreOverview);
   await expect(matchCard(page)).toBeVisible();
 
-  const restoreFilter = await failUntilRestored(page, "teams/games", (url) => url.searchParams.has("map"));
+  const restoreFilter = await failUntilRestored(page, "teams/games", (url) => url.searchParams.has("map_name"));
   await button(page, "Sort and filter").click();
   await button(page, "Ascent").click();
   await button(page, "Done").click();
