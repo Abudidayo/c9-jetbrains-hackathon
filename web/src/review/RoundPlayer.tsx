@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import type { components } from "../api/schema";
 import type { ApiResult } from "../api/useApi";
 import { Popover } from "./Popover";
@@ -61,7 +61,7 @@ function MarkWords({ mark }: { mark: RoundMark }) {
     ? <b key={index} data-team={team}>{text}</b> : <span key={index}>{text}</span>);
 }
 
-type Tip = { x: number; top: number; content: ReactNode };
+type Tip = { x: number; top: number; content: ReactNode; marks?: RoundMark[] };
 
 /** A small box above what it explains, kept inside the player. */
 function PlayerTip({ tip, frame }: { tip: Tip; frame: RefObject<HTMLElement | null> }) {
@@ -99,12 +99,19 @@ const fractionOf = (at: number, duration: number) => duration > 0 ? Math.max(0, 
  * dot still says what it is. Marks that would touch are moved apart, each crowd centred on where it happened. The time slider under them is the browser's own, so the
  * keyboard and screen readers work as everywhere.
  */
-const Timeline = memo(function Timeline({ playback, duration, marks, enabled, describedBy, showTip }: {
+const Timeline = memo(function Timeline({ playback, duration, marks, enabled, describedBy, showTip, roundButton }: {
   playback: RoundPlayback; duration: number; marks: RoundMark[]; enabled: boolean; describedBy?: string;
-  showTip: (tip: Tip | null) => void;
+  showTip: (tip: Tip | null) => void; roundButton: RefObject<HTMLButtonElement | null>;
 }) {
-  const { seconds, seek, setScrubbing } = playback;
+  const { index, seconds, seek, setScrubbing } = playback;
   const bar = useRef<HTMLDivElement>(null);
+  // The old round's marks can leave. Give back focus before the browser drops it.
+  const markGroup = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    return () => {
+      if (element.contains(document.activeElement)) roundButton.current?.focus({ preventScroll: true });
+    };
+  }, [roundButton]);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const element = bar.current;
@@ -115,11 +122,11 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
     watch.observe(element);
     return () => watch.disconnect();
   }, []);
-  // A round without a time takes the timeline away. The focus on it goes to the review, where the shortcuts still work.
+  // A round without a time removes the slider. Its shortcuts still work from the review.
   useLayoutEffect(() => {
-    const element = bar.current;
+    const slider = bar.current?.querySelector("input");
     return () => {
-      if (element?.contains(document.activeElement)) document.getElementById("review-panel")?.focus();
+      if (slider === document.activeElement) document.getElementById("review-panel")?.focus();
     };
   }, []);
   const [focused, setFocused] = useState(0);
@@ -157,13 +164,14 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
         ? index : best, -1);
     if (near >= 0) return markTip(near);
     // zero-ok: a pixel offset
-    showTip({ x: x + (bar.current?.offsetLeft ?? 0), top: 0, content: <span className="round-player-tip-clock">{clockLabel(Math.max(0, Math.min(1, x / box.width)) * duration)}</span> });
+    showTip({ marks, x: x + (bar.current?.offsetLeft ?? 0), top: 0,
+      content: <span className="round-player-tip-clock">{clockLabel(Math.max(0, Math.min(1, x / box.width)) * duration)}</span> });
   }
 
   function markTip(index: number) {
     const { mark, x } = placed[index];
     // zero-ok: a pixel offset
-    showTip({ x: x + (bar.current?.offsetLeft ?? 0), top: mark.kind === "kill" ? -5 : 8, content: (
+    showTip({ marks, x: x + (bar.current?.offsetLeft ?? 0), top: mark.kind === "kill" ? -5 : 8, content: (
       <span className="round-player-tip-row">
         <span><MarkWords mark={mark} /></span>
         <span className="round-player-tip-time">{mark.timed ? clockLabel(mark.seconds) : "Time not recorded"}</span>
@@ -194,7 +202,7 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
         onPointerDown={event => { if (event.button === 0) { showTip(null); setScrubbing(true); } }} />
       <div className="round-player-handle" aria-hidden="true" style={{ left: `${progress}%` }} />
       {placed.length > 0 && (
-        <div className="round-player-marks" role="group" aria-label="What happened" onKeyDown={markKeys}>
+        <div key={`${index}:${enabled}`} ref={markGroup} className="round-player-marks" role="group" aria-label="What happened" onKeyDown={markKeys}>
           {placed.map(({ mark, x, width: room }, index) => (
             <button key={index} type="button" className="round-player-mark" data-kind={mark.kind} data-team={mark.team}
               style={{ left: x, width: room }} tabIndex={index === Math.min(focused, placed.length - 1) ? 0 : -1} disabled={!enabled}
@@ -225,11 +233,13 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
   );
 });
 
-function ControlButton({ label, keys, shortcut, className, pressed, disabled, onClick, children, showTip, frame }: {
+function ControlButton({ label, keys, shortcut, className, pressed, disabled, dialogOpen, buttonRef, onClick, children, showTip, frame }: {
   label: string; keys?: string; shortcut?: string; className?: string; pressed?: boolean; disabled?: boolean;
+  dialogOpen?: boolean; buttonRef?: RefObject<HTMLButtonElement | null>;
   onClick: () => void; children: ReactNode; showTip: (tip: Tip | null) => void; frame: RefObject<HTMLElement | null>;
 }) {
   function tip(element: HTMLElement) {
+    if (dialogOpen) return;
     const box = element.getBoundingClientRect();
     const within = frame.current?.getBoundingClientRect();
     if (!within) return;
@@ -238,8 +248,9 @@ function ControlButton({ label, keys, shortcut, className, pressed, disabled, on
     ) });
   }
   return (
-    <button type="button" className={`round-player-button${className ? ` ${className}` : ""}`} aria-label={label}
+    <button ref={buttonRef} type="button" className={`round-player-button${className ? ` ${className}` : ""}`} aria-label={label}
       aria-keyshortcuts={keys} aria-pressed={pressed} disabled={disabled}
+      aria-haspopup={dialogOpen === undefined ? undefined : "dialog"} aria-expanded={dialogOpen}
       onPointerEnter={event => { if (event.pointerType !== "touch") tip(event.currentTarget); }}
       onPointerLeave={() => showTip(null)} onFocus={event => tip(event.currentTarget)} onBlur={() => showTip(null)}
       onClick={() => { showTip(null); onClick(); }}>
@@ -289,6 +300,7 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
   }, [asked]);
   const pickedBy = useRef<string | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
+  if (tip?.marks && (!active || tip.marks !== marks)) setTip(null);
   const count = rounds?.length;
   const canPlay = active && Boolean(duration) && request.error === null;
 
@@ -311,7 +323,7 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
   return (
     <section ref={frame} className="round-player" aria-label="Round player" data-idle={active ? undefined : true}>
       {round && duration !== null ? (
-        <Timeline playback={playback} duration={duration} marks={marks} enabled={active} showTip={setTip}
+        <Timeline playback={playback} duration={duration} marks={marks} enabled={active} showTip={setTip} roundButton={roundButton}
           describedBy={eventsUnavailable ? "review-events-unavailable" : undefined} />
       ) : (
         <p className="round-player-missing">
@@ -365,11 +377,8 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
               </span>
             </span>
           )}
-          <button ref={gear} type="button" className="round-player-button round-player-gear" aria-label="Settings"
-            aria-haspopup="dialog" aria-expanded={open === "settings"} title={open === "settings" ? undefined : "Settings"}
-            onClick={() => setOpen(open === "settings" ? null : "settings")}>
-            <Glyph name="gear" size={18} />
-          </button>
+          {button({ label: "Settings", className: "round-player-gear", buttonRef: gear, dialogOpen: open === "settings",
+            onClick: () => setOpen(open === "settings" ? null : "settings"), children: <Glyph name="gear" size={18} /> })}
         </div>
       </div>
       {tip && <PlayerTip tip={tip} frame={frame} />}

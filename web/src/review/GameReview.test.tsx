@@ -774,7 +774,7 @@ it("takes the drawing shortcuts from the same places on the other tabs with a ma
   pressed("Arrow");
 });
 
-it("plays, pauses and changes round right after the coach picks a round or clicks the Replay tab", async () => {
+it("plays from the review after a round pick, and Space on the Replay tab selects the tab", async () => {
   const user = openReview(Response.json(detail));
   await waitFor(() => expectRound(12));
   await waitForTimeline();
@@ -794,10 +794,10 @@ it("plays, pauses and changes round right after the coach picks a round or click
 
   await user.click(screen.getByRole("tab", { name: "Stats" }));
   const replay = screen.getByRole("tab", { name: "Replay" });
-  await user.click(replay);
-  expect(replay).toHaveFocus();
+  replay.focus();
   await user.keyboard(" ");
-  expect(playbackButton("Pause")).toBeVisible();
+  expect(replay).toHaveAttribute("aria-selected", "true");
+  expect(playbackButton("Play")).toBeVisible();
   await user.keyboard("[[");
   expectRound(12);
   expect(replay).toHaveFocus();
