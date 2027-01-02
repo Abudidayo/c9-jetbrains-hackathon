@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { ApiError, signIn } from "../../api/client";
-import { signInFaults, type SignInField } from "../../auth/signInFaults";
+import { signIn } from "../../api/client";
+import { refusedFields, signInFaults, type SignInField } from "../../auth/signInFaults";
 
 /** Signs a judge in on the hosted sample site, in the place of the question that needs it. */
 export function AskSignIn({ refused = "", signedIn }: {
@@ -56,10 +56,11 @@ export function AskSignIn({ refused = "", signedIn }: {
     } catch (cause) {
       if (!shown.current) return;
       setMessage(cause instanceof Error ? cause.message : "Could not sign in. Try again.");
-      if (cause instanceof ApiError && cause.status === 401) setFaulty(["email", "password"]);
+      const fields = refusedFields(cause);
+      setFaulty(fields);
       setPassword("");
       setBusy(false);
-      focusOn(passwordField.current);
+      focusOn((fields.length === 1 && fields[0] === "email" ? emailField : passwordField).current);
     }
   }
 

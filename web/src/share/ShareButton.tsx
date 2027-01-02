@@ -4,6 +4,7 @@ import { changeMember, inviteMember, removeMember, shareGame } from "../api/clie
 import type { components } from "../api/schema";
 import { SessionContext, type Coach } from "../auth/session";
 import { signInPath } from "../auth/returnPath";
+import { emailFault } from "../auth/signInFaults";
 import { Icon } from "../games/Icon";
 import { Popover } from "../review/Popover";
 import { useRoom, type Room } from "./room";
@@ -16,8 +17,6 @@ type GivenRole = components["schemas"]["GivenRole"];
 type Person = Member & { waiting?: boolean };
 
 const roles: [GivenRole, string][] = [["edit", "Can edit"], ["view", "Can view"]];
-// The service's own rule for an email address (service/scouter/auth.py).
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // The invite links made in this tab, by person, so the owner can copy one again without sending it again. Memory only.
 const links = new Map<string, string>();
@@ -121,7 +120,7 @@ function SharePopover({ anchor, gameId, coach, close }: {
   const [picked, setPicked] = useState<GivenRole | null>(null);
   const [fieldError, setFieldError] = useState("");
   const [rowError, setRowError] = useState<{ email: string; text: string; access?: boolean } | null>(null);
-  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; error: boolean; link?: string } | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
 
@@ -185,7 +184,8 @@ function SharePopover({ anchor, gameId, coach, close }: {
       await navigator.clipboard.writeText(link);
       setNotice({ text: copiedWords(link), error: false });
     } catch {
-      setNotice({ text: "Could not copy the invite link.", error: true });
+      // Nothing else gives the link, so it is there to copy by hand, as in the evaluation.
+      setNotice({ text: "Couldn't copy. Copy it from here:", error: true, link });
     }
   }
 
@@ -195,7 +195,8 @@ function SharePopover({ anchor, gameId, coach, close }: {
     setNotice(null);
     setRowError(null);
     if (!address) return;
-    if (!emailPattern.test(address)) return setFieldError("Check the email address.");
+    const fault = emailFault(address);
+    if (fault) return setFieldError(fault);
     if (same(address, coach.email)) return setFieldError("That's your own email.");
     setFieldError("");
     // Inviting someone already on the list sends their invite again. Their access changes only when one was picked.
@@ -214,9 +215,15 @@ function SharePopover({ anchor, gameId, coach, close }: {
       if (!sent.sent) await copy(sent.link);
       else if (known) setNotice({ text: "Invite sent again", error: false });
     } catch (cause) {
-      setEmail((typed) => typed || address);
-      setFieldError(problem(cause, "The invite could not be sent. Try again."));
-      field.current?.focus();
+      const words = problem(cause, "The invite could not be sent. Try again.");
+      if (field.current?.value.trim()) {
+        // The next address is being typed by now, and nothing is wrong with that one.
+        setNotice({ text: `${address}: ${words}`, error: true });
+      } else {
+        setEmail(address);
+        setFieldError(words);
+        field.current?.focus();
+      }
     } finally {
       if (known) withChange(known.id, null);
       setWaiting((shown) => shown.filter((person) => person !== placeholder));
@@ -319,6 +326,10 @@ function SharePopover({ anchor, gameId, coach, close }: {
       {/* Always there, so a screen reader hears each new notice. */}
       <p className={`form-notice share-message share-notice${notice?.error ? " form-error" : ""}`}
         role={notice?.error ? "alert" : "status"}>{notice?.text}</p>
+      {notice?.link && (
+        <input className="field share-link" readOnly aria-label="Invite link" value={notice.link} autoFocus={!email}
+          onFocus={(event) => event.currentTarget.select()} />
+      )}
     </Popover>
   );
 }

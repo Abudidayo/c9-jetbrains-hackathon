@@ -19,6 +19,7 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** A game nobody shared yet, on the coach's own service, with the pop-up open. */
@@ -71,6 +72,38 @@ it("copies the link when no email went out", async () => {
   await user.type(field, "guest@example.test{Enter}");
   expect(await within(pop).findByRole("status")).toHaveTextContent(/^Invite link copied$/);
   expect(await navigator.clipboard.readText()).toBe(link("guest"));
+});
+
+it("shows the link to copy by hand when the browser can't copy it", async () => {
+  const { user, service, pop, field } = await openShare([room()]);
+  service.on("POST", "/rooms/room-1/members", { member: guest, link: link("guest"), sent: false });
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("Denied", "NotAllowedError"));
+  await user.type(field, "guest@example.test{Enter}");
+  const byHand = await within(pop).findByRole("textbox", { name: "Invite link" });
+  expect(byHand).toHaveValue(link("guest"));
+  expect(byHand).toHaveFocus();
+  expect(within(pop).getByRole("alert")).toHaveTextContent("Couldn't copy. Copy it from here:");
+});
+
+it("leaves the next address alone when an earlier invite is refused late", async () => {
+  let refuse: (response: Response) => void = () => {};
+  const { user, service, pop, field } = await openShare([room()]);
+  service.on("POST", "/rooms/room-1/members", () => new Promise((resolve) => { refuse = resolve; }));
+  await user.type(field, "first@example.test{Enter}");
+  await user.type(field, "second@example.test");
+  await waitFor(() => expect(service.called("POST", "/rooms/room-1/members")).toHaveLength(1));
+  refuse(Response.json({ detail: "Wait a minute before sending this again." }, { status: 429 }));
+  expect(await within(pop).findByRole("alert")).toHaveTextContent("first@example.test: Wait a minute before sending this again.");
+  expect(field).toHaveValue("second@example.test");
+  expect(field).not.toHaveAttribute("aria-invalid");
+});
+
+it("names the letter an address can't have", async () => {
+  const { user, service, pop, field } = await openShare([room()]);
+  await user.type(field, "josé@example.test{Enter}");
+  expect(within(pop).getByRole("alert")).toHaveTextContent(`An email address here can't have "é" in it.`);
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(service.called("POST", "/rooms/room-1/members")).toEqual([]);
 });
 
 it("says a link made on the coach's own computer opens only there", async () => {

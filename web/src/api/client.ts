@@ -37,6 +37,12 @@ const sampleRetryBudget = 120_000;
 const sampleNoticeDelay = 3_000;
 const sampleRetryStatuses = new Set([502, 503, 504]);
 const askLost = "The connection was lost before little homie answered. Try again in a minute.";
+// Each names what was being done, as someone signing out isn't signing in.
+const accountUnavailable: Record<string, string> = {
+  "/auth/sign-out": "Could not sign out. Try again in a minute.",
+  "/auth/create-account": "Could not create the account. Try again in a minute.",
+  "/auth/forgot-password": "Could not send the reset link. Try again in a minute.",
+};
 const isAsk = (path: string) => path.endsWith("/ask");
 const roomCall = /^\/rooms\/([^/?]+)\/([^/?]+)/;
 /**
@@ -46,10 +52,10 @@ const roomCall = /^\/rooms\/([^/?]+)\/([^/?]+)/;
 function unavailableFor(path: string, hosted: boolean) {
   const shared = roomCall.exec(path)?.[2];
   if (shared === "evaluation" || shared === "drawings") return "Could not reach Team Scouter. Keep this page open.";
-  if (path.startsWith("/rooms")) return "Could not reach Team Scouter. Try again in a minute.";
+  if (path.startsWith("/rooms") || path.startsWith("/invites")) return "Could not reach Team Scouter. Try again in a minute.";
   if (!hosted) return serviceUnavailable;
   return isAsk(path) ? "Little homie can't be reached right now. Try again in a minute."
-    : path.startsWith("/auth/") ? "Could not sign in. Try again in a minute." : sampleUnavailable;
+    : path.startsWith("/auth/") ? accountUnavailable[path] ?? "Could not sign in. Try again in a minute." : sampleUnavailable;
 }
 
 let waitingRequests = 0;

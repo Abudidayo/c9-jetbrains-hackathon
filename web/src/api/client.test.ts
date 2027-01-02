@@ -21,6 +21,9 @@ import {
   listTeamGames,
   sampleWaiting,
   signIn,
+  signOut,
+  createAccount,
+  forgotPassword,
   saveEvaluation,
   saveGameWork,
   saveMyTeam,
@@ -309,6 +312,14 @@ describe("hosted sample requests", () => {
       .rejects.toThrow("Little homie can't be reached right now. Try again in a minute.");
     await expect(signIn({ email: "judge@example.test", password: "invented password" }))
       .rejects.toThrow("Could not sign in. Try again in a minute.");
+  });
+
+  it("says which account action failed", async () => {
+    fetchMock.mockImplementation(async () => new Response("Internal Server Error", { status: 500 }));
+    const details = { email: "judge@example.test", password: "invented password" };
+    await expect(signOut()).rejects.toThrow("Could not sign out. Try again in a minute.");
+    await expect(createAccount({ ...details, name: "Judge" })).rejects.toThrow("Could not create the account. Try again in a minute.");
+    await expect(forgotPassword({ email: details.email })).rejects.toThrow("Could not send the reset link. Try again in a minute.");
   });
 
   it("aborts during a retry wait and clears the waiting count", async () => {

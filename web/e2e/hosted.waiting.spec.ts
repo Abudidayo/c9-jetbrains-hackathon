@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { hostedStartPath } from "../src/hostedStart";
 
-const message = "Getting the sample game ready. This can take up to a minute.";
+const message = "Getting the sample game ready. This can take a minute or two.";
 
 const sizes = [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 768, height: 1024 }, { width: 390, height: 800 }];
 

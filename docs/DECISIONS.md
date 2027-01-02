@@ -1176,8 +1176,8 @@ Decided by Abudi on 2027-01-01, after using the new look (D-063).
 - **Fewer words:** a screen doesn't explain itself. Sentences that say what a view is, or repeat a heading, are gone. A
   number still says what it was counted over, in a few words or on hover, and missing data is still shown as missing.
 - **No notes on the pages:** "Sample data, invented results", "Changes you make here are temporary", the "Invented game"
-  tags and the Riot Games notice are off the pages. One "About" button in the header opens all of it, on every page, as
-  the sample must still be labelled as invented and Riot's policy asks for its notice.
+  tags and the Riot Games notice are off the pages. One "About" button in the header opens all of it, on every page with
+  invented games, as the sample must still be labelled as invented and Riot's policy asks for its notice.
 - **Team logos are plain:** no ring or outline round a logo. The team's name beside it carries its colour. Players'
   faces keep the ring, as it shows their health.
 - **Errors are red:** the words and the field at fault.

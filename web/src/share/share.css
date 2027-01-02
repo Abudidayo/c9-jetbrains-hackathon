@@ -79,6 +79,11 @@
   display: none;
 }
 
+.share-link {
+  width: 100%;
+  font-size: 13px;
+}
+
 .share-people {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

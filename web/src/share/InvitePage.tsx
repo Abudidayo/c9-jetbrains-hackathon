@@ -67,6 +67,7 @@ export function InvitePage() {
   // Signing in here is saying yes to the invite, so it needs no second click.
   const [signedInHere, setSignedInHere] = useState(false);
   const accepting = useRef(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (hash) navigate({ pathname: "/invite", search }, { replace: true });
@@ -83,7 +84,7 @@ export function InvitePage() {
       },
     );
     return () => controller.abort();
-  }, [token]);
+  }, [token, attempt]);
 
   // Says yes to the invite and opens the game. It says why not when it can't.
   const accept = useCallback(async (coach: Coach): Promise<Step | string | null> => {
@@ -146,12 +147,22 @@ export function InvitePage() {
     }
   }
 
-  if (step.step === "broken" || step.step === "failed") {
+  if (step.step === "failed") {
+    // A reload would lose the invite, which has left the address, so the page tries again itself.
     return (
       <Panel>
-        {step.step === "failed"
-          ? <p className="form-notice form-error lg-notice" role="alert">{step.message}</p>
-          : <h1 className="form-notice lg-notice">{brokenWords}</h1>}
+        <p className="form-notice form-error lg-notice" role="alert">{step.message}</p>
+        <button type="button" className="button-main lg-go" onClick={() => {
+          setStep({ step: "reading" });
+          setAttempt(attempt + 1);
+        }}>Try again</button>
+      </Panel>
+    );
+  }
+  if (step.step === "broken") {
+    return (
+      <Panel>
+        <h1 className="form-notice lg-notice">{brokenWords}</h1>
         <Link to="/" className="button-main lg-go">Go to Team Scouter</Link>
       </Panel>
     );

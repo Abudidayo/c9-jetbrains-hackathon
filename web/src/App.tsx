@@ -103,7 +103,9 @@ export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
         <Route
           path="*"
           element={
-            <Page title="Page not found" description="Choose My team or Library to keep going." />
+            <ForSession canAddGames={canAddGames}>
+              {({ guest }) => <Page title="Page not found" description={`Choose ${guest ? "" : "My team or "}Library to keep going.`} />}
+            </ForSession>
           }
         />
       </Route>
