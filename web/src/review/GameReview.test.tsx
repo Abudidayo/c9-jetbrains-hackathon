@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { createMemoryRouter, type InitialEntry, MemoryRouter, Route, RouterProvider, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
+import { personLeft } from "../api/client";
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
 import { getMapByName } from "../map";
@@ -45,6 +46,8 @@ afterEach(() => {
   cleanup();
   // The coach's look is remembered in the browser. Each test starts from the default.
   localStorage.clear();
+  // A question still being typed to little homie stays in the page for the same person. The next test is someone else.
+  personLeft();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -4235,4 +4238,24 @@ it("opens another game at a round behind an answer, and comes back to where the 
   await screen.findByRole("link", backToFirst);
   await act(() => router.navigate(-1));
   await expectFirstGame();
+});
+
+it("keeps the shared game in the way back from another game's round", async () => {
+  const { router, user } = openGames(`${reviewOf(detail.game.id)}?room=invented-room`);
+  await waitFor(() => expectRound(12));
+  const { panel, field } = await openAsk(user);
+  await waitFor(() => expect(field).not.toHaveAttribute("readonly"));
+  await user.type(field, "How many rounds did North win?{Enter}");
+  await user.click(await within(panel).findByRole("link", { name: "Round 13: yes, in another game" }));
+
+  await user.click(await screen.findByRole("link", { name: "Back to North vs South - Ascent, 1 Jan 2030" }));
+  await screen.findByRole("complementary", { name: askName });
+  expect(router.state.location.pathname).toBe(reviewOf(detail.game.id));
+  expect(new URLSearchParams(router.state.location.search).get("room")).toBe("invented-room");
+  expectRound(12);
+});
+
+it("names the game's two teams and map in the browser's tab", async () => {
+  openGames(reviewOf(earlier.game.id));
+  await waitFor(() => expect(document.title).toBe("North vs South - Bind | Team Scouter"));
 });

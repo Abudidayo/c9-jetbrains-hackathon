@@ -194,6 +194,8 @@
 .review-view-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .review-view-panel[hidden] { display: none; }
 .review-view-panel > *, .review-evaluation-side {
+  /* Words for screen readers only are placed in the panel that scrolls them, so they never stretch the page. */
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;

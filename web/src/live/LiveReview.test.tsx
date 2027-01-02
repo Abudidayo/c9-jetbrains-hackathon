@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Profiler, useState, type ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { personLeft } from "../api/client";
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
 import { HeaderPeopleSlot } from "../headerSlot";
@@ -76,6 +77,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  // A question still being typed to little homie stays in the page for the same person. The next test is someone else.
+  personLeft();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();

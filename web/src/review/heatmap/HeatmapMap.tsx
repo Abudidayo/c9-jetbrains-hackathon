@@ -221,6 +221,14 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     return () => observer.disconnect();
   }, [opened]);
 
+  // Details opened by the pointer have no focus to take Escape, so the page listens for it while they are open.
+  useEffect(() => {
+    if (!opened) return;
+    const dismiss = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") close(); };
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [opened]);
+
   // Point at the heat: the counted square whose drawn glow is under the pointer, the nearest one where glows overlap.
   // Off the floor no heat is drawn, so nothing is answered there. Its tip sits over the square, so moving within one
   // glow changes nothing on screen.

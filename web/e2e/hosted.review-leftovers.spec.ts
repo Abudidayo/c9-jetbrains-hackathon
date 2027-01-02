@@ -115,6 +115,25 @@ test("Evaluation does not scroll the desktop page", async ({ page }) => {
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
+// A laptop's screen less the browser's bars. Words for screen readers only must not hang below the side panel.
+test("scrolling the side panel to its end never moves the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto(game);
+  await page.locator(".review-roster-player").last().waitFor();
+  for (const name of ["Replay", "Economy"]) {
+    if (name === "Economy") {
+      await tab(page, "Stats").click();
+      await tab(page, "Economy").click();
+    }
+    const panel = page.locator(name === "Economy" ? ".stats-panel" : ".review-side").first();
+    await expect(panel).toBeVisible();
+    await panel.hover();
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, 1200);
+    await expect.poll(() => panel.evaluate((element) => element.closest(".review-view-panel > *")!.scrollTop)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => [window.scrollY, document.documentElement.scrollHeight - window.innerHeight])).toEqual([0, 0]);
+  }
+});
+
 test("a missing health reading uses the map's words and fits on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route((url) => url.pathname === "/api/games/showmatch.1.ascent/rounds/1", async (route) => {
