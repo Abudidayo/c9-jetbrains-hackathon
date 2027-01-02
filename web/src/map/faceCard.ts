@@ -43,14 +43,22 @@ export function cardPlace(face: ScreenBox, card: { width: number; height: number
 /** Pixels the card keeps from the map's edges. */
 const INSET = 4;
 
-/** Puts `tip` beside the face drawn over the others (`.map-player-top`) in `map`, or hides it when that is off the map. */
+/** Puts `tip` beside the face drawn over the others (`.map-player-top`) in `map`, or hides it when that is off the map
+ *  or out of the window. */
 function placeCard(tip: HTMLElement | null, map: HTMLElement | null) {
   if (!tip || !map) return;
   const face = map.querySelector(".map-player-top foreignObject")?.getBoundingClientRect();
   const box = map.getBoundingClientRect();
   // A map that is not laid out, as in a test, cannot be measured.
   if (!box.width || !box.height) return;
-  const bounds = { left: box.left + INSET, top: box.top + INSET, right: box.right - INSET, bottom: box.bottom - INSET };
+  // Only the part of the map in the window counts: in a small window, as at a large browser zoom, the page scrolls and
+  // part of the map is out of it.
+  const { clientWidth, clientHeight } = document.documentElement;
+  const bounds = {
+    left: Math.max(box.left, 0) + INSET, top: Math.max(box.top, 0) + INSET,
+    right: Math.min(box.right, clientWidth || window.innerWidth) - INSET,
+    bottom: Math.min(box.bottom, clientHeight || window.innerHeight) - INSET,
+  };
   const outside = !face || face.right < bounds.left || face.left > bounds.right || face.bottom < bounds.top
     || face.top > bounds.bottom;
   tip.style.visibility = outside ? "hidden" : "";

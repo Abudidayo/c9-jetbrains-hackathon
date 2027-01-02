@@ -53,6 +53,9 @@ function cardAt(chip: Element, round: number, note: string | undefined, button: 
   };
 }
 
+/** Whether the keyboard is in the card: it then stays, on its round, whatever the mouse passes over. */
+const hasFocus = (cardId: string) => Boolean(document.getElementById(cardId)?.contains(document.activeElement));
+
 function focusVisible(element: Element) {
   try {
     return element.matches(":focus-visible");
@@ -102,7 +105,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
   useEffect(() => {
     if (!leaving) return;
     const timer = window.setTimeout(() => {
-      if (document.activeElement?.id !== cardId) setCard(null);
+      if (!hasFocus(cardId)) setCard(null);
     }, 250);
     return () => window.clearTimeout(timer);
   }, [leaving, cardId]);
@@ -171,7 +174,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                   const cardEvents = (note?: string) => ({
                     onPointerEnter: (event: PointerEvent<HTMLLabelElement>) => {
                       // A focused card owns Escape and must keep its original chip until focus leaves it.
-                      if (hovers(event) && document.activeElement?.id !== cardId) {
+                      if (hovers(event) && !hasFocus(cardId)) {
                         show(cardAt(event.currentTarget, item.number, note, button));
                       }
                     },
