@@ -190,7 +190,7 @@ export function HighlightComposer({ name, pick, anchor, prefer, bounds, stopAt, 
           left: outline.left - 3, top: outline.top - 3, width: outline.right - outline.left + 6, height: outline.bottom - outline.top + 6,
         }} />
       )}
-      <div ref={box} className="ask-composer" role="dialog" aria-modal="true" aria-labelledby={titleId} data-snapshot-ui
+      <div ref={box} className="ask-composer popup-surface" role="dialog" aria-modal="true" aria-labelledby={titleId} data-snapshot-ui
         style={style}>
         <div className="ask-composer-head">
           <LittleHomieFace />

@@ -32,7 +32,7 @@ function BuyLevelsCard({ rule, id, open, level, className }: {
   const end = Math.max(CHART_TOP, rule.full_buy_from * 1.25);
   const share = (value: number) => `${value / end * 100}%`;
   return (
-    <span id={id} className={["buy-levels-card", className].filter(Boolean).join(" ")} role="region"
+    <span id={id} className={["buy-levels-card", "popup-surface", className].filter(Boolean).join(" ")} role="region"
       aria-label="Buy levels" data-open={open || undefined} data-level={level}>
       <b className="buy-levels-title">Buy levels</b>
       <span className="buy-levels-lead">Height: the value of everything the team took into the round at barrier drop, saved and gifted gear included.</span>

@@ -117,7 +117,7 @@ export function TeamDisclosure({ label, name, className, children, active, disab
         {Boolean(badge) && <span className="library-filter-badge" aria-hidden="true">{badge}</span>}
         {!filters && <Icon name="chevron" size={14} className="my-team-chevron" />}
       </button>
-      <div id={id} hidden={!open} className="my-team-panel">
+      <div id={id} hidden={!open} className="my-team-panel popup-surface">
         {open && children(close)}
       </div>
     </div>

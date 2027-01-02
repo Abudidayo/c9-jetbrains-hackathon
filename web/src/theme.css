@@ -89,6 +89,15 @@ body {
   clip-path: none;
 }
 
+/* Give menus and hover cards their outline without changing their size. */
+.popup-surface,
+.snapshot-tip.popup-surface,
+.utility-uses {
+  border-radius: var(--radius-box);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-pop);
+}
+
 /* The shared controls: the main button in bone, a quiet button, a text link, a text field and the notice under a
    form. */
 .button-main,

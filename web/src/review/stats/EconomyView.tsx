@@ -83,7 +83,7 @@ function keyboardFocus(element: HTMLElement) {
 /** The hover card: the round, then each team's value and kind of round. */
 function Tip({ round, ref }: { round: Round; ref: Ref<HTMLSpanElement> }) {
   return (
-    <span className="economy-tip" ref={ref} aria-hidden="true">
+    <span className="economy-tip popup-surface" ref={ref} aria-hidden="true">
       <b>Round {round.number}</b>
       {round.recorded ? round.entries.map((entry) => (
         <span key={entry.team.id} className="economy-tip-row" data-team={entry.colour}>

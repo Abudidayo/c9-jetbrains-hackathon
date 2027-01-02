@@ -127,7 +127,7 @@ function PlayButton({ label, title, onClick }: { label: string; title?: string; 
     <button type="button" className="duels-watch" aria-label={label} title={title} onClick={onClick}
       onPointerEnter={(event) => fitTip(event.currentTarget)} onFocus={(event) => fitTip(event.currentTarget)}>
       <svg width="10" height="11" viewBox="0 0 20 22" aria-hidden="true"><path d="M3 2l15 9-15 9z" fill="currentColor" /></svg>
-      {!title && <span className="duels-watch-tip" aria-hidden="true">Watch</span>}
+      {!title && <span className="duels-watch-tip popup-surface" aria-hidden="true">Watch</span>}
     </button>
   );
 }

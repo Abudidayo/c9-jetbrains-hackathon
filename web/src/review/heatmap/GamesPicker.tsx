@@ -86,7 +86,7 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
   return (
     <>
       <div className="heat-games-scrim" onClick={close} aria-hidden="true" />
-      <div className="heat-games" role="dialog" aria-modal="true" aria-label={`Games in the heat map, ${teamName} on ${map}`} tabIndex={-1}
+      <div className="heat-games popup-surface" role="dialog" aria-modal="true" aria-label={`Games in the heat map, ${teamName} on ${map}`} tabIndex={-1}
         ref={dialog} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
         <div className="heat-games-head">
           <b>{teamName} on {map}</b>

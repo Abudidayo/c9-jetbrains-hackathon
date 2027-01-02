@@ -225,9 +225,6 @@
   padding: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: var(--radius-box);
-  background: var(--color-raised);
-  box-shadow: 0 0 0 1px var(--color-border-strong), 0 18px 44px rgb(0 0 0 / .6);
 }
 .utility-uses button {
   flex: none;

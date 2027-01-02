@@ -315,7 +315,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
           </div>
         )}
         {hover && hovered && layer && (
-          <div className="heat-tip" id={tipId} data-below={hover.below || undefined}
+          <div className="heat-tip popup-surface" id={tipId} data-below={hover.below || undefined}
             style={{ left: `clamp(min(160px, 50%), ${hover.left}px, max(50%, 100% - 160px))`, top: hover.top }}
             aria-hidden={pinned ? undefined : true}>
             {hoveredName && <b>Near {hoveredName}</b>}

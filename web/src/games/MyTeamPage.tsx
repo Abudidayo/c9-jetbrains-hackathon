@@ -129,7 +129,7 @@ function TeamHeader({ team, label, labels, overview, loading, heading, children 
                         aria-label={description}
                       >
                         <span className="my-team-result-mark" aria-hidden="true">{mark}</span>
-                        <span className="my-team-result-tip" aria-hidden="true">{description}</span>
+                        <span className="my-team-result-tip popup-surface" aria-hidden="true">{description}</span>
                       </Link>
                     </li>
                   );

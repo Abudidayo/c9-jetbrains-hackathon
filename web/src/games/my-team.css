@@ -165,9 +165,6 @@
   width: max-content;
   max-width: min(100%, 22rem);
   padding: 6px 10px;
-  border-radius: var(--radius-control);
-  background: var(--color-raised);
-  box-shadow: var(--shadow-pop);
   color: var(--color-ink);
   font: 500 13px/1.35 var(--font-sans);
   overflow-wrap: anywhere;
@@ -301,9 +298,6 @@
   top: calc(100% + 8px);
   right: 0;
   max-width: calc(100vw - 2 * var(--shell-gutter));
-  border-radius: var(--radius-box);
-  background: var(--color-raised);
-  box-shadow: var(--shadow-pop);
 }
 
 .my-team-other .my-team-panel {

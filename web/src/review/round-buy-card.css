@@ -9,10 +9,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: 8px 10px 9px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-box);
-  background: var(--color-card);
-  box-shadow: 0 16px 40px rgb(0 0 0 / .6);
+  border: 1px solid transparent;
   color: var(--color-muted);
   font-size: 12px;
   line-height: 1.2;

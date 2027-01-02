@@ -217,7 +217,7 @@ function BuyTip({ tip, card, cardPlace }: { tip: LoadoutTip; card: RefObject<HTM
     };
   }, [tip, card, cardPlace]);
   return createPortal(
-    <div ref={box} className="round-buy-tip" style={style} aria-hidden="true">
+    <div ref={box} className="round-buy-tip popup-surface" style={style} aria-hidden="true">
       {tip.anchor.dataset.buyTip}{tip.detail && <div>{tip.detail}</div>}
     </div>, document.body,
   );
@@ -270,7 +270,7 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
 
   const { data, error } = economy;
   return (
-    <div ref={card} id={id} className="round-buy-card" style={place} role="region"
+    <div ref={card} id={id} className="round-buy-card popup-surface" style={place} role="region"
       aria-label={`Round ${anchor.round} player loadouts`} tabIndex={-1}
       onPointerEnter={onPointerEnter}
       onPointerLeave={event => {

@@ -290,9 +290,7 @@ button.ask-tick:hover, a.ask-tick:hover { border-color: var(--color-ink); }
   /* The page sets the width too, so the box is placed at the width it has. */
   width: min(344px, 100vw - 32px);
   padding: 10px 14px 12px;
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-raised);
-  box-shadow: 0 16px 40px rgb(0 0 0 / .55);
+  border: 1px solid transparent;
   animation: ask-pop .2s ease-out;
   /* The page caps the height to the screen. The head and the question field stay; the suggestions scroll. */
   display: flex;
