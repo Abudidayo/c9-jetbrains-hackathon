@@ -118,6 +118,26 @@ it("reads again after a first read that found nothing saved, when someone else t
   await waitFor(() => expect(textOf({ content: page.result.current.evaluation })).toEqual(["First note"]));
 });
 
+it("has the newest of two saves when the second comes while the first is still being read", async () => {
+  const path = shared("r-two");
+  const service = workService({ [path]: evaluation("Hold the pu") });
+  const page = open("g-two", "r-two");
+  await ready(page);
+  // Each read holds what was saved when it left, and the older one is answered first.
+  const releases = ["Hold the pus", "Hold the push"].map((text) => {
+    service.put(path, evaluation(text));
+    const release = service.hold("GET", path);
+    act(() => { void page.result.current.refresh(); });
+    return release;
+  });
+  for (const release of releases) await act(async () => {
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(textOf({ content: page.result.current.evaluation })).toEqual(["Hold the push"]);
+  expect(service.puts).toEqual([]);
+});
+
 it("reads only once when nobody asked to catch up meanwhile", async () => {
   const service = workService({ [own("g-once")]: evaluation("Mine") });
   const page = open("g-once", null);

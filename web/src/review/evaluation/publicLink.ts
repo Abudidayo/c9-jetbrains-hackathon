@@ -33,9 +33,16 @@ export function publicLink(evaluation: Evaluation, match: SharedMatch): PublicLi
   return { kind: "ready", link, notesLeftOut, titleLeftOut };
 }
 
-/** What the notice by Copy link says once the link is copied: that it is, and what stayed here. */
-export function copiedWords({ notesLeftOut, titleLeftOut }: { notesLeftOut: number; titleLeftOut: boolean }) {
+type LeftOut = { notesLeftOut: number; titleLeftOut: boolean };
+
+/** What stayed here, or nothing. */
+export function leftOutWords({ notesLeftOut, titleLeftOut }: LeftOut) {
   const notes = notesLeftOut ? `${notesLeftOut} ${notesLeftOut === 1 ? "note" : "notes"}` : "";
   const left = [titleLeftOut ? "title" : "", notes].filter(Boolean).join(" and ");
-  return left ? `Link copied, ${left} left out` : "Link copied";
+  return left && `${left} left out`;
+}
+
+/** What the notice by Copy link says once the link is copied: that it is, and what stayed here. */
+export function copiedWords(leftOut: LeftOut) {
+  return ["Link copied", leftOutWords(leftOut)].filter(Boolean).join(", ");
 }

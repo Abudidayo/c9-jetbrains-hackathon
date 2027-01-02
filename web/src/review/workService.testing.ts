@@ -17,7 +17,7 @@ export function workService(start: Record<string, unknown> = {}) {
   const gets: string[] = [];
   // Every call as it arrives, also one still held back.
   const asked: string[] = [];
-  const next = new Map<string, { hold?: Promise<void>; answer?: Answer }>();
+  const next = new Map<string, { hold?: Promise<void>; late?: Promise<void>; answer?: Answer }>();
   const once = (method: string, path: string) => {
     const planned = next.get(`${method} ${path}`);
     next.delete(`${method} ${path}`);
@@ -38,7 +38,9 @@ export function workService(start: Record<string, unknown> = {}) {
       if (planned?.answer) return planned.answer(body);
       documents.set(path, body);
       versions.set(path, version(path) + 1);
-      return new Response(null, { status: 204, headers: { ETag: etag(path) } });
+      const made = etag(path);
+      if (planned?.late) await planned.late;
+      return new Response(null, { status: 204, headers: { ETag: made } });
     }
     gets.push(path);
     if (planned?.answer) return planned.answer(undefined);
@@ -56,6 +58,13 @@ export function workService(start: Record<string, unknown> = {}) {
       let release = () => {};
       const held = new Promise<void>((resolve) => { release = resolve; });
       next.set(`${method} ${path}`, { hold: held, answer });
+      return release;
+    },
+    /** Makes the next save at once, and holds back only its answer until `release` is called. */
+    answerLate(path: string) {
+      let release = () => {};
+      const late = new Promise<void>((resolve) => { release = resolve; });
+      next.set(`PUT ${path}`, { late });
       return release;
     },
     answer(method: "GET" | "PUT", path: string, answer: Answer) {

@@ -310,8 +310,10 @@ export async function catchUpDrawings(gameId: string) {
   for (const read of firstReads.values()) if (read.gameId === gameId) read.again = true;
   const keys = [...drawingStates].filter(([, state]) => state.copy.gameId === gameId).map(([key]) => key);
   await Promise.all(keys.map(async (key) => {
-    if (!retryFailedSave(key)) await refreshDrawings(key);
-    await pendingSaves.get(key);
+    retryFailedSave(key);
+    // A save on its way can have read, or even saved, before theirs: the drawings are read again once it is done.
+    await waitForSaves(key);
+    await refreshDrawings(key);
   }));
 }
 

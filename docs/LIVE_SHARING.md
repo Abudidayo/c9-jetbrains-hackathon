@@ -81,7 +81,8 @@ they can't open them: their page asks only for the games in their Library, and s
 412 when someone else saved first. The web app then reads, merges by block or drawing ID (two people's words in one note
 are both kept), and saves again. Each save
 sends `work` with the new ETag to everyone in the room, and a page that doesn't have that version reads it again. The
-ETag is empty when the work was taken away.
+ETag is empty when the work was taken away. A page reads one version at a time. When `work` comes during a read, or
+during a save of its own, it reads once more after it, as the answer on its way can be older than that `work`.
 
 ## Invites
 

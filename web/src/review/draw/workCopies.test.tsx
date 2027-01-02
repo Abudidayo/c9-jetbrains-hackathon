@@ -129,6 +129,23 @@ it("reads again once its first read is in, when someone else saved while it was 
   await waitFor(() => expect(ids(page.result.current.drawings)).toEqual(["first"]));
 });
 
+it("gets what someone else saved right after this page's own save, before its answer came", async () => {
+  const path = shared("r-behind");
+  const service = workService({ [path]: drawings() });
+  const page = open("g-behind", "r-behind");
+  await ready(page);
+  const release = service.answerLate(path);
+  act(() => page.result.current.commit([line("mine")]));
+  await waitFor(() => expect(idsIn(service.saved(path))).toEqual(["mine"]));
+  service.put(path, drawings(line("mine"), line("theirs")));
+  await act(async () => {
+    const caughtUp = catchUpDrawings("g-behind");
+    release();
+    await caughtUp;
+  });
+  expect(ids(page.result.current.drawings)).toEqual(["mine", "theirs"]);
+});
+
 it("reads only once when nobody asked to catch up meanwhile", async () => {
   const service = workService({ [own("g-read-once")]: drawings(line("mine")) });
   const page = open("g-read-once", null);
