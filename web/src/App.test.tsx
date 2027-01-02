@@ -1369,6 +1369,7 @@ it("treats a name made only of spaces as no name in the picker and heading", asy
   fetchApi.mockImplementation(async (path, options) => {
     if (path === "/api/work/my-team" && options?.method === "PUT") {
       expect(JSON.parse(String(options.body))).toEqual({ team_id: unnamed.id });
+      respond("/work/my-team", { team_id: unnamed.id });
       return new Response(null, { status: 204 });
     }
     return fallback!(path, options);

@@ -65,7 +65,7 @@ function useKept<T>(
 ): [ApiResult<T>, () => void] {
   const [attempt, setAttempt] = useState(0);
   const [settled, setSettled] = useState<{ gameId: string; result: ApiResult<T>; retry: boolean; attempt: number }>();
-  const loaded = settled?.gameId === gameId && settled.result.data !== null;
+  const loaded = settled?.gameId === gameId && settled.attempt === attempt && settled.result.data !== null;
   const failed = settled?.gameId === gameId && settled.result.error !== null;
   // Opening Economy during preload keeps the same request. Its first failure starts a distinct
   // attempt if the view is open. A second failure leaves that attempt unchanged until reopening.

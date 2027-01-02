@@ -687,7 +687,7 @@ it("fills the chosen round, never edges it on one side, and never colours a roun
 });
 
 it("shows why a game without round records has no chart", () => {
-  open(economy(null));
+  open(economy(null), { roundNumbers: [] });
   expect(screen.getByText("No round records were available for this game.")).toBeVisible();
   expect(screen.queryByRole("group", { name: "Choose a round on the chart" })).not.toBeInTheDocument();
 });

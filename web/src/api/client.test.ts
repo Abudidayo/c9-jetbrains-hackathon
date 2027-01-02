@@ -6,7 +6,11 @@ import {
   checkLibraryGame,
   getEconomy,
   getGame,
+  getGameDuels,
+  getGameHeatmap,
+  getGameUtility,
   getGameWork,
+  getHeatmap,
   getMyTeam,
   getRound,
   getTeamOverview,
@@ -114,6 +118,23 @@ it("loads the economy of one game through the encoded game ID", async () => {
 
   await expect(getEconomy(inventedGame.id)).resolves.toEqual(economy);
   expect(fetchMock).toHaveBeenCalledWith("/api/games/invented%3Apractice%23one/stats/economy", { signal: undefined });
+
+  fetchMock.mockResolvedValueOnce(Response.json({ ...economy, buys: undefined }));
+  await expect(getEconomy(inventedGame.id)).rejects.toThrow("unreadable response");
+  fetchMock.mockResolvedValueOnce(Response.json({ ...economy, buys: null }));
+  await expect(getEconomy(inventedGame.id)).resolves.toMatchObject({ buys: null });
+});
+
+it.each([
+  ["the round", () => getRound(inventedGame.id, 1)],
+  ["the economy", () => getEconomy(inventedGame.id)],
+  ["the duels", () => getGameDuels(inventedGame.id)],
+  ["one game's heatmap", () => getGameHeatmap(inventedGame.id, {})],
+  ["several games' heatmap", () => getHeatmap([inventedGame.id], {})],
+  ["the utility", () => getGameUtility(inventedGame.id, {})],
+] as const)("reports an incomplete answer for %s", async (_name, load) => {
+  fetchMock.mockResolvedValueOnce(Response.json({}));
+  await expect(load()).rejects.toMatchObject({ status: 200, message: expect.stringContaining("unreadable response") });
 });
 
 it.each(["academy/games", "..", "50% & more?"])("sends the team ID %j whole, as a query parameter", async (teamId) => {

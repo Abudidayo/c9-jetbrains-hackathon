@@ -142,8 +142,9 @@ function useUtilityStats(gameId: string, wanted: boolean, side: Side, part: Part
   function retry() {
     setKept((previous) => {
       const results = new Map(previous.results);
+      const last = results.get(key)?.data === previous.last ? undefined : previous.last;
       results.delete(key);
-      return { ...previous, results };
+      return { ...previous, results, last };
     });
     setAttempt((value) => value + 1);
   }

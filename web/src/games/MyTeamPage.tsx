@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { PageTitle } from "../PageTitle";
 import { Link } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
+import { ViewBoundary } from "../ViewBoundary";
 import { cloud9GcIn, cloud9In } from "../teams/cloud9";
-import { readTeamChoice } from "../teams/teamChoice";
-import { TEAM_PAGE_SIZE, getTeamOverview, listLibraryTeams, saveMyTeam, type TeamGameQuery } from "../api/client";
+import { saveTeamChoice, useTeamChoice } from "../teams/teamChoice";
+import { TEAM_PAGE_SIZE, getTeamOverview, listLibraryTeams, type TeamGameQuery } from "../api/client";
 import type { components } from "../api/schema";
 import { apiDate } from "../api/time";
 import { Icon } from "./Icon";
@@ -415,17 +417,19 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
   );
 }
 
-export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
+interface MyTeamPageProps {
   sampleDataLoaded: boolean;
   canAddGames?: boolean;
-}) {
+}
+
+function MyTeamContent({ sampleDataLoaded, canAddGames = false }: MyTeamPageProps) {
   useGameListTop();
   const source = sampleDataLoaded ? "invented" : "local";
   const loadTeams = useCallback((signal: AbortSignal) => listLibraryTeams(source, signal), [source]);
   const directory = useRetryableApi(loadTeams);
-  const savedTeam = useRetryableApi(readTeamChoice);
+  const savedTeam = useTeamChoice();
   const { address, update } = useGameListAddress();
-  const [choice, setChoice] = useState<string>();
+  const focusChoice = useRef<string>(undefined);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -439,16 +443,19 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   const gcName = gcRoster && teamAddressName(labels, teamKey(gcRoster));
   const showGc = Boolean(mainRoster && gcName === address.get("roster"));
   const selectedRoster = showGc && gcRoster ? gcRoster : home;
-  const coachTeamId = selectedRoster?.id ?? choice ?? savedTeam.data?.team_id;
+  const coachTeamId = selectedRoster?.id ?? savedTeam.data?.team_id;
 
   // Saving a choice removes the button that made it, so the keyboard carries on from the team's name.
   useEffect(() => {
-    if (choice) heading.current?.focus();
-  }, [choice]);
+    if (focusChoice.current && coachTeamId === focusChoice.current) {
+      focusChoice.current = undefined;
+      heading.current?.focus();
+    }
+  }, [coachTeamId]);
 
   function show(team?: LibraryTeam, nextGc = showGc) {
     const nextRoster = nextGc ? gcRoster : home;
-    const nextId = team?.id ?? nextRoster?.id ?? choice ?? savedTeam.data?.team_id;
+    const nextId = team?.id ?? nextRoster?.id ?? savedTeam.data?.team_id;
     update({
       ...(nextId === current?.id ? {} : clearTeamGameFilters),
       team: team && teamAddressName(labels, teamKey(team)),
@@ -461,8 +468,10 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
     setSaveError(false);
     setSaving(true);
     try {
-      await saveMyTeam({ team_id: team.id });
-      setChoice(team.id);
+      await saveTeamChoice(team.id);
+      focusChoice.current = team.id;
+      update({ team: undefined });
+      savedTeam.retry();
     } catch {
       setSaveError(true);
     } finally {
@@ -484,7 +493,7 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
 
   return (
     <div className="my-team">
-      <title>My team | Team Scouter</title>
+      <PageTitle>My team</PageTitle>
       {saveError && <p role="alert" className="my-team-error form-notice form-error">Your team choice could not be saved. Try again.</p>}
       {isLoading ? (
         <>
@@ -596,4 +605,8 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
       )}
     </div>
   );
+}
+
+export function MyTeamPage(props: MyTeamPageProps) {
+  return <ViewBoundary><MyTeamContent {...props} /></ViewBoundary>;
 }

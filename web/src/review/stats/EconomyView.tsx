@@ -528,8 +528,11 @@ export function EconomyChart({ economy, buys, teams, gameRounds, selectedRound, 
 function EconomyBody({ economy, rounds: gameRounds, coachTeam, opponentTeam, selectedRound, selectRound }:
   StatsViewProps & { economy: Economy }) {
   const { buys } = economy;
-  if (!buys) return <p className="economy-hint">{economy.missing.buys ?? "No round records were available for this game."}</p>;
-  if (!buys.length) return <p className="economy-hint">No rounds were recorded for this game.</p>;
+  if (!buys?.length) {
+    const message = gameRounds?.length ? "No buys were recorded for this game."
+      : economy.missing.buys ?? "No rounds were recorded for this game.";
+    return <p className="economy-hint">{message}</p>;
+  }
 
   const teams = economyTeams(coachTeam, opponentTeam);
   if (!teams.length) return <p className="economy-hint">The teams of this game were not recorded.</p>;
