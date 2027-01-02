@@ -8,8 +8,9 @@ snapshots, and can ask little homie, an assistant that answers only from the mat
 every answer.
 
 **Try it:** <https://c9-team-scouter-demo.onrender.com> opens on an invented full match, so there is nothing to install.
-The first visit can take up to a minute while the free server wakes up. Every screen opens without signing in. Only
-asking little homie there needs a sign-in, which the judges get with our entry.
+The first visit can take up to a minute while the free server wakes up. Every screen opens without signing in. Sharing a
+game with someone needs an account, which anyone can create there; asking little homie needs the judges' sign-in, which
+comes with our entry.
 
 What works today:
 

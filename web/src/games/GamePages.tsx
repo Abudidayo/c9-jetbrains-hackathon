@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigationType } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
-import { LIBRARY_PAGE_SIZE, listLibraryGames, type LibraryQuery } from "../api/client";
+import { isHosted, LIBRARY_PAGE_SIZE, listLibraryGames, type LibraryQuery } from "../api/client";
 import { useApi } from "../api/useApi";
 import { GameCard } from "./GameCard";
 import { GameCardPages, GameListError } from "./MoreOnScroll";
@@ -10,6 +10,9 @@ import { homeTeamIn } from "../teams/cloud9";
 import { readTeamChoice } from "../teams/teamChoice";
 import { mapInAddress, teamAddressName, teamInAddress, useGameListAddress } from "./gameListAddress";
 import { useRetryableApi } from "./useRetryableApi";
+import type { Room } from "../share/room";
+import { useLeaveNotice } from "../share/roomNotice";
+import { loadSharedGame, useSharedWithMe } from "../share/sharedGames";
 import { Icon } from "./Icon";
 import { evaluationStatusWords, gameCount, mapLabel, teamFromKey, teamKey, teamLabels } from "./teamLabels";
 import "./my-team.css";
@@ -33,6 +36,19 @@ function AddGameTile() {
         <span className="add-game-icon"><Icon name="plus" size={20} /></span>
         <span className="add-game-word">Add a game</span>
       </Link>
+    </li>
+  );
+}
+
+/** A game someone else shared, on the hosted site: its own card, opening in their copy. */
+function SharedGameCard({ room, coachTeam }: { room: Room; coachTeam?: { id: string; name?: string | null } }) {
+  const load = useCallback((signal: AbortSignal) => loadSharedGame(room, signal), [room]);
+  const { data } = useApi(load);
+  if (!data) return null;
+  const to = `/library/games/${encodeURIComponent(room.game_id)}?room=${encodeURIComponent(room.id)}`;
+  return (
+    <li>
+      <GameCard game={data.game} status={data.status} coachTeam={coachTeam} sharedBy={room.owner} to={to} />
     </li>
   );
 }
@@ -85,6 +101,7 @@ function GameList({ source, canAddGames }: {
     return { query, team: chosenKey, list };
   }, [source, searched, chosenKey, map, evaluation, order]);
   const { data, loading, error, retry } = useRetryableApi(load);
+  const shared = useSharedWithMe();
 
   useEffect(() => {
     if (search === searched) return;
@@ -108,6 +125,11 @@ function GameList({ source, canAddGames }: {
   const problem = waiting ? null : error;
   const shown = problem || unfiltered ? null : library;
   const activeFilters = [chosenKey, map, evaluation, order === "oldest"].filter(Boolean).length;
+  // On the hosted site a game someone shared is its own card, first. On the coach's own service the game is already in
+  // the list, so its card gets their bubble.
+  const sharedCards = isHosted() && !search && !activeFilters
+    ? shared.map((room) => <SharedGameCard key={room.id} room={room} coachTeam={coachTeam} />) : null;
+  const sharedBy = (gameId: string) => isHosted() ? undefined : shared.find((room) => room.game_id === gameId)?.owner;
   const hasGames = Boolean(library?.total_games);
   const empty = !waiting && shown?.total_games === 0 && shown.unreadable_games === 0;
   const noMatch = hasGames && !waiting && shown?.matching_games === 0;
@@ -233,10 +255,10 @@ function GameList({ source, canAddGames }: {
           pageSize={LIBRARY_PAGE_SIZE}
           filtered={shown.matching_games !== shown.total_games}
           className="game-grid"
-          lead={canAddGames && <AddGameTile />}
+          lead={<>{canAddGames && <AddGameTile />}{sharedCards}</>}
           busy={waiting}
           paused={waiting}
-          card={({ game, status }) => <GameCard game={game} status={status} coachTeam={coachTeam} />}
+          card={({ game, status }) => <GameCard game={game} status={status} coachTeam={coachTeam} sharedBy={sharedBy(game.id)} />}
         />
       ) : !empty && (canAddGames || (waiting && !shown) || problem) && (
         <ul className="game-grid" aria-label="Games" role="list" aria-busy={waiting && Boolean(library)}>
@@ -273,11 +295,13 @@ function GameList({ source, canAddGames }: {
 
 export function LibraryPage({ sampleDataLoaded, canAddGames }: GamePageProps) {
   const source = sampleDataLoaded ? "invented" : "local";
+  const notice = useLeaveNotice();
 
   return (
     <div className="library-page">
       <title>Library | Team Scouter</title>
       <h1 className="page-title">Library</h1>
+      {notice && <p className="library-notice" role="status">{notice}</p>}
       <GameList key={source} source={source} canAddGames={canAddGames} />
     </div>
   );

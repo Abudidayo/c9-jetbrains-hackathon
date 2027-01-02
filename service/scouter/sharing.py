@@ -91,6 +91,9 @@ class InviteDetails(BaseModel):
     email: str
     owner: str
     role: GivenRole
+    joined: bool = Field(
+        default=False, description="True once this email has accepted, so the page lets them straight in."
+    )
 
 
 class Ticket(BaseModel):

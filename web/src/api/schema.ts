@@ -2149,6 +2149,12 @@ export interface components {
         InviteDetails: {
             /** Email */
             email: string;
+            /**
+             * Joined
+             * @description True once this email has accepted, so the page lets them straight in.
+             * @default false
+             */
+            joined: boolean;
             /** Owner */
             owner: string;
             role: components["schemas"]["GivenRole"];

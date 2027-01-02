@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { AppMark } from "../Header";
 import { ApiError, createAccount, forgotPassword, signIn } from "../api/client";
 import { KineticType } from "./KineticType";
@@ -38,12 +38,18 @@ function subscribeOnline(update: () => void) {
   };
 }
 
-// serviceError: why the session check could not reach the local service; SessionGate clears it once it answers.
-export function SignInPage({ serviceError }: { serviceError: string }) {
+export function SignInPage({ serviceError, heading, email: invited = "" }: {
+  /** Why the session check could not reach the local service; SessionGate clears it once it answers. */
+  serviceError: string;
+  /** In place of the usual heading, such as who sent an invite. */
+  heading?: ReactNode;
+  /** The email to start with, such as the one an invite is for. */
+  email?: string;
+}) {
   const { setCoach } = useSession();
   const [creating, setCreating] = useState(false);
   const [team, setTeam] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(invited);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState<"submit" | "reset" | null>(null);
   const [notice, setNotice] = useState(noNotice);
@@ -110,7 +116,7 @@ export function SignInPage({ serviceError }: { serviceError: string }) {
       <KineticType />
       <section className="lg-panel" aria-labelledby="lg-heading">
         <p className="lg-brand"><AppMark />Team Scouter</p>
-        <h1 className="lg-h" id="lg-heading">Review any<br /> pro game.</h1>
+        <h1 className="lg-h" id="lg-heading">{heading ?? <>Review any<br /> pro game.</>}</h1>
         <div className="lg-tabs">
           {[true, false].map((create) => (
             <button key={String(create)} type="button" className="lg-tab" aria-pressed={create === creating}

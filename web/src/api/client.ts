@@ -93,7 +93,11 @@ function request<Operation extends keyof operations>(
   path: string,
   options: RequestInit,
 ): Promise<SuccessBody<operations[Operation]["responses"]>>;
-async function request(path: string, options: RequestInit): Promise<unknown> {
+function request(path: string, options: RequestInit): Promise<unknown> {
+  return inRoom(path, options, () => requestOnce(path, options));
+}
+
+async function requestOnce(path: string, options: RequestInit): Promise<unknown> {
   if (!isHosted()) {
     const response = await requestResponse(path, options);
     return response.status === 204 ? undefined : readJson(response, options.signal);
@@ -120,7 +124,7 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
 // The local service's answer, asked for once. The hosted site's calls are tried again in retryHosted instead, and it
 // keeps the coach's own work in the tab, so it never reads that work through here.
 function requestResponse(path: string, options: RequestInit) {
-  return fetchResponse(path, options, isHosted());
+  return inRoom(path, options, () => fetchResponse(path, options, isHosted()));
 }
 
 /**
@@ -657,12 +661,15 @@ export async function askLittleHomie(
   return request<"askLittleHomie">(`/games/${encodeURIComponent(gameId)}/ask`, postJson(question, signal));
 }
 
-/** The hosted sample site: invented games only, where judges sign in to ask little homie and nobody else signs in. */
+/** The hosted sample site: invented games only. Anyone can sign in there to share a game; only judges ask little homie. */
 export function isHosted() {
   return import.meta.env.VITE_SCOUTER_HOSTED === "1";
 }
 
-/** The hosted sample site saves no coach work on the service. Work is kept in this tab's memory and a reload clears it. */
+/**
+ * The hosted sample site saves no coach work on disk. Work is kept in this tab's memory and a reload clears it, unless
+ * the game is shared: then it is in the shared game's memory on the service (D-068).
+ */
 export function keepsWorkInTab() {
   return isHosted();
 }
@@ -783,6 +790,7 @@ export async function getEvaluation(gameId: string, signal?: AbortSignal) {
   const etag = response.headers.get("ETag");
   if (!etag) throw new ApiError("The saved evaluation could not be read.", response.status);
   const document: WorkDocument<"evaluation"> = await readJson(response, signal);
+  keepRoomWork(gameId, "evaluation", document);
   return { document, etag };
 }
 
@@ -800,6 +808,7 @@ export async function saveEvaluation(gameId: string, document: WorkDocument<"eva
   if (etag === null) headers.set("If-None-Match", "*");
   else headers.set("If-Match", etag);
   const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { ...options, headers });
+  keepRoomWork(gameId, "evaluation", document);
   return response.headers.get("ETag");
 }
 
@@ -809,6 +818,7 @@ export async function getDrawings(gameId: string, signal?: AbortSignal) {
   const etag = response.headers.get("ETag");
   if (!etag) throw new ApiError("The saved drawings for this game could not be read.", response.status);
   const document: WorkDocument<"drawings"> = await readJson(response, signal);
+  keepRoomWork(gameId, "drawings", document);
   return { document, etag };
 }
 
@@ -818,7 +828,8 @@ export function saveDrawings(gameId: string, document: WorkDocument<"drawings">,
   const headers = new Headers(options.headers);
   if (etag === null) headers.set("If-None-Match", "*");
   else headers.set("If-Match", etag);
-  return request<"saveDrawings">(gameWorkPath(gameId, "drawings"), { ...options, headers });
+  const saved = request<"saveDrawings">(gameWorkPath(gameId, "drawings"), { ...options, headers });
+  return workRooms.has(gameId) ? saved.then(() => keepRoomWork(gameId, "drawings", document)) : saved;
 }
 
 type AuthBody<Operation extends "signIn" | "createAccount" | "forgotPassword"> =
@@ -840,11 +851,11 @@ export function getSession(signal?: AbortSignal) {
 export function signIn(details: AuthBody<"signIn">) {
   const signedIn = request<"signIn">("/auth/sign-in", postJson(details));
   signingIn = signedIn.catch(() => undefined);
-  return signedIn;
+  return announceSignIn(signedIn);
 }
 
 export function createAccount(details: AuthBody<"createAccount">) {
-  return request<"createAccount">("/auth/create-account", postJson(details));
+  return announceSignIn(request<"createAccount">("/auth/create-account", postJson(details)));
 }
 
 export function forgotPassword(details: AuthBody<"forgotPassword">) {
@@ -858,4 +869,177 @@ export async function signOut() {
     // The button still ends the browser session when the service says it has already ended.
     if (!(error instanceof ApiError && error.status === 401)) throw error;
   }
+}
+
+/**
+ * Told whoever signed in, wherever on the page: on the hosted site little homie's own sign-in and the sign-in page
+ * share one session, so signing in on either makes the other ready.
+ */
+export const signedInEvent = "scouter:signed-in";
+type Coach = components["schemas"]["Coach"];
+
+async function announceSignIn(signingIn: Promise<Coach>) {
+  const coach = await signingIn;
+  window.dispatchEvent(new CustomEvent<Coach>(signedInEvent, { detail: coach }));
+  return coach;
+}
+
+// Working on a game together (docs/LIVE_SHARING.md).
+
+type Room = components["schemas"]["Room"];
+type RoomWork = { evaluation: WorkDocument<"evaluation"> | null; drawings: WorkDocument<"drawings"> | null };
+
+/**
+ * What the page does when a shared game's calls say it is gone. The hosted site keeps shared games in memory, so after
+ * it restarts they answer 404 until this tab opens the game again; `restore` does, and says whether it worked. `lost`
+ * is told when the person can no longer open the game.
+ */
+export interface RoomWatch {
+  restore: (roomId: string) => Promise<boolean>;
+  lost: (roomId: string) => void;
+}
+
+let roomWatch: RoomWatch | null = null;
+
+export function watchRooms(watch: RoomWatch | null) {
+  roomWatch = watch;
+}
+
+const roomCall = /^\/rooms\/([^/?]+)\/([^/?]+)/;
+// The calls that open a shared game. A 404 from the member list can be someone already gone, not the whole game.
+const opensRoom = new Set(["evaluation", "drawings", "ticket"]);
+
+/** Runs a call, and for a shared game's call opens the game again or reports it lost as its answer says. */
+function inRoom<T>(path: string, options: RequestInit, run: () => Promise<T>): Promise<T> {
+  const match = roomCall.exec(path);
+  // Other calls run as they are, without waiting a turn more.
+  return match && roomWatch ? recoverRoom(match, roomWatch, options, run) : run();
+}
+
+async function recoverRoom<T>(match: RegExpExecArray, watch: RoomWatch, options: RequestInit, run: () => Promise<T>) {
+  const roomId = decodeURIComponent(match[1]);
+  const isGone = (error: unknown) => error instanceof ApiError && error.fromService && error.status === 404
+    && !isNothingSaved(error);
+  const report = (error: unknown) => {
+    const reading = !options.method || options.method === "GET";
+    if (opensRoom.has(match[2]) && (isGone(error)
+      || (reading && error instanceof ApiError && error.fromService && error.status === 403))) watch.lost(roomId);
+  };
+  try {
+    return await run();
+  } catch (error) {
+    if (isGone(error) && isHosted() && await watch.restore(roomId)) {
+      try {
+        return await run();
+      } catch (again) {
+        report(again);
+        throw again;
+      }
+    }
+    report(error);
+    throw error;
+  }
+}
+
+// On the hosted site, the last evaluation and drawings this tab read or saved in each shared game, to open it again
+// with after a restart. Kept in memory only, as the tab's own work is.
+const roomWork = new Map<string, RoomWork>();
+
+function keepRoomWork<Kind extends "evaluation" | "drawings">(gameId: string, kind: Kind, document: WorkDocument<Kind>) {
+  const roomId = workRooms.get(gameId);
+  if (!roomId || !isHosted()) return;
+  const kept = roomWork.get(roomId) ?? { evaluation: null, drawings: null };
+  roomWork.set(roomId, { ...kept, [kind]: structuredClone(document) });
+}
+
+/** The work this tab last had in a shared game, or else its own work on that game. */
+export function roomWorkInTab(roomId: string, gameId: string): RoomWork {
+  const own = workInTab(gameId);
+  const kept = roomWork.get(roomId);
+  return { evaluation: kept?.evaluation ?? own.evaluation, drawings: kept?.drawings ?? own.drawings };
+}
+
+function isMember(value: unknown) {
+  return isRecord(value) && nonemptyText(value.id) && typeof value.email === "string" && nullableText(value.name)
+    && (value.role === "owner" || value.role === "edit" || value.role === "view") && typeof value.joined === "boolean";
+}
+
+function requireRoom(room: Room) {
+  if (!isRecord(room) || !nonemptyText(room.id) || !nonemptyText(room.game_id) || typeof room.owner !== "string"
+    || !(room.role === "owner" || room.role === "edit" || room.role === "view") || !nonemptyText(room.grant)
+    || !Array.isArray(room.members) || !room.members.every(isMember)) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return room;
+}
+
+const roomPath = (roomId: string) => `/rooms/${encodeURIComponent(roomId)}`;
+
+/** Every shared game the signed-in person is in, their own first. */
+export async function listRooms(signal?: AbortSignal) {
+  const rooms = await request<"listRooms">("/rooms", { signal });
+  if (!Array.isArray(rooms)) throw new ApiError(unreadableResponse, 200);
+  return rooms.map(requireRoom);
+}
+
+/** Shares a game, or gives back the person's share of it. The hosted site's work is in the tab, so it comes along. */
+export async function shareGame(gameId: string) {
+  const work = isHosted() ? workInTab(gameId) : { evaluation: null, drawings: null };
+  return requireRoom(await request<"shareGame">("/rooms", postJson({ game_id: gameId, ...work })));
+}
+
+export async function restoreRoom(body: operations["restoreRoom"]["requestBody"]["content"]["application/json"]) {
+  return requireRoom(await request<"restoreRoom">("/rooms/restore", postJson(body)));
+}
+
+export async function inviteMember(roomId: string, email: string, role: components["schemas"]["GivenRole"]) {
+  const invite = await request<"inviteMember">(`${roomPath(roomId)}/members`, postJson({ email, role }));
+  if (!isRecord(invite) || !isMember(invite.member) || !nonemptyText(invite.link) || typeof invite.sent !== "boolean") {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return invite;
+}
+
+export async function changeMember(roomId: string, memberId: string, role: components["schemas"]["GivenRole"]) {
+  return requireRoom(await request<"changeMember">(`${roomPath(roomId)}/members/${encodeURIComponent(memberId)}`, {
+    ...postJson({ role }), method: "PATCH",
+  }));
+}
+
+export async function removeMember(roomId: string, memberId: string) {
+  return requireRoom(await request<"removeMember">(`${roomPath(roomId)}/members/${encodeURIComponent(memberId)}`, {
+    method: "DELETE",
+  }));
+}
+
+/** What an invite says, before signing in. The token is the proof, so it goes in the body, never in an address. */
+export async function openInvite(token: string, signal?: AbortSignal) {
+  const details = await request<"openInvite">("/invites/open", postJson({ token }, signal));
+  if (!isRecord(details) || typeof details.email !== "string" || typeof details.owner !== "string"
+    || (details.role !== "edit" && details.role !== "view")) {
+    throw new ApiError(unreadableResponse, 200);
+  }
+  return { ...details, joined: details.joined === true };
+}
+
+export async function acceptInvite(token: string) {
+  return requireRoom(await request<"acceptInvite">("/invites/accept", postJson({ token })));
+}
+
+/** How far a shared game's evaluation is, for its card in the Library. */
+export async function getRoomEvaluationStatus(roomId: string, signal?: AbortSignal) {
+  const evaluation = await request<"getRoomEvaluation">(`${roomPath(roomId)}/evaluation`, { signal, cache: "no-store" });
+  if (!isRecord(evaluation) || !evaluationStatuses.has(evaluation.status)) throw new ApiError(unreadableResponse, 200);
+  return evaluation.status;
+}
+
+/**
+ * On the hosted site, makes the work this tab last had in the person's own shared game their own work on that game
+ * again, as when they sign out: it carries on in the tab from where the shared copy was.
+ */
+export function takeRoomWorkHome(gameId: string, roomId: string) {
+  if (!isHosted()) return;
+  const kept = roomWork.get(roomId);
+  if (kept?.evaluation) tabDocuments.evaluation.set(gameId, structuredClone(kept.evaluation));
+  if (kept?.drawings) tabDocuments.drawings.set(gameId, structuredClone(kept.drawings));
 }

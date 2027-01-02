@@ -379,3 +379,15 @@
     transition: none!important;
   }
 }
+
+/* The invite page, signed in with another email: which email the invite is for. */
+.invite-note {
+  margin-top: 16px;
+  color: var(--color-muted);
+}
+
+.invite-note strong {
+  color: var(--color-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

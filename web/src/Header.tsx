@@ -27,7 +27,7 @@ export function AppMark() {
 export function Header({ contextSlot, peopleSlot, sampleDataLoaded, hosted }: HeaderProps) {
   const libraryPage = useMatch("/library");
 
-  // The hosted sample site has no sign-in, so it has no session (DECISIONS D-030).
+  // The hosted sample site opens signed out, and someone signs in there only to share a game or ask little homie (D-068).
   const session = useContext(SessionContext);
   const coach = session?.coach;
   const [leaving, setLeaving] = useState(false);

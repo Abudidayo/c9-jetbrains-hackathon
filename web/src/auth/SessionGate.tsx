@@ -1,35 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { createPath, matchPath, Navigate, useLocation, useMatch } from "react-router-dom";
+import { createPath, Navigate, useLocation, useMatch } from "react-router-dom";
 import { AppMark } from "../Header";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ApiError, getSession, signedOutEvent } from "../api/client";
-import { SessionContext, type Coach } from "./session";
+import { SessionContext, remembered, rememberCoach, type Coach } from "./session";
+import { returnPath, signInPath } from "./returnPath";
 import { SignInPage } from "./SignInPage";
 
 // How long to wait before asking the local service about the session again after it could not be reached.
 export const recheckAfter = 3000;
 
-const signInPath = "/sign-in";
-const homePath = "/my-team";
-
-function returnPath(state: unknown) {
-  if (typeof state !== "object" || state === null || !("returnTo" in state)) return homePath;
-  const { returnTo } = state;
-  if (typeof returnTo !== "string" || !returnTo.startsWith("/") || returnTo.startsWith("//")) return homePath;
-  try {
-    const url = new URL(returnTo, window.location.origin);
-    if (url.origin !== window.location.origin || url.pathname.startsWith("//")
-      || matchPath(signInPath, decodeURI(url.pathname))) return homePath;
-    return createPath(url);
-  } catch {
-    return homePath;
-  }
-}
-
 export function SessionGate({ children }: { children: ReactNode }) {
   // undefined: not known yet. A failed check leaves it unknown, so a coach with a valid session gets back in
   // once the local service answers, even offline, without reloading.
-  const [coach, setCoach] = useState<Coach | null>();
+  const [coach, setCoach] = useState<Coach | null | undefined>(remembered);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [signedOutHere, setSignedOutHere] = useState(false);
@@ -39,7 +23,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const onSignIn = useMatch(signInPath);
 
   useEffect(() => {
-    const clear = () => setCoach(null);
+    const clear = () => {
+      rememberCoach(null);
+      setCoach(null);
+    };
     window.addEventListener(signedOutEvent, clear);
     return () => window.removeEventListener(signedOutEvent, clear);
   }, []);
@@ -53,7 +40,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
       return;
     }
     channel.current = opened;
-    opened.onmessage = () => setCoach(null);
+    opened.onmessage = () => {
+      rememberCoach(null);
+      setCoach(null);
+    };
     return () => {
       channel.current = null;
       opened.close();
@@ -105,6 +95,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     <SessionContext.Provider value={{ coach: coach ?? null, setCoach: (next) => {
       // Only the button signs out here. An expired session or a sign-out in another tab keeps this tab's address.
       setSignedOutHere(next === null);
+      if (next === null) rememberCoach(null);
       if (next === null) channel.current?.postMessage(null);
       setError("");
       setCoach(next);

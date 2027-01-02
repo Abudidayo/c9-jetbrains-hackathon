@@ -1,14 +1,18 @@
 import { useState, type ReactNode } from "react";
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useParams } from "react-router-dom";
 import { AddGamePage } from "./games/AddGamePage";
 import { LibraryPage } from "./games/GamePages";
 import { MyTeamPage } from "./games/MyTeamPage";
+import { HostedSignIn } from "./auth/HostedSignIn";
+import { OpenSession } from "./auth/OpenSession";
 import { SessionGate } from "./auth/SessionGate";
 import { Header } from "./Header";
 import { HeaderPeopleSlot, HeaderSlot } from "./headerSlot";
 import { hostedStartPath } from "./hostedStart";
 import { SampleWaitingNotice } from "./SampleWaitingNotice";
 import { GameReview } from "./review/GameReview";
+import { GameRoom } from "./share/GameRoom";
+import { InvitePage } from "./share/InvitePage";
 
 interface AppProps {
   sampleDataLoaded?: boolean;
@@ -53,6 +57,12 @@ function Page({ title, description, children }: PageProps) {
   );
 }
 
+/** The game review, in the shared game it is open in, if any. Each game is its own. */
+function GameReviewPage() {
+  const { gameId = "" } = useParams();
+  return <GameRoom key={gameId} gameId={gameId}><GameReview /></GameRoom>;
+}
+
 export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
   const canAddGames = !hosted && !sampleDataLoaded;
   const routes = (
@@ -66,7 +76,7 @@ export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
             path="add"
             element={canAddGames ? <AddGamePage /> : <Navigate to="/library" replace />}
           />
-          <Route path="games/:gameId" element={<GameReview />} />
+          <Route path="games/:gameId" element={<GameReviewPage />} />
         </Route>
         <Route
           path="*"
@@ -78,6 +88,23 @@ export function App({ sampleDataLoaded = false, hosted = false }: AppProps) {
     </Routes>
   );
 
-  // The hosted sample site opens straight away, without signing in (DECISIONS D-030).
-  return hosted ? routes : <SessionGate>{routes}</SessionGate>;
+  // The hosted sample site opens straight away, without signing in (DECISIONS D-030). Signing in there is only for
+  // sharing a game and for little homie (D-068). The invite page sits in front of the coach's sign-in.
+  if (hosted) {
+    return (
+      <OpenSession>
+        <Routes>
+          <Route path="sign-in" element={<HostedSignIn />} />
+          <Route path="invite" element={<InvitePage />} />
+          <Route path="*" element={routes} />
+        </Routes>
+      </OpenSession>
+    );
+  }
+  return (
+    <Routes>
+      <Route path="invite" element={<OpenSession always><InvitePage /></OpenSession>} />
+      <Route path="*" element={<SessionGate>{routes}</SessionGate>} />
+    </Routes>
+  );
 }

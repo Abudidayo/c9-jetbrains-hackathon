@@ -1,0 +1,284 @@
+import { useContext, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { changeMember, inviteMember, removeMember, shareGame } from "../api/client";
+import type { components } from "../api/schema";
+import { SessionContext, type Coach } from "../auth/session";
+import { signInPath } from "../auth/returnPath";
+import { Icon } from "../games/Icon";
+import { Popover } from "../review/Popover";
+import { useRoom, type Room } from "./room";
+import { reviewAddress } from "./reviewSpot";
+import "./share.css";
+
+type Member = components["schemas"]["Member"];
+type GivenRole = components["schemas"]["GivenRole"];
+/** Someone on the list. An invite on its way has no ID from the service yet. */
+type Person = Member & { waiting?: boolean };
+
+const roles: [GivenRole, string][] = [["edit", "Can edit"], ["view", "Can view"]];
+// The service's own rule for an email address (service/scouter/auth.py).
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// The invite links made in this tab, by person, so the owner can copy one again without sending it again. Memory only.
+const links = new Map<string, string>();
+
+/** The coach's own computer: the link opens only there, so the owner is told. */
+function opensHereOnly(link: string) {
+  try {
+    const host = new URL(link).hostname;
+    return host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]" || host === "0.0.0.0";
+  } catch {
+    return false;
+  }
+}
+
+const copiedWords = (link: string) => opensHereOnly(link) ? "Invite link copied. It opens on this computer only" : "Invite link copied";
+const problem = (cause: unknown, fallback: string) => cause instanceof Error && cause.message ? cause.message : fallback;
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+function ShareIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6.5 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM1.5 13.5c.4-2.3 2.4-4 5-4s4.6 1.7 5 4M12.5 5v5M10 7.5h5" />
+    </svg>
+  );
+}
+
+function LinkIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.8.8M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.8-.8" />
+    </svg>
+  );
+}
+
+/** The Share button at the right of the top bar, on an open game. Signed out, it goes to the sign-in page first. */
+export function ShareButton({ gameId }: { gameId: string }) {
+  const session = useContext(SessionContext);
+  const coach = session?.coach ?? null;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const button = useRef<HTMLButtonElement>(null);
+  // Back from signing in to share: the pop-up opens where the person left off.
+  const back = (location.state as { share?: unknown } | null)?.share === true;
+  const [open, setOpen] = useState(() => back && coach !== null);
+  // The history keeps no note to open it again, so a reload or Back doesn't.
+  useEffect(() => {
+    if (!back || !coach) return;
+    const rest = { ...location.state as Record<string, unknown> };
+    delete rest.share;
+    navigate({ pathname: location.pathname, search: location.search }, {
+      replace: true, state: Object.keys(rest).length ? rest : null,
+    });
+  }, [back, coach, location, navigate]);
+
+  function click() {
+    if (coach) return setOpen(!open);
+    if (session?.checking) return;
+    navigate(signInPath, {
+      state: {
+        returnTo: reviewAddress(gameId, location.pathname, location.search),
+        returnState: { ...(location.state as object | null), share: true },
+      },
+    });
+  }
+
+  return (
+    <>
+      <button ref={button} type="button" className="share-button" aria-haspopup="dialog" aria-expanded={open}
+        onClick={click}>
+        <ShareIcon />
+        <span className="share-button-word">Share</span>
+      </button>
+      {open && coach && (
+        <SharePopover anchor={button} gameId={gameId} coach={coach} close={(refocus) => {
+          setOpen(false);
+          if (refocus) button.current?.focus();
+        }} />
+      )}
+    </>
+  );
+}
+
+function SharePopover({ anchor, gameId, coach, close }: {
+  anchor: RefObject<HTMLButtonElement | null>; gameId: string; coach: Coach; close: (refocus: boolean) => void;
+}) {
+  const { room, setRoom } = useRoom();
+  const latest = useRef(room);
+  useEffect(() => { latest.current = room; }, [room]);
+  // Sharing starts with the first invite. Two invites sent quickly share the game once.
+  const sharing = useRef<Promise<Room> | null>(null);
+  const [people, setPeople] = useState<Person[]>(() => room?.members.filter((member) => member.role !== "owner") ?? []);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<GivenRole>("edit");
+  const [fieldError, setFieldError] = useState("");
+  const [rowError, setRowError] = useState<{ email: string; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+
+  // The pop-up takes the focus when it opens; the email field is where the person starts.
+  useEffect(() => {
+    const moveIn = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target === field.current?.closest("[role='dialog']")) field.current?.focus();
+    };
+    document.addEventListener("focusin", moveIn);
+    return () => document.removeEventListener("focusin", moveIn);
+  }, []);
+
+  function ownRoom() {
+    if (latest.current) return Promise.resolve(latest.current);
+    sharing.current ??= shareGame(gameId).then((shared) => {
+      latest.current = shared;
+      setRoom(shared);
+      return shared;
+    }).finally(() => { sharing.current = null; });
+    return sharing.current;
+  }
+
+  /** The room with this person's latest details, so the list kept for a restart stays right. */
+  function withMember(shared: Room, member: Member): Room {
+    return { ...shared, members: [...shared.members.filter((other) => other.id !== member.id && !same(other.email, member.email)), member] };
+  }
+
+  async function copy(link: string) {
+    try {
+      await navigator.clipboard.writeText(link);
+      setNotice({ text: copiedWords(link), error: false });
+    } catch {
+      setNotice({ text: "Could not copy the invite link.", error: true });
+    }
+  }
+
+  async function invite(event: FormEvent) {
+    event.preventDefault();
+    const address = email.trim();
+    setNotice(null);
+    setRowError(null);
+    if (!address) return;
+    if (!emailPattern.test(address)) return setFieldError("Check the email address.");
+    if (same(address, coach.email)) return setFieldError("That's your own email.");
+    setFieldError("");
+    const known = people.find((person) => same(person.email, address));
+    const given = known && known.role !== "owner" ? known.role : role;
+    const placeholder: Person = { id: `waiting:${address}`, email: address, name: null, role: given, joined: false, waiting: true };
+    if (!known) setPeople((shown) => [...shown, placeholder]);
+    setEmail("");
+    field.current?.focus();
+    try {
+      const shared = await ownRoom();
+      const sent = await inviteMember(shared.id, address, given);
+      links.set(sent.member.id, sent.link);
+      setPeople((shown) => shown.some((person) => person === placeholder || same(person.email, address))
+        ? shown.map((person) => person === placeholder || same(person.email, address) ? sent.member : person)
+        : [...shown, sent.member]);
+      setRoom(withMember(latest.current ?? shared, sent.member));
+      if (!sent.sent) await copy(sent.link);
+      else if (known) setNotice({ text: "Invite sent again", error: false });
+    } catch (cause) {
+      setPeople((shown) => shown.filter((person) => person !== placeholder));
+      setEmail((typed) => typed || address);
+      setFieldError(problem(cause, "The invite could not be sent. Try again."));
+      field.current?.focus();
+    }
+  }
+
+  async function change(person: Person, next: GivenRole) {
+    const shared = latest.current;
+    if (!shared || person.role === next) return;
+    setRowError(null);
+    setPeople((shown) => shown.map((other) => other.id === person.id ? { ...other, role: next } : other));
+    try {
+      setRoom(await changeMember(shared.id, person.id, next));
+    } catch (cause) {
+      setPeople((shown) => shown.map((other) => other.id === person.id ? { ...other, role: person.role } : other));
+      setRowError({ email: person.email, text: problem(cause, "Could not change that. Try again.") });
+    }
+  }
+
+  async function remove(person: Person, index: number) {
+    const shared = latest.current;
+    if (!shared) return;
+    setRowError(null);
+    setNotice(null);
+    // The focus moves on to the next person, or back to the field.
+    const buttons = list.current?.querySelectorAll<HTMLButtonElement>(".share-remove");
+    (buttons?.[index + 1] ?? buttons?.[index - 1] ?? field.current)?.focus();
+    setPeople((shown) => shown.filter((other) => other.id !== person.id));
+    try {
+      setRoom(await removeMember(shared.id, person.id));
+      links.delete(person.id);
+    } catch (cause) {
+      setPeople((shown) => shown.some((other) => other.id === person.id) ? shown
+        : [...shown.slice(0, index), person, ...shown.slice(index)]);
+      setRowError({ email: person.email, text: problem(cause, "Could not remove them. Try again.") });
+    }
+  }
+
+  async function copyAgain(person: Person) {
+    const shared = latest.current;
+    if (!shared) return;
+    setNotice(null);
+    setRowError(null);
+    const kept = links.get(person.id);
+    if (kept) return copy(kept);
+    // A link made before this tab opened is only had by asking for the invite again, which sends it again too.
+    try {
+      const sent = await inviteMember(shared.id, person.email, person.role === "owner" ? "edit" : person.role);
+      links.set(sent.member.id, sent.link);
+      await copy(sent.link);
+    } catch (cause) {
+      setRowError({ email: person.email, text: problem(cause, "Could not copy the invite link.") });
+    }
+  }
+
+  return (
+    <Popover anchor={anchor} side="down" label="Share" className="share-pop" close={close}>
+      <form className="share-invite" noValidate onSubmit={invite}>
+        <input ref={field} className="field share-email" type="email" autoComplete="off" spellCheck={false}
+          aria-label="Invite by email" placeholder="Invite by email" maxLength={254} value={email}
+          aria-invalid={fieldError ? true : undefined} aria-describedby={fieldError ? "share-field-error" : undefined}
+          onChange={(event) => { setEmail(event.target.value); setFieldError(""); }} />
+        <select className="share-role" aria-label="Access" value={role} onChange={(event) => setRole(event.target.value as GivenRole)}>
+          {roles.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
+        </select>
+      </form>
+      {fieldError && <p id="share-field-error" className="form-notice form-error share-message" role="alert">{fieldError}</p>}
+      {people.length > 0 && (
+        <ul ref={list} className="share-people" aria-label="People in this game">
+          {people.map((person, index) => {
+            const name = person.name || person.email;
+            const fault = rowError && same(rowError.email, person.email) ? rowError.text : "";
+            return (
+              <li key={person.waiting ? person.id : person.email} className="share-person">
+                <span className="share-person-words">
+                  <span className="share-person-name" title={person.name ? person.email : undefined}>{name}</span>
+                  {!person.joined && <span className="share-person-state">Invited</span>}
+                </span>
+                {person.role === "owner" ? <span className="share-person-state">Owner</span> : (
+                  <select className="share-role" aria-label={`Access for ${name}`} value={person.role}
+                    disabled={person.waiting} aria-invalid={fault ? true : undefined}
+                    onChange={(event) => change(person, event.target.value as GivenRole)}>
+                    {roles.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
+                  </select>
+                )}
+                {!person.joined && (
+                  <button type="button" className="share-icon" aria-label={`Copy invite link for ${name}`}
+                    disabled={person.waiting} onClick={() => copyAgain(person)}><LinkIcon /></button>
+                )}
+                <button type="button" className="share-icon share-remove" aria-label={`Remove ${name}`}
+                  disabled={person.waiting} onClick={() => remove(person, index)}><Icon name="close" /></button>
+                {fault && <p className="form-notice form-error share-message share-person-error" role="alert">{fault}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {/* Always there, so a screen reader hears each new notice. */}
+      <p className={`form-notice share-message share-notice${notice?.error ? " form-error" : ""}`}
+        role={notice?.error ? "alert" : "status"}>{notice?.text}</p>
+    </Popover>
+  );
+}
