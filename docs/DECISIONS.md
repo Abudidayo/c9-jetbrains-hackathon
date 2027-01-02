@@ -1221,3 +1221,35 @@ Asked for by Abudi on 2027-01-01.
   on its place (D-043).
 - **Snapshots:** a whole-map snapshot is still the whole map, and a box saves exactly the part inside it. Saved
   snapshots don't zoom.
+
+## D-068 Working on a game together - Accepted
+
+Asked for by Abudi on 2027-01-02. How it works is in `docs/LIVE_SHARING.md`.
+
+- **Share** on an open game: type an email, press Enter, and the invite goes out. Two choices only, Can view and Can
+  edit.
+- **Everyone is where they are.** A drawing belongs to the round it was drawn on, or to its tab outside the Replay, so
+  someone sees it when they go there. Drawings saved before this have no place and show everywhere.
+- **Bubbles and cursors** show who is there: at the top right, on the round player at their moment, and in the list of
+  rounds.
+- **Take control** is the name Abudi gave to following someone: clicking a bubble shows you what they see, and an X on
+  the same bubble ends it. People who can edit can both draw and write meanwhile.
+- **Little homie stays private.** Nobody sees someone else's questions or answers until one is added to the evaluation.
+- **The hosted site now takes new accounts**, so an invited person can sign in. This changes D-060, which allowed none.
+  Asking little homie there is still only for the judges' emails. Shared work there is kept in memory, never on disk.
+- **Real games stay on the coach's computer** (docs/DATA_LICENSING.md). Sharing works between people who use the same
+  service. Sharing a real game with someone on another computer needs the protected site (C9-92).
+- **No new database and no editing library.** Whole documents with ETags, merged by block and drawing ID, already did
+  this between two tabs. The live connection only says that something changed, and carries cursors and places.
+
+## D-069 A smaller evaluation, and a note bar - Accepted
+
+Decided by Abudi on 2027-01-02, from five versions: the plain document of today stays ("4 Now").
+
+- **One width for every panel**, 400px, so opening the evaluation no longer pushes the map. An expand button at its top
+  left fills the page and shrinks it back, both animated.
+- **It saves by itself.** No Save button and no "..." menu. Words appear only when a save fails.
+- **Copy link** is one click: the link is copied and a small notice says so. No pop-up and no public title. What the
+  link holds is unchanged (D-042).
+- **Write while you watch**: a one-line note bar over the round player, turned on and off from the player. A note goes
+  into the evaluation with its round and moment, and clicking that goes back to it.

@@ -835,6 +835,19 @@
         "title": "Cast",
         "type": "object"
       },
+      "ChangeMember": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/GivenRole"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "ChangeMember",
+        "type": "object"
+      },
       "ChargeSpan": {
         "description": "How an ability with charges stands from `from_at` until the timer's next span. Only `charges` is recorded.",
         "properties": {
@@ -1896,6 +1909,41 @@
         ],
         "type": "string"
       },
+      "FromPage": {
+        "description": "Every message the web app sends.",
+        "discriminator": {
+          "mapping": {
+            "cursor": "#/components/schemas/MyCursor",
+            "hello": "#/components/schemas/Hello",
+            "ping": "#/components/schemas/Ping",
+            "sketch": "#/components/schemas/MySketch",
+            "spot": "#/components/schemas/MySpot",
+            "typing": "#/components/schemas/MyTyping"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Hello"
+          },
+          {
+            "$ref": "#/components/schemas/MySpot"
+          },
+          {
+            "$ref": "#/components/schemas/MyCursor"
+          },
+          {
+            "$ref": "#/components/schemas/MySketch"
+          },
+          {
+            "$ref": "#/components/schemas/MyTyping"
+          },
+          {
+            "$ref": "#/components/schemas/Ping"
+          }
+        ],
+        "title": "FromPage"
+      },
       "FuelSpan": {
         "description": "Fuel left from `from_at` until the timer's next span: at least this much, changing by `per_second` (D-061).",
         "properties": {
@@ -2416,6 +2464,13 @@
         ],
         "title": "GamePick",
         "type": "object"
+      },
+      "GivenRole": {
+        "enum": [
+          "view",
+          "edit"
+        ],
+        "type": "string"
       },
       "HTTPValidationError": {
         "properties": {
@@ -3450,6 +3505,26 @@
         "title": "HeatUnassigned",
         "type": "object"
       },
+      "Hello": {
+        "additionalProperties": false,
+        "properties": {
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          },
+          "type": {
+            "const": "hello",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "ticket"
+        ],
+        "title": "Hello",
+        "type": "object"
+      },
       "ImportJob": {
         "properties": {
           "can_retry": {
@@ -3493,6 +3568,87 @@
           "message"
         ],
         "title": "ImportJob",
+        "type": "object"
+      },
+      "Invite": {
+        "description": "An invite that was just made.",
+        "properties": {
+          "link": {
+            "description": "Opens the invite. Only for the person invited.",
+            "title": "Link",
+            "type": "string"
+          },
+          "member": {
+            "$ref": "#/components/schemas/Member"
+          },
+          "sent": {
+            "description": "False when no email went out, so the owner passes the link on.",
+            "title": "Sent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "member",
+          "link",
+          "sent"
+        ],
+        "title": "Invite",
+        "type": "object"
+      },
+      "InviteDetails": {
+        "description": "What the invite page shows before signing in.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/GivenRole"
+          }
+        },
+        "required": [
+          "email",
+          "owner",
+          "role"
+        ],
+        "title": "InviteDetails",
+        "type": "object"
+      },
+      "InviteMember": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+            "title": "Email",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/GivenRole"
+          }
+        },
+        "required": [
+          "email",
+          "role"
+        ],
+        "title": "InviteMember",
+        "type": "object"
+      },
+      "InviteToken": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "$ref": "#/components/schemas/Token"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "InviteToken",
         "type": "object"
       },
       "JsonValue": {},
@@ -3814,6 +3970,261 @@
         "title": "LittleHomieBlock",
         "type": "object"
       },
+      "LiveCursor": {
+        "additionalProperties": false,
+        "description": "Where someone's pointer is. On the map it is in game coordinates, so it points at the same place for everyone.",
+        "properties": {
+          "over": {
+            "enum": [
+              "map",
+              "panel",
+              "player",
+              "page"
+            ],
+            "title": "Over",
+            "type": "string"
+          },
+          "x": {
+            "description": "On the map, game coordinates. Elsewhere, 0 to 1 across the part it is over.",
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "description": "On the map, game coordinates. Over the panel, pixels down its content. Elsewhere, 0 to 1 down.",
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "over",
+          "x",
+          "y"
+        ],
+        "title": "LiveCursor",
+        "type": "object"
+      },
+      "LivePerson": {
+        "description": "Someone in the game right now.",
+        "properties": {
+          "colour": {
+            "description": "Which of the people colours is theirs, for everyone.",
+            "maximum": 7.0,
+            "minimum": 0.0,
+            "title": "Colour",
+            "type": "integer"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveCursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/MemberId"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "spot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveSpot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "typing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The evaluation block they are writing in.",
+            "title": "Typing"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "colour",
+          "spot",
+          "cursor",
+          "typing"
+        ],
+        "title": "LivePerson",
+        "type": "object"
+      },
+      "LiveSpot": {
+        "additionalProperties": false,
+        "description": "Where someone is in the game. Ask little homie is private, so nothing here says it is open.",
+        "properties": {
+          "evaluation": {
+            "enum": [
+              "closed",
+              "open",
+              "full"
+            ],
+            "title": "Evaluation",
+            "type": "string"
+          },
+          "heatmap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeatChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "playing": {
+            "title": "Playing",
+            "type": "boolean"
+          },
+          "round_number": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundNumber"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seconds": {
+            "$ref": "#/components/schemas/Seconds",
+            "description": "The round's clock when this was sent. It runs on from there while playing."
+          },
+          "speed": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10.0,
+            "title": "Speed",
+            "type": "number"
+          },
+          "stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveStats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tab": {
+            "enum": [
+              "Replay",
+              "Utility",
+              "Heatmap",
+              "Stats"
+            ],
+            "title": "Tab",
+            "type": "string"
+          },
+          "utility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtilityChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "zoom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveZoom"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for the whole map."
+          }
+        },
+        "required": [
+          "tab",
+          "round_number",
+          "seconds",
+          "playing",
+          "speed",
+          "evaluation"
+        ],
+        "title": "LiveSpot",
+        "type": "object"
+      },
+      "LiveStats": {
+        "additionalProperties": false,
+        "properties": {
+          "pair": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatsPair"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "view": {
+            "enum": [
+              "Duels",
+              "Economy"
+            ],
+            "title": "View",
+            "type": "string"
+          }
+        },
+        "required": [
+          "view",
+          "pair"
+        ],
+        "title": "LiveStats",
+        "type": "object"
+      },
+      "LiveZoom": {
+        "additionalProperties": false,
+        "description": "The part of the map on screen. In game coordinates, as the map can be turned differently for each person.",
+        "properties": {
+          "scale": {
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Scale",
+            "type": "number"
+          },
+          "x": {
+            "description": "The middle of what is shown, in game coordinates.",
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "scale"
+        ],
+        "title": "LiveZoom",
+        "type": "object"
+      },
       "Look": {
         "enum": [
           "this_game",
@@ -3961,6 +4372,129 @@
         "title": "Mark",
         "type": "object"
       },
+      "Member": {
+        "description": "Someone on the Share pop-up's list.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/MemberId"
+          },
+          "joined": {
+            "description": "False while the invite waits to be accepted.",
+            "title": "Joined",
+            "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until they accept the invite.",
+            "title": "Name"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "name",
+          "role",
+          "joined"
+        ],
+        "title": "Member",
+        "type": "object"
+      },
+      "MemberId": {
+        "description": "Stays the same in one shared game.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "MyCursor": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveCursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "const": "cursor",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "cursor"
+        ],
+        "title": "MyCursor",
+        "type": "object"
+      },
+      "MySketch": {
+        "additionalProperties": false,
+        "description": "A drawing while it is being made or carried, before it is saved. Editors only.",
+        "properties": {
+          "drawing": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drawing"
+          },
+          "type": {
+            "const": "sketch",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "drawing"
+        ],
+        "title": "MySketch",
+        "type": "object"
+      },
+      "MySpot": {
+        "additionalProperties": false,
+        "properties": {
+          "spot": {
+            "$ref": "#/components/schemas/LiveSpot"
+          },
+          "type": {
+            "const": "spot",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "spot"
+        ],
+        "title": "MySpot",
+        "type": "object"
+      },
       "MyTeam": {
         "properties": {
           "team_id": {
@@ -3973,6 +4507,35 @@
           "team_id"
         ],
         "title": "MyTeam",
+        "type": "object"
+      },
+      "MyTyping": {
+        "additionalProperties": false,
+        "description": "The evaluation block being written in, or null. Editors only.",
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
+          },
+          "type": {
+            "const": "typing",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "block"
+        ],
+        "title": "MyTyping",
         "type": "object"
       },
       "NotLookedAt": {
@@ -4145,6 +4708,172 @@
           "rounds_used"
         ],
         "title": "PartUsage",
+        "type": "object"
+      },
+      "PersonCursor": {
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveCursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/MemberId"
+          },
+          "type": {
+            "const": "cursor",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "cursor"
+        ],
+        "title": "PersonCursor",
+        "type": "object"
+      },
+      "PersonHere": {
+        "description": "Someone came in, or their name or role changed.",
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/LivePerson"
+          },
+          "type": {
+            "const": "person",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "person"
+        ],
+        "title": "PersonHere",
+        "type": "object"
+      },
+      "PersonLeft": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MemberId"
+          },
+          "type": {
+            "const": "left",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "title": "PersonLeft",
+        "type": "object"
+      },
+      "PersonSketch": {
+        "properties": {
+          "drawing": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drawing"
+          },
+          "id": {
+            "$ref": "#/components/schemas/MemberId"
+          },
+          "type": {
+            "const": "sketch",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "drawing"
+        ],
+        "title": "PersonSketch",
+        "type": "object"
+      },
+      "PersonSpot": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MemberId"
+          },
+          "spot": {
+            "$ref": "#/components/schemas/LiveSpot"
+          },
+          "type": {
+            "const": "spot",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "spot"
+        ],
+        "title": "PersonSpot",
+        "type": "object"
+      },
+      "PersonTyping": {
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
+          },
+          "id": {
+            "$ref": "#/components/schemas/MemberId"
+          },
+          "type": {
+            "const": "typing",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "block"
+        ],
+        "title": "PersonTyping",
+        "type": "object"
+      },
+      "Ping": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "ping",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "Ping",
         "type": "object"
       },
       "PlaceRule": {
@@ -4563,6 +5292,20 @@
         "title": "PlayerSample",
         "type": "object"
       },
+      "Pong": {
+        "properties": {
+          "type": {
+            "const": "pong",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "Pong",
+        "type": "object"
+      },
       "Position": {
         "properties": {
           "x": {
@@ -4761,6 +5504,135 @@
           "missing"
         ],
         "title": "ReplayPlayer",
+        "type": "object"
+      },
+      "RestoreRoom": {
+        "additionalProperties": false,
+        "description": "Opens a shared game again after the hosted site restarted.",
+        "properties": {
+          "drawings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkDocument"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationDocument"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grant": {
+            "$ref": "#/components/schemas/Token"
+          },
+          "members": {
+            "default": [],
+            "description": "The list as the owner last saw it.",
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "maxItems": 50,
+            "title": "Members",
+            "type": "array"
+          }
+        },
+        "required": [
+          "grant"
+        ],
+        "title": "RestoreRoom",
+        "type": "object"
+      },
+      "Role": {
+        "enum": [
+          "owner",
+          "edit",
+          "view"
+        ],
+        "type": "string"
+      },
+      "RoleChanged": {
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "type": {
+            "const": "role",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "role"
+        ],
+        "title": "RoleChanged",
+        "type": "object"
+      },
+      "Room": {
+        "description": "A game someone shared, as the signed-in person sees it.",
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "grant": {
+            "$ref": "#/components/schemas/Token",
+            "description": "A signed note of this person's place in it. The hosted site keeps shared games in memory, so the web app sends it back to open the game again after a restart."
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "members": {
+            "description": "Everyone in it. Only the owner sees the list; it is empty for others.",
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "owner": {
+            "description": "The name of the person who shared it.",
+            "title": "Owner",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "What the signed-in person may do."
+          }
+        },
+        "required": [
+          "id",
+          "game_id",
+          "role",
+          "owner",
+          "members",
+          "grant"
+        ],
+        "title": "Room",
+        "type": "object"
+      },
+      "RoomClosed": {
+        "description": "You were taken out of the game. The connection closes after this.",
+        "properties": {
+          "type": {
+            "const": "closed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "RoomClosed",
         "type": "object"
       },
       "Round": {
@@ -4973,7 +5845,7 @@
       },
       "RoundMoment": {
         "additionalProperties": false,
-        "description": "The round and moment the round bar was on, so Open in review goes back to them.",
+        "description": "The round and moment the round bar was on, so a snapshot or a note goes back to them.",
         "properties": {
           "round_number": {
             "$ref": "#/components/schemas/RoundNumber"
@@ -5195,6 +6067,43 @@
         "maximum": 36000.0,
         "minimum": 0.0,
         "type": "number"
+      },
+      "ShareGame": {
+        "additionalProperties": false,
+        "description": "Starts sharing a game. The hosted site keeps the coach's work in the tab, so it comes along.",
+        "properties": {
+          "drawings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkDocument"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationDocument"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "game_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Game Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "game_id"
+        ],
+        "title": "ShareGame",
+        "type": "object"
       },
       "Side": {
         "enum": [
@@ -6270,6 +7179,17 @@
             "title": "Kind",
             "type": "string"
           },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoundMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The round and moment the coach was watching when they wrote it in the note bar."
+          },
           "text": {
             "$ref": "#/components/schemas/BlockText"
           }
@@ -6280,6 +7200,33 @@
           "text"
         ],
         "title": "TextBlock",
+        "type": "object"
+      },
+      "Ticket": {
+        "description": "Lets one live connection open, once and within half a minute.",
+        "properties": {
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where to connect. Null for `/api/live` on the page's own address, as on the coach's computer.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "ticket",
+          "url"
+        ],
+        "title": "Ticket",
         "type": "object"
       },
       "Timeline": {
@@ -6370,6 +7317,66 @@
         ],
         "title": "Timeline",
         "type": "object"
+      },
+      "ToPage": {
+        "description": "Every message the service sends.",
+        "discriminator": {
+          "mapping": {
+            "closed": "#/components/schemas/RoomClosed",
+            "cursor": "#/components/schemas/PersonCursor",
+            "left": "#/components/schemas/PersonLeft",
+            "person": "#/components/schemas/PersonHere",
+            "pong": "#/components/schemas/Pong",
+            "role": "#/components/schemas/RoleChanged",
+            "sketch": "#/components/schemas/PersonSketch",
+            "spot": "#/components/schemas/PersonSpot",
+            "typing": "#/components/schemas/PersonTyping",
+            "welcome": "#/components/schemas/Welcome",
+            "work": "#/components/schemas/WorkChanged"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Welcome"
+          },
+          {
+            "$ref": "#/components/schemas/PersonHere"
+          },
+          {
+            "$ref": "#/components/schemas/PersonLeft"
+          },
+          {
+            "$ref": "#/components/schemas/PersonSpot"
+          },
+          {
+            "$ref": "#/components/schemas/PersonCursor"
+          },
+          {
+            "$ref": "#/components/schemas/PersonSketch"
+          },
+          {
+            "$ref": "#/components/schemas/PersonTyping"
+          },
+          {
+            "$ref": "#/components/schemas/WorkChanged"
+          },
+          {
+            "$ref": "#/components/schemas/RoleChanged"
+          },
+          {
+            "$ref": "#/components/schemas/RoomClosed"
+          },
+          {
+            "$ref": "#/components/schemas/Pong"
+          }
+        ],
+        "title": "ToPage"
+      },
+      "Token": {
+        "maxLength": 4000,
+        "minLength": 1,
+        "type": "string"
       },
       "UltimateSpan": {
         "description": "The ultimate from `from_at` until the timer's next span. Points and ready are recorded.",
@@ -7317,6 +8324,65 @@
         "minLength": 1,
         "type": "string"
       },
+      "Welcome": {
+        "properties": {
+          "people": {
+            "description": "Everyone else who is here.",
+            "items": {
+              "$ref": "#/components/schemas/LivePerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "type": {
+            "const": "welcome",
+            "title": "Type",
+            "type": "string"
+          },
+          "you": {
+            "$ref": "#/components/schemas/MemberId"
+          }
+        },
+        "required": [
+          "type",
+          "you",
+          "role",
+          "people"
+        ],
+        "title": "Welcome",
+        "type": "object"
+      },
+      "WorkChanged": {
+        "description": "Someone saved the evaluation or the drawings. Read them again unless this ETag is already yours.",
+        "properties": {
+          "by": {
+            "$ref": "#/components/schemas/MemberId"
+          },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WorkKind"
+          },
+          "type": {
+            "const": "work",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "kind",
+          "etag",
+          "by"
+        ],
+        "title": "WorkChanged",
+        "type": "object"
+      },
       "WorkDocument": {
         "additionalProperties": false,
         "properties": {
@@ -7341,6 +8407,13 @@
         ],
         "title": "WorkDocument",
         "type": "object"
+      },
+      "WorkKind": {
+        "enum": [
+          "evaluation",
+          "drawings"
+        ],
+        "type": "string"
       }
     }
   },
@@ -8542,6 +9615,160 @@
         "summary": "Get Game Utility"
       }
     },
+    "/invites/accept": {
+      "post": {
+        "description": "Lets the signed-in person in, when the invite is for their email.",
+        "operationId": "acceptInvite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Accept Invite",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/invites/open": {
+      "post": {
+        "description": "Reads an invite. The only route here that needs no session: the token is the proof.",
+        "operationId": "openInvite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteDetails"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Open Invite",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
     "/library/check": {
       "post": {
         "operationId": "checkLibraryGame",
@@ -8866,6 +10093,994 @@
         "summary": "Progress",
         "tags": [
           "Library"
+        ]
+      }
+    },
+    "/rooms": {
+      "get": {
+        "description": "Every shared game the signed-in person is in, their own first.",
+        "operationId": "listRooms",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Room"
+                  },
+                  "title": "Response Listrooms",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "List Rooms",
+        "tags": [
+          "Sharing"
+        ]
+      },
+      "post": {
+        "description": "Shares a game, or returns the signed-in person's share of it when there is one.",
+        "operationId": "shareGame",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareGame"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Share Game",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/rooms/restore": {
+      "post": {
+        "operationId": "restoreRoom",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRoom"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Restore Room",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/rooms/{room_id}/drawings": {
+      "get": {
+        "operationId": "getRoomDrawings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "title": "Room Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDocument"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Room Drawings",
+        "tags": [
+          "Sharing"
+        ]
+      },
+      "put": {
+        "operationId": "saveRoomDrawings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkDocument"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The saved work changed before this save"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Save Room Drawings",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/rooms/{room_id}/evaluation": {
+      "get": {
+        "operationId": "getRoomEvaluation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "title": "Room Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationDocument"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Room Evaluation",
+        "tags": [
+          "Sharing"
+        ]
+      },
+      "put": {
+        "operationId": "saveRoomEvaluation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationDocument"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The saved work changed before this save"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Save Room Evaluation",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/rooms/{room_id}/members": {
+      "post": {
+        "description": "Invites someone, or sends their invite again. Owner only.",
+        "operationId": "inviteMember",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "title": "Room Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteMember"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invite"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Invite Member",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/rooms/{room_id}/members/{member_id}": {
+      "delete": {
+        "operationId": "removeMember",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "title": "Member Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Remove Member",
+        "tags": [
+          "Sharing"
+        ]
+      },
+      "patch": {
+        "operationId": "changeMember",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "title": "Member Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMember"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Change Member",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/rooms/{room_id}/ticket": {
+      "post": {
+        "operationId": "getLiveTicket",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "title": "Room Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ticket"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Sign in to use Team Scouter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Live Ticket",
+        "tags": [
+          "Sharing"
         ]
       }
     },
@@ -10478,6 +12693,82 @@
         "tags": [
           "Coach work"
         ]
+      }
+    }
+  },
+  "webhooks": {
+    "live-from-page": {
+      "post": {
+        "description": "Sent by the web app on the live connection.",
+        "operationId": "liveFromPage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FromPage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "From Page"
+      }
+    },
+    "live-to-page": {
+      "post": {
+        "description": "Sent by the service on the live connection.",
+        "operationId": "liveToPage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToPage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "To Page"
       }
     }
   }

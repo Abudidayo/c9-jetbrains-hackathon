@@ -738,8 +738,26 @@ export async function saveMyTeam(
   return teamSave;
 }
 
+// The room each shared game's work is in, while the page is in it (docs/LIVE_SHARING.md).
+const workRooms = new Map<string, string>();
+
+/** Reads and saves a game's evaluation and drawings in the room it is shared in, or where they were when null. */
+export function keepWorkInRoom(gameId: string, roomId: string | null) {
+  if (roomId === null) workRooms.delete(gameId);
+  else workRooms.set(gameId, roomId);
+}
+
+/** The evaluation and drawings this tab keeps on the hosted site, to start a shared game with. */
+export function workInTab(gameId: string) {
+  return { evaluation: tabDocuments.evaluation.get(gameId) ?? null, drawings: tabDocuments.drawings.get(gameId) ?? null };
+}
+
+/** On the hosted site a game's work is in the tab, unless the game is shared. */
+const inTab = (gameId: string) => isHosted() && !workRooms.has(gameId);
+
 function gameWorkPath(gameId: string, kind: WorkKind) {
-  return `/work/games/${encodeURIComponent(gameId)}/${kind}`;
+  const room = kind === "questions" ? undefined : workRooms.get(gameId);
+  return room ? `/rooms/${encodeURIComponent(room)}/${kind}` : `/work/games/${encodeURIComponent(gameId)}/${kind}`;
 }
 
 export async function getGameWork<Kind extends WorkKind>(gameId: string, kind: Kind, signal?: AbortSignal) {
@@ -760,7 +778,7 @@ export async function saveGameWork<Kind extends WorkKind>(
 
 /** The saved evaluation and its version. The version is null on the hosted sample site, where only this tab writes. */
 export async function getEvaluation(gameId: string, signal?: AbortSignal) {
-  if (isHosted()) return { document: readTabWork(tabDocuments.evaluation.get(gameId), signal), etag: null };
+  if (inTab(gameId)) return { document: readTabWork(tabDocuments.evaluation.get(gameId), signal), etag: null };
   const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { signal, cache: "no-store" });
   const etag = response.headers.get("ETag");
   if (!etag) throw new ApiError("The saved evaluation could not be read.", response.status);
@@ -773,7 +791,7 @@ export async function getEvaluation(gameId: string, signal?: AbortSignal) {
  * version. If it was saved from another tab since, the service answers 412 and nothing is written.
  */
 export async function saveEvaluation(gameId: string, document: WorkDocument<"evaluation">, etag: string | null) {
-  if (isHosted()) {
+  if (inTab(gameId)) {
     await saveGameWork(gameId, "evaluation", document);
     return null;
   }
@@ -786,7 +804,7 @@ export async function saveEvaluation(gameId: string, document: WorkDocument<"eva
 }
 
 export async function getDrawings(gameId: string, signal?: AbortSignal) {
-  if (isHosted()) return { document: readTabWork(tabDocuments.drawings.get(gameId), signal), etag: null };
+  if (inTab(gameId)) return { document: readTabWork(tabDocuments.drawings.get(gameId), signal), etag: null };
   const response = await requestResponse(gameWorkPath(gameId, "drawings"), { signal, cache: "no-store" });
   const etag = response.headers.get("ETag");
   if (!etag) throw new ApiError("The saved drawings for this game could not be read.", response.status);
@@ -795,7 +813,7 @@ export async function getDrawings(gameId: string, signal?: AbortSignal) {
 }
 
 export function saveDrawings(gameId: string, document: WorkDocument<"drawings">, etag: string | null) {
-  if (isHosted()) return saveGameWork(gameId, "drawings", document);
+  if (inTab(gameId)) return saveGameWork(gameId, "drawings", document);
   const options = jsonPut(document);
   const headers = new Headers(options.headers);
   if (etag === null) headers.set("If-None-Match", "*");

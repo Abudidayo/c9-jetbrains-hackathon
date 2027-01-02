@@ -54,6 +54,7 @@ from .models import (
     UtilityStats,
 )
 from .round_parts import RoundPart
+from .sharing import describe_live_messages, sharing_router
 from .store import DEFAULT_STORE, CoachStore, work_router
 from .teams import teams_router
 from .totals import GameTotals
@@ -444,6 +445,8 @@ def create_app(
 
     # My team has its own versioned cache and needs to distinguish I/O errors from unreadable feeds.
     app.include_router(teams_router(get_catalog, read_team_game, read_lock))
+    app.include_router(sharing_router())
+    describe_live_messages(app)
     if store is not None:
         app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
     return app

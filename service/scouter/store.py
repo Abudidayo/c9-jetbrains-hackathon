@@ -72,15 +72,34 @@ class HeadingBlock(Block):
     text: BlockText
 
 
+type RoundNumber = Annotated[int, Field(strict=True, ge=1)]
+type Seconds = Annotated[float, Field(ge=0, le=36_000)]
+
+
+class ViewModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class RoundMoment(ViewModel):
+    """The round and moment the round bar was on, so a snapshot or a note goes back to them."""
+
+    round_number: RoundNumber
+    seconds: Seconds = Field(description="Seconds from the start of the round.")
+
+
 class TextBlock(Block):
     """Body text the coach writes."""
 
     kind: Literal["text"]
     text: BlockText
+    moment: RoundMoment | None = Field(
+        default=None,
+        exclude_if=lambda moment: moment is None,
+        description="The round and moment the coach was watching when they wrote it in the note bar.",
+    )
 
 
 type ViewId = Annotated[str, Field(min_length=1, max_length=200)]
-type RoundNumber = Annotated[int, Field(strict=True, ge=1)]
 # The most drawing one snapshot keeps, as the length of its drawings written as compact JSON: a long pen line or two
 # fits, a whole board of long lines does not. A snapshot saved before the limit still opens and saves as it is.
 SNAPSHOT_DRAWINGS_LIMIT = 200_000
@@ -102,10 +121,6 @@ type SnapshotDrawings = Annotated[
         json_schema_extra={"description": f"Up to {SNAPSHOT_DRAWINGS_LIMIT:,} characters written as compact JSON."},
     ),
 ]
-
-
-class ViewModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
 class MapRegion(ViewModel):
@@ -152,16 +167,6 @@ class HeatChoice(ViewModel):
     kind: HeatLayerKind
     rounds: Annotated[list[RoundNumber], Field(max_length=100)] | None = Field(description="Picked rounds, or null.")
     other_games: Annotated[list[ViewId], Field(max_length=50)] = Field(description="Games added to this one.")
-
-
-type Seconds = Annotated[float, Field(ge=0, le=36_000)]
-
-
-class RoundMoment(ViewModel):
-    """The round and moment the round bar was on, so Open in review goes back to them."""
-
-    round_number: RoundNumber
-    seconds: Seconds = Field(description="Seconds from the start of the round.")
 
 
 class ReplayMapView(MapPart):
