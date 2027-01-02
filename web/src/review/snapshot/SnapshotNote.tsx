@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { ApiError } from "../../api/client";
 import type { components } from "../../api/schema";
 import { characters, textLimit, useConfirmLeave } from "../evaluation/useEvaluation";
@@ -37,6 +37,8 @@ interface SnapshotNoteProps {
   kept?: { note: string; written: string[] };
   /** Told each change to the note, so it can be kept when the coach leaves the review. */
   onNote?: (note: string, written: string[]) => void;
+  /** Puts the keyboard back in the note. */
+  ref?: Ref<{ focus: () => void }>;
 }
 
 /** Why little homie's button is off where it can't write notes. */
@@ -75,7 +77,7 @@ function CloseIcon() {
  */
 export function SnapshotNote({
   title, clock, picture, pick, prefer, bounds, canSave, locked, problem, saving, failure, save, cancel, write, kept,
-  onNote,
+  onNote, ref,
 }: SnapshotNoteProps) {
   const [note, setNote] = useState(kept?.note ?? "");
   useConfirmLeave(note !== "");
@@ -91,6 +93,7 @@ export function SnapshotNote({
   const [place, setPlace] = useState<NotePlace | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(ref, () => ({ focus: () => text.current?.focus() }), []);
   const titleId = useId();
   const reasonId = useId();
   const failureId = useId();
@@ -161,6 +164,9 @@ export function SnapshotNote({
   useEffect(() => {
     const keys = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // A pop-up open over the note, as Share's, closes on its own Escape and leaves the note as it is.
+      const at = event.target;
+      if (at instanceof Element && !box.current?.contains(at) && at.closest("[role=dialog]")) return;
       event.preventDefault();
       event.stopPropagation();
       if (!latest.current.saving) latest.current.cancel();

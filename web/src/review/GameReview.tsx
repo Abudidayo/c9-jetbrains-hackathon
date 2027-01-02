@@ -302,6 +302,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // The evaluation is read as soon as the camera or the note bar is used, so what they add can be saved to it.
   const evaluation = useEvaluation(detail.game.id, side === "Evaluation" || snapshot.step !== "idle" || noteBarShown);
   const camera = useRef<HTMLButtonElement>(null);
+  const noteField = useRef<{ focus: () => void }>(null);
   const pencil = useRef<HTMLButtonElement>(null);
   const focusPencil = useRef(false);
   useEffect(() => {
@@ -547,8 +548,17 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     return { map: mapNow(), heatmap: heatChoiceOf(heat), utility: utilityChoiceOf(utility, opponentTeam?.id ?? coachTeam?.id), moment };
   }
 
+  // A note with words in it, or on its way, is never thrown away for another snapshot: the keyboard goes back to it. It
+  // holds words while it is kept for the coach's return.
+  function keepsNote() {
+    if (snapshot.step !== "note" || !(snapshot.saving || keptSnapshotNote(copy)?.taken === snapshot.taken)) return false;
+    noteField.current?.focus();
+    return true;
+  }
+
   // `at` is where the pick is on screen and `part` its element, if it has one, so the note can find it again.
   function takeSnapshot(target: PartTarget, at: Rect, part: Element | null, from: HTMLElement | null) {
+    if (keepsNote()) return;
     const taken = snapshotOf(target, reviewNow());
     // What can't be taken says why, and the coach can still pick something else.
     if ("why" in taken) {
@@ -563,8 +573,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 
   // The replay stops while the coach picks, so the snapshot keeps the moment on screen.
   function startPicking() {
-    // A snapshot on its way is never left behind: the note stays until it is saved or says why not.
-    if (snapshot.step === "note" && snapshot.saving) return;
+    if (keepsNote()) return;
     pause();
     setSavedCount(0);
     setHighlightStep({ step: "idle" });
@@ -588,7 +597,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
 
   // Little homie's pencil: the replay stops while the coach highlights, as for the camera.
   function startHighlighting() {
-    if (snapshot.step === "note" && snapshot.saving) return;
+    if (keepsNote()) return;
     pause();
     setSavedCount(0);
     setSnapshot({ step: "idle" });
@@ -1009,7 +1018,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           canAsk={questions.canAsk && !questions.asking} ask={askAboutHighlight} cancel={cancelHighlight} />
       )}
       {snapshot.step === "note" && (
-        <SnapshotNote key={snapshot.taken.title} title={snapshot.taken.title} pick={snapshot.pick} prefer={snapshot.prefer}
+        <SnapshotNote ref={noteField} key={snapshot.taken.title} title={snapshot.taken.title} pick={snapshot.pick} prefer={snapshot.prefer}
           bounds={() => onScreen(reviewBody.current)}
           clock={<SnapshotClock view={snapshot.taken.view} rounds={detail.rounds} />}
           picture={<SnapshotPicture view={snapshot.taken.view} game={pictureGame} />}
