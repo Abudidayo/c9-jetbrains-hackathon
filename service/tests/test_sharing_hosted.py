@@ -1,6 +1,7 @@
 """Working on a game together on the hosted sample site: rooms in memory, restarts, sign-in, invites and their emails.
 Invented people and work only, and a stand-in for Brevo."""
 
+import asyncio
 import base64
 import json
 import logging
@@ -27,11 +28,13 @@ from sharing_helpers import (
     token_of,
 )
 
-from scouter.auth import COOKIE, TOO_MANY_ACCOUNTS
+from scouter.ask_turns import JudgeTurns
+from scouter.auth import COOKIE, RESERVED_EMAIL, TOO_MANY_ACCOUNTS, same_email
 from scouter.auth0 import Identity
-from scouter.rooms import GRANT_GONE, HostedLimits, HostedRooms
+from scouter.limits import BodyLimit
+from scouter.rooms import GRANT_GONE, VIEW_ONLY, HostedLimits, HostedRooms, Listeners
 from scouter.signing import Signer
-from scouter.store import WorkDocument
+from scouter.store import CONTENT_ITEMS, WorkDocument
 from scouter.together import Together
 
 SECRET = "an invented secret that is long enough to sign with"
@@ -299,13 +302,99 @@ def test_sign_up_on_the_hosted_site_is_limited():
     app = hosted_app(auth0=provider)
     client = browser(app)
     details = {"password": PASSWORD, "team": "Invented"}
-    for number in range(20):
+    for number in range(10):
         response = client.post("/auth/create-account", json={**details, "email": f"new{number}@example.test"})
         assert response.status_code == 200, response.text
     refused = client.post("/auth/create-account", json={**details, "email": "one.more@example.test"})
     assert (refused.status_code, refused.json()) == (429, {"detail": TOO_MANY_ACCOUNTS})
-    assert len(provider.created) == 20
+    assert len(provider.created) == 10
     assert client.post("/auth/forgot-password", json={"email": COACH}).status_code == 200
+
+
+ON_RENDER = "https://scouter-api.example.test"
+
+
+def from_computer(app, address: str, **headers) -> TestClient:
+    """A browser on its own computer, as Render's Cloudflare tells the service."""
+    return TestClient(app, base_url=ON_RENDER, headers={"cf-connecting-ip": address, **headers})
+
+
+def test_each_computer_has_its_own_sign_up_limit(monkeypatch):
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "scouter-api.example.test")
+    provider = People()
+    app = hosted_app(auth0=provider)
+    details = {"password": PASSWORD, "team": "Invented"}
+    stranger = from_computer(app, "203.0.113.7")
+    for number in range(10):
+        # Saying it is someone else in X-Forwarded-For changes nothing: only Cloudflare's header counts.
+        spoofed = {"x-forwarded-for": f"198.51.100.{number}"}
+        made = stranger.post(
+            "/auth/create-account", json={**details, "email": f"x{number}@example.test"}, headers=spoofed
+        )
+        assert made.status_code == 200, made.text
+    assert stranger.post("/auth/create-account", json={**details, "email": "y@example.test"}).status_code == 429
+    # The person invited, on another computer, still gets in.
+    invited = from_computer(app, "198.51.100.20").post("/auth/create-account", json={**details, "email": ASSISTANT})
+    assert invited.status_code == 200
+    # Password resets likewise.
+    for _ in range(10):
+        assert stranger.post("/auth/forgot-password", json={"email": COACH}).status_code == 200
+    assert stranger.post("/auth/forgot-password", json={"email": COACH}).status_code == 429
+    assert from_computer(app, "198.51.100.20").post("/auth/forgot-password", json={"email": COACH}).status_code == 200
+
+
+def test_the_whole_site_still_has_a_ceiling(monkeypatch):
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "scouter-api.example.test")
+    app = hosted_app()
+    details = {"password": PASSWORD, "team": "Invented"}
+    answers = [
+        from_computer(app, f"203.0.113.{number}").post(
+            "/auth/create-account", json={**details, "email": f"new{number}@example.test"}
+        )
+        for number in range(51)
+    ]
+    assert [answer.status_code for answer in answers] == [200] * 50 + [429]
+
+
+def test_off_render_nobody_chooses_their_own_address():
+    app = hosted_app()
+    details = {"password": PASSWORD, "team": "Invented"}
+    for number in range(11):
+        client = TestClient(app, base_url=HOST, headers={"cf-connecting-ip": f"203.0.113.{number}"})
+        answer = client.post("/auth/create-account", json={**details, "email": f"new{number}@example.test"})
+    assert answer.status_code == 429
+
+
+def test_emails_are_compared_in_plain_ascii(monkeypatch):
+    # ß folds to ss, so casefold() would let a look-alike address pass as a judge's or an invitee's.
+    assert not same_email("aßistant@example.test", ASSISTANT)
+    assert same_email(" Assistant@Example.TEST ", ASSISTANT)
+    judges = JudgeTurns(frozenset({ASSISTANT}))
+    with pytest.raises(HTTPException) as refused:
+        judges.count("aßistant@example.test")
+    assert refused.value.status_code == 403
+    judges.count(ASSISTANT.upper())
+    app = hosted_app()
+    coach = browser(app, COACH)
+    room = coach.post("/rooms", json={"game_id": GAME}).json()
+    for email in ("aßistant@example.test", "assistant@exämple.test"):
+        assert coach.post(f"/rooms/{room['id']}/members", json={"email": email, "role": "edit"}).status_code == 422
+        signing_in = browser(app).post("/auth/sign-in", json={"email": email, "password": PASSWORD})
+        assert (signing_in.status_code, signing_in.json()) == (422, {"detail": "Enter a valid email address."})
+
+
+def test_no_account_is_made_for_a_judges_email(monkeypatch):
+    monkeypatch.setenv("SCOUTER_ASK_EMAILS", f"{ANALYST}, judge.two@example.test")
+    provider = People()
+    app = hosted_app(auth0=provider)
+    details = {"password": PASSWORD, "team": "Invented"}
+    for email in (ANALYST.upper(), "judge.two@example.test"):
+        refused = browser(app).post("/auth/create-account", json={**details, "email": email})
+        assert (refused.status_code, refused.json()) == (403, {"detail": RESERVED_EMAIL})
+    assert provider.created == []
+    # The judges still sign in, and everyone else can still make an account.
+    assert browser(app).post("/auth/sign-in", json={"email": ANALYST, "password": PASSWORD}).status_code == 200
+    assert browser(app).post("/auth/create-account", json={**details, "email": ASSISTANT}).status_code == 200
 
 
 def test_the_ticket_says_where_to_connect(monkeypatch):
@@ -443,7 +532,281 @@ def test_the_whole_site_has_a_daily_cap(mail, monkeypatch):
 def test_bodies_too_big_for_the_sample_site_are_refused_first():
     app = hosted_app()
     coach = browser(app, COACH)
+    # About two full documents on a shared game's routes, far less everywhere else.
     response = coach.post(
-        "/rooms", content=b'{"game_id":"' + b"x" * 6_000_001 + b'"}', headers={"content-type": "application/json"}
+        "/rooms", content=b'{"game_id":"' + b"x" * 4_500_001 + b'"}', headers={"content-type": "application/json"}
     )
     assert response.status_code == 413
+    other = browser(app).post(
+        "/auth/sign-in", content=b'{"email":"' + b"x" * 1_000_001 + b'"}', headers={"content-type": "application/json"}
+    )
+    assert other.status_code == 413
+    # Two documents at the limit still fit.
+    full = "x" * 1_990_000
+    both = coach.post("/rooms", json={"game_id": GAME, "drawings": drawings(full), "evaluation": None})
+    assert both.status_code == 200, both.text
+
+
+def test_a_document_holds_a_bounded_number_of_values():
+    app = hosted_app()
+    coach = browser(app, COACH)
+    many = {**drawings(), "content": [0] * (CONTENT_ITEMS + 1)}
+    refused = coach.post("/rooms", json={"game_id": GAME, "drawings": many})
+    assert refused.status_code == 422 and "300,000 values" in refused.text
+    nested = {**drawings(), "content": {"lines": [{"x": n, "y": n} for n in range(CONTENT_ITEMS // 3)]}}
+    assert coach.post("/rooms", json={"game_id": GAME, "drawings": nested}).status_code == 422
+    # The list itself counts one.
+    fits = {**drawings(), "content": [0] * (CONTENT_ITEMS - 1)}
+    assert coach.post("/rooms", json={"game_id": GAME, "drawings": fits}).status_code == 200
+
+
+def test_big_bodies_are_read_one_at_a_time():
+    inside, most = 0, 0
+
+    async def app(scope, receive, send):
+        nonlocal inside, most
+        inside += 1
+        most = max(most, inside)
+        body = b""
+        while True:
+            message = await receive()
+            body += message.get("body", b"")
+            if not message.get("more_body"):
+                break
+        await asyncio.sleep(0.05)
+        inside -= 1
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": str(len(body)).encode()})
+
+    limit = BodyLimit(app, most=1_000, prefix="/rooms", big=100)
+
+    async def call(size: int, pieces: int = 1) -> tuple[int, bytes]:
+        chunks = [b"x" * (size // pieces)] * pieces
+        messages = [
+            {"type": "http.request", "body": chunk, "more_body": n < pieces - 1} for n, chunk in enumerate(chunks)
+        ]
+        sent: list[dict] = []
+
+        async def receive():
+            await asyncio.sleep(0)
+            return messages.pop(0) if messages else {"type": "http.disconnect"}
+
+        async def send(message):
+            sent.append(message)
+
+        headers = [(b"content-length", str(size).encode())]
+        await limit({"type": "http", "path": "/rooms", "headers": headers}, receive, send)
+        return sent[0]["status"], sent[-1].get("body", b"")
+
+    async def check():
+        nonlocal most
+        big = await asyncio.gather(*(call(500, pieces=5) for _ in range(4)))
+        assert big == [(200, b"500")] * 4 and most == 1
+        most = 0
+        small = await asyncio.gather(*(call(50) for _ in range(4)))
+        assert small == [(200, b"50")] * 4 and most == 4
+        assert (await call(1_001))[0] == 413
+
+    asyncio.run(check())
+
+
+class Heard(Listeners):
+    def __init__(self):
+        self.work: list[tuple[str, str]] = []
+
+    def work_changed(self, room_id, kind, etag, by):
+        self.work.append((kind, etag))
+
+
+def text_in(client, room_id):
+    answer = client.get(f"/rooms/{room_id}/evaluation")
+    return answer.json()["content"]["blocks"][0]["text"] if answer.status_code == 200 else answer.status_code
+
+
+def at(document: dict, time: str) -> dict:
+    return {**document, "updated_at": f"2027-01-02T{time}Z"}
+
+
+def test_a_removed_editor_back_first_never_keeps_what_they_wrote(lasting):
+    app = hosted_app()
+    coach, removed = people(app)
+    room, removed_room = share_and_join(coach, removed, ASSISTANT, evaluation=evaluation("The owner's work."))
+    member_id = coach.get("/rooms").json()[0]["members"][1]["id"]
+    assert coach.delete(f"/rooms/{room['id']}/members/{member_id}").status_code == 200
+    owner = coach.get("/rooms").json()[0]
+
+    coach, removed = restart(coach, removed)
+    # Back first with their old grant, with a newer copy, and saving over it too.
+    back = removed.post(
+        "/rooms/restore",
+        json={
+            "grant": removed_room["grant"],
+            "evaluation": at(evaluation("Spoiled."), "13:00:00"),
+            "drawings": drawings(),
+        },
+    )
+    assert back.status_code == 200 and back.json()["role"] == "edit" and back.json()["not_taken"] == []
+    tag = removed.get(f"/rooms/{room['id']}/evaluation").headers["etag"]
+    assert (
+        removed.put(
+            f"/rooms/{room['id']}/evaluation", json=evaluation("Spoiled again."), headers={"If-Match": tag}
+        ).status_code
+        == 204
+    )
+    # The owner's list says they are gone: the owner's copy replaces what they wrote; what the owner has none of goes.
+    mine = coach.post(
+        "/rooms/restore",
+        json={"grant": owner["grant"], "evaluation": evaluation("The owner's work."), "members": owner["members"]},
+    )
+    assert mine.status_code == 200 and mine.json()["not_taken"] == []
+    assert text_in(coach, room["id"]) == "The owner's work."
+    assert coach.get(f"/rooms/{room['id']}/drawings").status_code == 404
+    assert removed.get(f"/rooms/{room['id']}/evaluation").status_code == 404
+
+
+def test_a_demoted_editor_back_first_loses_what_they_wrote(lasting):
+    app = hosted_app()
+    coach, demoted = people(app)
+    editor = browser(app, ANALYST)
+    room, demoted_room = share_and_join(coach, demoted, ASSISTANT, drawings=drawings("the owner's"))
+    invite = coach.post(f"/rooms/{room['id']}/members", json={"email": ANALYST, "role": "edit"}).json()
+    editor_room = editor.post("/invites/accept", json={"token": token_of(invite["link"])}).json()
+    demoted_id = coach.get("/rooms").json()[0]["members"][1]["id"]
+    coach.patch(f"/rooms/{room['id']}/members/{demoted_id}", json={"role": "view"})
+    owner = coach.get("/rooms").json()[0]
+
+    coach, demoted, editor = restart(coach, demoted, editor)
+    assert demoted.post("/rooms/restore", json={"grant": demoted_room["grant"]}).json()["role"] == "edit"
+    assert (
+        demoted.put(
+            f"/rooms/{room['id']}/drawings", json=drawings("the demoted's"), headers={"If-None-Match": "*"}
+        ).status_code
+        == 204
+    )
+    # An editor still allowed came back too: the owner's copy still replaces the kind the demoted wrote.
+    assert editor.post("/rooms/restore", json={"grant": editor_room["grant"]}).status_code == 200
+    back = coach.post(
+        "/rooms/restore",
+        json={"grant": owner["grant"], "drawings": drawings("the owner's"), "members": owner["members"]},
+    )
+    assert back.status_code == 200
+    assert coach.get(f"/rooms/{room['id']}/drawings").json()["content"] == {"lines": ["the owner's"]}
+    refused = demoted.put(f"/rooms/{room['id']}/drawings", json=drawings("again"))
+    assert (refused.status_code, refused.json()) == (403, {"detail": VIEW_ONLY})
+    # Nobody who wrote is out: an allowed editor's save after the restart stays.
+    assert editor.put(f"/rooms/{room['id']}/drawings", json=drawings("the editor's")).status_code == 204
+
+
+def test_each_kind_of_work_is_filled_on_its_own(lasting):
+    app = hosted_app()
+    coach, assistant = people(app)
+    room, editor_room = share_and_join(coach, assistant, ASSISTANT, evaluation=evaluation("The owner's evaluation."))
+    owner = coach.get("/rooms").json()[0]
+    coach, assistant = restart(coach, assistant)
+    # The editor's tab had drawings only: the evaluation is still the owner's to bring.
+    assert (
+        assistant.post("/rooms/restore", json={"grant": editor_room["grant"], "drawings": drawings()}).status_code
+        == 200
+    )
+    back = coach.post(
+        "/rooms/restore",
+        json={
+            "grant": owner["grant"],
+            "evaluation": evaluation("The owner's evaluation."),
+            "members": owner["members"],
+        },
+    )
+    assert back.json()["not_taken"] == []
+    assert text_in(coach, room["id"]) == "The owner's evaluation."
+    assert coach.get(f"/rooms/{room['id']}/drawings").json()["content"] == {"lines": ["invented"]}
+
+
+def test_the_newest_copy_wins_until_someone_saves(lasting):
+    app = hosted_app()
+    coach, assistant = people(app)
+    room, editor_room = share_and_join(coach, assistant, ASSISTANT)
+    owner = coach.get("/rooms").json()[0]
+    coach, assistant = restart(coach, assistant)
+    older = {"grant": editor_room["grant"], "evaluation": at(evaluation("Older."), "12:00:00")}
+    assert assistant.post("/rooms/restore", json=older).json()["not_taken"] == []
+    newer = {"grant": owner["grant"], "evaluation": at(evaluation("Newer."), "12:30:00"), "members": owner["members"]}
+    assert coach.post("/rooms/restore", json=newer).json()["not_taken"] == []
+    assert text_in(coach, room["id"]) == "Newer."
+    # The older copy, brought again, is not taken, and the tab is told so it can merge.
+    again = assistant.post("/rooms/restore", json=older)
+    assert again.json()["not_taken"] == ["evaluation"]
+    # The same copy as the room's counts as taken.
+    assert coach.post("/rooms/restore", json={**newer, "members": []}).json()["not_taken"] == []
+    # Once someone saves, the room's copy wins over any a tab brings, however new.
+    tag = coach.get(f"/rooms/{room['id']}/evaluation").headers["etag"]
+    assert (
+        coach.put(f"/rooms/{room['id']}/evaluation", json=evaluation("Saved."), headers={"If-Match": tag}).status_code
+        == 204
+    )
+    newest = {"grant": editor_room["grant"], "evaluation": at(evaluation("Newest."), "23:00:00")}
+    assert assistant.post("/rooms/restore", json=newest).json()["not_taken"] == ["evaluation"]
+    assert text_in(coach, room["id"]) == "Saved."
+
+
+def test_a_room_that_never_restarted_keeps_its_own_copy(lasting):
+    app = hosted_app()
+    coach, assistant = people(app)
+    room, editor_room = share_and_join(coach, assistant, ASSISTANT, evaluation=evaluation("The room's."))
+    newest = {"grant": editor_room["grant"], "evaluation": at(evaluation("From a tab."), "23:00:00")}
+    assert assistant.post("/rooms/restore", json=newest).json()["not_taken"] == ["evaluation"]
+    assert text_in(coach, room["id"]) == "The room's."
+
+
+def test_a_copy_taken_after_a_restart_tells_the_room():
+    rooms = HostedRooms(lambda game_id: True)
+    heard = rooms.listeners = Heard()
+    editor = invented(2)
+    # A grant for a room this service doesn't know yet, as after a restart.
+    grant = {
+        "room": "r",
+        "member": "m",
+        "email": editor.email,
+        "role": "edit",
+        "game": "a",
+        "owner": {"id": "o"},
+        "sub": editor.sub,
+    }
+    document = WorkDocument.model_validate(drawings("from the tab"))
+    _, _, not_taken = rooms.restore(grant, editor, evaluation=None, drawings=document, members=[])
+    assert not_taken == [] and heard.work[-1][0] == "drawings" and heard.work[-1][1].startswith('"')
+
+
+def test_a_save_on_its_way_when_someone_is_taken_out_is_refused():
+    rooms = HostedRooms(lambda game_id: True)
+    owner, editor = invented(1), invented(2)
+    record, _ = rooms.share(owner, "a")
+    record, member = rooms.invite(record.id, owner, editor.email, "edit")
+    rooms.accept({"room": record.id, "member": member.id}, editor)
+    payload = rooms._payload
+
+    # Taken out after the first check, while the save is being prepared.
+    def taken_out(document):
+        rooms.remove(record.id, owner, member.id)
+        return payload(document)
+
+    rooms._payload = taken_out
+    document = WorkDocument.model_validate(drawings("late"))
+    with pytest.raises(HTTPException) as refused:
+        rooms.save_work(record.id, editor, "drawings", document, if_match=None, if_none_match=None)
+    assert refused.value.status_code == 404
+    with pytest.raises(HTTPException) as nothing:
+        rooms.read_work(record.id, owner, "drawings")
+    assert nothing.value.status_code == 404
+
+    # Made a viewer meanwhile.
+    record, member = rooms.invite(record.id, owner, editor.email, "edit")
+    rooms.accept({"room": record.id, "member": member.id}, editor)
+
+    def demoted(document):
+        rooms.change(record.id, owner, member.id, "view")
+        return payload(document)
+
+    rooms._payload = demoted
+    with pytest.raises(HTTPException) as viewer:
+        rooms.save_work(record.id, editor, "drawings", document, if_match=None, if_none_match=None)
+    assert viewer.value.status_code == 403

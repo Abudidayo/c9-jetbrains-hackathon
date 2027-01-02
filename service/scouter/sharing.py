@@ -50,6 +50,15 @@ class Room(BaseModel):
     )
 
 
+class RestoredRoom(Room):
+    """A shared game opened again after a restart of the hosted site."""
+
+    not_taken: list[WorkKind] = Field(
+        description="The work the tab sent that the shared game kept its own copy of instead, because that copy is "
+        "newer or someone saved it since the restart. Read it again and merge."
+    )
+
+
 class ShareGame(Strict):
     """Starts sharing a game. The hosted site keeps the coach's work in the tab, so it comes along."""
 
@@ -325,7 +334,7 @@ def sharing_router(together: Together) -> APIRouter:
         return together.share(body, request)
 
     @router.post("/rooms/restore", operation_id="restoreRoom", responses={**refused, **limited, **too_big})
-    def restore_room(body: RestoreRoom, request: Request) -> Room:
+    def restore_room(body: RestoreRoom, request: Request) -> RestoredRoom:
         return together.restore(body, request)
 
     @router.post("/rooms/{room_id}/members", operation_id="inviteMember", responses={**refused, **limited})

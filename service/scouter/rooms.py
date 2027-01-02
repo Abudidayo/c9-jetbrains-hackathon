@@ -5,22 +5,25 @@ On the coach's service a room's work is the game's saved work in the CoachStore,
 and the room routes read and write the same files with the same ETags. The rooms themselves are kept in the same folder.
 On the hosted sample site rooms and their work are kept in memory only, within limits that keep its 512 MB free.
 
-Every method here is safe to call from the HTTP routes' threads and from the live connection's event loop.
+Every method here is safe to call from the HTTP routes' threads and from the live connection's event loop. The lock on
+the rooms is never held while writing to disk: the coach's service copies its rooms under it and writes them after.
 """
 
 import re
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
-from threading import RLock
+from threading import Lock, RLock
 
 from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
-from .auth import signed_in
+from .auth import EMAIL_PATTERN, email_key, same_email, signed_in
 from .auth0 import Identity
 from .sharing import GivenRole, Member, Role, WorkKind
 from .store import (
@@ -42,8 +45,9 @@ CHANGED = {
     "evaluation": "The saved evaluation changed before this save.",
     "drawings": "The saved drawings changed before this save.",
 }
-EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
+EMAIL = re.compile(EMAIL_PATTERN)
 MEMBERS_PER_ROOM = 20
+KINDS: tuple[WorkKind, ...] = ("evaluation", "drawings")
 
 
 class MemberRecord(BaseModel):
@@ -75,20 +79,21 @@ class RoomsFile(BaseModel):
 class RoomState:
     record: RoomRecord
     used: float = field(default_factory=time.monotonic)
-    # The hosted site's own copy of the work, as saved bytes.
+    # The hosted site's own copy of the work, as saved bytes, and when each was last changed in the web app.
     work: dict[str, bytes] = field(default_factory=dict)
-    # Whether an owner or editor has given the room its work since it started (hosted site, after a restart).
-    filled: bool = True
+    stamps: dict[str, datetime] = field(default_factory=dict)
+    # The kinds of work whose copy here wins over any a tab brings. After a restart of the hosted site none does: the
+    # newest copy by `updated_at` wins, until someone saves that kind.
+    settled: set[str] = field(default_factory=lambda: set(KINDS))
     # Whether the owner's list of people has been taken since it started (hosted site, after a restart).
     listed: bool = True
+    # Who filled or saved each kind before the owner's list arrived, so what someone no longer allowed to edit wrote
+    # is replaced by the owner's copy.
+    writers: dict[str, set[str]] = field(default_factory=dict)
 
 
 def new_id() -> str:
     return secrets.token_urlsafe(12)
-
-
-def same_email(one: str, other: str) -> bool:
-    return one.strip().casefold() == other.strip().casefold()
 
 
 class Listeners:
@@ -172,6 +177,24 @@ class Rooms:
             record = state.record
             return {record.owner.id, *(member.id for member in record.members if member.joined)}
 
+    def _editor(self, room_id: str, person: Identity) -> MemberRecord:
+        """The person's place in the room, while they may still save there. Asked again at the moment of writing."""
+        with self._lock:
+            _, member = self._mine(room_id, person)
+            if member.role == "view":
+                raise HTTPException(403, VIEW_ONLY)
+            return member.model_copy()
+
+    @contextmanager
+    def _changing(self) -> Iterator[None]:
+        """Holds the lock while the rooms change, and keeps what changed once it is let go."""
+        with self._lock:
+            yield
+        self._flush()
+
+    def _flush(self) -> None:
+        pass
+
     def touch(self, room_id: str) -> None:
         with self._lock:
             if (state := self._rooms.get(room_id)) is not None:
@@ -191,7 +214,7 @@ class Rooms:
 
     def invite(self, room_id: str, person: Identity, email: str, role: GivenRole) -> tuple[RoomRecord, MemberRecord]:
         """Adds someone, or finds them to send their invite again with the role given now."""
-        with self._lock:
+        with self._changing():
             state = self._owned(room_id, person)
             record = state.record
             if same_email(email, record.owner.email):
@@ -209,7 +232,7 @@ class Rooms:
             return record.model_copy(deep=True), member.model_copy()
 
     def change(self, room_id: str, person: Identity, member_id: str, role: GivenRole) -> RoomRecord:
-        with self._lock:
+        with self._changing():
             state = self._owned(room_id, person)
             member = self._other(state.record, member_id)
             if member.role != role:
@@ -219,7 +242,7 @@ class Rooms:
             return state.record.model_copy(deep=True)
 
     def remove(self, room_id: str, person: Identity, member_id: str) -> RoomRecord:
-        with self._lock:
+        with self._changing():
             state = self._owned(room_id, person)
             member = self._other(state.record, member_id)
             state.record.members.remove(member)
@@ -253,7 +276,7 @@ class Rooms:
             return member.email, owner.name or owner.email, member.role, member.joined
 
     def accept(self, token: dict, person: Identity) -> tuple[RoomRecord, MemberRecord]:
-        with self._lock:
+        with self._changing():
             state = self._rooms.get(token["room"]) or self._from_token(token)
             record = state.record
             member = next((member for member in record.members if member.id == token["member"]), None)
@@ -302,14 +325,17 @@ class Rooms:
         if_match: str | None,
         if_none_match: str | None,
     ) -> str:
+        member = self._editor(room_id, person)
         with self._lock:
-            state, member = self._mine(room_id, person)
-            if member.role == "view":
-                raise HTTPException(403, VIEW_ONLY)
+            state, _ = self._mine(room_id, person)
             game_id = state.record.game_id
         if isinstance(document, EvaluationDocument):
             check_snapshot_drawings(document, lambda: self._saved_evaluation(state, game_id))
-        tag = self._write(state, game_id, kind, document, if_match=if_match, if_none_match=if_none_match)
+        # Someone taken out or made a viewer while this was on its way saves nothing.
+        allowed = lambda: self._editor(room_id, person)  # noqa: E731
+        tag = self._write(
+            state, game_id, kind, document, if_match=if_match, if_none_match=if_none_match, allowed=allowed
+        )
         self.listeners.work_changed(room_id, kind, tag, member.id)
         return tag
 
@@ -329,7 +355,9 @@ class Rooms:
         *,
         if_match: str | None,
         if_none_match: str | None,
+        allowed: Callable[[], MemberRecord],
     ) -> str:
+        """Saves the document when `allowed` still passes at the moment of writing."""
         raise NotImplementedError
 
 
@@ -346,19 +374,56 @@ class LocalRooms(Rooms):
         saved = store.read(self.path, RoomsFile) or RoomsFile()
         self._rooms = {record.id: RoomState(record) for record in saved.rooms}
         self._guests = set(saved.guests)
+        # Copies of the rooms waiting to be written, numbered, so an older copy never replaces a newer one on disk.
+        self._disk_lock = Lock()
+        self._version = 0
+        self._written = 0
+        self._waiting: tuple[int, RoomsFile] | None = None
 
     def _persist(self) -> None:
-        self.store.save(
-            self.path, RoomsFile(rooms=[state.record for state in self._rooms.values()], guests=sorted(self._guests))
+        """Copies the rooms, under the lock. `_flush` writes the copy once the lock is let go."""
+        self._version += 1
+        rooms = RoomsFile(
+            rooms=[state.record.model_copy(deep=True) for state in self._rooms.values()], guests=sorted(self._guests)
         )
+        self._waiting = (self._version, rooms)
+
+    def _flush(self) -> None:
+        with self._lock:
+            waiting, self._waiting = self._waiting, None
+        if waiting is None:
+            return
+        version, rooms = waiting
+        with self._disk_lock:
+            if version > self._written:
+                self.store.save(self.path, rooms)
+                self._written = version
 
     def _joined(self, person: Identity) -> None:
         self._guests.add(person.sub)
 
     def is_guest(self, person: Identity) -> bool:
-        """Whether this account came in through an invite. Everyone else signed in here is the coach."""
+        """Whether this account is someone invited here rather than the coach: it came in through an invite, or its
+        email has one, also one not accepted yet. The owner of a shared game is never a guest. Everyone else signed in
+        here is the coach, as before anything was shared."""
         with self._lock:
-            return person.sub in self._guests
+            records = [state.record for state in self._rooms.values()]
+            if any(record.owner.sub == person.sub for record in records):
+                return False
+            return person.sub in self._guests or any(
+                same_email(member.email, person.email) for record in records for member in record.members
+            )
+
+    def guest_games(self, person: Identity) -> frozenset[str] | None:
+        """The games someone invited has joined, or None for the coach, who reaches every game."""
+        with self._lock:
+            if not self.is_guest(person):
+                return None
+            return frozenset(
+                state.record.game_id
+                for state in self._rooms.values()
+                if self.member_for(state.record, person) is not None
+            )
 
     def for_game(self, game_id: str) -> RoomState | None:
         return next((state for state in self._rooms.values() if state.record.game_id == game_id), None)
@@ -370,13 +435,13 @@ class LocalRooms(Rooms):
             member = self.member_for(state.record, person) if state else None
             if member is not None:
                 return state.record.model_copy(deep=True), member.model_copy()
-            if person.sub in self._guests:
+            if self.is_guest(person):
                 raise HTTPException(403, "Only the coach can share a game here.")
             if state is not None:
                 raise HTTPException(403, "Someone else already shares this game.")
         if not self.game_exists(game_id):
             raise HTTPException(404, "Game not found.")
-        with self._lock:
+        with self._changing():
             if self.for_game(game_id) is not None:
                 raise HTTPException(403, "Someone else already shares this game.")
             owner = MemberRecord(
@@ -387,14 +452,14 @@ class LocalRooms(Rooms):
             self._persist()
             return record.model_copy(deep=True), owner.model_copy()
 
-    def restore(self, grant: dict, person: Identity, **_work) -> tuple[RoomRecord, MemberRecord]:
+    def restore(self, grant: dict, person: Identity, **_work) -> tuple[RoomRecord, MemberRecord, list[WorkKind]]:
         """Rooms outlive a restart here, so the grant only opens a room the person is still in."""
         with self._lock:
             state = self._rooms.get(grant["room"])
             member = self.member_for(state.record, person) if state else None
             if state is None or member is None or member.id != grant["member"]:
                 raise HTTPException(403, GRANT_GONE)
-            return state.record.model_copy(deep=True), member.model_copy()
+            return state.record.model_copy(deep=True), member.model_copy(), []
 
     def _read(self, state: RoomState, game_id: str, kind: WorkKind) -> tuple[bytes, str] | None:
         if kind == "evaluation":
@@ -409,13 +474,14 @@ class LocalRooms(Rooms):
             raise
         return document.model_dump_json().encode(), tag
 
-    def _write(self, state, game_id, kind, document, *, if_match, if_none_match) -> str:
+    def _write(self, state, game_id, kind, document, *, if_match, if_none_match, allowed) -> str:
         return self.store.save(
             self.store.game_dir(game_id) / f"{kind}.json",
             document,
             if_match=if_match,
             if_none_match=if_none_match,
             changed=CHANGED[kind],
+            allowed=allowed,
         )
 
 
@@ -482,16 +548,42 @@ class HostedRooms(Rooms):
         else:
             state.work[kind] = payload
 
-    def _fill(self, state: RoomState, evaluation: EvaluationDocument | None, drawings: WorkDocument | None) -> None:
-        payloads = {}
+    def _payloads(
+        self, evaluation: EvaluationDocument | None, drawings: WorkDocument | None
+    ) -> dict[str, tuple[bytes, WorkDocument]]:
+        """What a tab brings, checked before anything in the room changes."""
+        found: dict[str, tuple[bytes, WorkDocument]] = {}
         if evaluation is not None:
             check_snapshot_drawings(evaluation, lambda: None)
-            payloads["evaluation"] = self._payload(evaluation)
+            found["evaluation"] = self._payload(evaluation), evaluation
         if drawings is not None:
-            payloads["drawings"] = self._payload(drawings)
-        for kind, payload in payloads.items():
-            self._put(state, kind, payload)
-        state.filled = True
+            found["drawings"] = self._payload(drawings), drawings
+        return found
+
+    def _set(self, state: RoomState, kind: str, given: tuple[bytes, WorkDocument] | None, by: str) -> None:
+        """Puts this copy in the room, or takes the room's copy away, and tells everyone there."""
+        payload, document = given if given else (None, None)
+        self._put(state, kind, payload)
+        if document is None:
+            state.stamps.pop(kind, None)
+            state.writers.pop(kind, None)
+        else:
+            state.stamps[kind] = document.updated_at
+            if not state.listed:
+                state.writers.setdefault(kind, set()).add(by)
+        # An empty ETag when the work was taken away: no page has that version, so each reads it again.
+        self.listeners.work_changed(state.record.id, kind, etag_of(payload) if payload else "", by)
+
+    def _offer(self, state: RoomState, kind: str, given: tuple[bytes, WorkDocument], by: str) -> bool:
+        """Whether the room takes the copy a tab brings after a restart: while nobody has saved that kind since, the
+        newest copy by `updated_at` wins."""
+        current = state.work.get(kind)
+        if current == given[0]:
+            return True
+        if kind in state.settled or (current is not None and given[1].updated_at <= state.stamps[kind]):
+            return False
+        self._set(state, kind, given, by)
+        return True
 
     def share(
         self,
@@ -502,6 +594,7 @@ class HostedRooms(Rooms):
     ) -> tuple[RoomRecord, MemberRecord]:
         if not self.game_exists(game_id):
             raise HTTPException(404, "Game not found.")
+        payloads = self._payloads(evaluation, drawings)
         with self._lock:
             for state in self._rooms.values():
                 record = state.record
@@ -513,7 +606,8 @@ class HostedRooms(Rooms):
                 id=new_id(), email=person.email, name=person.name, role="owner", joined=True, sub=person.sub
             )
             state = RoomState(RoomRecord(id=new_id(), game_id=game_id, owner=owner))
-            self._fill(state, evaluation, drawings)
+            for kind, given in payloads.items():
+                self._set(state, kind, given, owner.id)
             self._rooms[state.record.id] = state
             return state.record.model_copy(deep=True), owner.model_copy()
 
@@ -539,7 +633,7 @@ class HostedRooms(Rooms):
         )
         if not mine:
             record.members.append(MemberRecord(id=token["member"], email=token["email"], role=token["role"]))
-        state = RoomState(record, filled=False, listed=False)
+        state = RoomState(record, settled=set(), listed=False)
         self._rooms[record.id] = state
         return state
 
@@ -551,11 +645,14 @@ class HostedRooms(Rooms):
         evaluation: EvaluationDocument | None,
         drawings: WorkDocument | None,
         members: list[Member],
-    ) -> tuple[RoomRecord, MemberRecord]:
-        """The first owner or editor to come back fills an empty room; after that the room's copy wins. Only the owner's
-        list of people is taken, once. Roles come from the room, or from the signed grant, never from the body."""
+    ) -> tuple[RoomRecord, MemberRecord, list[WorkKind]]:
+        """Owners and editors who come back fill the room with what their tab has: for each kind, the newest copy wins
+        until someone saves it. Only the owner's list of people is taken, once; whatever someone it no longer lets edit
+        wrote before it arrived is replaced by the owner's copy. Roles come from the room, or from the signed grant,
+        never from the body. Also says which kinds the tab brought that the room did not take, so it can merge them."""
         if grant["sub"] != person.sub:
             raise HTTPException(403, GRANT_GONE)
+        payloads = self._payloads(evaluation, drawings)
         with self._lock:
             state = self._rooms.get(grant["room"])
             if state is None:
@@ -576,27 +673,34 @@ class HostedRooms(Rooms):
             member.joined, member.sub, member.name = True, person.sub, member.name or person.name
             if member.role == "owner" and not member.email:
                 member.email = person.email
+            replaced: set[str] = set()
             if member.role == "owner" and not state.listed:
-                self._take_list(state, members)
-            if member.role in ("owner", "edit") and not state.filled:
-                self._fill(state, evaluation, drawings)
-            return record.model_copy(deep=True), member.model_copy()
+                replaced = self._take_list(state, members)
+                for kind in replaced:
+                    self._set(state, kind, payloads.get(kind), member.id)
+            not_taken: list[WorkKind] = []
+            if member.role in ("owner", "edit"):
+                offered = [kind for kind in KINDS if kind in payloads and kind not in replaced]
+                not_taken = [kind for kind in offered if not self._offer(state, kind, payloads[kind], member.id)]
+            return record.model_copy(deep=True), member.model_copy(), not_taken
 
     @staticmethod
     def _by_id(record: RoomRecord, member_id: str) -> MemberRecord | None:
         return next((member for member in (record.owner, *record.members) if member.id == member_id), None)
 
-    def _take_list(self, state: RoomState, members: list[Member]) -> None:
+    def _take_list(self, state: RoomState, members: list[Member]) -> set[str]:
+        """Takes the owner's list of people, and gives the kinds of work written by someone it no longer lets edit."""
         record = state.record
         kept: dict[str, MemberRecord] = {}
-        emails = {record.owner.email.casefold()}
+        emails = {email_key(record.owner.email)}
         for given in members:
             if given.role == "owner" or given.id == record.owner.id:
                 continue
             email = given.email.strip()
-            if not EMAIL.fullmatch(email) or len(email) > 254 or email.casefold() in emails or given.id in kept:
+            key = email_key(email)
+            if not EMAIL.fullmatch(email) or len(email) > 254 or key in emails or given.id in kept:
                 raise HTTPException(422, "The list of people could not be read.")
-            emails.add(email.casefold())
+            emails.add(key)
             earlier = self._by_id(record, given.id)
             kept[given.id] = MemberRecord(
                 id=given.id,
@@ -615,24 +719,31 @@ class HostedRooms(Rooms):
                 self.listeners.role_changed(record.id, earlier.id, kept[earlier.id].role)
         record.members = list(kept.values())
         state.listed = True
+        editors = {record.owner.id, *(member.id for member in kept.values() if member.role == "edit")}
+        written, state.writers = state.writers, {}
+        return {kind for kind, writers in written.items() if writers - editors}
 
     def _read(self, state: RoomState, game_id: str, kind: WorkKind) -> tuple[bytes, str] | None:
         with self._lock:
             payload = state.work.get(kind)
         return (payload, etag_of(payload)) if payload is not None else None
 
-    def _write(self, state, game_id, kind, document, *, if_match, if_none_match) -> str:
+    def _write(self, state, game_id, kind, document, *, if_match, if_none_match, allowed) -> str:
         payload = self._payload(document)
         with self._lock:
             if self._rooms.get(state.record.id) is not state:
                 raise HTTPException(404, ROOM_MISSING)
+            member = allowed()
             current = state.work.get(kind)
             if (if_match is not None and (current is None or if_match != etag_of(current))) or (
                 if_none_match is not None and (if_none_match != "*" or current is not None)
             ):
                 raise HTTPException(412, CHANGED[kind])
             self._put(state, kind, payload)
-            state.filled = True
+            state.stamps[kind] = document.updated_at
+            state.settled.add(kind)
+            if not state.listed:
+                state.writers.setdefault(kind, set()).add(member.id)
         return etag_of(payload)
 
 
@@ -649,6 +760,9 @@ class SharedWork:
     @staticmethod
     def _person(request: Request) -> Identity:
         return signed_in(request)
+
+    def games(self, request: Request) -> frozenset[str] | None:
+        return self.rooms.guest_games(self._person(request))
 
     def _place(self, request: Request, game_id: str) -> tuple[MemberRecord | None, bool]:
         person = self._person(request)

@@ -1198,7 +1198,7 @@
         "properties": {
           "email": {
             "maxLength": 254,
-            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+            "pattern": "^[!-?A-~]+@[!-?A-~]+\\.[!-?A-~]+$",
             "title": "Email",
             "type": "string"
           },
@@ -1800,7 +1800,7 @@
         "properties": {
           "email": {
             "maxLength": 254,
-            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+            "pattern": "^[!-?A-~]+@[!-?A-~]+\\.[!-?A-~]+$",
             "title": "Email",
             "type": "string"
           }
@@ -3629,7 +3629,7 @@
         "properties": {
           "email": {
             "maxLength": 254,
-            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+            "pattern": "^[!-?A-~]+@[!-?A-~]+\\.[!-?A-~]+$",
             "title": "Email",
             "type": "string"
           },
@@ -5573,6 +5573,59 @@
         "title": "RestoreRoom",
         "type": "object"
       },
+      "RestoredRoom": {
+        "description": "A shared game opened again after a restart of the hosted site.",
+        "properties": {
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "grant": {
+            "$ref": "#/components/schemas/Token",
+            "description": "A signed note of this person's place in it. The hosted site keeps shared games in memory, so the web app sends it back to open the game again after a restart."
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "members": {
+            "description": "Everyone in it. Only the owner sees the list; it is empty for others.",
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "not_taken": {
+            "description": "The work the tab sent that the shared game kept its own copy of instead, because that copy is newer or someone saved it since the restart. Read it again and merge.",
+            "items": {
+              "$ref": "#/components/schemas/WorkKind"
+            },
+            "title": "Not Taken",
+            "type": "array"
+          },
+          "owner": {
+            "description": "The name of the person who shared it.",
+            "title": "Owner",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "What the signed-in person may do."
+          }
+        },
+        "required": [
+          "id",
+          "game_id",
+          "role",
+          "owner",
+          "members",
+          "grant",
+          "not_taken"
+        ],
+        "title": "RestoredRoom",
+        "type": "object"
+      },
       "Role": {
         "enum": [
           "owner",
@@ -6181,7 +6234,7 @@
         "properties": {
           "email": {
             "maxLength": 254,
-            "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+            "pattern": "^[!-?A-~]+@[!-?A-~]+\\.[!-?A-~]+$",
             "title": "Email",
             "type": "string"
           },
@@ -8490,6 +8543,16 @@
             },
             "description": "Sign in to use Team Scouter."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10293,7 +10356,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Room"
+                  "$ref": "#/components/schemas/RestoredRoom"
                 }
               }
             },

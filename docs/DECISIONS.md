@@ -1241,6 +1241,11 @@ Asked for by Abudi on 2027-01-02. How it works is in `docs/LIVE_SHARING.md`.
   service. Sharing a real game with someone on another computer needs the protected site (C9-92).
 - **No new database and no editing library.** Whole documents with ETags, merged by block and drawing ID, already did
   this between two tabs. The live connection only says that something changed, and carries cursors and places.
+- **Made safe after a review (2027-01-02).** On the coach's computer an account whose email has an invite is a guest,
+  accepted or not, and one gate refuses guests every route not listed for them. After a restart of the hosted site the
+  newest copy of each kind of work wins until someone saves, and the owner's copy replaces what anyone the owner's list
+  no longer lets edit wrote. Limits strangers could use up are counted for each computer, emails are compared in ASCII,
+  bodies and live connections have caps, and saves check the person's place again as they are written.
 
 ## D-069 A smaller evaluation, and a note bar - Accepted
 

@@ -11,13 +11,14 @@ from pydantic import AfterValidator, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .ability_timers import ability_states
-from .ask_turns import STILL_BUSY, AskTurns, JudgeTurns
+from .ask_turns import STILL_BUSY, AskTurns, JudgeTurns, ask_emails
 from .auth import SIGN_IN_REQUIRED, install_auth
 from .auth0 import Auth0
 from .catalog import DEFAULT_DATA, Entry, sample_catalog
 from .duels import collect_duel_evidence, count_duels, names_a_player
 from .economy import economy, ultimate_points_needed
 from .feed import read_game
+from .guests import GuestGate, only
 from .harness.answer import Answer, answer_question
 from .harness.local_model import LocalModel
 from .harness.model import HeldModel, ModelUnavailable, QuestionModel
@@ -161,12 +162,22 @@ def create_app(
     # (DECISIONS D-030). Only asking little homie and working on a game together need one there (D-060, D-068).
     # Sign-in is installed before TrustedHost so the host check stays outermost.
     render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME") if hosted else None
+    # Only on Render is the address of the person's computer in a header nobody else can set (limits.client_ip).
+    app.state.behind_render = bool(render_host)
     store = None
+    guests = None
     if hosted:
         provider = auth0 or Auth0.from_environment()
         signer, lasting = hosted_signer()
         if provider.configured:
-            install_auth(app, provider, None, secure=bool(render_host), signer=signer if lasting else None)
+            install_auth(
+                app,
+                provider,
+                None,
+                secure=bool(render_host),
+                signer=signer if lasting else None,
+                reserved=ask_emails(),
+            )
         else:
             # A judge would be told to edit a .env file. Without sign-in the site doesn't take questions, and shared
             # games answer that sign-in is needed.
@@ -174,11 +185,15 @@ def create_app(
             ask_turns = None
     else:
         store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
+        # Installed first, so it runs inside the sign-in gate and knows who is signed in.
+        guests = GuestGate()
+        guests.install(app)
         install_auth(app, auth0 or Auth0.from_environment(), store)
         signer = local_signer(store.root)
     if hosted:
-        # Bodies are read whole before they are checked, so the sample site refuses big shared games first.
-        app.add_middleware(BodyLimit, most=6_000_000, prefix="/rooms")
+        # Bodies are read whole before they are checked, so the sample site refuses big ones first: a shared game's
+        # routes take up to its two documents, every other route far less.
+        app.add_middleware(BodyLimit, most=4_500_000, prefix="/rooms", elsewhere=1_000_000)
     allowed_hosts = ["127.0.0.1", "localhost"]
     if render_host:
         allowed_hosts.append(render_host)
@@ -200,6 +215,10 @@ def create_app(
             return hosted_catalog()
         return library.catalog(refresh=refresh)
 
+    def visible(request: Request) -> frozenset[str] | None:
+        """The games this person may see: for someone invited to a game on the coach's service, only theirs."""
+        return guests.visible(request) if guests is not None else None
+
     if ask_turns is not None:
         judge_errors = {
             401: {"model": ErrorResponse, "description": SIGN_IN_REQUIRED},
@@ -220,7 +239,8 @@ def create_app(
             email = http_request.state.coach.email
             with ask_turns.turn(email):
                 with read_lock:
-                    listing = get_catalog(refresh=True)
+                    # Someone invited looks only across the games shared with them.
+                    listing = only(get_catalog(refresh=True), visible(http_request))
                     entry = listing.entries.get(game_id)
                     if entry is None:
                         raise HTTPException(404, "Game not found.")
@@ -248,7 +268,7 @@ def create_app(
             # Little homie does one thing at a time, so a note waits for no question and no question waits for a note.
             with ask_turns.turn(http_request.state.coach.email, busy=STILL_BUSY):
                 with read_lock:
-                    listing = get_catalog(refresh=True)
+                    listing = only(get_catalog(refresh=True), visible(http_request))
                     entry = listing.entries.get(game_id)
                     if entry is None:
                         raise HTTPException(404, "Game not found.")
@@ -310,13 +330,13 @@ def create_app(
         return load_entry(game_id)[1]
 
     @app.get("/games", operation_id="listGames")
-    def list_games() -> GameList:
-        listing = get_catalog(refresh=True)
+    def list_games(request: Request) -> GameList:
+        listing = only(get_catalog(refresh=True), visible(request))
         return GameList(games=[entry.game for entry in listing.entries.values()], unreadable=listing.unreadable)
 
     @app.post("/library/games", operation_id="listLibraryGames")
-    def list_library_games(query: LibraryQuery) -> LibraryGames:
-        return query_library(get_catalog(refresh=True), query, store)
+    def list_library_games(query: LibraryQuery, request: Request) -> LibraryGames:
+        return query_library(only(get_catalog(refresh=True), visible(request)), query, store)
 
     @app.get("/games/{game_id}", operation_id="getGame", responses={404: {"model": ErrorResponse}})
     def get_game(game_id: str) -> GameDetail:
@@ -475,7 +495,12 @@ def create_app(
     )
     app.include_router(sharing_router(together))
     describe_live_messages(app)
-    install_live(app, rooms, together.hub, together.tickets, site)
+    # The hosted site's live connection takes pages from its own web app only. Off Render, as in development and the
+    # browser checks, that web app runs on this computer, as the coach's does.
+    own = frozenset({site} if site else ())
+    install_live(app, rooms, together.hub, together.tickets, own, local_pages=not render_host and not (hosted and site))
+    if guests is not None:
+        guests.rooms = rooms
     if store is not None:
         app.include_router(work_router(store, lambda: get_catalog().entries.keys(), SharedWork(rooms)))
     return app

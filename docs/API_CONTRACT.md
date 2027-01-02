@@ -12,8 +12,14 @@ for game, Library, saved-work and OpenAPI requests. The Vite proxy adds the `/ap
 The hosted sample site (`SCOUTER_HOSTED=1`) opens without signing in (DECISIONS D-030). Only
 [asking little homie](#on-the-hosted-sample-site) and [working on a game together](#working-on-a-game-together) there
 need a session. With the Auth0 settings it has every `/auth` route, account creation and password reset included
-(D-068), and without them none. Account creation there is limited to 20 tries in 10 minutes and 100 a day for the whole
-site, and password resets to 20 in 10 minutes and 200 a day (429). `POST /invites/open` needs no session anywhere.
+(D-068), and without them none. Account creation there is limited to 10 tries in 10 minutes and 30 a day for each
+computer, under 50 in 10 minutes and 300 a day for the whole site; password resets to 10 in 10 minutes and 30 a day for
+each computer, under 50 and 500 for the site (429). On Render a computer is told by Cloudflare's `CF-Connecting-IP`,
+which a caller can't set; elsewhere by the connection's own address. No account is made there for an email in
+`SCOUTER_ASK_EMAILS` (403), as sign-up doesn't confirm an email. `POST /invites/open` needs no session anywhere.
+
+Emails must be ASCII: one with other letters is refused as not valid (422), and emails are compared in ASCII lower
+case, so no look-alike letter passes as another.
 
 | Request | Body | Success |
 |---|---|---|
@@ -1036,9 +1042,10 @@ Removing game work returns 204, including when the game has no saved work. The t
 
 A successful drawings `PUT` also returns the new version's `ETag`. Once a game is shared, its drawings and evaluation
 here are the shared game's work: the same files and ETags as `/rooms/{room_id}/...`, and a save on either tells the
-people in it. Whoever signed in without an invite is the coach, as before. Someone who came in through an invite gets
-403 on the drawings and evaluation of any game they aren't in, on saves of a game where they can only view, on `PUT
-/work/my-team` and on `DELETE /work/games/{game_id}`. Their questions to little homie are their own: `GET` and `PUT
+people in it. Whoever signed in without an invite is the coach, as before. Someone invited is a guest: an account that
+came in through an invite, or whose email has one, also one not accepted yet, unless it is the owner of a shared game.
+What a guest reaches is in [LIVE_SHARING.md](LIVE_SHARING.md#what-someone-invited-reaches-on-the-coachs-computer);
+every other route answers them 403. Their questions to little homie are their own: `GET` and `PUT
 /work/games/{game_id}/questions` read and write a list kept for their account, and the coach's list stays where it was.
 
 ## Working on a game together
@@ -1052,9 +1059,13 @@ The routes, roles and live messages are in [LIVE_SHARING.md](LIVE_SHARING.md), a
 | 403 | A role that can't do this: a viewer saving, anyone but the owner inviting, changing or removing people, a grant that no longer opens the room, an invite accepted with another email, or someone invited trying to share a game on the coach's service |
 | 404 | A room the person isn't in looks the same as one that isn't there. An invite link that doesn't work. An unknown game. |
 | 412 | Someone else saved first |
-| 413 | On the hosted site, a document over 2 MB, or a body over 6 MB |
-| 422 | Inviting your own email, a 21st person, or a body that doesn't fit. A token is never repeated in the answer. |
-| 429 | Limits: 20 invite emails a day for each person, one a minute to the same address, 250 a day for the hosted site, 30 tickets a minute, and on the hosted site 300 shared games, 10 for each owner and 150 MB of work in all |
+| 413 | On the hosted site, a document over 2 MB, a body over 4.5 MB on the room routes, or over 1 MB on any other |
+| 422 | Inviting your own email, a 21st person, an email that isn't ASCII, a document with more than 300,000 values, or a body that doesn't fit. A token is never repeated in the answer. |
+| 429 | Limits: 20 invite emails a day for each person, one a minute to the same address, 40 a day from one computer and 250 a day for the hosted site, 30 tickets a minute, and on the hosted site 300 shared games, 10 for each owner and 150 MB of work in all |
+
+`POST /rooms/restore` answers a `RestoredRoom`: the `Room`, and `not_taken`, the kinds of work the tab sent that the room
+kept its own copy of, because it is newer or someone saved it since the restart. The tab reads that kind again and
+merges its own into it.
 
 Invite emails are counted only when mail is set up. The invite's link starts with `SCOUTER_PUBLIC_URL`, or else with
 the page's own address when the request's `Origin` is `localhost`, `127.0.0.1` or `[::1]`, or else with

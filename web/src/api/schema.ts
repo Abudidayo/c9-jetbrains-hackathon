@@ -2896,6 +2896,35 @@ export interface components {
              */
             members: components["schemas"]["Member"][];
         };
+        /**
+         * RestoredRoom
+         * @description A shared game opened again after a restart of the hosted site.
+         */
+        RestoredRoom: {
+            /** Game Id */
+            game_id: string;
+            /** @description A signed note of this person's place in it. The hosted site keeps shared games in memory, so the web app sends it back to open the game again after a restart. */
+            grant: components["schemas"]["Token"];
+            /** Id */
+            id: string;
+            /**
+             * Members
+             * @description Everyone in it. Only the owner sees the list; it is empty for others.
+             */
+            members: components["schemas"]["Member"][];
+            /**
+             * Not Taken
+             * @description The work the tab sent that the shared game kept its own copy of instead, because that copy is newer or someone saved it since the restart. Read it again and merge.
+             */
+            not_taken: components["schemas"]["WorkKind"][];
+            /**
+             * Owner
+             * @description The name of the person who shared it.
+             */
+            owner: string;
+            /** @description What the signed-in person may do. */
+            role: components["schemas"]["Role"];
+        };
         /** @enum {string} */
         Role: "owner" | "edit" | "view";
         /** RoleChanged */
@@ -4022,6 +4051,15 @@ export interface operations {
             };
             /** @description Sign in to use Team Scouter. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5368,7 +5406,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Room"];
+                    "application/json": components["schemas"]["RestoredRoom"];
                 };
             };
             /** @description Sign in to use Team Scouter. */

@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, RootModel, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
 from .auth0 import Auth0, Coach, Identity
-from .limits import Window
+from .limits import Window, client_ip, count_all
 from .models import ErrorResponse
 from .signing import Signer
 from .store import CoachStore
@@ -37,12 +37,25 @@ HOSTED_PROTECTED = re.compile(
 )
 TOO_MANY_ACCOUNTS = "Too many new accounts on the sample site right now. Try again in an hour."
 TOO_MANY_RESETS = "Too many password resets on the sample site right now. Try again in an hour."
+RESERVED_EMAIL = "This email can't make an account here. Sign in with the login you were given."
+# Printable ASCII without spaces or @: letters from other alphabets can look like these and fold into them.
+EMAIL_PATTERN = r"^[!-?A-~]+@[!-?A-~]+\.[!-?A-~]+$"
+
+
+def email_key(email: str) -> str | None:
+    """What two emails are compared by: ASCII in lower case. None for one that isn't ASCII, which matches nothing, as
+    `casefold()` would make some different emails the same (ß is ss)."""
+    email = email.strip()
+    return email.lower() if email.isascii() and email else None
+
+
+def same_email(one: str, other: str) -> bool:
+    key = email_key(one)
+    return key is not None and key == email_key(other)
 
 
 class EmailInput(BaseModel):
-    email: Annotated[
-        str, StringConstraints(strip_whitespace=True, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
-    ]
+    email: Annotated[str, StringConstraints(strip_whitespace=True, max_length=254, pattern=EMAIL_PATTERN)]
 
 
 class SignIn(EmailInput):
@@ -61,6 +74,17 @@ def signed_in(request: Request) -> Identity:
     if found is None:
         raise HTTPException(401, SIGN_IN_REQUIRED)
     return found
+
+
+class Limits:
+    """Limits for each computer, under higher ones for the whole site."""
+
+    def __init__(self, each: list[Window] | None = None, site: list[Window] | None = None):
+        self.each = each or []
+        self.site = site or []
+
+    def count(self, address: str) -> None:
+        count_all([*((window, address) for window in self.each), *((window, "") for window in self.site)])
 
 
 class Notice(BaseModel):
@@ -175,17 +199,35 @@ def install_auth(
     *,
     secure: bool = False,
     signer: Signer | None = None,
+    reserved: frozenset[str] = frozenset(),
 ):
     """Sign-in for the coach's own service, where every route needs it. Without a store it is the hosted sample
     site's (DECISIONS D-060, D-068): only asking little homie and working on a game together need a session there.
-    Its sessions are signed with `signer` when one is given, and kept in memory otherwise."""
+    Its sessions are signed with `signer` when one is given, and kept in memory otherwise. No account is made for a
+    `reserved` email: on the hosted site those are the judges', which may ask little homie."""
     hosted = store is None
     sessions: SessionKeeper = (
         SignedSessions(signer, secure=secure) if hosted and signer else Sessions(store, secure=secure)
     )
-    # The hosted site takes new accounts for people invited to a game (D-068), but never in bulk.
-    new_accounts = [Window(20, 600, TOO_MANY_ACCOUNTS), Window(100, 86_400, TOO_MANY_ACCOUNTS)] if hosted else []
-    resets = [Window(20, 600, TOO_MANY_RESETS), Window(200, 86_400, TOO_MANY_RESETS)] if hosted else []
+    reserved_keys = {key for email in reserved if (key := email_key(email))}
+    # The hosted site takes new accounts for people invited to a game (D-068), but never in bulk. Each computer has a
+    # limit of its own, so a stranger can't use up what the people invited need; the site as a whole has a higher one.
+    new_accounts = (
+        Limits(
+            each=[Window(10, 600, TOO_MANY_ACCOUNTS), Window(30, 86_400, TOO_MANY_ACCOUNTS)],
+            site=[Window(50, 600, TOO_MANY_ACCOUNTS), Window(300, 86_400, TOO_MANY_ACCOUNTS)],
+        )
+        if hosted
+        else Limits()
+    )
+    resets = (
+        Limits(
+            each=[Window(10, 600, TOO_MANY_RESETS), Window(30, 86_400, TOO_MANY_RESETS)],
+            site=[Window(50, 600, TOO_MANY_RESETS), Window(500, 86_400, TOO_MANY_RESETS)],
+        )
+        if hosted
+        else Limits()
+    )
     router = APIRouter(prefix="/auth", tags=["Sign in"])
 
     @app.middleware("http")
@@ -247,23 +289,20 @@ def install_auth(
     @router.post(
         "/create-account",
         operation_id="createAccount",
-        responses={**signed_out, **errors, 400: {"model": ErrorResponse}},
+        responses={**signed_out, **errors, 400: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
     )
-    def create_account(details: CreateAccount, response: Response) -> Coach:
+    def create_account(details: CreateAccount, request: Request, response: Response) -> Coach:
+        # Sign-up doesn't confirm the email, so anyone could otherwise take a judge's email before the judges do.
+        if email_key(details.email) in reserved_keys:
+            raise HTTPException(403, RESERVED_EMAIL)
         # Every try counts, so a script can't keep trying either.
-        for window in new_accounts:
-            window.check()
-        for window in new_accounts:
-            window.count()
+        new_accounts.count(client_ip(request))
         provider.create_account(details.email, details.password, details.team)
         return sign_in(details, response)
 
     @router.post("/forgot-password", operation_id="forgotPassword", responses=errors)
-    def forgot_password(details: EmailInput) -> Notice:
-        for window in resets:
-            window.check()
-        for window in resets:
-            window.count()
+    def forgot_password(details: EmailInput, request: Request) -> Notice:
+        resets.count(client_ip(request))
         provider.forgot_password(details.email)
         return Notice(message=RESET_NOTICE)
 
