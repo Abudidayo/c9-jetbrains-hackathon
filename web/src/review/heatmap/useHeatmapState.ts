@@ -106,11 +106,12 @@ const sideOf = (round: Round, teamId: string | undefined): HeatSide | null => {
 /**
  * Whether someone invited to a game on the coach's computer can open each of the games added (docs/LIVE_SHARING.md).
  * They reach only the games shared with them, so games added that they can't open are never asked for: the picture is
- * of the others, and says so. Their Library is read again whenever the games added change. `ready` is false while it
- * is read; until then only the games known to be theirs count.
+ * of the others, and says so. Their Library is read again whenever the games added or the question change, as they
+ * can be taken out of a game meanwhile: that game then drops out. `ready` is false while it is read; until then only
+ * the games known to be theirs count.
  */
-function useCanOpen(guest: boolean, added: string[]) {
-  const asked = guest && added.length ? JSON.stringify(added) : null;
+function useCanOpen(guest: boolean, added: string[], question: string) {
+  const asked = guest && added.length ? JSON.stringify([added, question]) : null;
   const [read, setRead] = useState<{ asked: string; games: ReadonlySet<string> } | null>(null);
   useEffect(() => {
     if (asked === null) return;
@@ -153,10 +154,11 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
   // The last answer on screen. While a new answer is counted it stays drawn, dimmed.
   // Kept with the question it answered, so a snapshot taken while the next answer is counted keeps what is drawn.
   const [lastDrawn, setLastDrawn] = useState<{ data: HeatStats; key: string } | null>(null);
+  const [retries, setRetries] = useState(0);
 
   const shownTeam = teamId ?? coachTeamId;
   const added = gamesByTeam[shownTeam ?? ""] ?? [];
-  const { ready, canOpen } = useCanOpen(guest, added);
+  const { ready, canOpen } = useCanOpen(guest, added, JSON.stringify([side, part, retries]));
   const otherGames = added.filter(canOpen);
   const picking = pickOn && otherGames.length === 0;
   const canPick = (round: Round) => sideOf(round, shownTeam) === side;
@@ -268,6 +270,7 @@ export function useHeatmapState(gameId: string, rounds: Round[] | null | undefin
     answer,
     drawn,
     retry: () => {
+      setRetries((count) => count + 1);
       setAnswers((previous) => previous.filter((item) => item.key !== key));
       setLastDrawn((previous) => previous?.key === key ? null : previous);
     },

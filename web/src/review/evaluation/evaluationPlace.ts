@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { animated, fullPageTime } from "./fullPage";
+import { animated, fullPageTime, narrowWindow } from "./fullPage";
 
 /** Where the evaluation is: closed, open beside the map, or filling the review. */
 export type EvaluationPlace = "closed" | "open" | "full";
@@ -16,7 +16,8 @@ export function useEvaluationPlace(open: boolean, setOpen: (open: boolean) => vo
   const place: EvaluationPlace = !open ? "closed" : full ? "full" : "open";
 
   const setPlace = useCallback((next: EvaluationPlace) => {
-    setFullChosen(next === "full");
+    // A narrow window has no full page: the evaluation stays under the map, and the map stays in use.
+    setFullChosen(next === "full" && !window.matchMedia?.(narrowWindow).matches);
     if ((next === "closed") === open) setOpen(next !== "closed");
   }, [open, setOpen]);
 
