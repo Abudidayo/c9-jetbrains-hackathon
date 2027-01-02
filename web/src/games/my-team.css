@@ -968,10 +968,6 @@ button[aria-pressed="true"] > .my-team-option-count {
     justify-content: flex-start;
   }
 
-  .my-team-switch {
-    overflow-x: auto;
-  }
-
   /* The pop-ups line up with the page's edges instead of their button's. */
   .my-team-switcher,
   .my-team-games-bar {
@@ -997,8 +993,19 @@ button[aria-pressed="true"] > .my-team-option-count {
     max-width: none;
   }
 
+  .my-team-mine {
+    flex-shrink: 0;
+    max-width: 60%;
+  }
+
   .my-team-switch .my-team-button {
+    max-width: 100%;
     padding-inline: 10px;
+  }
+
+  .my-team-switch .my-team-button-words {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 

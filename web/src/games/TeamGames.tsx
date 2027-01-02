@@ -6,7 +6,9 @@ import type { components } from "../api/schema";
 import { useApi } from "../api/useApi";
 import { TeamLogo } from "../teams/TeamLogo";
 import { GameCard } from "./GameCard";
-import { GameCardPages } from "./MoreOnScroll";
+import { GameCardPages, GameListError } from "./MoreOnScroll";
+import { clearTeamGameFilters, mapInAddress, teamAddressName, teamInAddress, useGameListAddress } from "./gameListAddress";
+import { useRetryableApi } from "./useRetryableApi";
 import { Icon } from "./Icon";
 import { gameCount, labelFor, labelText, mapLabel, teamFromKey, teamKey, teamLabels, type TeamLabel } from "./teamLabels";
 
@@ -227,10 +229,17 @@ export function TeamGames({ overview, labels, source, canAddGames }: {
   source: TeamGameQuery["source"];
   canAddGames: boolean;
 }) {
-  const [opponent, setOpponent] = useState<string>();
-  const [map, setMap] = useState<string>();
-  const [result, setResult] = useState<Result>("all");
-  const [order, setOrder] = useState<Order>("newest");
+  const { address, update } = useGameListAddress();
+  const opponentTeam = teamInAddress(address.get("opponent"), overview.opponents, labels);
+  const opponent = opponentTeam && teamKey(opponentTeam);
+  const map = mapInAddress(address.get("map"), overview.maps);
+  const result = results.find(([value]) => value === address.get("result"))?.[0] ?? "all";
+  const order = address.get("order") === "oldest" ? "oldest" : "newest";
+
+  const setOpponent = (key?: string) => update({ opponent: teamAddressName(labels, key) });
+  const setMap = (name?: string) => update({ map: name });
+  const setResult = (value: Result) => update({ result: value === "all" ? undefined : value });
+  const setOrder = (value: Order) => update({ order: value === "newest" ? undefined : value });
   const heading = useRef<HTMLHeadingElement>(null);
   const teamId = overview.team.id;
   const filtered = Boolean(opponent || map || result !== "all");
@@ -246,12 +255,11 @@ export function TeamGames({ overview, labels, source, canAddGames }: {
   const loadFirst = useCallback((signal: AbortSignal) => (
     custom ? loadPage(0, signal) : Promise.resolve(overview.game_list)
   ), [custom, loadPage, overview.game_list]);
-  const matches = useApi(loadFirst);
+  const matches = useRetryableApi(loadFirst);
   const evaluations = useApi(listEvaluationStatuses);
   const games = custom ? matches.data : overview.game_list;
   const loading = custom && matches.loading;
   const opponentLabel = opponent && labels.get(opponent);
-  const opponentTeam = overview.opponents.find((team) => teamKey(team) === opponent);
   const tags: (false | undefined | "" | { label: string; team?: LibraryTeam; remove: () => void })[] = [
     opponentLabel && { label: labelText(opponentLabel), team: opponentTeam, remove: () => setOpponent(undefined) },
     map && { label: mapLabel(map), remove: () => setMap(undefined) },
@@ -260,10 +268,7 @@ export function TeamGames({ overview, labels, source, canAddGames }: {
   ];
 
   function reset() {
-    setOpponent(undefined);
-    setMap(undefined);
-    setResult("all");
-    setOrder("newest");
+    update(clearTeamGameFilters);
   }
 
   // Removing a tag or resetting an empty list removes the button that did it, so the keyboard carries on from here.
@@ -328,7 +333,7 @@ export function TeamGames({ overview, labels, source, canAddGames }: {
           </TeamDisclosure>
         </div>
       </div>
-      {custom && matches.error && <p role="alert">{matches.error.message}</p>}
+      {custom && matches.error && <GameListError message={matches.error.message} onRetry={matches.retry} />}
       {loading && <LoadingPlaceholder variant="cards" label="Loading game cards…" />}
       {!loading && games?.matching_games === 0 && (
         <div className="my-team-empty">
