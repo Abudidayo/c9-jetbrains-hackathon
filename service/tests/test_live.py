@@ -380,6 +380,24 @@ def test_connections_waiting_to_say_hello_are_limited(site, monkeypatch):
     assert late.receive_json()["type"] == "welcome"
 
 
+def test_one_computer_never_takes_every_connection(site, monkeypatch):
+    _, coach, assistant, _ = site
+    monkeypatch.setattr(live, "CONNECTIONS_PER_ADDRESS", 2)
+    room, _ = join(coach, assistant, ASSISTANT)
+    first, second = connect(coach, room["id"]), connect(assistant, room["id"])
+    assert first.receive_json()["type"] == "welcome" and second.receive_json()["type"] == "welcome"
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with coach.websocket_connect(LIVE):
+            pass
+    assert refused.value.code == Close.FULL
+    elsewhere = TestClient(
+        coach.app, base_url=str(coach.base_url), headers=dict(coach.headers), client=("203.0.113.9", 1)
+    )
+    with elsewhere.websocket_connect(LIVE) as socket:
+        socket.send_json({"type": "hello", "ticket": coach.post(f"/rooms/{room['id']}/ticket").json()["ticket"]})
+        assert socket.receive_json()["type"] == "welcome"
+
+
 def test_the_service_keeps_a_bounded_number_of_connections(site, monkeypatch):
     _, coach, assistant, _ = site
     monkeypatch.setattr(live, "MOST_CONNECTIONS", 2)

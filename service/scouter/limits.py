@@ -1,6 +1,7 @@
 """How often something may happen, counted in memory. The counts start again when the service does."""
 
 import asyncio
+import json
 import time
 from collections import Counter, deque
 from collections.abc import Callable, Iterable
@@ -99,24 +100,66 @@ def client_ip(connection: HTTPConnection) -> str:
     (https://render.com/articles/host-pocketbase-on-render, and "Render appended the visitor IP to X-Forwarded-For and
     also sent it in True-Client-Ip and CF-Connecting-Ip" in https://render.com/articles/how-to-proxy-analytics-through-
     your-own-domain). So the header is read only on Render, where nobody can reach the service without Cloudflare."""
-    if getattr(connection.app.state, "behind_render", False):
+    app = connection.scope.get("app")
+    if app is not None and getattr(app.state, "behind_render", False):
         given = connection.headers.get("cf-connecting-ip", "").strip()
         if given:
             return given[:64]
     return connection.client.host if connection.client else ""
 
 
+class Slots:
+    """How many of something are going on now, in all and for each key. Safe from any thread."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self._all = 0
+        self._each: Counter[str] = Counter()
+
+    def take(self, key: str, *, most: int, each: int) -> bool:
+        """Takes a slot when fewer than `most` are taken in all and fewer than `each` for this key."""
+        with self._lock:
+            if self._all >= most or self._each[key] >= each:
+                return False
+            self._all += 1
+            self._each[key] += 1
+            return True
+
+    def free(self, key: str) -> None:
+        with self._lock:
+            self._all -= 1
+            self._each[key] -= 1
+            if not self._each[key]:
+                del self._each[key]
+
+
 class BodyLimit:
     """Refuses request bodies over `most` bytes on paths under `prefix`, and over `elsewhere` on the others, before they
-    are read into memory. A body over `big` bytes waits for the one before it to be done, so only one is parsed and
-    checked at a time: parsed JSON takes many times the room of its text."""
+    are read into memory. Of bodies over `big` bytes only `at_once` are taken in at a time, `each_at_once` from one
+    computer and for `seconds` at most, so nobody fills the memory by sending many slowly. They then wait for the one
+    before them to be done, so only one is parsed and checked at a time: parsed JSON takes many times the room of its
+    text."""
 
-    def __init__(self, app, most: int, prefix: str, elsewhere: int | None = None, big: int = 256 * 1024):
+    def __init__(
+        self,
+        app,
+        most: int,
+        prefix: str,
+        elsewhere: int | None = None,
+        big: int = 64 * 1024,
+        at_once: int = 12,
+        each_at_once: int = 4,
+        seconds: float = 60,
+    ):
         self.app = app
         self.most = most
         self.prefix = prefix
         self.elsewhere = elsewhere
         self.big = big
+        self.at_once = at_once
+        self.each_at_once = each_at_once
+        self.seconds = seconds
+        self._slots = Slots()
         # One lock for each event loop: the service has one; the tests start several.
         self._turns: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
 
@@ -135,18 +178,28 @@ class BodyLimit:
         headers = dict(scope["headers"])
         declared = headers.get(b"content-length", b"0")
         if not declared.isdigit() or int(declared) > most:
-            return await _too_big(send)
+            return await _refuse(send, 413, TOO_BIG)
         if int(declared) <= self.big and b"transfer-encoding" not in headers:
             return await self._limited(scope, receive, send, most)
-        # A big body, or one sent in pieces that doesn't say how big it is, is read whole first, so someone sending
-        # slowly never holds up the others, and then waits its turn.
-        body = await _whole(receive, most)
-        if body is None:
-            return await _too_big(send)
-        if isinstance(body, dict):
-            return  # The caller went away.
-        async with self._turn():
-            await self.app(scope, _replay(body, receive), send)
+        address = client_ip(HTTPConnection(scope))
+        if not self._slots.take(address, most=self.at_once, each=self.each_at_once):
+            return await _refuse(send, 503, BUSY)
+        try:
+            # A big body, or one sent in pieces that doesn't say how big it is, is read whole first, so someone sending
+            # slowly never holds up the others, and then waits its turn.
+            try:
+                async with asyncio.timeout(self.seconds):
+                    body = await _whole(receive, most)
+            except TimeoutError:
+                return await _refuse(send, 408, TOO_SLOW)
+            if body is None:
+                return await _refuse(send, 413, TOO_BIG)
+            if isinstance(body, dict):
+                return await _refuse(send, 400, CUT_SHORT)  # The caller went away, so nobody reads this.
+            async with self._turn():
+                await self.app(scope, _replay(body, receive), send)
+        finally:
+            self._slots.free(address)
 
     async def _limited(self, scope, receive, send, most: int):
         seen = 0
@@ -163,7 +216,7 @@ class BodyLimit:
         try:
             await self.app(scope, limited, send)
         except _TooBig:
-            await _too_big(send)
+            await _refuse(send, 413, TOO_BIG)
 
 
 async def _whole(receive, most: int) -> bytes | dict | None:
@@ -200,12 +253,18 @@ class _TooBig(Exception):
     pass
 
 
-async def _too_big(send):
-    body = b'{"detail":"This is too big to keep on the sample site. Remove some drawings or snapshots."}'
+TOO_BIG = "This is too big to keep on the sample site. Remove some drawings or snapshots."
+BUSY = "The sample site is busy. Try again in a moment."
+TOO_SLOW = "This took too long to send. Try again."
+CUT_SHORT = "This didn't arrive whole. Try again."
+
+
+async def _refuse(send, status: int, detail: str):
+    body = json.dumps({"detail": detail}).encode()
     await send(
         {
             "type": "http.response.start",
-            "status": 413,
+            "status": status,
             "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
         }
     )

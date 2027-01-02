@@ -288,6 +288,57 @@ def test_limits_keep_the_sample_site_small():
     save(third, two, 1_700)
 
 
+def test_one_person_or_one_computer_never_fills_the_sample_site():
+    limits = HostedLimits(bytes_per_owner=4_000, bytes_from_one_place=6_000, rooms_from_one_place=3)
+    rooms = HostedRooms(lambda game_id: True, limits)
+    one, two, three, far = (invented(n) for n in range(1, 5))
+
+    def work(size: int) -> WorkDocument:
+        return WorkDocument.model_validate(drawings("x" * size))
+
+    def save(room, person, size):
+        return rooms.save_work(room.id, person, "drawings", work(size), if_match=None, if_none_match=None)
+
+    first, _ = rooms.share(one, "a", drawings=work(3_000), place="here")
+    # One person's games together.
+    with pytest.raises(HTTPException) as theirs:
+        rooms.share(one, "b", drawings=work(3_000), place="here")
+    assert theirs.value.status_code == 429 and "The games you share" in theirs.value.detail
+    # One computer's, whoever signs in there. What was refused left nothing behind.
+    second, _ = rooms.share(two, "a", drawings=work(2_000), place="here")
+    with pytest.raises(HTTPException) as here:
+        save(second, two, 3_500)
+    assert here.value.status_code == 429 and "can't keep more" in here.value.detail
+    save(first, one, 100)
+    save(second, two, 3_500)
+    # Another computer has room of its own.
+    rooms.share(far, "a", drawings=work(3_000), place="there")
+    rooms.share(three, "a", place="here")
+    with pytest.raises(HTTPException) as many:
+        rooms.share(three, "b", place="here")
+    assert many.value.status_code == 429
+    rooms.share(far, "b", place="there")
+
+
+def test_someone_who_had_joined_gets_back_in_with_their_invite_after_a_restart(lasting):
+    app = hosted_app()
+    coach, assistant = people(app)
+    room = coach.post("/rooms", json={"game_id": GAME}).json()
+    invite = coach.post(f"/rooms/{room['id']}/members", json={"email": ASSISTANT, "role": "edit"}).json()
+    token = {"token": token_of(invite["link"])}
+    assert assistant.post("/invites/accept", json=token).status_code == 200
+    owner = coach.get("/rooms").json()[0]
+
+    # The owner is back first, and the person invited has only the link, as on another computer.
+    coach, assistant = restart(coach, assistant)
+    back = coach.post("/rooms/restore", json={"grant": owner["grant"], "members": owner["members"]})
+    assert back.status_code == 200 and back.json()["members"][1]["joined"]
+    assert assistant.post("/invites/accept", json=token).status_code == 200
+    assert assistant.get("/rooms").json()[0]["role"] == "edit"
+    # The place is theirs again, and only theirs.
+    assert browser(coach.app, ANALYST).post("/invites/accept", json=token).status_code == 403
+
+
 def test_idle_rooms_go():
     rooms = HostedRooms(lambda game_id: True, HostedLimits(idle_seconds=-1))
     owner = invented(1)
@@ -547,6 +598,33 @@ def test_bodies_too_big_for_the_sample_site_are_refused_first():
     assert both.status_code == 200, both.text
 
 
+def test_nothing_is_read_from_someone_who_is_not_signed_in():
+    app = hosted_app()
+    sent: list[dict] = []
+
+    async def receive():
+        raise AssertionError("The body was read.")
+
+    async def send(message):
+        sent.append(message)
+
+    headers = [(b"host", b"127.0.0.1"), (b"content-type", b"application/json"), (b"content-length", b"4400000")]
+    scope = {
+        "type": "http",
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/rooms/anything",
+        "raw_path": b"/rooms/anything",
+        "query_string": b"",
+        "headers": headers,
+        "client": ("203.0.113.5", 5000),
+        "server": ("127.0.0.1", 8000),
+    }
+    asyncio.run(app(scope, receive, send))
+    assert sent[0]["status"] == 401
+
+
 def test_a_document_holds_a_bounded_number_of_values():
     app = hosted_app()
     coach = browser(app, COACH)
@@ -606,6 +684,45 @@ def test_big_bodies_are_read_one_at_a_time():
         small = await asyncio.gather(*(call(50) for _ in range(4)))
         assert small == [(200, b"50")] * 4 and most == 4
         assert (await call(1_001))[0] == 413
+
+    asyncio.run(check())
+
+
+def test_few_big_bodies_are_taken_in_at_once():
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    limit = BodyLimit(app, most=1_000, prefix="/rooms", big=100, at_once=3, each_at_once=2, seconds=0.2)
+
+    async def call(address: str, *, slow: bool = False) -> int:
+        sent: list[dict] = []
+
+        async def receive():
+            if slow:
+                await asyncio.sleep(60)
+            return {"type": "http.request", "body": b"x" * 500, "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        headers = [(b"content-length", b"500")]
+        scope = {"type": "http", "path": "/rooms", "headers": headers, "client": (address, 1)}
+        await limit(scope, receive, send)
+        return sent[0]["status"]
+
+    async def check():
+        slow = [asyncio.create_task(call("a", slow=True)) for _ in range(2)]
+        await asyncio.sleep(0.01)
+        # One computer holds two places, and no more. Another still gets in, until the site's are taken too.
+        assert await call("a") == 503
+        assert await call("b") == 200
+        slow.append(asyncio.create_task(call("b", slow=True)))
+        await asyncio.sleep(0.01)
+        assert await call("c") == 503
+        # What takes too long gives its place back.
+        assert await asyncio.gather(*slow) == [408] * 3
+        assert await call("a") == 200 and await call("c") == 200
 
     asyncio.run(check())
 

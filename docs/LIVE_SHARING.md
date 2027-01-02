@@ -41,8 +41,11 @@ A shared game is a *room* in the code, never on screen. A person has at most one
   longer lets edit filled or saved since the restart is replaced by the owner's copy, or taken away when the owner's tab
   has none. An invite accepted after a restart starts the room again, empty, in the same way.
 - **Limits on the hosted site:** 20 people a game, 10 shared games for each owner, 300 in all, 2 MB for each document,
-  300,000 values in its free-form content, and 150 MB of work in all. A body is at most 4.5 MB on the room routes, about
-  two full documents, and 1 MB on the others, and one over 256 KB waits for the one before it to be read.
+  300,000 values in its free-form content, and 150 MB of work in all. Of that, one owner's games hold up to 12 MB, and
+  the games opened from one computer up to 40 MB and 60 games. A save that makes the work smaller always goes in.
+- **A body** is at most 4.5 MB on the room routes, about two full documents, and 256 KB on the others. Nothing of it is
+  read before the person is signed in, where the route needs that. Of those over 64 KB, 12 are taken in at a time and 4
+  from one computer (503 past that), each in a minute at most (408), and then read one after another.
 - **A game nobody has used for a day is forgotten** on the hosted site, with its work, once nobody has it open. Opening
   it after that is the same as after a restart: the tabs that still have it bring it back.
 - **Someone invited on the coach's computer** reaches only the games they are in (below). Whoever signs in there
@@ -106,11 +109,12 @@ ETag is empty when the work was taken away.
   The hosted site on Render takes only pages from `SCOUTER_PUBLIC_URL`; off Render, and on the coach's computer, pages
   on this computer are taken too. A connection without an `Origin` has only its ticket to go on, as any other client.
 - One person keeps at most 4 connections in a game: a fifth closes their oldest. The service keeps at most 400 in all,
-  and at most 10 from one computer that haven't said `hello` yet.
+  40 from one computer, and 10 from one computer that haven't said `hello` yet. One more is refused before it opens, as
+  is a page from another site, so the page only sees that it could not connect, and tries again.
 - Close codes of its own: 4401 the ticket doesn't work (get a new one), 4403 taken out of the game (don't connect
   again), 4408 nothing for too long, 4409 too far behind, 4410 the same person opened more tabs (connect
   again when the person is back on this one), 4429 too fast, 1009
-  too big, 1003 a message it can't read, 1013 too many connections (try again later).
+  too big, 1003 a message it can't read.
 - The service runs as one process: rooms, tickets and connections are in its memory.
 - **Little homie is private.** Questions, answers, what the pencil highlights, little homie's marks on the map, and
   whether Ask is open are never sent. An answer reaches others only when it is added to the evaluation. While the

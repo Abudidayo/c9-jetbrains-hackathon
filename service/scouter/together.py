@@ -114,7 +114,13 @@ class Together:
 
     def share(self, body: ShareGame, request: Request) -> Room:
         return self.view(
-            *self.rooms.share(person(request), body.game_id, evaluation=body.evaluation, drawings=body.drawings)
+            *self.rooms.share(
+                person(request),
+                body.game_id,
+                evaluation=body.evaluation,
+                drawings=body.drawings,
+                place=client_ip(request),
+            )
         )
 
     def restore(self, body: RestoreRoom, request: Request) -> RestoredRoom:
@@ -122,7 +128,12 @@ class Together:
         if grant is None or not self._well_formed(grant):
             raise HTTPException(403, GRANT_GONE)
         record, member, not_taken = self.rooms.restore(
-            grant, person(request), evaluation=body.evaluation, drawings=body.drawings, members=body.members
+            grant,
+            person(request),
+            evaluation=body.evaluation,
+            drawings=body.drawings,
+            members=body.members,
+            place=client_ip(request),
         )
         return RestoredRoom(**dict(self.view(record, member)), not_taken=not_taken)
 
@@ -184,7 +195,7 @@ class Together:
         return InviteDetails(email=email, owner=owner, role=role, joined=joined)
 
     def accept(self, token: str, request: Request) -> Room:
-        return self.view(*self.rooms.accept(self._invite(token), person(request)))
+        return self.view(*self.rooms.accept(self._invite(token), person(request), client_ip(request)))
 
     def ticket(self, room_id: str, request: Request) -> Ticket:
         me = person(request)

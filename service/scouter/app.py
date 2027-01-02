@@ -167,6 +167,10 @@ def create_app(
     store = None
     guests = None
     if hosted:
+        # Bodies are read whole before they are checked, so the sample site refuses big ones first: a shared game's
+        # routes take up to its two documents, every other route far less. Installed before sign-in, so it runs inside
+        # that gate and nothing is read from someone who isn't signed in on a route that needs it.
+        app.add_middleware(BodyLimit, most=4_500_000, prefix="/rooms", elsewhere=256 * 1024)
         provider = auth0 or Auth0.from_environment()
         signer, lasting = hosted_signer()
         if provider.configured:
@@ -190,10 +194,6 @@ def create_app(
         guests.install(app)
         install_auth(app, auth0 or Auth0.from_environment(), store)
         signer = local_signer(store.root)
-    if hosted:
-        # Bodies are read whole before they are checked, so the sample site refuses big ones first: a shared game's
-        # routes take up to its two documents, every other route far less.
-        app.add_middleware(BodyLimit, most=4_500_000, prefix="/rooms", elsewhere=1_000_000)
     allowed_hosts = ["127.0.0.1", "localhost"]
     if render_host:
         allowed_hosts.append(render_host)

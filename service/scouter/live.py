@@ -16,7 +16,7 @@ import logging
 import re
 import secrets
 import time
-from collections import Counter, OrderedDict
+from collections import OrderedDict
 from collections.abc import Hashable, Iterator
 from dataclasses import dataclass, field
 from itertools import count
@@ -26,7 +26,7 @@ from fastapi import FastAPI, WebSocket
 from pydantic import ValidationError
 from starlette.websockets import WebSocketState
 
-from .limits import client_ip
+from .limits import Slots, client_ip
 from .rooms import Rooms
 from .sharing import FromPage, Hello, MyCursor, MySketch, MySpot, MyTyping, Ping, Role, WorkKind
 
@@ -47,8 +47,9 @@ RATES = {"cursor": 20, "sketch": 15, "spot": 10, "typing": 10, "ping": 1}
 COLOURS = 8
 # Tabs one person may have connected to one game. A new one closes the oldest.
 TABS_PER_PERSON = 4
-# Connections the service keeps in all, and those from one address that haven't said hello yet.
+# Connections the service keeps in all, from one address, and from one address that haven't said hello yet.
 MOST_CONNECTIONS = 400
+CONNECTIONS_PER_ADDRESS = 40
 WAITING_PER_ADDRESS = 10
 # Not a close code: the page closed the connection, so nothing more is sent.
 GONE = 0
@@ -325,37 +326,10 @@ def allowed_origin(origin: str | None, own: frozenset[str], local_pages: bool) -
     return origin in own or (local_pages and bool(LOCAL_ORIGIN.fullmatch(origin)))
 
 
-class Doors:
-    """How many connections are open, and how many from each address wait to say hello. Safe from any thread."""
-
-    def __init__(self):
-        self._lock = Lock()
-        self._open = 0
-        self._waiting: Counter[str] = Counter()
-
-    def enter(self, address: str) -> bool:
-        with self._lock:
-            if self._open >= MOST_CONNECTIONS or self._waiting[address] >= WAITING_PER_ADDRESS:
-                return False
-            self._open += 1
-            self._waiting[address] += 1
-            return True
-
-    def greeted(self, address: str) -> None:
-        with self._lock:
-            self._waiting[address] -= 1
-            if self._waiting[address] <= 0:
-                del self._waiting[address]
-
-    def left(self) -> None:
-        with self._lock:
-            self._open -= 1
-
-
 def install_live(
     app: FastAPI, rooms: Rooms, hub: Hub, tickets: Tickets, own: frozenset[str], *, local_pages: bool
-) -> Doors:
-    doors = Doors()
+) -> None:
+    connections, waiting = Slots(), Slots()
 
     @app.websocket("/live")
     async def live(websocket: WebSocket):
@@ -363,21 +337,22 @@ def install_live(
             await websocket.close(Close.ORIGIN)
             return
         address = client_ip(websocket)
-        if not doors.enter(address):
+        if not connections.take(address, most=MOST_CONNECTIONS, each=CONNECTIONS_PER_ADDRESS):
             await websocket.close(Close.FULL)
             return
-        greeted = False
         try:
-            await websocket.accept()
-            conn = await hello(websocket)
-            doors.greeted(address)
-            greeted = True
+            if not waiting.take(address, most=MOST_CONNECTIONS, each=WAITING_PER_ADDRESS):
+                await websocket.close(Close.FULL)
+                return
+            try:
+                await websocket.accept()
+                conn = await hello(websocket)
+            finally:
+                waiting.free(address)
             if conn is not None:
                 await run(websocket, conn)
         finally:
-            if not greeted:
-                doors.greeted(address)
-            doors.left()
+            connections.free(address)
 
     async def run(websocket: WebSocket, conn: Connection) -> None:
         writer = asyncio.create_task(conn.write())
@@ -491,5 +466,3 @@ def install_live(
                 case _:
                     # Dropped: a viewer drawing or writing, or a spot following someone who isn't in the game.
                     pass
-
-    return doors

@@ -87,6 +87,8 @@ class RoomState:
     settled: set[str] = field(default_factory=lambda: set(KINDS))
     # Whether the owner's list of people has been taken since it started (hosted site, after a restart).
     listed: bool = True
+    # The address of the computer it was opened from (hosted site), so no one computer fills the site.
+    place: str = ""
     # Who filled or saved each kind before the owner's list arrived, so what someone no longer allowed to edit wrote
     # is replaced by the owner's copy.
     writers: dict[str, set[str]] = field(default_factory=dict)
@@ -275,9 +277,9 @@ class Rooms:
             owner = state.record.owner
             return member.email, owner.name or owner.email, member.role, member.joined
 
-    def accept(self, token: dict, person: Identity) -> tuple[RoomRecord, MemberRecord]:
+    def accept(self, token: dict, person: Identity, place: str = "") -> tuple[RoomRecord, MemberRecord]:
         with self._changing():
-            state = self._rooms.get(token["room"]) or self._from_token(token)
+            state = self._rooms.get(token["room"]) or self._from_token(token, place)
             record = state.record
             member = next((member for member in record.members if member.id == token["member"]), None)
             if member is None:
@@ -285,7 +287,9 @@ class Rooms:
             # The link itself is the proof that this person reads that mailbox, or that the owner gave it to them, so an
             # email Auth0 hasn't verified yet is accepted. What is checked is that the signed-in email is the one
             # invited, and from then on the place belongs to this account (its `sub`), not to whoever holds the email.
-            if not same_email(member.email, person.email) or (member.joined and member.sub != person.sub):
+            # After a restart of the hosted site the owner's list names who had joined but not their accounts, so the
+            # first to sign in with that email takes the place again.
+            if not same_email(member.email, person.email) or member.sub not in (None, person.sub):
                 raise HTTPException(403, "This invite is for another email. Sign in with the email it was sent to.")
             if record.owner.sub == person.sub:
                 raise HTTPException(422, "You shared this game, so you are already in it.")
@@ -294,7 +298,7 @@ class Rooms:
             self._persist()
             return record.model_copy(deep=True), member.model_copy()
 
-    def _from_token(self, token: dict) -> RoomState:
+    def _from_token(self, token: dict, place: str) -> RoomState:
         """A room an invite or grant names that this service doesn't know."""
         raise HTTPException(404, INVITE_GONE)
 
@@ -494,12 +498,16 @@ class HostedLimits:
 
     rooms: int = 300
     rooms_per_owner: int = 10
+    rooms_from_one_place: int = 60
     document_bytes: int = 2_000_000
+    bytes_per_owner: int = 12_000_000
+    bytes_from_one_place: int = 40_000_000
     total_bytes: int = 150_000_000
     idle_seconds: float = 24 * 60 * 60
 
 
 FULL = "The sample site can't keep more shared games right now. Try again later."
+OWNER_FULL = "The games you share are as big as the sample site can keep. Remove some drawings or snapshots."
 
 
 class HostedRooms(Rooms):
@@ -510,7 +518,6 @@ class HostedRooms(Rooms):
     def __init__(self, game_exists: Callable[[str], bool], limits: HostedLimits | None = None):
         super().__init__(game_exists)
         self.limits = limits or HostedLimits()
-        self._bytes = 0
 
     def _sweep(self) -> None:
         """Rooms nobody has used for a day go."""
@@ -518,12 +525,12 @@ class HostedRooms(Rooms):
         cutoff = time.monotonic() - self.limits.idle_seconds
         for room_id, state in list(self._rooms.items()):
             if state.used < cutoff and room_id not in present:
-                self._bytes -= sum(len(payload) for payload in state.work.values())
                 del self._rooms[room_id]
 
-    def _room_fits(self, owner_sub: str | None) -> None:
+    def _room_fits(self, owner_sub: str | None, place: str) -> None:
         self._sweep()
-        if len(self._rooms) >= self.limits.rooms:
+        from_here = sum(state.place == place for state in self._rooms.values())
+        if len(self._rooms) >= self.limits.rooms or from_here >= self.limits.rooms_from_one_place:
             raise HTTPException(429, FULL)
         if owner_sub is None:
             return
@@ -538,15 +545,31 @@ class HostedRooms(Rooms):
         return payload
 
     def _put(self, state: RoomState, kind: str, payload: bytes | None) -> None:
-        before = len(state.work.get(kind, b""))
-        after = len(payload or b"")
-        if self._bytes - before + after > self.limits.total_bytes:
-            raise HTTPException(429, FULL)
-        self._bytes += after - before
+        # What makes the work smaller always fits, so someone at a limit can still shorten it.
+        if payload and len(payload) > len(state.work.get(kind, b"")):
+            self._work_fits(state, kind, payload)
         if payload is None:
             state.work.pop(kind, None)
         else:
             state.work[kind] = payload
+
+    def _work_fits(self, state: RoomState, kind: str, payload: bytes) -> None:
+        here = len(payload) + sum(len(other) for name, other in state.work.items() if name != kind)
+        others = [
+            (room, sum(len(other) for other in room.work.values()))
+            for room in self._rooms.values()
+            if room is not state
+        ]
+        owner = state.record.owner.sub
+        owned = sum(size for room, size in others if owner is not None and room.record.owner.sub == owner)
+        if here + owned > self.limits.bytes_per_owner:
+            raise HTTPException(429, OWNER_FULL)
+        from_here = sum(size for room, size in others if room.place == state.place)
+        if (
+            here + from_here > self.limits.bytes_from_one_place
+            or here + sum(size for _, size in others) > self.limits.total_bytes
+        ):
+            raise HTTPException(429, FULL)
 
     def _payloads(
         self, evaluation: EvaluationDocument | None, drawings: WorkDocument | None
@@ -591,6 +614,7 @@ class HostedRooms(Rooms):
         game_id: str,
         evaluation: EvaluationDocument | None = None,
         drawings: WorkDocument | None = None,
+        place: str = "",
     ) -> tuple[RoomRecord, MemberRecord]:
         if not self.game_exists(game_id):
             raise HTTPException(404, "Game not found.")
@@ -601,24 +625,24 @@ class HostedRooms(Rooms):
                 if record.owner.sub == person.sub and record.game_id == game_id:
                     state.used = time.monotonic()
                     return record.model_copy(deep=True), record.owner.model_copy()
-            self._room_fits(person.sub)
+            self._room_fits(person.sub, place)
             owner = MemberRecord(
                 id=new_id(), email=person.email, name=person.name, role="owner", joined=True, sub=person.sub
             )
-            state = RoomState(RoomRecord(id=new_id(), game_id=game_id, owner=owner))
+            state = RoomState(RoomRecord(id=new_id(), game_id=game_id, owner=owner), place=place)
             for kind, given in payloads.items():
                 self._set(state, kind, given, owner.id)
             self._rooms[state.record.id] = state
             return state.record.model_copy(deep=True), owner.model_copy()
 
-    def _from_token(self, token: dict) -> RoomState:
+    def _from_token(self, token: dict, place: str) -> RoomState:
         """After a restart, a room an invite or grant names starts again, empty, until an owner or editor fills it."""
         if not self.game_exists(token["game"]):
             raise HTTPException(404, INVITE_GONE)
         owner = token["owner"]
         mine = token["member"] == owner["id"]
         # A member's note holds only the owner's name and ID. The owner's account is bound when they come back.
-        self._room_fits(token["sub"] if mine else None)
+        self._room_fits(token["sub"] if mine else None, place)
         record = RoomRecord(
             id=token["room"],
             game_id=token["game"],
@@ -633,7 +657,7 @@ class HostedRooms(Rooms):
         )
         if not mine:
             record.members.append(MemberRecord(id=token["member"], email=token["email"], role=token["role"]))
-        state = RoomState(record, settled=set(), listed=False)
+        state = RoomState(record, settled=set(), listed=False, place=place)
         self._rooms[record.id] = state
         return state
 
@@ -645,6 +669,7 @@ class HostedRooms(Rooms):
         evaluation: EvaluationDocument | None,
         drawings: WorkDocument | None,
         members: list[Member],
+        place: str = "",
     ) -> tuple[RoomRecord, MemberRecord, list[WorkKind]]:
         """Owners and editors who come back fill the room with what their tab has: for each kind, the newest copy wins
         until someone saves it. Only the owner's list of people is taken, once; whatever someone it no longer lets edit
@@ -656,7 +681,7 @@ class HostedRooms(Rooms):
         with self._lock:
             state = self._rooms.get(grant["room"])
             if state is None:
-                state = self._from_token(grant)
+                state = self._from_token(grant, place)
             record = state.record
             if record.game_id != grant["game"]:
                 raise HTTPException(403, GRANT_GONE)
@@ -671,8 +696,10 @@ class HostedRooms(Rooms):
             if member is None or (member.sub is not None and member.sub != person.sub):
                 raise HTTPException(403, GRANT_GONE)
             member.joined, member.sub, member.name = True, person.sub, member.name or person.name
-            if member.role == "owner" and not member.email:
-                member.email = person.email
+            if member.role == "owner":
+                member.email = member.email or person.email
+                # Someone invited may have opened it again first, from their computer.
+                state.place = place
             replaced: set[str] = set()
             if member.role == "owner" and not state.listed:
                 replaced = self._take_list(state, members)

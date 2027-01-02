@@ -1059,9 +1059,10 @@ The routes, roles and live messages are in [LIVE_SHARING.md](LIVE_SHARING.md), a
 | 403 | A role that can't do this: a viewer saving, anyone but the owner inviting, changing or removing people, a grant that no longer opens the room, an invite accepted with another email, or someone invited trying to share a game on the coach's service |
 | 404 | A room the person isn't in looks the same as one that isn't there. An invite link that doesn't work. An unknown game. |
 | 412 | Someone else saved first |
-| 413 | On the hosted site, a document over 2 MB, a body over 4.5 MB on the room routes, or over 1 MB on any other |
+| 413 | On the hosted site, a document over 2 MB, a body over 4.5 MB on the room routes, or over 256 KB on any other |
 | 422 | Inviting your own email, a 21st person, an email that isn't ASCII, a document with more than 300,000 values, or a body that doesn't fit. A token is never repeated in the answer. |
-| 429 | Limits: 20 invite emails a day for each person, one a minute to the same address, 40 a day from one computer and 250 a day for the hosted site, 30 tickets a minute, and on the hosted site 300 shared games, 10 for each owner and 150 MB of work in all |
+| 429 | Limits: 20 invite emails a day for each person, one a minute to the same address, 40 a day from one computer and 250 a day for the hosted site, 30 tickets a minute, and on the hosted site 300 shared games, 10 for each owner, 60 from one computer, and 12 MB of work for each owner, 40 MB from one computer and 150 MB in all |
+| 408, 503 | On the hosted site, a body over 64 KB that took more than a minute to arrive, or that came while 12 others, or 4 from the same computer, were on their way |
 
 `POST /rooms/restore` answers a `RestoredRoom`: the `Room`, and `not_taken`, the kinds of work the tab sent that the room
 kept its own copy of, because it is newer or someone saved it since the restart. The tab reads that kind again and

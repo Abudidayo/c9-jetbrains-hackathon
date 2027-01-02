@@ -1250,7 +1250,8 @@ Asked for by Abudi on 2027-01-02. How it works is in `docs/LIVE_SHARING.md`.
   accepted or not, and one gate refuses guests every route not listed for them. After a restart of the hosted site the
   newest copy of each kind of work wins until someone saves, and the owner's copy replaces what anyone the owner's list
   no longer lets edit wrote. Limits strangers could use up are counted for each computer, emails are compared in ASCII,
-  bodies and live connections have caps, and saves check the person's place again as they are written.
+  bodies, stored work and live connections have caps for each computer too, and saves check the person's place again as
+  they are written.
 
 ## D-069 A smaller evaluation, and a note bar - Accepted
 
