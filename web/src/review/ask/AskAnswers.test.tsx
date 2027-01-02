@@ -1,9 +1,9 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Answer, AskRequest } from "../../api/client";
+import { personLeft, type Answer, type AskRequest } from "../../api/client";
 import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
 import { GameReview } from "../GameReview";
@@ -302,6 +302,44 @@ it.each(["another question", "counting again"])("signs in once when %s comes whi
   await waitFor(() => expect(within(panel).queryByText("Thinking...")).not.toBeInTheDocument());
   expect(within(panel).queryByLabelText("Email")).not.toBeInTheDocument();
   expect([service.signIns, service.asked.length]).toEqual([1, 3]);
+});
+
+it("shows nobody what the person before them asked, and still asks the question they signed in for", async () => {
+  const reply = vi.fn<Reply>(() => Response.json(answer)).mockImplementationOnce(signInFirst)
+    .mockImplementationOnce(() => Response.json(wide)).mockImplementationOnce(signInFirst);
+  const people = ["first@example.test", "second@example.test"];
+  const { service, user, panel, field } = await openHosted(reply, () => Response.json({ name: "Judge", email: people[service.signIns - 1] }));
+  const signInAs = async (email: string) => {
+    await user.type(await within(panel).findByLabelText("Email"), email);
+    await user.type(within(panel).getByLabelText("Password"), "invented password{Enter}");
+  };
+  await user.type(field, `${question}{Enter}`);
+  await signInAs(people[0]);
+  expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
+  // The session ends, and someone else signs in to ask their own question.
+  await user.type(field, "Another one?{Enter}");
+  await signInAs(people[1]);
+  await waitFor(() => expect(service.asked).toHaveLength(4));
+  expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
+  expect(within(panel).getByText("Another one?")).toBeVisible();
+  expect(within(panel).queryByText(question)).not.toBeInTheDocument();
+});
+
+it("starts empty once someone signs out, also in a review opened later", async () => {
+  const { user, panel, field, review } = await openHosted(() => Response.json(answer));
+  await user.type(field, `${question}{Enter}`);
+  expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
+  await user.type(field, "Half a question");
+  act(() => personLeft());
+  expect(within(panel).queryByText(question)).not.toBeInTheDocument();
+  expect(within(panel).queryByText(answer.claims![0].text)).not.toBeInTheDocument();
+  expect(field).toHaveValue("");
+  await user.type(field, "Asked by the next one?{Enter}");
+  expect(await within(panel).findByText(answer.claims![0].text)).toBeVisible();
+  review.unmount();
+  personLeft();
+  const later = await openAsk(() => Response.json(answer));
+  expect(within(later.panel).queryByText("Asked by the next one?")).not.toBeInTheDocument();
 });
 
 it("asks nothing after a wrong password", async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, askLittleHomie, isHosted, type Answer, type AskRequest } from "../../api/client";
+import { ApiError, askLittleHomie, isHosted, personLeftEvent, type Answer, type AskRequest } from "../../api/client";
 
 type Answered = { state: "answered"; answer: Answer; request: AskRequest };
 export type Reply =
@@ -14,6 +14,7 @@ type Asked = { text: string; asked_at: string };
 
 // Each game's answers stay with this tab. The saved questions never hold one (docs/API_CONTRACT.md, "Coach work").
 const kept = new Map<string, Replies>();
+window.addEventListener(personLeftEvent, () => kept.clear());
 const left = new DOMException("The coach left the review.", "AbortError");
 const keyOf = ({ text, asked_at }: Asked) => `${asked_at} ${text}`;
 
@@ -90,6 +91,18 @@ export function useAnswers(gameId: string) {
       kept.delete(gameId);
       setReplies({});
       setLatest(null);
+    },
+    /**
+     * Someone else may be here now, so every answer goes. When they signed in at a question that was waiting for it,
+     * that question stays and is asked for them. Says which questions stay.
+     */
+    forget: (signedIn: boolean) => {
+      stop();
+      const waiting = signedIn ? Object.entries(replies).filter(([, { state }]) => state === "signed-out") : [];
+      setReplies(Object.fromEntries(waiting.map(([key, reply]) => [key, { ...reply, before: undefined }])));
+      setLatest(null);
+      const stay = new Set(waiting.map(([key]) => key));
+      return (question: Asked) => stay.has(keyOf(question));
     },
   };
 }
