@@ -22,6 +22,10 @@ const drawingStates = new Map<string, DrawingState>();
 const pendingSaves = new Map<string, Promise<void>>();
 // The error and latest drawings outlive Replay so the coach can retry after reopening a game.
 const failedSaves = new Map<string, string>();
+// Saves the service refused for good, such as for someone who can only view: they are not tried again by themselves.
+const refusedSaves = new Set<string>();
+// The next try of a save that failed for now, and how long it waits, longer after each failure.
+const retries = new Map<string, { timer: ReturnType<typeof setTimeout>; wait: number }>();
 const failureListeners = new Set<() => void>();
 const rebaseListeners = new Map<string, Set<Rebase>>();
 const refreshListeners = new Map<string, Set<() => Promise<void>>>();
@@ -30,6 +34,10 @@ const noSteps: Steps = { past: [], future: [] };
 const everywhere = "*";
 const historyLimit = 50;
 const saveAttempts = 3;
+const firstRetry = 5_000;
+const longestRetry = 60_000;
+// Answers that say the same save will be refused again. A sign-in that ended needs the coach first.
+const statusesThatLast = (status: number) => status >= 400 && status < 500 && ![408, 409, 412, 425, 429].includes(status);
 
 async function readSaved(gameId: string, signal?: AbortSignal) {
   try {
@@ -130,9 +138,41 @@ function watchFailures(listener: () => void) {
   return () => { failureListeners.delete(listener); };
 }
 
-function setFailedSave(gameId: string, message?: string) {
-  if (message) failedSaves.set(gameId, message);
-  else if (!failedSaves.delete(gameId)) return;
+/** Whether the service itself refused the save in a way that will not change by trying again. */
+function refusedForGood(error: unknown) {
+  const answer = error instanceof ApiError ? error : error instanceof Error && error.cause instanceof ApiError ? error.cause : null;
+  return Boolean(answer?.fromService && answer.status !== null && statusesThatLast(answer.status));
+}
+
+function retryAll() {
+  for (const gameId of failedSaves.keys()) retryFailedSave(gameId);
+}
+
+/**
+ * A save that failed for now is tried again by itself: when the browser says the internet is back, on the next
+ * change from elsewhere, back on the tab, and after a wait that grows to a minute. One the service refused for good
+ * waits for the coach.
+ */
+function setFailedSave(gameId: string, message?: string, lasting = false) {
+  const retry = retries.get(gameId);
+  clearTimeout(retry?.timer);
+  if (message) {
+    failedSaves.set(gameId, message);
+    if (lasting) {
+      refusedSaves.add(gameId);
+      retries.delete(gameId);
+    } else {
+      refusedSaves.delete(gameId);
+      const wait = retry ? Math.min(retry.wait * 2, longestRetry) : firstRetry;
+      retries.set(gameId, { wait, timer: setTimeout(() => retryFailedSave(gameId), wait) });
+    }
+  } else {
+    refusedSaves.delete(gameId);
+    retries.delete(gameId);
+    if (!failedSaves.delete(gameId)) return;
+  }
+  if (retries.size) window.addEventListener("online", retryAll);
+  else window.removeEventListener("online", retryAll);
   guardLeaving();
   failureListeners.forEach(listener => listener());
 }
@@ -148,9 +188,11 @@ async function flushSaves(gameId: string, state: DrawingState) {
     try {
       if (navigator.locks) await navigator.locks.request(`team-scouter-drawings:${gameId}`, save);
       else await save();
+      if (state.revision === revision) setFailedSave(gameId);
     } catch (error) {
       if (state.revision === revision) {
-        setFailedSave(gameId, error instanceof Error ? error.message : "Could not reach the local match service.");
+        setFailedSave(gameId, error instanceof Error ? error.message : "Could not reach the local match service.",
+          refusedForGood(error));
       }
     }
     // Edits made during the save can all go in the next full document.
@@ -159,26 +201,44 @@ async function flushSaves(gameId: string, state: DrawingState) {
   guardLeaving();
 }
 
+function startSaving(gameId: string, state: DrawingState) {
+  if (!pendingSaves.has(gameId)) pendingSaves.set(gameId, Promise.resolve().then(() => flushSaves(gameId, state)));
+}
+
 function queueSave(gameId: string, drawings: Drawing[]) {
   const state = drawingStates.get(gameId);
   if (!state) return;
   state.latest = drawings;
   state.revision++;
-  if (!pendingSaves.has(gameId)) pendingSaves.set(gameId, Promise.resolve().then(() => flushSaves(gameId, state)));
+  startSaving(gameId, state);
   setFailedSave(gameId);
   guardLeaving();
 }
 
+/**
+ * Tries a save that failed for now again, with the latest drawings, and says whether it did. The message stays until
+ * the save goes in. A save already under way reads the saved drawings itself.
+ */
+function retryFailedSave(gameId: string) {
+  const state = drawingStates.get(gameId);
+  if (!state || !failedSaves.has(gameId) || refusedSaves.has(gameId)) return false;
+  clearTimeout(retries.get(gameId)?.timer);
+  startSaving(gameId, state);
+  return true;
+}
+
 /** Reads the saved drawings again now and merges them in, as on focus: someone else in a shared game saved them. */
-export async function refreshDrawings(gameId: string) {
+async function refreshDrawings(gameId: string) {
   await Promise.all([...refreshListeners.get(gameId) ?? []].map(refresh => refresh()));
 }
 
-/** As `refreshDrawings`, when the service can be reached again: a save that failed meanwhile goes out by itself. */
+/**
+ * Reads the saved drawings again and merges them in: someone else in a shared game saved them, or the connection is
+ * back. A save of this page's that failed for now goes out instead, and merges them in as it saves.
+ */
 export async function catchUpDrawings(gameId: string) {
-  const state = drawingStates.get(gameId);
-  if (state && failedSaves.has(gameId)) queueSave(gameId, state.latest);
-  else await refreshDrawings(gameId);
+  if (!retryFailedSave(gameId)) await refreshDrawings(gameId);
+  await pendingSaves.get(gameId);
 }
 
 export const undoShortcut = "Control+Z Meta+Z";
@@ -250,7 +310,9 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
     const refreshers = refreshListeners.get(gameId) ?? new Set<() => Promise<void>>();
     refreshers.add(refresh);
     refreshListeners.set(gameId, refreshers);
-    const onFocus = () => void refresh();
+    const onFocus = () => {
+      if (document.visibilityState === "visible" && !retryFailedSave(gameId)) void refresh();
+    };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     return () => {

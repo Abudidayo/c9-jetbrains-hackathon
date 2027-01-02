@@ -105,6 +105,10 @@ ETag is empty when the work was taken away.
   `welcome` it reads the evaluation and the drawings again and merges, so nothing saved meanwhile is missed, also after
   a restart that kept someone else's copy. What it could not save meanwhile goes out then too. When the browser says the
   internet is back, it tries at once.
+- The connection can stay up while the page's requests fail. So a save that failed is tried again also when someone
+  else's save arrives, when the browser says the internet is back, and back on the tab; the drawings also after a wait
+  that grows from 5 seconds to a minute. A save the service refused for good, a 4xx other than 408, 409, 412, 425 or
+  429, waits for the person.
 - Someone with the game open in two tabs is one person: the tab used last counts. When that one closes, they are where
   the other tab is.
 - The service closes the connection after two and a half minutes with nothing from the page, as a browser lets a tab out
@@ -127,6 +131,8 @@ ETag is empty when the work was taken away.
 
 - **Places.** A drawing belongs to where it was drawn: `place` is `Replay:7` for round 7 on the Replay, and `Utility`,
   `Heatmap` or `Stats` for the other tabs. A drawing from before has no `place` and shows everywhere, as it did.
+- **A drawing someone is carrying** shows where they carry it, and is erased there. It then drops from their hand, and
+  letting go brings nothing back. Nobody else can pick it up meanwhile.
 - **Who sees whose cursor.** Only people at the same place: the same tab, and on the Replay the same round. A cursor
   over the evaluation shows to those who have it open. Over the tabs and other controls the arrow shows without the
   name, which would cover them.

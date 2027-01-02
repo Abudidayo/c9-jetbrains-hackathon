@@ -124,7 +124,7 @@ type Gesture = {
 } & (
   | { kind: "edit"; index: number; moved: boolean }
   | { kind: "aim"; index: number }
-  | { kind: "erase"; erased: Set<number>; plates: Map<Drawing, Box | undefined> }
+  | { kind: "erase"; targets: Drawing[]; erased: Set<string>; plates: Map<Drawing, Box | undefined> }
   | { kind: "add"; drawing: Drawing }
 );
 
@@ -155,6 +155,11 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   const live = useLiveRoom();
   useLiveTopic(live, "sketch");
   const sketching = useRef(false);
+  // Someone else's drawing in the making takes the place of the saved one it changes, or is added, until it is saved.
+  const others = sketchesAt(live, editor.place, drawings);
+  // Every drawing this map has had, to tell a new drawing of someone else's from one that has been erased.
+  const [known, setKnown] = useState<ReadonlySet<string>>(() => new Set());
+  if (drawings.some(drawing => !known.has(drawing.id))) setKnown(new Set([...known, ...drawings.map(drawing => drawing.id)]));
   function sketch(drawing: Drawing | null) {
     if (!live || (!drawing && !sketching.current)) return;
     sketching.current = drawing !== null;
@@ -165,6 +170,16 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     gesture.current = null;
     setPreview(undefined);
     setCarry(null);
+  });
+
+  // The drawing being moved or aimed was erased elsewhere: it is gone from under the pointer, and letting go does nothing.
+  useEffect(() => {
+    const active = gesture.current;
+    if ((active?.kind === "edit" || active?.kind === "aim")
+      && !drawings.some(drawing => drawing.id === active.before[active.index].id)) {
+      clearGesture();
+      sketch(null);
+    }
   });
 
   useEffect(() => {
@@ -223,11 +238,12 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   }
 
   // The nearest drawing in reach; on a tie, the newest, which is drawn on top.
-  function hit(list: Drawing[], point: GamePoint, plateOf = measuredPlate) {
+  function hit(list: (Drawing | null)[], point: GamePoint, plateOf = measuredPlate) {
     let nearest = -1;
     let best = Infinity;
     for (let index = list.length - 1; index >= 0; index--) {
       const drawing = list[index];
+      if (!drawing) continue;
       const gap = pickDistance(drawing, drawing.points.map(project), point, unit, plateOf(drawing));
       if (gap < best) {
         best = gap;
@@ -237,23 +253,25 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     return nearest;
   }
 
-  // The eraser takes the nearest drawing at each point of a swipe. Drawings it already took still
-  // count as nearest, so a swipe along one line never takes the line beside it. Labels keep the size
-  // they were drawn at when the swipe began, since an erased label is no longer drawn to measure.
+  // The eraser takes the nearest drawing at each point of a swipe, where it is on screen: one someone else is
+  // carrying is taken where they carry it. Drawings it already took still count as nearest, so a swipe along one line
+  // never takes the line beside it. Labels keep the size they were drawn at when the swipe began, since an erased
+  // label is no longer drawn to measure.
   function erase(active: Gesture & { kind: "erase" }, point: GamePoint) {
-    const index = hit(active.before, point, drawing => active.plates.get(drawing));
-    if (index >= 0) active.erased.add(index);
+    const index = hit(active.targets, point, drawing => active.plates.get(drawing));
+    if (index >= 0) active.erased.add(active.targets[index].id);
   }
 
   function remainingDrawings({ before, erased }: Gesture & { kind: "erase" }) {
-    return erased.size ? before.filter((_, index) => !erased.has(index)) : before;
+    return before.some(drawing => erased.has(drawing.id)) ? before.filter(drawing => !erased.has(drawing.id)) : before;
   }
 
   // The Vision marker whose aim handle is under the point; on a tie, the newest, which is drawn on top.
-  function handleAt(list: Drawing[], point: GamePoint) {
+  function handleAt(list: (Drawing | null)[], point: GamePoint) {
     for (let index = list.length - 1; index >= 0; index--) {
-      const { kind, points } = list[index];
-      if (kind !== "Vision") continue;
+      const drawing = list[index];
+      if (drawing?.kind !== "Vision") continue;
+      const { points } = drawing;
       const handle = visionHandleAt(project(points[0]), visionAngle(points.map(project)), unit);
       if (distance(handle, point) <= (visionHandleRadius + 4) * unit) return index;
     }
@@ -280,8 +298,10 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     const base = { pointerId: event.pointerId, before: drawings, start, last: start, tool };
     let next: Gesture;
     if (tool === "Move") {
-      const aim = handleAt(drawings, start);
-      const index = aim >= 0 ? aim : hit(drawings, start);
+      // What someone else is carrying can't be picked up too, and isn't where it was saved.
+      const free = drawings.map(drawing => others.has(drawing.id) ? null : drawing);
+      const aim = handleAt(free, start);
+      const index = aim >= 0 ? aim : hit(free, start);
       if (index < 0) return;
       next = aim >= 0 ? { ...base, kind: "aim", index } : { ...base, kind: "edit", index, moved: false };
     } else if (tool === "Text") {
@@ -289,8 +309,9 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
       editor.setTextPoint(point);
       return;
     } else if (tool === "Erase") {
-      const plates = new Map(drawings.map(drawing => [drawing, measuredPlate(drawing)]));
-      const erasing = { ...base, kind: "erase" as const, erased: new Set<number>(), plates };
+      const targets = drawings.map(drawing => others.get(drawing.id) ?? drawing);
+      const plates = new Map(targets.map(drawing => [drawing, measuredPlate(drawing)]));
+      const erasing = { ...base, kind: "erase" as const, targets, erased: new Set<string>(), plates };
       erase(erasing, start);
       setPreview({ before: drawings, tool, drawings: remainingDrawings(erasing) });
       next = erasing;
@@ -447,10 +468,9 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   // Another tab's change can arrive mid-gesture; it shows under the gesture, as it will be saved.
   const mine = preview?.tool !== tool ? drawings
     : preview.before === drawings ? preview.drawings : mergeDrawings(preview.before, preview.drawings, drawings);
-  // Someone else's drawing in the making takes the place of the saved one it changes, or is added, until it is saved.
-  const others = sketchesAt(live, editor.place, drawings);
+  // A drawing erased here, or by anyone, doesn't come back as someone else's sketch: only a new one shows on its own.
   const visible = others.size ? [...mine.map(drawing => others.get(drawing.id) ?? drawing),
-    ...[...others.values()].filter(drawing => !mine.some(item => item.id === drawing.id))] : mine;
+    ...[...others.values()].filter(drawing => !known.has(drawing.id))] : mine;
   const aiming = enabled && tool === "Move";
   return (
     <g className="coach-drawings" data-move={aiming}

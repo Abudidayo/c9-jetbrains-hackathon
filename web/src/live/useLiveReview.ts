@@ -3,7 +3,7 @@ import { getLiveTicket } from "../api/client";
 import type { components } from "../api/schema";
 import type { MapProjection } from "../map/projection";
 import type { ZoomStore } from "../map/zoom";
-import { catchUpDrawings, refreshDrawings } from "../review/draw/useDrawingEditor";
+import { catchUpDrawings } from "../review/draw/useDrawingEditor";
 import { useRoom } from "../share/room";
 import type { LiveSpot } from "./messages";
 import { LiveRoom } from "./room";
@@ -88,19 +88,26 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
     if (shared && shared.role !== role) setRoom({ ...shared, role });
   });
   const onClosed = useEffectEvent(() => setRoom(null));
+  // Someone else saved: this page reads it, and a save of its own that failed meanwhile goes out now, as the service is
+  // there. The live connection can stay up while the page's requests fail, so this can't wait for `welcome`.
   const onWork = useEffectEvent((kind: components["schemas"]["WorkKind"]) => {
     if (kind === "evaluation") {
-      state.refreshEvaluation();
+      state.catchUpEvaluation();
       return;
     }
     // Drawings let go of turn into the saved ones once these are read, a frame later so they never blink.
-    void refreshDrawings(state.gameId).finally(() => requestAnimationFrame(() => live?.clearLandings()));
+    void catchUpDrawings(state.gameId).finally(() => requestAnimationFrame(() => live?.clearLandings()));
   });
 
   // While this page was not connected, others may have saved without it hearing, and its own saves may have failed.
   const onArrived = useEffectEvent(() => {
     state.catchUpEvaluation();
     void catchUpDrawings(state.gameId);
+  });
+  // The internet back, or the page back in sight: an evaluation save that failed meanwhile goes out. The drawings try
+  // again by themselves.
+  const onBack = useEffectEvent(() => {
+    if (document.visibilityState === "visible") state.catchUpEvaluation();
   });
 
   // Someone the owner invited is here, so they have joined: the Share list says so without asking the service.
@@ -122,9 +129,13 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
     live.setHooks({ role: onRole, closed: onClosed, work: onWork, arrived: onArrived });
     const stopPeople = live.subscribe("people", onPeople);
     live.start();
+    window.addEventListener("online", onBack);
+    document.addEventListener("visibilitychange", onBack);
     return () => {
       stopPeople();
       live.stop();
+      window.removeEventListener("online", onBack);
+      document.removeEventListener("visibilitychange", onBack);
     };
   }, [live]);
 
