@@ -33,6 +33,19 @@ test("names at spawn stay off other names and faces, and faces stay in place", a
   }
 });
 
+test("a round opens with every player at their own recorded place", async ({ page }) => {
+  // The review opens as the barriers drop. Both teams are still at their spawns, each player at a place of their own.
+  await page.goto(game);
+  await roundLoaded(page);
+  await expect(page.locator(".map-player")).toHaveCount(10);
+  const { faces } = await namesAndFaces(page);
+  for (const [index, a] of faces.entries()) {
+    for (const b of faces.slice(0, index)) {
+      expect(Math.hypot(a.left - b.left, a.top - b.top)).toBeGreaterThan((a.right - a.left) / 2);
+    }
+  }
+});
+
 test("an unknown round address falls back to the same title, map and roster as the first round", async ({ page }) => {
   await page.goto(`${game}?round=999&seconds=47`);
   await expectRound(page, 1);
