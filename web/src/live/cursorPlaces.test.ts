@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
-import type { ZoomStore } from "../map/zoom";
+import type { MapProjection } from "../map/projection";
+import { createZoomStore, type ZoomStore } from "../map/zoom";
 import { cursorAt, cursorScreen, type CursorPlaces } from "./cursorPlaces";
 
 type Box = { left: number; top: number; width: number; height: number };
@@ -121,4 +122,24 @@ it("lands on the same player when the two pages are at different moments of the 
   expect(cursorScreen(cursor, later)?.y).toBe(middleOf(later.parts[1]).y);
   // With another number of abilities, its place in the list is another row's.
   expect(cursorScreen(cursor, players(["0", "1"]))).toBeNull();
+});
+
+it("sends the map's point only over the board, and the zoom and drawing tools beside it as controls", () => {
+  document.body.innerHTML = "";
+  const map = document.body.appendChild(document.createElement("section"));
+  const stage = map.appendChild(document.createElement("div"));
+  const board = stage.appendChild(document.createElement("div"));
+  board.className = "map-board";
+  boxed(board, { left: 0, top: 60, width: 900, height: 900 });
+  const zoomIn = map.appendChild(document.createElement("button"));
+  const arrow = map.appendChild(document.createElement("button"));
+  const projection = { rotation: 0, project: (point: { x: number; y: number }) => point, unproject: (point: { x: number; y: number }) => point };
+  const places: CursorPlaces = {
+    map: { current: map }, stage: { current: stage }, side: { current: null }, zoom: createZoomStore(),
+    projection: projection as unknown as MapProjection,
+  };
+  expect(cursorAt(450, 500, board, places)).toMatchObject({ over: "map" });
+  // Zoom in sits over the board's top right corner, and the drawing tools over its left edge.
+  expect(cursorAt(880, 80, zoomIn, places)).toMatchObject({ over: "page" });
+  expect(cursorAt(20, 400, arrow, places)).toMatchObject({ over: "page" });
 });

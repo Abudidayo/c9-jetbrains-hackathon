@@ -387,6 +387,9 @@ export function useEvaluation(gameId: string, active: boolean) {
             }
           }
           if (isCopyClosed(copy)) return gone();
+          // Refused for good, but changed while this save was on its way: the change is sent now. The same words are
+          // never sent again. A save that failed for now goes out again by itself, with the change.
+          if (refusedForGood(error) && !same(latest.current, draft)) continue;
           const refused = refusedWords(error);
           const state = refused ? "refused" : "failed";
           const message = refused ?? plainMessage(error, notSaved);
@@ -404,10 +407,11 @@ export function useEvaluation(gameId: string, active: boolean) {
     trackEvaluationSave(run);
   }, [copy, key, gone, hold]);
 
+  /** Applies `update` and saves it. False when it changed nothing. */
   const change = useCallback((update: (current: Evaluation) => Evaluation, delay = 0) => {
-    if (!editable.current) return;
+    if (!editable.current) return false;
     let next = update(latest.current);
-    if (next === latest.current) return;
+    if (next === latest.current) return false;
     if (!statusSettled.current && next.status === "Not started") next = { ...next, status: "In progress" };
     latest.current = next;
     setEvaluation(next);
@@ -415,11 +419,12 @@ export function useEvaluation(gameId: string, active: boolean) {
     changedUnsaved(key);
     clearTimeout(timer.current);
     timer.current = undefined;
-    if (running.current) return; // The save on its way sends this change after it.
+    if (running.current) return true; // The save on its way sends this change after it.
     const over = overLimit(next);
     setSave(over ? { state: "refused", message: over } : { state: "waiting", message: null });
     if (delay) timer.current = setTimeout(flush, delay);
     else flush();
+    return true;
   }, [flush, key]);
 
   // Leaving the review sends what is waiting for the typing pause, so nothing typed is lost.
@@ -444,13 +449,13 @@ export function useEvaluation(gameId: string, active: boolean) {
   const add = useCallback((kind: NewBlockKind, before?: string) => {
     if (latest.current.blocks.length >= blockLimit || latest.current.status === "Done") return null;
     const block: EvaluationBlock = { id: newBlockId(), kind, text: "" };
-    change(current => {
+    const added = change(current => {
       const blocks = current.blocks.slice();
       const at = blocks.findIndex(item => item.id === before);
       blocks.splice(at < 0 ? blocks.length : at, 0, block);
       return { ...current, blocks };
     });
-    return block.id;
+    return added ? block.id : null;
   }, [change]);
 
   /**
@@ -569,7 +574,7 @@ export function useEvaluation(gameId: string, active: boolean) {
   }, [flush, copy, key, gone, hold]);
 
   // Nothing moves, comes or goes in an evaluation that is locked in, also when the lock came from someone else during a
-  // drag or a click.
+  // drag or a click. False when nothing moved.
   const move = useCallback((id: string, place: BlockPlace) => change(current => {
     const block = current.blocks.find(item => item.id === id);
     const blocks = current.blocks.filter(item => item.id !== id);
@@ -585,11 +590,11 @@ export function useEvaluation(gameId: string, active: boolean) {
     const index = blocks.findIndex(block => block.id === id);
     if (index < 0 || status === "Done") return null;
     const removed = { block: blocks[index], index, after: index > 0 ? blocks[index - 1].id : null };
-    change(current => ({ ...current, blocks: current.blocks.filter(block => block.id !== id) }));
-    return removed;
+    return change(current => ({ ...current, blocks: current.blocks.filter(block => block.id !== id) })) ? removed : null;
   }, [change]);
 
-  // A removed block goes back only while there is room for it.
+  // A removed block goes back only while there is room for it, and not when it is back already, as when someone else
+  // wrote in it meanwhile. False when it did not go back.
   const restore = useCallback(({ block, index, after }: RemovedBlock) => change(current => {
     if (current.status === "Done" || current.blocks.length >= blockLimit
       || current.blocks.some(item => item.id === block.id)) return current;

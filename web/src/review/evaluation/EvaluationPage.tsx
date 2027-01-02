@@ -549,6 +549,12 @@ export function EvaluationPage({
     if (writing.current !== null) writingTo.current?.(null);
   }, []);
 
+  // A removed block that came back by itself, as when someone else wrote in it meanwhile, has nothing to undo.
+  if (removed && blocks.some(block => block.id === removed.block.id)) {
+    setRemoved(null);
+    setUndoHeld(false);
+  }
+
   // Undo stays offered for a while, and for as long as the pointer or the keyboard is on it.
   useEffect(() => {
     if (!removed || undoHeld) return;
@@ -617,7 +623,11 @@ export function EvaluationPage({
       const tool = focused?.getAttribute("aria-label");
       focusAfter.current = { id, tool: tool ?? undefined };
     }
-    editor.move(id, step < 0 ? { before: next.id } : { after: next.id });
+    // Nothing moved, as when it was locked in elsewhere: nothing waits to take the focus at a later change.
+    if (!editor.move(id, step < 0 ? { before: next.id } : { after: next.id })) {
+      before.current = null;
+      focusAfter.current = null;
+    }
   }
 
   function remove(id: string) {
@@ -635,8 +645,8 @@ export function EvaluationPage({
   function undo() {
     if (!removed || blocksFull) return;
     rememberPositions();
-    editor.restore(removed);
-    focusAfter.current = { id: removed.block.id };
+    if (editor.restore(removed)) focusAfter.current = { id: removed.block.id };
+    else before.current = null;
     setRemoved(null);
     setUndoHeld(false);
   }
