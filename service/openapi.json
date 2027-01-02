@@ -5711,6 +5711,49 @@
         "title": "StatsPair",
         "type": "object"
       },
+      "StillThere": {
+        "description": "An event that should say where a living player is, and had not seen them leave the place they were in.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "title": "Missing",
+            "type": "object"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "there": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This event did not record where the player was.",
+            "title": "There"
+          }
+        },
+        "required": [
+          "at",
+          "player_id",
+          "there",
+          "missing"
+        ],
+        "title": "StillThere",
+        "type": "object"
+      },
       "Team": {
         "properties": {
           "id": {
@@ -6365,6 +6408,13 @@
             },
             "readOnly": true,
             "title": "Star Uses",
+            "type": "array"
+          },
+          "still": {
+            "items": {
+              "$ref": "#/components/schemas/StillThere"
+            },
+            "title": "Still",
             "type": "array"
           }
         },

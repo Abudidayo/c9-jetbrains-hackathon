@@ -2711,6 +2711,28 @@ export interface components {
             col_player_id: components["schemas"]["ViewId"];
             row_player_id: components["schemas"]["ViewId"];
         };
+        /**
+         * StillThere
+         * @description An event that should say where a living player is, and had not seen them leave the place they were in.
+         */
+        StillThere: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Missing */
+            readonly missing: {
+                [key: string]: string;
+            };
+            /** Player Id */
+            player_id: string;
+            /**
+             * There
+             * @description This event did not record where the player was.
+             */
+            there: true | null;
+        };
         /** Team */
         Team: {
             /** Id */
@@ -2968,6 +2990,8 @@ export interface components {
              * @description Each change in what a player did with Astra's stars this round, in time order.
              */
             readonly star_uses: components["schemas"]["StarUses"][];
+            /** Still */
+            still?: components["schemas"]["StillThere"][];
         };
         /**
          * UltimateSpan

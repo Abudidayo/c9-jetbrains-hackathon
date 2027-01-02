@@ -173,13 +173,14 @@ def _player_words(
     agent: str | None,
     current: PlayerSample | None,
     spot: PlayerSample | None,
+    seen: datetime | None,
     moment: datetime,
     places: list[MapPlace],
 ) -> str:
     status = {None: "status unknown", True: "alive", False: "dead"}[current.alive if current else None]
     where = _place(places, spot.position if spot else None)
-    if spot:
-        where = f"last recorded at {where} ({(moment - spot.at).total_seconds():.1f}s earlier)"
+    if seen:
+        where = f"last recorded at {where} ({(moment - seen).total_seconds():.1f}s earlier)"
     gun = current.weapon if current and current.weapon else "gun not recorded"
     abilities = "abilities not recorded"
     if current and current.abilities is not None:
@@ -199,6 +200,7 @@ def _event_words(
     names: dict[str, str],
     agents: dict[str, str],
     victim_spot: PlayerSample | None,
+    victim_seen: datetime | None,
 ) -> str | None:
     when = _time_label((event.at - start).total_seconds())
     if isinstance(event, Kill):
@@ -207,8 +209,8 @@ def _event_words(
         gun = (
             f"with {event.weapon}" if event.weapon else "gun not recorded" if event.weapon_unknown else "without a gun"
         )
-        if victim_spot:
-            age = (event.at - victim_spot.at).total_seconds()
+        if victim_spot and victim_seen:
+            age = (event.at - victim_seen).total_seconds()
             where = f"{victim} last recorded at {_place(places, victim_spot.position)} ({age:.1f}s before the kill)"
         else:
             where = "kill position not recorded"
@@ -260,6 +262,14 @@ def _timeline_words(
         if sample.position is not None and (earlier is None or earlier.position != sample.position):
             spots[sample.player_id] = sample
 
+    def seen(player_id: str, by: datetime) -> datetime | None:
+        """When the player was last recorded in the place `spots` has for them, which can be after they got there."""
+        spot = spots.get(player_id)
+        if spot is None:
+            return None
+        stood = (still.at for still in timeline.still if still.there and still.player_id == player_id)
+        return max([spot.at, *(at for at in stood if spot.at < at <= by)])
+
     samples = iter(sample for sample in timeline.players or [] if start <= sample.at <= moment)
     sample = next(samples, None)
     events = []
@@ -282,7 +292,8 @@ def _timeline_words(
         event_agents = agents
         if isinstance(event, Cast) and (caster := current.get(event.player_id)) and caster.agent:
             event_agents = agents | {event.player_id: caster.agent}
-        if line := _event_words(event, start, places, names, event_agents, victim_spot):
+        victim_seen = seen(event.victim_id, event.at) if isinstance(event, Kill) else None
+        if line := _event_words(event, start, places, names, event_agents, victim_spot, victim_seen):
             events.append(line)
     while sample is not None:
         track(sample)
@@ -295,7 +306,8 @@ def _timeline_words(
         agent = nonblank_text(state.agent if state else None) or agents.get(player_id)
         team_id = state.team_id if state else roster_teams.get(player_id)
         team = teams.get(team_id, "team unknown") if team_id else "team unknown"
-        lines.append(_player_words(name, team, agent, state, spots.get(player_id), moment, places))
+        spot = spots.get(player_id)
+        lines.append(_player_words(name, team, agent, state, spot, seen(player_id, moment), moment, places))
     if not lines:
         lines.append("Player records missing.")
     if carrier is not None:

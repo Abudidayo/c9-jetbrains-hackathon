@@ -584,6 +584,7 @@ export async function getRound(
   if (!isRecord(timeline) || timeline.game_id !== gameId || timeline.round_number !== roundNumber
     || !nullableObjects(timeline.players) || !nullableObjects(timeline.events) || !isMissingMap(timeline.missing)
     || (timeline.roster !== undefined && !objectList(timeline.roster))
+    || (timeline.still !== undefined && !objectList(timeline.still))
     || (timeline.abilities !== undefined && !isRecord(timeline.abilities))
     || (timeline.alive !== undefined && !objectList(timeline.alive))
     || (timeline.star_uses !== undefined && !objectList(timeline.star_uses))) {

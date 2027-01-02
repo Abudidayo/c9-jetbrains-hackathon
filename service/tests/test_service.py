@@ -287,6 +287,49 @@ def test_replay_keeps_previous_event_time_when_no_player_state_changes():
     assert (later["at"], later["previous_event_at"]) == (moved, unchanged)
 
 
+def test_replay_says_when_an_event_found_a_player_still_in_place():
+    # Invented round. Wren stays at one place until 12:00:40, and the feed gives that place again in many reports.
+    place = {"position": {"x": 10, "y": 20}}
+    wren, ash = ({"type": "player", "id": player_id} for player_id in ("wren", "ash"))
+    round_data = RoundData(1, started_at="2030-01-01T12:00:00Z")
+
+    def observe(second, kind, *, actor=None, target=None, recorded=True, delta=False, reported=True, **state):
+        teams = [{"id": "north", "players": [{"id": "wren", **place, **state}]}] if reported else []
+        moment = datetime.fromisoformat(f"2030-01-01T12:00:{second:02}Z")
+        event = {"type": kind, "actor": actor or {}, "target": target or {}}
+        reports = ([], teams) if delta else (teams, [])
+        round_data.observe_event(event, moment, *reports, {}, recorded_at=moment if recorded else None)
+
+    observe(0, "game-started-round", alive=True)
+    observe(5, "round-ended-freezetime", alive=True)  # The feed reports everyone as the barriers drop.
+    observe(
+        10, "player-damaged-player", actor=ash, target={"type": "player", "id": "oak"}
+    )  # Not about Wren: carried on.
+    observe(15, "player-damaged-player", actor=ash, target=wren)
+    observe(20, "game-updated-players", delta=True)  # A list of changes that names her place.
+    observe(25, "player-damaged-player", actor=wren, recorded=False)  # Replay had to give this one a time.
+    observe(30, "player-damaged-player", actor=wren)
+    observe(32, "player-damaged-player", actor=ash, target=wren, reported=False)
+    observe(33, "player-damaged-player", actor=wren | {"state": {"game": place}}, reported=False)
+    observe(35, "player-killed-player", actor=ash, target=wren)
+    observe(40, "player-damaged-player", actor=wren, position={"x": 90, "y": 20}, alive=True)
+
+    timeline = round_data.timeline("invented-test").model_dump(mode="json")
+    assert {still["player_id"] for still in timeline["still"]} == {"wren"}
+    assert [(still["at"][-3:-1], still["there"]) for still in timeline["still"]] == [
+        ("05", True),
+        ("15", True),
+        ("20", True),
+        ("30", True),
+        ("32", None),  # About her, but without her place: not known, which isn't the same as gone.
+        ("33", True),  # Only the event's own record of her gives it.
+    ]
+    unknown = next(still for still in timeline["still"] if still["there"] is None)
+    assert unknown["missing"] == {"there": "This event did not record where the player was."}
+    # The samples still hold only what changed.
+    assert [sample["at"][-3:-1] for sample in timeline["players"]] == ["00", "35", "40"]
+
+
 def test_replay_groups_equivalent_event_timestamps():
     # Invented round with an ability update and a move recorded at the same instant.
     start = "2030-01-01T12:00:00Z"

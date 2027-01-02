@@ -46,6 +46,17 @@ test("a round opens with every player at their own recorded place", async ({ pag
   }
 });
 
+test("a player using an ability stands where they used it", async ({ page }) => {
+  // Kite has been in this place since 0:38 and throws from it at 1:29, so Smooth must not have moved him on yet.
+  await page.goto(`${game}?round=10&seconds=89`);
+  await roundLoaded(page);
+  const face = (await page.locator(".map-player[aria-label^='Kite,']").boundingBox())!;
+  const mark = (await page.locator(".recent-casts [role=img][aria-label*='Paint Shells'] circle").first().boundingBox())!;
+  const away = Math.hypot(face.x + face.width / 2 - mark.x - mark.width / 2, face.y + face.height / 2 - mark.y - mark.height / 2);
+  // A crowded face moves aside by less than its own width.
+  expect(away).toBeLessThan(face.width);
+});
+
 test("an unknown round address falls back to the same title, map and roster as the first round", async ({ page }) => {
   await page.goto(`${game}?round=999&seconds=47`);
   await expectRound(page, 1);

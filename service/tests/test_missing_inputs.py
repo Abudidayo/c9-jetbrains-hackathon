@@ -284,6 +284,21 @@ def state_over_time(timeline: dict, times: list[str]) -> dict:
     return timeline | {"players": known}
 
 
+def still_there(timeline: dict, moments: set[tuple[str, str]]) -> dict:
+    """What a round says of each player at each moment either answer lists in `still`.
+
+    An event that gives a player's first place is a sample instead of an entry, so one fewer report can turn one into
+    the other without changing what was known at that moment."""
+    said = {(entry["player_id"], entry["at"]): entry["there"] for entry in timeline.get("still") or []}
+    places = {}
+    for sample in sorted(timeline.get("players") or [], key=lambda sample: sample["at"]):
+        player_id, place = sample["player_id"], sample["position"]
+        if place is not None and places.get(player_id) is None:
+            said.setdefault((player_id, sample["at"]), True)
+        places[player_id] = place
+    return timeline | {"still": {" ".join(moment): said.get(moment, "(nothing said)") for moment in moments}}
+
+
 def alive_over_time(timeline: dict, times: list[str]) -> dict:
     """A round's counts of living players as each team's count at every moment either answer has.
 
@@ -337,6 +352,10 @@ def comparable(before, after):
             | {count["at"] for count in counts}
             | {span["from_at"] for span in spans}
         )
+        moments = {
+            (entry["player_id"], entry["at"]) for answer in (before, after) for entry in answer.get("still") or []
+        }
+        before, after = still_there(before, moments), still_there(after, moments)
         before, after = state_over_time(before, times), state_over_time(after, times)
         if "alive" in before:
             before, after = alive_over_time(before, times), alive_over_time(after, times)

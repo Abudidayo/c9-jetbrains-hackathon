@@ -246,10 +246,15 @@ hosted team choice lives in tab memory.
   exact, or when it is known only from their death. A stretch with a known way is never faster than a run. A stretch
   with an unknown way is crossed at an even pace over the whole time, which can be faster than a run, and the player's
   icon is drawn with a dashed outline while on it. It moves a player only while every sample
-  from one place to the next shows them alive with a position, and the next one says whether they are alive. The feed
-  reports every player at the barrier drop, and Replay keeps no sample for a reading that changes nothing, so Smooth
-  holds each player at their last recorded place until the drop and moves them on from there. Recorded
+  from one place to the next shows them alive with a position, and the next one says whether they are alive. Recorded
   spots and Routes show each player only on the last place recorded for them.
+  `players` holds only changes, so a player who stays in one place has no new sample there. `still` has an entry, with
+  `at` and `player_id`, for each time an event found a living player in the place they were already in. Smooth moves
+  them on from the last such time, so an ability or a kill from that place shows them there, and Recorded spots counts
+  the time since. A report can carry a player's earlier place on, so only three kinds count: the event is about that
+  player (its actor or target), its list of changes names their place, or it is the barrier drop, when the feed reports
+  where everyone is. An event whose time Replay had to give doesn't count. `there` is true. It is null with a reason
+  when one of these events didn't record where the player was: they may have stayed longer than Smooth shows.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
   A kill leaves its victim dead and a respawn brings its player back, even when no report gives that player's status.
   When the player's own report with that event gives another status, the report decides. A player whom only kills,

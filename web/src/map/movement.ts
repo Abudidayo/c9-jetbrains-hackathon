@@ -22,7 +22,7 @@ const FACING_STEP = 50_000;
  *  estimated walk over a long time between records still has a way of travel. */
 const STANDING_SPEED = 1;
 
-/** A place recorded for a player, at the time it was first recorded. */
+/** A place recorded for a player, at the time it was recorded. Standing still, they can have the same one again. */
 export interface Spot {
   time: number;
   position: GamePoint;
