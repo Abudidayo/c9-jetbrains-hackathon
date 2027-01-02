@@ -51,10 +51,10 @@ it("fits a 320 by 240 pixel screen with three suggestions: the box scrolls insid
       canAsk ask={() => {}} cancel={() => {}} />,
   );
   const box = screen.getByRole("dialog", { name: "Ask about B Main" });
-  expect(box.style.maxHeight).toBe("158px");
+  expect(box.style.maxHeight).toBe("162px");
   const top = parseFloat(box.style.top);
   expect(top).toBe(8);
-  expect(top + 158).toBeLessThan(180);
+  expect(top + 162).toBeLessThan(180);
   // Only the suggestions scroll. The question field and Send sit above them, always in the box.
   const picks = box.querySelector(".ask-composer-picks")!;
   expect(picks.querySelectorAll(".ask-composer-question")).toHaveLength(3);
@@ -63,14 +63,34 @@ it("fits a 320 by 240 pixel screen with three suggestions: the box scrolls insid
 
 it("uses a smaller gap before covering a highlight", () => {
   shortWindow();
-  const box = openComposer(320, { left: 40, top: 118, right: 140, bottom: 220 });
-  expect(parseFloat(box.style.top) + parseFloat(box.style.maxHeight)).toBeLessThanOrEqual(118);
+  const box = openComposer(320, { left: 40, top: 176, right: 140, bottom: 220 });
+  expect(parseFloat(box.style.top) + parseFloat(box.style.maxHeight)).toBeLessThanOrEqual(176);
 });
 
 it("keeps the box short when covering part of the highlight is unavoidable", () => {
   shortWindow();
   const box = openComposer(320, { left: 40, top: 50, right: 140, bottom: 190 });
-  expect(parseFloat(box.style.maxHeight)).toBeLessThan(140);
+  // The question and the first suggestion: 100 pixels of form, and "Or pick one" with one question under it.
+  expect(box.style.maxHeight).toBe("162px");
+});
+
+it("shows the first suggestion under the question when the whole map is highlighted in a 1440 by 900 window", () => {
+  // Measured in a browser: a box of 200 pixels, 100 of them suggestions. Under the map there is room for the question
+  // alone, which left the suggestions no height while Tab still went to them.
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("ask-composer-picks") ? 100 : 200;
+  });
+  vi.stubGlobal("innerWidth", 1440);
+  vi.stubGlobal("innerHeight", 900);
+  render(
+    <HighlightComposer name="Whole map" pick={() => ({ left: 266, top: 112, right: 848, bottom: 792 })} prefer="right"
+      outlined={false} suggestions={["Invented one?", "Invented two?"]}
+      bounds={() => ({ left: 0, top: 56, right: 1040, bottom: 900 })} stopAt={() => 1040}
+      canAsk ask={() => {}} cancel={() => {}} />,
+  );
+  const box = screen.getByRole("dialog", { name: "Ask about Whole map" });
+  expect(parseFloat(box.style.maxHeight)).toBeGreaterThanOrEqual(162);
+  expect(parseFloat(box.style.top) + parseFloat(box.style.maxHeight)).toBeLessThanOrEqual(892);
 });
 
 it("takes a question of 500 characters with emoji in full, as the service counts them, and cuts one longer there", async () => {
@@ -94,4 +114,21 @@ it("takes a question of 500 characters with emoji in full, as the service counts
   await user.clear(field);
   await user.paste(`${question} More words.`);
   expect(field).toHaveValue(question);
+});
+
+it("keeps a question of 500 characters whole when the coach writes at its start, as a field with a limit does", async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal("innerWidth", 1440);
+  render(
+    <HighlightComposer name="B Main" pick={() => ({ left: 40, top: 100, right: 140, bottom: 200 })} prefer="right"
+      outlined={false} suggestions={[]} bounds={() => ({ left: 0, top: 0, right: 1440, bottom: 640 })}
+      stopAt={() => 1440} canAsk ask={() => {}} cancel={() => {}} />,
+  );
+  const question = "📍 A Main. 📍 B Site. 📍 Market. 📍 Spawn. ".padEnd(486, ".") + " Should we push B?";
+  const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Your question" });
+  await user.click(field);
+  await user.paste(question);
+  await user.type(field, "Coach, ", { initialSelectionStart: 0, initialSelectionEnd: 0 });
+  expect(field).toHaveValue(question);
+  expect(field.selectionStart).toBe(0);
 });

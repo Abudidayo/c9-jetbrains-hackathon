@@ -12,21 +12,34 @@ import "./draw.css";
 const sizeOrder = Object.keys(sizes) as Size[];
 
 function TextEntry({ editor, returnToMap }: { editor: DrawingEditor; returnToMap: () => void }) {
+  // Nothing typed, or only spaces: the box stays open and says so in red on the field, in place of the browser's note.
+  const [empty, setEmpty] = useState(false);
   return (
-    <form className="draw-entry" onSubmit={event => {
+    <form className="draw-entry" noValidate onSubmit={event => {
       event.preventDefault();
-      editor.submitText(String(new FormData(event.currentTarget).get("mapText") ?? ""));
+      const words = String(new FormData(event.currentTarget).get("mapText") ?? "");
+      if (!words.trim()) {
+        setEmpty(true);
+        event.currentTarget.querySelector("input")?.focus();
+        return;
+      }
+      editor.submitText(words);
       returnToMap();
     }}>
       <label htmlFor="draw-text">Map text</label>
-      <input id="draw-text" name="mapText" maxLength={textLimit} autoFocus required value={editor.textWords}
-        onChange={event => editor.setTextWords(event.target.value)}
+      <input id="draw-text" name="mapText" maxLength={textLimit} autoFocus value={editor.textWords}
+        aria-invalid={empty || undefined} aria-describedby={empty ? "draw-text-empty" : undefined}
+        onChange={event => {
+          editor.setTextWords(event.target.value);
+          setEmpty(false);
+        }}
         onKeyDown={event => {
           if (event.key === "Escape" && !event.nativeEvent.isComposing) {
             editor.setTextPoint(null);
             returnToMap();
           }
         }} />
+      {empty && <p id="draw-text-empty" className="form-error" role="alert">Type some text</p>}
       <div>
         <button type="submit">Add text</button>
         <button type="button" onClick={() => { editor.setTextPoint(null); returnToMap(); }}>Cancel</button>

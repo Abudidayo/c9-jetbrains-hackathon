@@ -254,7 +254,7 @@ it.each([
 
 it.each([
   "Final score 13\u20119", "Lost 9\u201413", "13 \u2013 9", "13\u22129", "13 : 9", "Won 13 to 9", "13\u00a0-\u00a09",
-  "９-１３",
+  "９-１３", "Score 13\u201309", "13-09", "Result 13/9", "13/9", "13 / 9 on Ascent", "9/13", "Won 13 rounds to 9",
 ])("knows the final score in %j", note => {
   expect(namesMatch(note, kru)).toBe(true);
 });
@@ -263,6 +263,8 @@ it.each([
   "3 Sep 2026", "03 September 2026", "03 Sept 2026", "Review 03 Sep 2026", "3 Sept. 2026", "3rd of September",
   "3rd September '26", "September 3rd", "Sep 3, 2026", "sept 03 2026", "3-Sep-2026", "3\u00a0Sep\u00a02026",
   "2026-09-03", "2026/9/3", "03/09/2026", "3.9.26", "9/3/2026", "2026\u201109\u201103",
+  "Match day: 03 / 09 / 2026", "2026 / 09 / 03", "03 09 2026", "September the 3rd, 2026", "on the 3rd of Sept",
+  "3 Sep 1800 scrim", "Sep 3 1800", "3 Sep 18:00", "03/09", "09/03", "On 9/3", "date: 3/9", "scrim 3/9 went badly", "3/9", "Hold 3/9 angles",
 ])("knows the match day in %j", note => {
   expect(namesMatch(note, kru)).toBe(true);
 });
@@ -270,10 +272,18 @@ it.each([
 it.each([
   "hold 3 smokes", "2-1 after the plant", "Watch A", "September plans", "Cloud9 plays safe", "Ascent mid",
   "3 September 2025", "4 Sep 2026", "Sepia smokes 3", "3 marches", "13-8", "13 smokes, 9 flashes", "3/9 rounds",
-  "Kruger holds B",
+  "Kruger holds B", "13/9 rounds", "9/13 retakes", "Won 13/9 first bloods", "9/13 of the rounds", "3/9 of our smokes",
+  "03/09/2025", "03 09 2025", "3 Sep 2025", "4/9", "3/9 retakes", "13/8", "3 Sep 2030 18:00", "13/90 rounds",
 ])("lets %j through", note => {
   expect(namesMatch(note, kru)).toBe(false);
 });
+
+// The hunt's own notes, for a game played on 24 Aug 2026 that ended 13-9.
+it.each(["24 / 08 / 2026", "August the 24th, 2026", "24 Aug 1800", "13\u201309", "Result 13/9"])(
+  "knows the match in %j", note => {
+    expect(namesMatch(note, { ...kru, day: "2026-08-24" })).toBe(true);
+  },
+);
 
 // The same game, played on 2 May: "may" is also a word coaches use in their notes.
 const inMay = { ...kru, title: "Cloud9 vs KRÜ Esports - Ascent, 2 May 2026", day: "2026-05-02" };

@@ -48,10 +48,21 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const hasWord = (text: string, word: string) =>
   Boolean(word) && new RegExp(`(?<![\\p{L}\\p{N}])${escaped(word)}(?![\\p{L}\\p{N}])`, "u").test(text);
 
-// "13-11", "13:11", "13 - 11" or "13 to 11", either way round.
+// A slash between two numbers is a count when the next words say what is counted: "3/9 rounds", "13/9 first bloods".
+// Without them "13/9" is read as the score and "3/9" as the day: a count is written with what it counts, a score or a
+// date seldom is, and a note too many left out does not give the match away.
+const counted = ["rounds?", "retakes?", "kills?", "deaths?", "duels?", "trades?", "plants?", "defuses?", "entr(?:y|ies)",
+  "clutch(?:es)?", "picks?", "fights?", "pistols?", "ecos?", "buys?", "saves?", "smokes?", "flash(?:es)?", "moll(?:y|ies)",
+  "walls?", "ults?", "ultimates?", "abilit(?:y|ies)", "attempts?", "tries", "shots?", "headshots?", "hits?", "peeks?",
+  "executes?", "rush(?:es)?", "players?", "times", "first (?:bloods?|kills?|deaths?)", "opening (?:kills?|duels?)"]
+  .join("|");
+const count = String.raw`(?! (?:of (?:the |our |their )?)?(?:${counted})(?!\p{L}))`;
+
+// "13-11", "13:11", "13 - 11", "13-09", "13 to 11", "13 rounds to 11" or "13/11", either way round.
 const hasScore = (text: string, [a, b]: [number, number]) => {
-  const between = String.raw`\s*(?:[-:]|\sto\s)\s*`;
-  return new RegExp(String.raw`(?<!\d)(?:${a}${between}${b}|${b}${between}${a})(?!\d)`).test(text);
+  const between = String.raw`\s*(?:[-:]|\s(?:rounds? )?to\s)\s*`;
+  const pair = (x: number, y: number) => String.raw`0*${x}(?:${between}0*${y}(?!\d)|\s*/\s*0*${y}(?![\d/])${count})`;
+  return new RegExp(String.raw`(?<!\d)(?:${pair(a, b)}|${pair(b, a)})`, "u").test(text);
 };
 
 const months = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
@@ -60,24 +71,34 @@ const months = ["january", "february", "march", "april", "may", "june", "july", 
 const month = String.raw`(${months.map(name => name.slice(0, 3)).join("|")})(\p{L}*)\.?`;
 const ordinal = String.raw`(\d{1,2})(?:st|nd|rd|th)?`;
 const gap = String.raw`[\s,./-]*`;
-// A year with a month's name is written in full or as '26.
-const year = String.raw`(?:${gap}(\d{4}|'\d{2}))?`;
+// A year with a month's name is written in full or as '26. Four figures that can't be a year are a time: "24 Aug 1800".
+const year = String.raw`(?:${gap}((?:19|20)\d{2}|'\d{2}))?`;
+const sep = String.raw`\s*[-/.]\s*`;
 const dayForms: { form: RegExp; read: (parts: string[]) => [string, number, string | undefined][] }[] = [
-  // 2026-09-03, 2026/9/3
-  { form: /(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/g, read: ([, y, m, d]) => [[d, Number(m), y]] },
-  // 03/09/2026, 3.9.26, and 9/3/2026 as written in the US
+  // 2026-09-03, 2026/9/3, 2026 / 09 / 03
+  { form: new RegExp(String.raw`(?<!\d)(\d{4})${sep}(\d{1,2})${sep}(\d{1,2})(?!\d)`, "g"), read: ([, y, m, d]) => [[d, Number(m), y]] },
+  // 03/09/2026, 3.9.26, 03 / 09 / 2026, 03 09 2026, and 9/3/2026 as written in the US
   {
-    form: /(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)/g,
-    read: ([, first, second, y]) => [[first, Number(second), y], [second, Number(first), y]],
+    form: new RegExp(String.raw`(?<!\d)(\d{1,2})(?:${sep}(\d{1,2})${sep}(\d{4}|\d{2})| (\d{1,2}) ((?:19|20)\d{2}))(?!\d)`, "g"),
+    read: ([, first, second = "", y, spaced, spacedYear]) => {
+      const month = second || spaced;
+      const written = y ?? spacedYear;
+      return [[first, Number(month), written], [month, Number(first), written]];
+    },
+  },
+  // 3/9 without a year, unless what follows says it counts something, as in "3/9 rounds"
+  {
+    form: new RegExp(String.raw`(?<!\d|\d${sep})(\d{1,2})\s*/\s*(\d{1,2})(?!\d|${sep}\d)${count}`, "gu"),
+    read: ([, first, second]) => [[first, Number(second), undefined], [second, Number(first), undefined]],
   },
   // 3 Sep 2026, 03 Sept 2026, 3rd of September, 3-sep-26
   {
     form: new RegExp(String.raw`(?<![\p{L}\p{N}])${ordinal}(?:\s*of)?${gap}${month}${year}(?![\p{L}\p{N}])`, "gu"),
     read: ([, d, short, rest, y]) => [[d, monthOf(short + rest), y]],
   },
-  // Sep 3, 2026, September 3rd
+  // Sep 3, 2026, September 3rd, September the 3rd
   {
-    form: new RegExp(String.raw`(?<![\p{L}\p{N}])${month}${gap}${ordinal}${year}(?![\p{L}\p{N}])`, "gu"),
+    form: new RegExp(String.raw`(?<![\p{L}\p{N}])${month}${gap}(?:the )?${ordinal}${year}(?![\p{L}\p{N}])`, "gu"),
     read: ([, short, rest, d, y]) => [[d, monthOf(short + rest), y]],
   },
 ];
