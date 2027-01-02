@@ -152,3 +152,18 @@ it("dates a playing spot from its age on arrival and on a change of role", async
   socket.receive({ type: "person", person: changed });
   expect(room.people.get("sam")!.spotAt).toBe(start);
 });
+
+it("lets go of a sketch across a short drop unless more of it arrives", async () => {
+  const people = [person("sam"), person("lee")];
+  const { room, socket } = await join(people);
+  for (const { id } of people) socket.receive({ type: "sketch", id, drawing: arrow });
+  socket.drop();
+  await vi.advanceTimersByTimeAsync(1_000);
+  const again = FakeSocket.last!;
+  again.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people });
+  expect(room.people.get("sam")!.sketch?.live).toBe(false);
+  again.receive({ type: "sketch", id: "lee", drawing: arrow });
+  await vi.advanceTimersByTimeAsync(landingFor);
+  expect(room.people.get("sam")!.sketch).toBeNull();
+  expect(room.people.get("lee")!.sketch?.live).toBe(true);
+});

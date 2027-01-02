@@ -237,6 +237,11 @@ export class LiveRoom {
     }
     // A short drop hides nobody. After a while without the connection the others go.
     if (this.lostTimer || this.stopped) return;
+    // We may miss the release while offline. Only another stroke can keep the preview live.
+    for (const person of this.people.values()) {
+      if (person.sketch?.live) this.receiveSketch(person, null, performance.now());
+    }
+    this.emit("sketch");
     this.lostTimer = setTimeout(() => {
       this.lostTimer = null;
       if (this.connected) return;
