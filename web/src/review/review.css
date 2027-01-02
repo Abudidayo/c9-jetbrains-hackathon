@@ -214,7 +214,8 @@
 .review-roster-score { display: inline-flex; align-items: center; gap: 6px; color: var(--color-faint); font-size: 12px; white-space: nowrap; }
 .review-roster-score b { display: inline-flex; align-items: center; gap: 6px; color: var(--team-colour, var(--color-ink)); font: 600 18px/1 var(--font-number); }
 .review-roster-score i { width: 8px; height: 2px; border-radius: 1px; background: var(--color-faint); }
-.review-roster-line { margin-top: 8px; color: var(--color-muted); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+.review-roster-line, .economy-gun { cursor: default; }
+.review-roster-line { width: fit-content; margin-top: 8px; color: var(--color-muted); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
 .review-roster-word { color: var(--team-colour); font-weight: 600; }
 .review-roster-plant { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--color-ink); font-size: 13px; }
 .review-roster-plant svg, .review-spike-carrier svg { width: 14px; height: 14px; }

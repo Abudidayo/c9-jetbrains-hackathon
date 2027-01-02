@@ -9,6 +9,7 @@ import { agentPortraitUrl } from "../map/mapImages";
 import { healthNotRecorded, playerName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
 import { abilityKey, abilityTimerView, indexAbilityStates, type AbilityNow, type AbilityTimerView } from "./abilityTimers";
+import { ReviewTip } from "./ReviewTip";
 import { roundResult } from "./roundResult";
 import { PartCamera } from "./snapshot/PartCamera";
 import { snapshotPart } from "./snapshot/snapshotParts";
@@ -345,11 +346,11 @@ function RoundLine({ round, teams, colours }: { round: Round; teams: Team[]; col
   const result = roundResult(round, teams);
   const how = [result.how.charAt(0).toUpperCase() + result.how.slice(1), result.title].filter(Boolean).join(". ");
   return (
-    <p className="review-roster-line" title={how}>
+    <ReviewTip as="p" className="review-roster-line" round={round.number} text={how}>
       {result.winner
         ? <><span className="review-roster-word" data-team={colours.get(result.winner.id)}>{teamName(result.winner)}</span> won</>
         : result.winnerLabel}
       <span className="sr-only">, {result.how}</span>
-    </p>
+    </ReviewTip>
   );
 }

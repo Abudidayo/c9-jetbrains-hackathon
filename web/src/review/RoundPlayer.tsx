@@ -64,7 +64,7 @@ function MarkWords({ mark }: { mark: RoundMark }) {
     ? <b key={index} data-team={team}>{text}</b> : <span key={index}>{text}</span>);
 }
 
-type Tip = { x: number; top: number; content: ReactNode; marks?: RoundMark[]; touch?: { round: number; playing: boolean } };
+type Tip = { x: number; top: number; content: ReactNode; marks?: RoundMark[]; markIndex?: number; touch?: { round: number; playing: boolean } };
 
 /** A small box above what it explains, kept inside the player. */
 function PlayerTip({ tip, frame }: { tip: Tip; frame: RefObject<HTMLElement | null> }) {
@@ -104,7 +104,7 @@ const fractionOf = (at: number, duration: number) => duration > 0 ? Math.max(0, 
  */
 const Timeline = memo(function Timeline({ playback, duration, marks, enabled, describedBy, showTip, roundButton }: {
   playback: RoundPlayback; duration: number; marks: RoundMark[]; enabled: boolean; describedBy?: string;
-  showTip: (tip: Tip | null) => void; roundButton: RefObject<HTMLButtonElement | null>;
+  showTip: React.Dispatch<React.SetStateAction<Tip | null>>; roundButton: RefObject<HTMLButtonElement | null>;
 }) {
   const { index, seconds, seek, setScrubbing, playing } = playback;
   const bar = useRef<HTMLDivElement>(null);
@@ -182,11 +182,19 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
       content: <span className="round-player-tip-clock">{clockLabel(Math.max(0, Math.min(1, x / box.width)) * duration)}</span> });
   }
 
+  // When a narrower bar spreads crowded marks apart, the tip follows the same mark to its new centre.
+  useLayoutEffect(() => {
+    // zero-ok: a pixel offset
+    const left = bar.current?.offsetLeft ?? 0;
+    showTip(tip => tip?.marks === marks && tip.markIndex !== undefined
+      ? { ...tip, x: placed[tip.markIndex].x + left } : tip);
+  }, [marks, placed, showTip]);
+
   function markTip(at: number, touch = false) {
     const { mark, x } = placed[at];
     // zero-ok: a pixel offset
     const left = bar.current?.offsetLeft ?? 0;
-    showTip({ marks, touch: touch ? { round: index, playing } : undefined,
+    showTip({ marks, markIndex: at, touch: touch ? { round: index, playing } : undefined,
       x: x + left, top: mark.kind === "kill" ? -5 : 8, content: (
       <span className="round-player-tip-row">
         <span><MarkWords mark={mark} /></span>

@@ -78,3 +78,30 @@ for (const name of [original, "NorthbridgeEsportsAcademy"]) {
     expect(await sidewaysOverflow(page)).toEqual([]);
   });
 }
+
+for (const opponents of [6, 7]) {
+  test(`row names stay readable with ${opponents} opponents`, async ({ page }) => {
+    await page.route("**/games/*/stats/duels", async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const players = json.rosters[1].players;
+      while (players.length < opponents) {
+        players.push({ ...players[0], player_id: `sub-${players.length}`, name: "Reserve" });
+      }
+      await route.fulfill({ response, json });
+    });
+    await openDuels(page);
+    await expect(page.locator(".duels-cell")).toHaveCount(opponents * 5);
+    for (const width of [1440, 1280, 1024, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const grid = page.locator(".duels-grid");
+      const names = grid.locator("tbody th b");
+      expect(await names.evaluateAll(nodes => nodes.every(node => node.clientWidth >= Math.min(34, node.scrollWidth)))).toBe(true);
+      expect((await grid.locator(".duels-corner .review-team").boundingBox())!.height).toBeLessThan(25);
+      expect(await sidewaysOverflow(page)).toEqual([]);
+      const cells = grid.locator(".duels-cell");
+      expect(await cells.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1))).toBe(true);
+      expect(await grid.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth + 6)).toBe(true);
+    }
+  });
+}

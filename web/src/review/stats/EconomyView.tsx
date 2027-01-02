@@ -5,6 +5,7 @@ import { abilityInfo, abilityKeyOrder } from "../../map/abilities";
 import { agentDisplayName } from "../../map/catalog";
 import { agentPortraitUrl, gunPictureUrl } from "../../map/mapImages";
 import { playerName } from "../../map/playerDisplay";
+import { ReviewTip } from "../ReviewTip";
 import { AbilityIcon } from "../utility/AbilityIcon";
 import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
@@ -331,16 +332,16 @@ function gunWords(name: string) {
  * The main gun's picture, or its name when the picture is not installed. The sidearm and the prices are on hover. Every
  * player holds at least a Classic, so a gun is never said as none: a list without one is unknown.
  */
-function Guns({ player }: { player: PlayerLoadout }) {
+function Guns({ player, round }: { player: PlayerLoadout; round: number }) {
   const guns = player.guns;
   if (!guns?.length) return <span className="economy-unknown" title={player.missing.guns ?? "No gun was recorded"}>unknown</span>;
   const picture = gunPictureUrl(guns[0]);
   const words = guns.map(gunWords).join(". ");
   return (
-    <span className="economy-gun" title={words}>
+    <ReviewTip className="economy-gun" round={round} text={words}>
       {picture ? <img src={picture} alt="" /> : <span className="economy-gun-name" aria-hidden="true">{guns[0]}</span>}
       <span className="sr-only">{words}</span>
-    </span>
+    </ReviewTip>
   );
 }
 
@@ -418,7 +419,7 @@ function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: 
           <span>{name}<span className="sr-only">, {agent}</span></span>
         </span>
       </th>
-      <td><Guns player={player} /></td>
+      <td><Guns player={player} round={round} /></td>
       <td><Armor armor={player.armor} missing={player.missing.armor} /></td>
       <td><Charges player={player} /></td>
       <td><Ultimate player={player} /></td>

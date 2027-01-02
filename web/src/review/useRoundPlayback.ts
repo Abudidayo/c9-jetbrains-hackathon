@@ -80,6 +80,7 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
     signal.throwIfAborted();
     return getRound(gameId, number, signal);
   }, [gameId, number, attempt]);
+  const retryRound = () => setAttempt(current => current + 1);
   const request = useApi(load);
   const loaded = request.data !== null;
   const failed = request.error !== null;
@@ -185,13 +186,14 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
   }, [clocks, duration, index, loaded, playing, rounds, scrubbing, speed]);
 
   return {
-    index, round, start, duration, seconds, playing, speed, scrubbing, frame, frameAt, request,
+    index, round, start, duration, seconds, playing, speed, scrubbing, frame, frameAt,
+    request: request.error ? { ...request, retry: retryRound } : request,
     // Crowded portraits ease into place only while the clock runs on by itself.
     glide: playing && !scrubbing && !jumped,
     pause, toggle, selectRound, seek, jumpTo, setScrubbing, follow,
     setSpeed: setSpeed as (speed: Speed) => void,
     setNudge,
-    retryRound: () => setAttempt(current => current + 1),
+    retryRound,
     /** Slow motion on or off. */
     setSlow: (slow: boolean) => setSpeed(slow ? 0.5 : 1),
     /** Faster, 2x then 4x, then normal speed again. */
