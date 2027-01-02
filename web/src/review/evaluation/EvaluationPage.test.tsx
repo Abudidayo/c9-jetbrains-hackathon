@@ -625,6 +625,23 @@ it("says in plain words when the service refuses a save, without its code", asyn
   expect(service.saved?.content.blocks[0]).toMatchObject({ kind: "heading", text: "Invented" });
 });
 
+it("says the evaluation is too big when the service has no room for it, and offers no try that can't work", async () => {
+  let refuse = true;
+  const { user, page } = await openEvaluation({
+    save: () => refuse
+      ? Response.json({ detail: "This is too big to keep on the sample site. Remove some drawings or snapshots." }, { status: 413 })
+      : new Response(null, { status: 204 }),
+  });
+  await user.click(await within(page).findByRole("button", { name: "Heading" }));
+  const alert = await within(page).findByRole("alert");
+  expect(alert).toHaveTextContent(/^Not saved\. The evaluation is too big\. Shorten or remove something\.$/);
+  expect(within(alert).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+
+  refuse = false;
+  await user.type(within(page).getByRole("textbox", { name: "Heading" }), "A");
+  expect(await within(page).findByText("Saved")).toBeVisible();
+});
+
 it("stops adding blocks at the most an evaluation can hold, and says so", async () => {
   const full = Array.from({ length: 500 }, (_, index): EvaluationBlock => ({ id: `b-${index}`, kind: "text", text: "" }));
   const { user, page, service } = await openEvaluation({ saved: savedEvaluation(full) });

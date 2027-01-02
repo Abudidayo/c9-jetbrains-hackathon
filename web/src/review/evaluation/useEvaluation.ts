@@ -3,7 +3,7 @@ import {
   ApiError, copyKey, evaluationSavesSettled, getEvaluation, goneWords, isCopyClosed, isNothingSaved, onCopyClosed,
   saveEvaluation, trackEvaluationSave,
 } from "../../api/client";
-import { blockLimit, textLimit } from "../../api/limits";
+import { blockLimit, snapshotDrawingCount, textLimit } from "../../api/limits";
 import type { components } from "../../api/schema";
 import { useRoom, useWorkCopy } from "../../share/room";
 import { mergeEvaluations } from "./mergeEvaluation";
@@ -36,7 +36,7 @@ export interface Evaluation {
 export type SnapshotSave =
   | { saved: true }
   | { saved: false; reason: "failed"; words: string | null }
-  | { saved: false; reason: "locked" | "refused" | "too_long" | "full" | "too_much_drawing" };
+  | { saved: false; reason: "locked" | "refused" | "too_long" | "full" | "too_big" | "too_much_drawing" };
 
 /** A removed block and where it stood, so Undo can put it back. */
 export interface RemovedBlock {
@@ -55,7 +55,8 @@ export const snapshotDrawingsLimit = 200_000;
 
 /** Whether a snapshot holds more drawing than one keeps. A snapshot saved before the limit still opens. */
 export const tooMuchDrawing = (view: SnapshotView | null) =>
-  Boolean(view && "drawings" in view && JSON.stringify(view.drawings).length > snapshotDrawingsLimit);
+  Boolean(view && "drawings" in view && (view.drawings.length > snapshotDrawingCount
+    || JSON.stringify(view.drawings).length > snapshotDrawingsLimit));
 
 /** How many characters a text has, counted as the service counts them. */
 export const characters = (text: string) => Array.from(text).length;
@@ -164,6 +165,7 @@ function editedText(block: EvaluationBlock, text: string): EvaluationBlock {
 const notSaved = "Your evaluation could not be saved.";
 const shorten = "A text is too long. Shorten the one marked below.";
 const changedElsewhere = 412;
+const tooBig = "The evaluation is too big. Shorten or remove something.";
 const refusedVersion = "The local match service would not take this version. Your next change is tried again.";
 export const heldWords = "Locked in elsewhere. Your changes are not saved.";
 export const droppedWords = "Not saved: you can only view now.";
@@ -332,9 +334,10 @@ export function useEvaluation(gameId: string, active: boolean) {
           }
           if (isCopyClosed(copy)) return gone();
           // The same document would be refused again, so it is not offered as is.
-          const refused = error instanceof ApiError && error.status === 422;
+          const large = error instanceof ApiError && error.tooBig;
+          const refused = large || (error instanceof ApiError && error.status === 422);
           const state = refused ? "refused" : "failed";
-          const message = refused ? refusedVersion : plainMessage(error, notSaved);
+          const message = large ? tooBig : refused ? refusedVersion : plainMessage(error, notSaved);
           unsaved.set(key, { evaluation: latest.current, saved: saved.current, state, message });
           setSave({ state, message });
           return;
@@ -472,6 +475,7 @@ export function useEvaluation(gameId: string, active: boolean) {
             notAdded({ saved: false, reason: "refused" });
             return gone();
           }
+          if (error instanceof ApiError && error.tooBig) return notAdded({ saved: false, reason: "too_big" });
           return notAdded(error instanceof ApiError && error.status === 422
             ? { saved: false, reason: "refused" }
             : { saved: false, reason: "failed", words: plainMessage(error, "") || null });

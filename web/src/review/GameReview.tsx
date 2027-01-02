@@ -155,6 +155,8 @@ function notSavedWords(result: Exclude<SnapshotSave, { saved: true }>) {
       return `Not saved: a text is over ${characterCount} characters`;
     case "full":
       return `Not saved: the evaluation is full (${blockLimit} blocks)`;
+    case "too_big":
+      return "Not saved: the evaluation is too big. Remove something from it.";
     case "too_much_drawing":
       return "Not saved: too much drawing. Drag a smaller box.";
   }

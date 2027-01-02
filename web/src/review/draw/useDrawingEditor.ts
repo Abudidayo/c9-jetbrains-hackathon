@@ -173,6 +173,12 @@ function watchFailures(listener: () => void) {
   return () => { failureListeners.delete(listener); };
 }
 
+/** Why a save failed, as said after "Drawings not saved." */
+function failedWords(error: unknown) {
+  if (error instanceof ApiError && error.tooBig) return "There are too many. Undo or erase some.";
+  return error instanceof Error ? error.message : "Could not reach the local match service.";
+}
+
 /** Whether the service itself refused the save in a way that will not change by trying again. */
 function refusedForGood(error: unknown) {
   const answer = error instanceof ApiError ? error : error instanceof Error && error.cause instanceof ApiError ? error.cause : null;
@@ -243,8 +249,7 @@ async function flushSaves(key: string, state: DrawingState) {
         break;
       }
       if (state.revision === revision) {
-        setFailedSave(key, error instanceof Error ? error.message : "Could not reach the local match service.",
-          refusedForGood(error));
+        setFailedSave(key, failedWords(error), refusedForGood(error));
       }
     }
     // Edits made during the save can all go in the next full document.

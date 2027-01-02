@@ -84,6 +84,8 @@ export class ApiError extends Error {
     // A plain answer from something in between, such as the development server's proxy after losing the
     // connection, or from the service's server after an unexpected failure, does not show what was done.
     readonly fromService = false,
+    // What was sent is more than the service keeps: it would be refused again until something is taken out.
+    readonly tooBig = false,
   ) {
     super(message);
     this.name = "ApiError";
@@ -246,7 +248,9 @@ async function fetchResponse(path: string, options: RequestInit, hosted: boolean
         : "Some information was missing or invalid. Check the details and try again.";
     }
     const fromService = typeof error === "object" && error !== null && "detail" in error;
-    throw new ApiError(message, response.status, fromService);
+    const tooBig = fromService && (response.status === 413
+      || (Array.isArray(detail) && detail.some((issue) => issue?.type === "too_many_values")));
+    throw new ApiError(message, response.status, fromService, tooBig);
   }
 
   return response;

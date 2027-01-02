@@ -651,6 +651,17 @@ it("says Saved to Evaluation only once the save worked, and keeps the note and i
   expect(savedSnapshots(service).map((block) => block.note)).toEqual(["Invented note."]);
 });
 
+it("says the evaluation is too big when the service has no room for the snapshot", async () => {
+  const { service, user } = openReview();
+  service.answer.push(() => Response.json({ detail: "This is too big to keep on the sample site. Remove some drawings or snapshots." }, { status: 413 }));
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  expect(await within(note()).findByRole("alert")).toHaveTextContent(
+    "Not saved: the evaluation is too big. Remove something from it.");
+});
+
 it("leaves a snapshot the service refuses out of the evaluation, so later saves still work", async () => {
   const { service, user } = openReview();
   service.answer.push(() => Response.json({ detail: [{ msg: "Invented refusal." }] }, { status: 422 }));
@@ -1282,6 +1293,20 @@ it("says a snapshot with more drawing than one can keep is too big, before it is
   const points = Array.from({ length: 12_000 }, (_, index) => ({ x: index, y: -index }));
   const drawings = { schema_version: 2, updated_at: "2030-01-02T12:00:00Z", content: [{ id: "pen", kind: "Pen", colour: "Red", size: "Thin", points }] };
   service.drawings = drawings;
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  expect(await within(note()).findByRole("alert")).toHaveTextContent(
+    /^Not saved: too much drawing\./);
+  expect(service.saves).toEqual([]);
+});
+
+it("says the same of a snapshot with more drawings than one can keep, however small they are", async () => {
+  const { service, user } = openReview();
+  const points = [{ x: 0, y: 0 }, { x: 9, y: 9 }];
+  const content = Array.from({ length: 501 }, (_, index) => ({ id: `pen-${index}`, kind: "Pen", colour: "Red", size: "Thin", points }));
+  service.drawings = { schema_version: 2, updated_at: "2030-01-02T12:00:00Z", content };
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
   await user.keyboard("{Enter}");
   await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));

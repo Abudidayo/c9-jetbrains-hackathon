@@ -153,3 +153,16 @@ it("reads only once when nobody asked to catch up meanwhile", async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(service.gets).toEqual([own("g-read-once")]);
 });
+
+it.each([
+  ["the whole board", () => Response.json({ detail: [{ type: "too_many_values", loc: ["body"], msg: "This holds more than 300,000 values." }] }, { status: 422 })],
+  ["the sample site", () => Response.json({ detail: "This is too big to keep on the sample site. Remove some drawings or snapshots." }, { status: 413 })],
+])("says there are too many drawings when they are more than %s keeps", async (place, full) => {
+  const game = `g-full-${place.length}`;
+  const service = workService({ [own(game)]: drawings(line("first")) });
+  const page = open(game, null);
+  await ready(page);
+  service.answer("PUT", own(game), full);
+  act(() => page.result.current.commit([...page.result.current.drawings, line("one too many")]));
+  await waitFor(() => expect(page.result.current.saveError).toBe("There are too many. Undo or erase some."));
+});

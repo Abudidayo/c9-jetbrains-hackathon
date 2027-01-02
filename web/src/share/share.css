@@ -21,12 +21,13 @@
   background: var(--color-accent-hover);
 }
 
-/* The pop-up: the email and its choice on one line, then the people in the game. */
+/* The pop-up: the email and its choice on one line, then the people in the game. Only the list of people scrolls, so
+   the email and what happened to an invite stay in sight. */
 .share-pop {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
   width: min(380px, calc(100vw - 16px));
-  padding: 10px;
 }
 
 .share-invite {
@@ -84,12 +85,17 @@
   font-size: 13px;
 }
 
+/* As wide as the pop-up, so its scroll bar is at the edge. The line above it is as wide as the email. */
 .share-people {
   display: grid;
+  flex: 0 1 auto;
   grid-template-columns: minmax(0, 1fr);
-  margin: 0;
-  padding: 4px 0 0;
-  border-top: 1px solid var(--color-border-strong);
+  min-height: 45px; /* One person. */
+  margin: 0 -8px;
+  padding: 5px 8px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(var(--color-border-strong) 0 0) 8px 0 / calc(100% - 16px) 1px no-repeat;
   list-style: none;
 }
 

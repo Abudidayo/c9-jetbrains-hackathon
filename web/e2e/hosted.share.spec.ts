@@ -122,6 +122,40 @@ test("the owner invites, changes and removes people from the keyboard", async ({
   expect(service.called("DELETE", "/rooms/room-e2e/members/m-1")).toHaveLength(1);
 });
 
+for (const [width, height] of [[1280, 600], [375, 667]]) {
+  test(`with many people invited, what happened to an invite stays in sight at ${width}x${height}`, async ({ page }) => {
+    const people = Array.from({ length: 19 }, (_, index) =>
+      ({ id: `p-${index}`, email: `staff${index}@example.test`, name: null, role: "edit" as const, joined: false }));
+    await standInSharing(page, { sent: false, rooms: [room({ members: [...room().members, ...people] })] });
+    await page.setViewportSize({ width, height });
+    await page.goto(game);
+    await roundLoaded(page);
+    await page.getByRole("banner").getByRole("button", { name: "Share" }).click();
+    await signInHere(page);
+    const pop = page.getByRole("dialog", { name: "Share" });
+    const field = pop.getByRole("textbox", { name: "Invite by email" });
+    await expect(field).toBeFocused();
+    await page.keyboard.type("new@example.test");
+    await page.keyboard.press("Enter");
+    const notice = pop.getByRole("status");
+    await expect(notice).toHaveText("Invite link copied. It opens on this computer only");
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await shots(page, `many-people-${width}`);
+    // The list scrolls to its end, and the last person is whole there.
+    const last = pop.getByRole("button", { name: "Remove new@example.test" });
+    await last.focus();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(field).toBeInViewport({ ratio: 1 });
+    expect(await pop.evaluate((node) => [node.scrollWidth - node.clientWidth, node.scrollHeight - node.clientHeight])).toEqual([0, 0]);
+    // In a browser that gives no clipboard, the link to copy by hand is in sight too.
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("Invented refusal")); });
+    await pop.getByRole("button", { name: "Copy invite link for new@example.test" }).click();
+    await expect(pop.getByRole("textbox", { name: "Invite link" })).toBeInViewport({ ratio: 1 });
+    await expect(field).toBeInViewport({ ratio: 1 });
+  });
+}
+
 for (const [width, height] of [[1440, 900], [375, 667]]) {
   test(`a long address fits the Share pop-up at ${width}x${height}`, async ({ page }) => {
     await standInSharing(page, { sent: false, site: "https://scouter.example.test" });
