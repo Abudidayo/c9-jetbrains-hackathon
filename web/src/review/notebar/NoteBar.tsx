@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useWorkCopy } from "../../share/room";
 import { textLimit } from "../../api/limits";
 import { clockLabel } from "../roundClock";
@@ -25,7 +25,7 @@ const momentWords = (moment: RoundMoment) => `Round ${moment.round_number}, ${cl
  * keys typed here never reach the review's shortcuts. Esc leaves the field and keeps what was typed, and so does
  * looking at another tab or another page.
  */
-export function NoteBar({ gameId, shown, open, now, add, loaded, save, retry }: {
+export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false, save, retry, evaluationShown = false }: {
   gameId: string;
   /** Whether the Replay is open. Elsewhere the bar is away, with what was typed kept. */
   shown: boolean;
@@ -35,9 +35,13 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, save, retry }: 
   add: (text: string, moment: RoundMoment | null) => NoteAdd;
   /** Whether the evaluation has been read. */
   loaded: boolean;
+  /** Whether the evaluation is locked in. */
+  locked?: boolean;
   /** How saving it goes, and sending it again. */
   save: EvaluationEditor["save"];
   retry: () => void;
+  /** Whether the evaluation is open beside the map, where its own line says a save failed. */
+  evaluationShown?: boolean;
 }) {
   const field = useRef<HTMLInputElement>(null);
   const copy = useWorkCopy(gameId);
@@ -45,7 +49,10 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, save, retry }: 
   const [text, setText] = useState(kept.text);
   // The moment the coach started typing this note.
   const [started, setStarted] = useState(kept.started);
-  const [problem, setProblem] = useState<string | null>(null);
+  // Why the last note was not added, said only while it is still so: not after Edit, or once the evaluation is read.
+  const [notAddedBecause, setProblem] = useState<Exclude<NoteAdd, "added"> | null>(null);
+  const stale = (notAddedBecause === "locked" && !locked) || (notAddedBecause === "loading" && loaded);
+  const problem = notAddedBecause && !stale ? notAdded[notAddedBecause] : null;
   // Notes of this bar that are in the evaluation and not saved yet: it says "Added" once they are.
   const [sent, setSent] = useState(kept.sent);
   const [added, setAdded] = useState(0);
@@ -61,12 +68,31 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, save, retry }: 
   }
   const unsaved = sent && (save.state === "failed" || save.state === "refused" || save.state === "held");
 
-  // Turned on from the player, the field takes the cursor. Turned on already when the review opens, it waits.
+  // Turned on from the player, the field takes the cursor. Turned on already when the review opens, it waits, and so it
+  // does when turned on in Settings, whose pop-up covers the field on a phone.
   const wasOpen = useRef(open);
   useEffect(() => {
-    if (open && !wasOpen.current) field.current?.focus({ preventScroll: true });
+    // Phones give a tapped button no focus, so it is the pop-up being open that counts.
+    const underPopUp = Boolean(document.querySelector("[role='dialog']"));
+    if (open && !wasOpen.current && !underPopUp) field.current?.focus({ preventScroll: true });
     wasOpen.current = open;
   }, [open]);
+
+  // Sent away while typing here, as when changed to Can view, the keyboard goes to the review as with Esc, and comes
+  // back here with the bar, unless it was taken somewhere else meanwhile.
+  const typingWhenAway = useRef(false);
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (!shown || !input) return;
+    const review = document.getElementById("review-panel");
+    const waiting = document.activeElement === document.body || document.activeElement === review;
+    if (typingWhenAway.current && waiting) input.focus({ preventScroll: true });
+    typingWhenAway.current = false;
+    return () => {
+      typingWhenAway.current = document.activeElement === input;
+      if (typingWhenAway.current) review?.focus({ preventScroll: true });
+    };
+  }, [shown]);
 
   useEffect(() => {
     if (!added) return;
@@ -79,7 +105,7 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, save, retry }: 
     if (!note) return;
     const result = add(note, started ?? now);
     if (result !== "added") {
-      setProblem(notAdded[result]);
+      setProblem(result);
       return;
     }
     setText("");
@@ -131,7 +157,8 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, save, retry }: 
           </span>
         </label>
         {problem ? <p id={problemId} className="note-bar-problem form-error" role="alert">{problem}</p> : unsaved && (
-          <p className="note-bar-problem form-error" role="alert">
+          // Said once: by the evaluation when it is open beside the map, else here.
+          <p className="note-bar-problem form-error" role={evaluationShown ? undefined : "alert"}>
             {save.state === "held" ? save.message : `Not saved. ${save.message}`}
             {save.state === "failed" && <button type="button" onClick={retry}>Try again</button>}
           </p>

@@ -1,4 +1,4 @@
-import { ApiError, isHosted, onPersonHere, restoreRoom, roomWorkInTab, watchRooms } from "../api/client";
+import { ApiError, isHosted, onPersonHere, restoreRoom, roomWorkInTab, samePersonHere, watchRooms } from "../api/client";
 import type { components } from "../api/schema";
 import type { Room } from "./room";
 
@@ -75,27 +75,33 @@ const lostListeners = new Set<(roomId: string) => void>();
 
 /**
  * Opens a shared game again after the hosted site restarted, with its grant and this tab's work in it. Calls that find
- * it gone at the same time share one try; a later restart is a new one. Null when it could not be opened.
+ * it gone at the same time share one try; a later restart is a new one. Null only when the grant is missing or refused.
  */
 export function restoreKept(roomId: string): Promise<Room | null> {
   const started = restoring.get(roomId);
   if (started) return started;
   const kept = readKept()[roomId];
+  const stillHere = samePersonHere();
   const attempt = kept ? restoreRoom({
     grant: kept.grant, ...roomWorkInTab(roomId, kept.gameId, kept.role), members: kept.role === "owner" ? kept.members : [],
   }).then(
     (room) => {
+      stillHere();
       keepRoom(room);
       restoredListeners.forEach((listener) => listener(room));
       return room;
     },
     (cause: unknown) => {
-      if (cause instanceof ApiError && cause.fromService && (cause.status === 403 || cause.status === 404)) forgetRoom(roomId);
-      return null;
+      if (cause instanceof ApiError && cause.fromService && (cause.status === 403 || cause.status === 404)) {
+        forgetRoom(roomId);
+        return null;
+      }
+      throw cause;
     },
   ) : Promise.resolve(null);
   restoring.set(roomId, attempt);
-  void attempt.finally(() => restoring.delete(roomId));
+  const clear = () => restoring.delete(roomId);
+  void attempt.then(clear, clear);
   return attempt;
 }
 

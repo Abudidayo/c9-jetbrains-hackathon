@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
@@ -484,7 +484,7 @@ it("keeps a row per player with what each column was counted over, and tells unk
   const armor = kite.getByTitle("heavy armor (50)");
   expect(armor).toHaveTextContent("Armor 50");
   expect(armor.querySelector("path[data-fill]")).not.toBeNull();
-  expect(kite.getByText("3,800").closest("td")).toHaveAttribute("title", expect.stringMatching(/^Value: .*barrier drop.*900 credits left/));
+  expect(kite.getByText("3,800")).toHaveAttribute("title", expect.stringMatching(/^Value: .*barrier drop.*900 credits left/));
   // The face says the agent, so the name is on hover.
   expect(kite.getByRole("rowheader")).toHaveAttribute("title", "Kite, Jett");
   const bang = within(within(table).getByRole("row", { name: /Bang/ }));
@@ -563,7 +563,14 @@ it("shows the selected round's equipment by player and distinguishes zero from u
   expect(gun.querySelector(".sr-only")).toHaveTextContent("Vandal, 2,900 credits. Classic, free");
   expect(row.getByRole("img", { name: "Cloudburst: 2" })).toBeVisible();
   // The value, with what the player had left on hover: a recorded 0 is a 0.
-  expect(row.getByText("3,800").closest("td")).toHaveAttribute("title", expect.stringMatching(/ 0 credits left after the buy phase\.$/));
+  const value = row.getByText("3,800");
+  expect(value).toHaveAttribute("title", expect.stringMatching(/ 0 credits left after the buy phase\.$/));
+  // A phone or tablet has no hover, so a tap shows the credits left, and a tap elsewhere closes them.
+  fireEvent.pointerEnter(value, { pointerType: "touch" });
+  fireEvent.click(value);
+  expect(document.querySelector(".round-buy-tip")).toHaveTextContent(/ 0 credits left after the buy phase\.$/);
+  fireEvent.pointerDown(document.body);
+  expect(document.querySelector(".round-buy-tip")).toBeNull();
   expect(row.getByTitle("Armor unknown")).toHaveTextContent("Armor unknown");
   choose(1);
   expect(screen.queryByText("Kite")).not.toBeInTheDocument();
@@ -640,6 +647,15 @@ describe("the hover card", () => {
     expect(card()).toHaveTextContent("20,000, full buy");
     expect(document.querySelector(".economy-chart")).toContainElement(card());
     await user.unhover(round(5));
+    expect(card()).toBeNull();
+  });
+
+  it("closes on Escape when the mouse opened it and the focus is elsewhere", async () => {
+    const { user } = open(economy(rows), { roundNumbers: many });
+    await user.hover(round(5));
+    expect(card()).toHaveTextContent("Round 5");
+    expect(document.activeElement).toBe(document.body);
+    await user.keyboard("{Escape}");
     expect(card()).toBeNull();
   });
 

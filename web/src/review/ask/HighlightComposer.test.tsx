@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { HighlightComposer } from "./HighlightComposer";
 
 afterEach(() => {
@@ -70,4 +71,27 @@ it("keeps the box short when covering part of the highlight is unavoidable", () 
   shortWindow();
   const box = openComposer(320, { left: 40, top: 50, right: 140, bottom: 190 });
   expect(parseFloat(box.style.maxHeight)).toBeLessThan(140);
+});
+
+it("takes a question of 500 characters with emoji in full, as the service counts them, and cuts one longer there", async () => {
+  const user = userEvent.setup();
+  const ask = vi.fn();
+  vi.stubGlobal("innerWidth", 1440);
+  render(
+    <HighlightComposer name="B Main" pick={() => ({ left: 40, top: 100, right: 140, bottom: 200 })} prefer="right"
+      outlined={false} suggestions={[]} bounds={() => ({ left: 0, top: 0, right: 1440, bottom: 640 })}
+      stopAt={() => 1440} canAsk ask={ask} cancel={() => {}} />,
+  );
+  // Four emoji of two UTF-16 units each: 500 characters, 504 units.
+  const question = "📍 A Main. 📍 B Site. 📍 Market. 📍 Spawn. ".padEnd(486, ".") + " Should we push B?";
+  expect(Array.from(question)).toHaveLength(500);
+  const field = screen.getByRole("textbox", { name: "Your question" });
+  await user.click(field);
+  await user.paste(question);
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  expect(ask).toHaveBeenLastCalledWith(question);
+
+  await user.clear(field);
+  await user.paste(`${question} More words.`);
+  expect(field).toHaveValue(question);
 });

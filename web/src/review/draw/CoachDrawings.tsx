@@ -13,7 +13,7 @@ import { useLiveRoom, useLiveTopic } from "../../live/LiveContext";
 import { sketchesAt } from "../../live/sketches";
 import { DrawGlyph } from "./DrawIcon";
 import {
-  distance, inset, keepOnMap, labelBox, markerCentre, markerRadius, outline, pickDistance, visionAimAt, visionAngle,
+  distance, inset, keepOnMap, labelBox, labelPlate, markerCentre, markerRadius, outline, pickDistance, visionAimAt, visionAngle,
   visionDragAngle, visionHandleAt, visionHandleRadius, visionPolygon,
 } from "./drawingGeometry";
 import type { Box } from "./drawingGeometry";
@@ -47,7 +47,7 @@ function VisionCone({ points, size, floor, rotation }: {
   );
 }
 
-function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef }: {
+function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef, bounds, shift = 0 }: {
   drawing: Drawing;
   /** A colour of its own in place of the drawing's, for what little homie draws. */
   tint?: string;
@@ -56,6 +56,9 @@ function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef }
   floor: Floor | null;
   rotation: Rotation;
   plateRef: (plate: HTMLElement | null) => void;
+  /** In a picture, the part of the map it shows, which a label keeps inside, and how far down a label is moved. */
+  bounds?: Box;
+  shift?: number;
 }) {
   const points = drawing.points.map(project);
   const [from] = points;
@@ -64,7 +67,9 @@ function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef }
   const { mark } = useBoardScale();
   const stroke = { stroke: colour, strokeWidth: sizes[drawing.size] * mark, fill: "none" };
   if (isLabel(drawing)) {
-    const { x, y, width, height, right, fontSize } = labelBox(drawing, from, unit);
+    const box = labelBox(drawing, from, unit, bounds);
+    const { x, width, height, right, fontSize } = box;
+    const y = box.y + shift;
     const centre = markerCentre(from, unit);
     return (
       <g data-drawing={drawing.kind} color={colour}>
@@ -98,18 +103,58 @@ function DrawingMark({ drawing, tint, project, unit, floor, rotation, plateRef }
 
 const noPlate = () => {};
 
-/** The coach's drawings as they were, for a snapshot: drawn the same way, with nothing to pick or move. */
-export function StillDrawings({ drawings, view, mapName, tint }: {
-  drawings: Drawing[]; view: MapProjection; mapName: string | null; tint?: string;
+// A picture shows the map smaller than the review does, where the whole map is about this many pixels high. Words and
+// icons shrink with it, down to a size that still reads.
+const LIVE_MAP_HEIGHT = 640;
+const SMALLEST_WORDS = .7;
+
+/** How far down each label moves so that no two cover each other, kept inside `bounds`. */
+function spreadLabels(drawings: Drawing[], project: MapProjection["project"], unit: number, bounds: Box) {
+  const placed: Box[] = [];
+  const moves = new Map<string, number>();
+  const gap = 2 * unit;
+  for (const drawing of drawings) {
+    if (!isLabel(drawing)) continue;
+    const plate = labelPlate(drawing, project(drawing.points[0]), unit, bounds);
+    let shift = 0;
+    for (let tries = 0; tries < placed.length; tries++) {
+      const y = plate.y + shift;
+      const hit = placed.find(other => plate.x < other.x + other.width && plate.x + plate.width > other.x
+        && y < other.y + other.height && y + plate.height > other.y);
+      if (!hit) break;
+      const below = hit.y + hit.height + gap;
+      const above = hit.y - plate.height - gap;
+      const goDown = y + plate.height / 2 >= hit.y + hit.height / 2;
+      const fitsBelow = below + plate.height <= bounds.y + bounds.height;
+      shift = (goDown && fitsBelow) || above < bounds.y ? below - plate.y : above - plate.y;
+    }
+    placed.push({ ...plate, y: plate.y + shift });
+    if (shift) moves.set(drawing.id, shift);
+  }
+  return moves;
+}
+
+/**
+ * The coach's drawings as they were, for a snapshot: drawn the same way, with nothing to pick or move. In a `picture`,
+ * every word shows whole inside it and clear of the others, so none is cut or covered.
+ */
+export function StillDrawings({ drawings, view, mapName, tint, picture = false }: {
+  drawings: Drawing[]; view: MapProjection; mapName: string | null; tint?: string; picture?: boolean;
 }) {
   const anchor = useRef<SVGGElement>(null);
-  const unit = useScreenUnit(anchor);
+  const screenUnit = useScreenUnit(anchor);
   const floor = useMapFloor(mapName);
+  const { visible } = useBoardScale();
+  const unit = picture
+    ? screenUnit * Math.min(1, Math.max(SMALLEST_WORDS, MAP_SIZE / LIVE_MAP_HEIGHT / screenUnit)) : screenUnit;
+  const bounds = picture ? visible : undefined;
+  const moves = useMemo(() => bounds ? spreadLabels(drawings, view.project, unit, bounds) : undefined,
+    [drawings, view.project, unit, bounds]);
   return (
     <g ref={anchor} className="draw-still" pointerEvents="none">
       {drawings.map(drawing => (
         <DrawingMark key={drawing.id} drawing={drawing} tint={tint} project={view.project} unit={unit} floor={floor}
-          rotation={view.rotation} plateRef={noPlate} />
+          rotation={view.rotation} plateRef={noPlate} bounds={bounds} shift={moves?.get(drawing.id)} />
       ))}
     </g>
   );
@@ -122,6 +167,10 @@ type Gesture = {
   start: GamePoint;
   last: GamePoint;
   tool: Tool;
+  /** Where the map was on screen when the gesture began. */
+  frame: DOMRect;
+  /** The drawings as the gesture has left them so far. */
+  result: Drawing[];
 } & (
   | { kind: "edit"; index: number; moved: boolean }
   | { kind: "aim"; index: number }
@@ -172,6 +221,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     gesture.current = null;
     setPreview(undefined);
     setCarry(null);
+    sketch(null);
   });
 
   // The drawing being moved or aimed was erased elsewhere: it is gone from under the pointer, and letting go does nothing.
@@ -180,7 +230,6 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     if ((active?.kind === "edit" || active?.kind === "aim")
       && !editor.hasDrawing(active.before[active.index].id)) {
       clearGesture();
-      sketch(null);
     }
   });
 
@@ -297,7 +346,8 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     const start = readPoint(event);
     if (!start) return;
     const point = unproject(start);
-    const base = { pointerId: event.pointerId, place: editor.place, before: drawings, start, last: start, tool };
+    const frame = surface.current!.getBoundingClientRect();
+    const base = { pointerId: event.pointerId, place: editor.place, before: drawings, start, last: start, tool, frame, result: drawings };
     let next: Gesture;
     if (tool === "Move") {
       // What someone else is carrying can't be picked up too, and isn't where it was saved.
@@ -315,7 +365,8 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
       const plates = new Map(targets.map(drawing => [drawing, measuredPlate(drawing)]));
       const erasing = { ...base, kind: "erase" as const, targets, erased: new Set<string>(), plates };
       erase(erasing, start);
-      setPreview({ ...base, drawings: remainingDrawings(erasing) });
+      erasing.result = remainingDrawings(erasing);
+      setPreview({ ...base, drawings: erasing.result });
       next = erasing;
     } else {
       const style = { id: crypto.randomUUID(), colour, size };
@@ -325,8 +376,8 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
         : { ...style, kind: tool, points: tool === "Pen" ? [unproject(inset(start, sizes[size] / 2))] : [point, point] };
       // A new Vision marker looks straight up the screen until it is aimed.
       if (drawing.kind === "Vision") drawing = aimed(drawing, -Math.PI / 2);
-      next = { ...base, kind: "add", drawing };
-      setPreview({ ...base, drawings: [...drawings, drawing] });
+      next = { ...base, kind: "add", drawing, result: [...drawings, drawing] };
+      setPreview({ ...base, drawings: next.result });
       sketch(drawing);
     }
     event.preventDefault();
@@ -404,12 +455,27 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     return [...active.before, active.drawing];
   }
 
+  // The map moved or changed size under the pointer since the gesture began: the person followed zoomed, or a tablet
+  // was turned. The same spot on screen is now another spot on the map.
+  function mapMoved({ frame }: Gesture) {
+    const now = surface.current?.getBoundingClientRect();
+    return Boolean(now && [now.left - frame.left, now.top - frame.top, now.width - frame.width, now.height - frame.height]
+      .some(change => Math.abs(change) > .5));
+  }
+
   function pointerMove(event: PointerEvent<SVGGElement>) {
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId || active.tool !== tool) return;
+    // So no line is drawn across, the gesture ends where it was, and the rest of the drag does nothing.
+    if (mapMoved(active)) {
+      cancel(event);
+      finish(active, active.result);
+      return;
+    }
     const next = gesturePoint(active, event);
     if (!next) return;
     const moved = update(active, next);
+    active.result = moved;
     setPreview({ before: active.before, place: active.place, tool, drawings: moved });
     if (active.kind === "add") sketch(active.drawing, active.place);
     else if (active.kind !== "erase" && moved !== active.before) sketch(moved[active.index], active.place);
@@ -431,17 +497,21 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   function pointerUp(event: PointerEvent<SVGGElement>) {
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId) return;
-    const next = gesturePoint(active, event);
-    const dropped = active.kind === "edit" && active.moved && overEraseArea(event);
+    const moved = mapMoved(active);
+    const next = moved ? null : gesturePoint(active, event);
+    const dropped = next && active.kind === "edit" && active.moved && overEraseArea(event);
     cancel(event);
-    if (!next || active.tool !== tool) return;
+    if ((!next && !moved) || active.tool !== tool) return;
     if (dropped) {
       // Dropped on the erase area: the drawing goes, as a change Undo can bring back.
       const erased = active.before[active.index];
       editor.eraseCarried(active.before.filter(drawing => drawing !== erased), active.before, erased, active.place);
       return;
     }
-    const result = update(active, next);
+    finish(active, next ? update(active, next) : active.result);
+  }
+
+  function finish(active: Gesture, result: Drawing[]) {
     // Judge a new shape by what will be drawn, since an arrow started by an edge is moved back from it.
     if (active.kind === "add" && !isLabel(active.drawing) && active.drawing.kind !== "Pen") {
       const [from, to] = active.drawing.points.map(project);

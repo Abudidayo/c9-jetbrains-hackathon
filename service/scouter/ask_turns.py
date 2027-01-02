@@ -92,9 +92,10 @@ class JudgeTurns(AskTurns):
                 asked = 0
             if asked >= self.daily_limit:
                 again = today + timedelta(days=1)
+                questions = "1 question" if self.daily_limit == 1 else f"{self.daily_limit} questions"
                 raise HTTPException(
                     429,
-                    f"You have reached today's limit of {self.daily_limit} questions. "
+                    f"You have reached today's limit of {questions}. "
                     f"You can ask again from midnight UTC, the start of {again.day} {again:%B}.",
                 )
             self._asked[login] = today, asked + 1

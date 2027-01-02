@@ -1227,6 +1227,40 @@
         "title": "CreateAccount",
         "type": "object"
       },
+      "CursorItem": {
+        "additionalProperties": false,
+        "description": "The block or row of the panel the pointer is over, so it lands on the same one in a window laid out otherwise.",
+        "properties": {
+          "key": {
+            "description": "`block:{id}` for a block of the evaluation, `item:{n}` for the panel's row n, counted from 0.",
+            "maxLength": 100,
+            "pattern": "^(block:.+|item:\\d+)$",
+            "title": "Key",
+            "type": "string"
+          },
+          "x": {
+            "description": "0 to 1 across it.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "description": "0 to 1 down it.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "x",
+          "y"
+        ],
+        "title": "CursorItem",
+        "type": "object"
+      },
       "DuelExcludedKill": {
         "properties": {
           "at": {
@@ -3636,6 +3670,12 @@
             "title": "Email",
             "type": "string"
           },
+          "keep": {
+            "default": false,
+            "description": "True when someone already on the list keeps the access they have.",
+            "title": "Keep",
+            "type": "boolean"
+          },
           "role": {
             "$ref": "#/components/schemas/GivenRole"
           },
@@ -3764,6 +3804,18 @@
             "title": "Missing",
             "type": "object"
           },
+          "room": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shared copy, for a game someone shared with the coach.",
+            "title": "Room"
+          },
           "status": {
             "anyOf": [
               {
@@ -3890,6 +3942,21 @@
             "title": "Search",
             "type": "string"
           },
+          "shared": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SharedGame"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared"
+          },
           "source": {
             "$ref": "#/components/schemas/Source"
           },
@@ -3998,6 +4065,17 @@
         "additionalProperties": false,
         "description": "Where someone's pointer is. On the map it is in game coordinates, so it points at the same place for everyone.",
         "properties": {
+          "item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CursorItem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Over a block or row of the panel, where in it. Without it, as from an older page, x and y say."
+          },
           "over": {
             "enum": [
               "map",
@@ -4067,6 +4145,19 @@
               }
             ]
           },
+          "spot_age": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds since the service received their spot, so a page joining during play runs the clock from then. Null without a spot.",
+            "title": "Spot Age"
+          },
           "typing": {
             "anyOf": [
               {
@@ -4086,6 +4177,7 @@
           "role",
           "colour",
           "spot",
+          "spot_age",
           "cursor",
           "typing"
         ],
@@ -6215,6 +6307,41 @@
           "game_id"
         ],
         "title": "ShareGame",
+        "type": "object"
+      },
+      "SharedGame": {
+        "description": "On the hosted site, a game someone shared with the coach: its shared copy, and that copy's status.",
+        "properties": {
+          "game_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Game Id",
+            "type": "string"
+          },
+          "room": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Room",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shared copy's evaluation could not be read."
+          }
+        },
+        "required": [
+          "room",
+          "game_id",
+          "status"
+        ],
+        "title": "SharedGame",
         "type": "object"
       },
       "Side": {

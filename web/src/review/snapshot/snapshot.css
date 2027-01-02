@@ -372,6 +372,10 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 /* ---- The picture of a snapshot ---- */
 .snapshot-picture { position: relative; }
 :is(.snapshot-preview, .evaluation-snapshot-picture) .snapshot-picture { padding: 10px 12px; }
+/* What a panel in the picture offers to click (Try again), under the picture, where it can be clicked. */
+.snapshot-picture-actions { display: flex; justify-content: center; }
+.snapshot-picture-actions:empty { display: none; }
+:is(.snapshot-preview, .evaluation-snapshot-picture) .snapshot-picture-actions { padding: 0 12px 10px; }
 .snapshot-map { background: var(--color-canvas); container-type: inline-size; }
 /* The map takes the picture's whole height at the box's own shape, as on the board; the key and the notes follow
    under it, so they never take room from the map. */
@@ -442,9 +446,16 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 }
 .duel-card-head > .duels-player:last-child { flex-direction: row-reverse; text-align: right; }
 .duel-card .duels-player > span { display: flex; flex-direction: column; line-height: 1.15; }
-.duel-card .duels-player b { color: var(--color-ink); font-weight: 600; }
+/* A long name is cut short, in full on hover, so it never runs into the score. */
+.duel-card .duels-player b {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .duel-card .duels-player small { color: var(--color-muted); font-size: 12px; }
-.duel-card .duels-portrait { width: 36px; height: 36px; }
+.duel-card .duels-portrait { flex: none; width: 36px; height: 36px; }
 .duel-card-score { font: 600 28px/1 var(--font-number); color: var(--color-ink); }
 .duel-card-score[data-lead="coach"] { color: var(--color-team-coach); }
 .duel-card-score[data-lead="opponent"] { color: var(--color-team-opponent); }

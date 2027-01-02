@@ -93,6 +93,9 @@ test("sign-in and sign-out still work when channels and storage are blocked", as
 test("70: the first HTML has sharing details and each route keeps one title", async ({ page }) => {
   const html = await (await page.request.get("/")).text();
   expect(html).toContain("<title>Team Scouter</title>");
+  // A browser's translation would leave old words on screen as React changes them.
+  expect(html).toContain('<html lang="en" translate="no">');
+  expect(html).toContain('<meta name="google" content="notranslate" />');
   expect(html).toMatch(/name="description" content="Review any pro game\."/);
   expect(html).toMatch(/property="og:title" content="Team Scouter"/);
   expect(html).toMatch(/property="og:description" content="Review any pro game\."/);
@@ -113,7 +116,7 @@ test("70: the first HTML has sharing details and each route keeps one title", as
   await page.getByRole("link", { name: "Add a game" }).click();
   await expectTitle("Add a game");
   await page.goto(game);
-  await expectTitle("Game review");
+  await expectTitle("Cloud9 vs Team Liquid - Ascent");
   await page.goto("/invented-missing-page");
   await expectTitle("Page not found");
 });

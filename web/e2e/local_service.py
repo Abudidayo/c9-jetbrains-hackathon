@@ -19,7 +19,7 @@ import os
 import re
 import shutil
 import sys
-from collections.abc import Iterator
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -136,24 +136,25 @@ class StandInModel:
             ]
             for case in cases
         } | WIDER
-        self.left: Iterator[tuple[str, dict]] | None = None
+        # Two people can ask at the same moment, each in a thread of their own.
+        self.question = threading.local()
 
     @contextmanager
     def in_use(self):
         """Held for one question, so each one starts from its first reply."""
-        self.left = None
+        self.question.left = None
         yield
 
     def reply(self, messages: list[dict], tools: list[dict], *, seconds: float) -> ModelReply:
-        if self.left is None:
+        if self.question.left is None:
             asked = "\n".join(message["content"] or "" for message in messages)
             # The longest first: one invented question can be the start of another.
             known = sorted((question for question in self.replies if question in asked), key=len, reverse=True)
-            self.left = iter(self.replies[known[0]] if known else [])
+            self.question.left = iter(self.replies[known[0]] if known else [])
             if NOTE_QUESTION in asked:
                 rows = list(dict.fromkeys(re.findall(r"\bC\d+\.\d+\b", asked)))
-                self.left = iter([("write_answer", {"rows": rows[:2]})])
-        tool, arguments = next(self.left, ("write_answer", {"cannot_answer": True}))
+                self.question.left = iter([("write_answer", {"rows": rows[:2]})])
+        tool, arguments = next(self.question.left, ("write_answer", {"cannot_answer": True}))
         return ModelReply(None, [ToolCall("invented", tool, json.dumps(arguments))])
 
 

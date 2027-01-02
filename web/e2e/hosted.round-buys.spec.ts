@@ -61,6 +61,57 @@ test.describe("on a phone", () => {
     await page.locator(".round-player-key").tap();
     await expect(page.locator(".round-buy-card")).toBeHidden();
   });
+
+  test("the round's buys leave the round button free as the page scrolls", async ({ page }) => {
+    await page.goto(GAME);
+    await roundLoaded(page);
+    await (await roundChip(page, 5)).tap();
+    await expect(page.locator(".round-buy-row")).toHaveCount(5);
+    for (const top of [0, 100, 200, 300, 400]) {
+      await page.evaluate((y) => window.scrollTo(0, y), top);
+      await expect.poll(() => page.evaluate(() => {
+        const [card, list, button] = [".round-buy-card", ".review-pop", ".round-player-round"]
+          .map((name) => document.querySelector(name)!.getBoundingClientRect());
+        const clear = (other: DOMRect) => card.bottom <= other.top || card.top >= other.bottom;
+        return clear(list) && clear(button) && Math.abs(list.top > button.top ? list.top - button.bottom : button.top - list.bottom) < 10;
+      }), { message: `scrolled to ${top}` }).toBe(true);
+    }
+  });
+
+  test("the round's buys stay as the page scrolls under the place that was tapped", async ({ page }) => {
+    await page.goto(GAME);
+    await roundLoaded(page);
+    const chip = await roundChip(page, 5);
+    const box = (await chip.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await chip.tap();
+    const card = page.locator(".round-buy-card");
+    await expect(card.locator(".round-buy-row")).toHaveCount(5);
+    for (const top of [100, 200, 300, 400, 0]) {
+      await page.evaluate((to) => window.scrollTo(0, to), top);
+      // Chrome on Linux leaves a mouse where the finger was, and hovers what comes under it.
+      await page.mouse.move(x, y);
+      await page.waitForTimeout(350); // Longer than the card waits before it goes.
+      await expect(card, `scrolled to ${top}`).toContainText("Round 5");
+      await expect(page.locator(".round-buy-tip")).toHaveCount(0);
+    }
+  });
+
+  test("the round's buys stay as the page scrolls them past a resting mouse", async ({ page }) => {
+    await page.goto(GAME);
+    await roundLoaded(page);
+    const chip = await roundChip(page, 5);
+    const button = (await roundButton(page).boundingBox())!;
+    await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+    await chip.tap();
+    const card = page.locator(".round-buy-card");
+    await expect(card.locator(".round-buy-row")).toHaveCount(5);
+    for (const top of [100, 200, 300, 400]) {
+      await page.evaluate((to) => window.scrollTo(0, to), top);
+      await page.waitForTimeout(350); // Longer than the card waits before it goes.
+      await expect(card, `scrolled to ${top}`).toContainText("Round 5");
+    }
+  });
 });
 
 test("keyboard users can read the players and return to the round", async ({ page }) => {

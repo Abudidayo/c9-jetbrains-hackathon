@@ -227,3 +227,26 @@ it("restores only work from the invited copy, even when the guest has their own 
   await restoreKept(guest.id);
   expect(service.called("POST", "/rooms/restore")[1].body).toMatchObject({ evaluation: null, drawings: { content: [] } });
 });
+
+it.each(["list", "restore"])("keeps a shared address and retries a failed room %s", async step => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  const service = standIn();
+  const guest = room({ role: "edit", members: [] });
+  const busy = { detail: "Service temporarily busy." };
+  if (step === "restore") {
+    keepRoom(guest);
+    service.on("GET", "/rooms", []);
+    service.on("POST", "/rooms/restore", busy, 503);
+  } else {
+    service.on("GET", "/rooms", busy, 503);
+  }
+  const { user } = openGame({ entry: `/library/games/${gameId}?room=room-1` });
+  const error = await screen.findByRole("alert");
+  expect(error).toHaveTextContent(busy.detail);
+  expect(error).toHaveClass("form-error");
+  service.on("GET", "/rooms", [guest]);
+  service.on("GET", work(guest.id), drawings());
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("read")).toBeVisible();
+  expect(screen.getByText("room room-1 can edit")).toBeVisible();
+});

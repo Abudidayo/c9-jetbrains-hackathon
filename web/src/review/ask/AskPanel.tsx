@@ -5,11 +5,12 @@ import type { FormEvent, RefObject, UIEvent } from "react";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
 import type { Mark } from "../homie/HomieMarks";
 import type { SnapshotView } from "../snapshot/snapshotView";
+import { askDraft, keepAskDraft } from "./askDrafts";
 import { AskSignIn } from "./AskSignIn";
 import { aboutEconomy, highlightedSite, onMap, readHighlight, sameHighlight, type Highlight } from "./highlight";
 import { HomieAnswer } from "./HomieAnswer";
 import { suggestionsFor } from "./suggestions";
-import { questionLimit, type AskAbout, type Question, type useQuestions } from "./useQuestions";
+import { withinQuestionLimit, type AskAbout, type Question, type useQuestions } from "./useQuestions";
 import "./ask.css";
 
 // Where the coach was reading in each game's conversation when they left it, such as at a round of another game.
@@ -71,7 +72,8 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
   showOnMap?: (marks: Mark[]) => void;
 }) {
   const { questions, loading, error, unreadable, startOver, canAsk, asking, latest, saveError } = work;
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => askDraft(gameId));
+  useEffect(() => keepAskDraft(gameId, draft), [gameId, draft]);
   const typing = draft.trim() !== "";
   useEffect(() => onTyping(typing), [onTyping, typing]);
   const scroll = useRef<HTMLDivElement>(null);
@@ -269,8 +271,8 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
       )}
       <form className="ask-form" onSubmit={submit}>
         <input ref={input} className="field" aria-label="Ask a question" placeholder={highlight ? `Ask about ${highlight.name}` : "Ask about this game"}
-          maxLength={questionLimit} aria-invalid={questionFailed || undefined}
-          value={draft} readOnly={!canAsk} onChange={event => setDraft(event.target.value)} />
+          aria-invalid={questionFailed || undefined}
+          value={draft} readOnly={!canAsk} onChange={event => setDraft(withinQuestionLimit(event.target.value))} />
         <button type="submit" className="button-main ask-send" aria-label="Ask" disabled={!canAsk || asking}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9" /></svg>
         </button>

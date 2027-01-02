@@ -154,7 +154,10 @@ index entries across the catalog, as in `GET /games`.
 
 The local service reads status from saved coach work and ignores any supplied `statuses`. On the hosted sample site
 the browser sends an optional `statuses` object keyed by game ID from its tab. The hosted service uses it for that
-request only. A game without a saved status is `Not started`. An unreadable local evaluation has a null status with
+request only. A game without a saved status is `Not started`. It also sends an optional `shared` list, one `{room,
+game_id, status}` for each game someone shared with the coach, with the status of that shared copy (null when it
+couldn't be read). Each is one more card of that game, with its `room`, searched, filtered, sorted, paged and counted
+in `total_games`, `matching_games` and `teams` like the coach's own. An unreadable local evaluation has a null status with
 a reason in `missing.status` and is excluded when a specific evaluation status is selected.
 
 | Request | Response |
@@ -751,7 +754,7 @@ An unreadable feed returns 503.
   the layer's own `counted_over`.
 - **Missing is not zero:** a layer for a team or player with no round that could count it has `total: null`,
   `unplaced: null` and a reason for each. A round with no barrier time counts for kills and deaths but not for
-  positions, so when it is the only round, `positions` is null while `kills` and `deaths` have numbers. A layer with
+  positions, so when it is the only round, `positions` has the nulls while `kills` and `deaths` have numbers. A layer with
   counted rounds and nothing recorded has `total: 0` and `unplaced: 0`, which are real zeros.
 - `excluded_rounds` lists rounds left out and why, with `team_id` when only one team was left out:
   `times_unusable` (some event times were missing or out of order, so all layers leave out the round),
@@ -910,15 +913,16 @@ sentence that can be shown as it is:
 | 503 | The model can't answer: it is busy, out of budget, out of reach or not set up |
 
 404 and 422 are as above. A question counts toward the day's limit once its game and team are found, even if the model
-then can't answer. Sessions and counts are kept in memory, so after the service restarts, or stops on Render's free plan
-for having no visitors, the judge gets 401 and signs in again.
+then can't answer. The counts are kept in memory, so they start again when the service restarts, or stops on Render's free
+plan for having no visitors. Sign-ins last through that while `SCOUTER_SECRET` is set; without it they are in
+memory too, so the judge then gets 401 and signs in again.
 
 ### Snapshot notes
 
 `POST /games/{game_id}/snapshot-note` writes the note for a snapshot the coach has just taken, when they click "Let
 little homie write it". Send `team_id`, the coach's team ID in this game, and `view`, the snapshot's view in the shape
 described below. **Nothing is saved by it.** The web app puts the text in the note box, where the coach can change it,
-and it is saved only when the coach clicks "Save to Evaluations".
+and it is saved only when the coach clicks "Save to Evaluation".
 
 The response is `SnapshotNote`: `text` holds the note, or is null with a plain-words `reason` when no checked note can
 be written. One of the two is always null.
@@ -981,7 +985,7 @@ D-036). Each block has an `id` of its own (1 to 64 characters, unique in the doc
 | `kind` | Fields | Added by |
 |---|---|---|
 | `heading` | `text` | the coach |
-| `text` | `text`, body text | the coach |
+| `text` | `text`, body text; `moment`, the `round_number` and `seconds` the coach was watching, only when written in the note bar | the coach |
 | `snapshot` | `title`, `note`, `note_by_little_homie`, `view` | the camera (C9-54) |
 | `little_homie` | `text` that little homie wrote and the coach kept | little homie, after C9-46 |
 

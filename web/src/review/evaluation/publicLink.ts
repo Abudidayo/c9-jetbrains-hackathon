@@ -22,7 +22,8 @@ export function publicLink(evaluation: Evaluation, match: SharedMatch): PublicLi
   for (const block of evaluation.blocks) {
     if ((block.kind !== "heading" && block.kind !== "text") || !block.text.trim()) continue;
     if (namesMatch(block.text, match)) notesLeftOut += 1;
-    else lines.push([block.kind === "heading" ? "h2" : "p", block.text.trim()]);
+    // Empty lines around a note go, but not the spaces it starts with: a pasted table starts with an empty cell.
+    else lines.push([block.kind === "heading" ? "h2" : "p", block.text.replace(/^\s*\n/, "").trimEnd()]);
   }
   const saved = evaluation.title.trim();
   const titleLeftOut = Boolean(saved) && namesMatch(saved, match);

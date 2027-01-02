@@ -176,6 +176,20 @@ def test_owner_rules(site):
     assert coach.post("/rooms", json={"game_id": "no-such-game"}).status_code == 404
 
 
+def test_an_invite_sent_again_keeps_the_access_someone_has(site):
+    _, coach, _ = site
+    room = coach.post("/rooms", json={"game_id": GAME}).json()
+    members = f"/rooms/{room['id']}/members"
+    # Someone new gets the role given.
+    first = coach.post(members, json={"email": ASSISTANT, "role": "edit", "keep": True}).json()["member"]
+    assert first["role"] == "edit"
+    coach.patch(f"{members}/{first['id']}", json={"role": "view"})
+    # Another tab of the owner's that missed the change sends the invite again, or asks for its link.
+    for send in (True, False):
+        body = {"email": ASSISTANT, "role": "edit", "keep": True, "send": send}
+        assert coach.post(members, json=body).json()["member"] == {**first, "role": "view"}
+
+
 def test_a_removed_member_loses_everything(site):
     app, coach, assistant = site
     room = coach.post("/rooms", json={"game_id": GAME}).json()

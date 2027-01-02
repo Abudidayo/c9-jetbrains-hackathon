@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { openEvaluation } from "./support/evaluation";
 import { roundLoaded } from "./support/roundPlayer";
 import { coach } from "./support/session";
-import { assistant, drawArrow, drawn, newPerson, signInWith, signOutHere } from "./support/together";
+import { assistant, drawArrow, drawn, newPerson, notes, signInWith, signOutHere } from "./support/together";
 
 // Someone else signs in on a page that stays open. They start with nothing of the person before them, and that person
 // finds their own work again. Each check shares as an owner of its own.
@@ -60,6 +60,24 @@ test("someone else who signs in through Share shares nothing of the owner before
   await page.keyboard.press("Escape");
   await expect(await title(page)).toHaveValue("For the owner only");
   await expect(drawn(page)).toHaveCount(before + 1);
+
+  // What they write and draw signed out goes into their shared game as they sign in again, nothing in it twice.
+  await signOutHere(page);
+  await (await title(page)).fill("Written while signed out");
+  await page.getByRole("group", { name: "Add to the evaluation" }).getByRole("button", { name: "Text", exact: true }).click();
+  await page.keyboard.insertText("Hold mid after the plant");
+  await drawArrow(page, [.3, .6], [.45, .7]);
+  await expect(drawn(page)).toHaveCount(before + 2);
+  await share(page).click();
+  await signInWith(owner, page);
+  await expect(pop(page).getByRole("listitem")).toContainText(assistant.email);
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await roundLoaded(page);
+  await expect(await title(page)).toHaveValue("Written while signed out");
+  await expect(notes(page)).toHaveCount(1);
+  await expect(notes(page)).toHaveValue("Hold mid after the plant");
+  await expect(drawn(page)).toHaveCount(before + 2);
 });
 
 test("someone else who signs in at a question gets their answer, and nothing of the owner before them", async ({ page }) => {

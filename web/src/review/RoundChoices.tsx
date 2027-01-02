@@ -1,7 +1,8 @@
-import { memo, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { memo, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { components } from "../api/schema";
 import type { ApiResult } from "../api/useApi";
+import { hovers } from "./hovers";
 import { RoundBuyCard, type CardAnchor } from "./RoundBuyCard";
 import { buyWords, roundBuys } from "./roundBuys";
 import { roundResult } from "./roundResult";
@@ -34,20 +35,26 @@ interface RoundChoicesProps {
   pick?: RoundPicks;
   /** Each team's buy in every round, read once for the game, for the hover card (D-057). */
   economy: ApiResult<Economy>;
+  /** The button that opened the list. */
+  button?: RefObject<HTMLElement | null>;
 }
 
 /** Where a round's buy card goes: by its chip. A tap on a touch screen keeps it until the next tap elsewhere. */
 type OpenCard = CardAnchor & { chip: Element; touch: boolean };
 
 /** Clear of the rounds, so the halves' names stay in view, and centred on the chip. */
-function cardAt(chip: Element, round: number, note: string | undefined, touch = false, resized = false): OpenCard {
+function cardAt(chip: Element, round: number, note: string | undefined, button: RefObject<HTMLElement | null> | undefined,
+  touch = false, resized = false): OpenCard {
   const box = chip.getBoundingClientRect();
   const list = (chip.closest(".review-pop") ?? chip.closest(".review-rounds"))?.getBoundingClientRect() ?? box;
   return {
     round, note, left: box.left, right: box.right, top: Math.min(list.top, box.top), bottom: Math.max(list.bottom, box.bottom),
-    chip, touch, resized,
+    button: button?.current?.getBoundingClientRect(), chip, touch, resized,
   };
 }
+
+/** Whether the keyboard is in the card: it then stays, on its round, whatever the mouse passes over. */
+const hasFocus = (cardId: string) => Boolean(document.getElementById(cardId)?.contains(document.activeElement));
 
 function focusVisible(element: Element) {
   try {
@@ -75,7 +82,7 @@ function useTouchTap() {
   };
 }
 
-export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showResult, selectRound, pick, economy }: RoundChoicesProps) {
+export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showResult, selectRound, pick, economy, button }: RoundChoicesProps) {
   const { game, rounds } = detail;
   const id = useId();
   const list = useRef<HTMLFieldSetElement>(null);
@@ -92,13 +99,14 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
     setCard(next);
   }
   function leave(event: PointerEvent) {
-    if (event.pointerType !== "touch") setLeaving(true);
+    // A tapped card stays: the page can scroll it past a mouse that only rests there.
+    if (hovers(event) && !card?.touch) setLeaving(true);
   }
   // Leave enough time to cross the half label and the gap between the chip and the card.
   useEffect(() => {
     if (!leaving) return;
     const timer = window.setTimeout(() => {
-      if (document.activeElement?.id !== cardId) setCard(null);
+      if (!hasFocus(cardId)) setCard(null);
     }, 250);
     return () => window.clearTimeout(timer);
   }, [leaving, cardId]);
@@ -116,7 +124,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
       frame = requestAnimationFrame(() => setCard(open => {
         if (open?.chip !== chip) return open;
         const resized = window.innerWidth !== width || window.innerHeight !== height;
-        return chip.isConnected ? cardAt(chip, open.round, open.note, open.touch, resized) : null;
+        return chip.isConnected ? cardAt(chip, open.round, open.note, button, open.touch, resized) : null;
       }));
     };
     const tapAway = (event: globalThis.PointerEvent) => {
@@ -135,7 +143,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
       window.removeEventListener("resize", follow);
       document.removeEventListener("pointerdown", tapAway, true);
     };
-  }, [chip, cardId]);
+  }, [chip, cardId, button]);
 
   // Playback and the [ and ] keys change the round too. Focus on a round button goes along, so the next key starts from
   // the round that is shown.
@@ -167,18 +175,18 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                   const cardEvents = (note?: string) => ({
                     onPointerEnter: (event: PointerEvent<HTMLLabelElement>) => {
                       // A focused card owns Escape and must keep its original chip until focus leaves it.
-                      if (event.pointerType !== "touch" && document.activeElement?.id !== cardId) {
-                        show(cardAt(event.currentTarget, item.number, note));
+                      if (hovers(event) && !hasFocus(cardId)) {
+                        show(cardAt(event.currentTarget, item.number, note, button));
                       }
                     },
                     onPointerDown: touch.press,
                     onPointerCancel: touch.cancel,
                     onClick: (event: MouseEvent<HTMLLabelElement>) => {
-                      if (touch.tapped(event)) show(cardAt(event.currentTarget, item.number, note, true));
+                      if (touch.tapped(event)) show(cardAt(event.currentTarget, item.number, note, button, true));
                     },
                     onPointerLeave: leave,
                     onFocus: (event: FocusEvent<HTMLLabelElement>) => {
-                      if (focusVisible(event.target)) show(cardAt(event.currentTarget, item.number, note));
+                      if (focusVisible(event.target)) show(cardAt(event.currentTarget, item.number, note, button));
                     },
                     onBlur: (event: FocusEvent<HTMLLabelElement>) => {
                       if (event.relatedTarget?.id !== cardId && card?.round === item.number && !card.touch) close();
@@ -187,7 +195,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                       if (event.key === "Escape") close();
                       if (event.key === "Enter") {
                         event.preventDefault();
-                        show(cardAt(event.currentTarget, item.number, note));
+                        show(cardAt(event.currentTarget, item.number, note, button));
                         requestAnimationFrame(() => document.getElementById(cardId)?.focus({ preventScroll: true }));
                       }
                     },

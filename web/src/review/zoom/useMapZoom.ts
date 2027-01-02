@@ -29,6 +29,14 @@ const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce
 const narrow = () => window.matchMedia?.(NARROW)?.matches ?? false;
 const picking = () => document.body.classList.contains("is-snapshot-picking") || document.body.classList.contains("is-highlighting");
 
+/** Whether `target` is in a box over the map that scrolls by itself, such as the list of a stack's uses. */
+function inScrollingBox(target: EventTarget | null, stage: HTMLElement) {
+  for (let box = target instanceof Element ? target : null; box && box !== stage; box = box.parentElement) {
+    if (box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY)) return true;
+  }
+  return false;
+}
+
 /** The live map's board in the stage, with its size and a way to turn a point on screen into a point in its box. */
 function boardIn(stage: HTMLElement | null): Board | null {
   const element = stage?.querySelector<SVGSVGElement>(".map-board");
@@ -124,7 +132,8 @@ export function useMapZoom(stage: RefObject<HTMLElement | null>, freeDrag: boole
       wheel = null;
     };
     function onWheel(event: WheelEvent) {
-      if (picking() || (!event.ctrlKey && narrow())) return;
+      // A plain wheel over a list that scrolls scrolls the list. A pinch still zooms the map.
+      if (picking() || (!event.ctrlKey && (narrow() || inScrollingBox(event.target, element!)))) return;
       const board = boardIn(stage.current);
       if (!board) return;
       event.preventDefault();

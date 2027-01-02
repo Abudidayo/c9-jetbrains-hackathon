@@ -159,3 +159,24 @@ test("on a phone the settings stay beside their gear while the page scrolls, and
     return button.y + button.height > 0 || await settings.isHidden();
   }).toBe(true);
 });
+
+test("the wheel over Sort and filter never moves the page behind it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.goto("/my-team");
+  await page.getByRole("button", { name: "Sort and filter" }).click();
+  const panel = page.locator(".my-team-filters .my-team-panel");
+  await expect(panel).toBeVisible();
+  const left = () => panel.evaluate((element) => Math.round(element.scrollHeight - element.clientHeight - element.scrollTop));
+  expect(await left()).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(0);
+  const start = await page.evaluate(() => window.scrollY);
+  const box = (await panel.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 20);
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(left).toBe(0);
+  // The browser keeps one turn of the wheel in one place. The next one could go on to the page.
+  await page.waitForTimeout(700);
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => window.scrollY)).toBe(start);
+});

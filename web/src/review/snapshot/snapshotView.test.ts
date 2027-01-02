@@ -47,12 +47,10 @@ describe("placeNote", () => {
   // A review 700 by 500 pixels, with the whole map picked: no side has the usual room.
   const small: Rect = { left: 0, top: 0, right: 700, bottom: 500 };
   it.each([
-    ["fills most of it", rect(20, 20, 660, 460)],
-    ["leaves a strip on the right", rect(20, 20, 520, 460)],
-    ["leaves a strip on the left", rect(160, 20, 520, 460)],
-    ["leaves a strip below", rect(20, 20, 660, 380)],
-    ["leaves a strip above", rect(20, 110, 660, 380)],
-    ["is a square in the middle", rect(110, 20, 480, 460)],
+    ["leaves a column on the right", rect(20, 20, 400, 460)],
+    ["leaves a column on the left", rect(280, 20, 400, 460)],
+    ["leaves a row below", rect(20, 20, 660, 250)],
+    ["leaves a row above", rect(20, 230, 660, 250)],
   ])("never covers a pick that %s of a small review, and takes the most room left", (_, pick) => {
     for (const prefer of ["left", "right"] as const) {
       for (const height of [200, 420, 900]) {
@@ -70,9 +68,29 @@ describe("placeNote", () => {
   });
 
   it("puts a cramped note in the biggest room left", () => {
-    // 148 pixels are left on the right and 0 below: the note goes on the right, as tall as the review.
-    const place = placeNote(rect(20, 20, 520, 460), 420, small, "left");
-    expect(place).toMatchObject({ left: 556, width: 700 - 12 - 556, top: 20, maxHeight: 476 });
+    // 252 pixels are left on the right and 0 below: the note goes on the right, as tall as the review.
+    const place = placeNote(rect(20, 20, 400, 460), 420, small, "left");
+    expect(place).toMatchObject({ left: 436, width: 700 - 12 - 436, top: 20, maxHeight: 476 });
+  });
+
+  it.each([
+    ["fills most of it", rect(20, 20, 660, 460)],
+    ["leaves a thin strip on the right", rect(20, 20, 520, 460)],
+    ["leaves a thin strip on the left", rect(160, 20, 520, 460)],
+    ["leaves a thin strip below", rect(20, 20, 660, 380)],
+    ["leaves a thin strip above", rect(20, 110, 660, 380)],
+    ["is a square in the middle", rect(110, 20, 480, 460)],
+  ])("lies over a pick that %s of a small review, where no room is big enough to type in", (_, pick) => {
+    for (const height of [200, 420, 900]) {
+      const place = placeNote(pick, height, small, "right");
+      const shown = Math.min(height, place.maxHeight);
+      // At its usual size, with its picture, at the foot of the review.
+      expect(place).toMatchObject({ width: NOTE_WIDTH, maxHeight: 476, cramped: false });
+      expect(place.top + shown).toBe(small.bottom - 12);
+      expect(place.top).toBeGreaterThanOrEqual(12);
+      expect(place.left).toBeGreaterThanOrEqual(12);
+      expect(place.left + place.width).toBeLessThanOrEqual(small.right - 12);
+    }
   });
 });
 

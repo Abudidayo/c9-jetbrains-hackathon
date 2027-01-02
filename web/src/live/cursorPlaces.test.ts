@@ -1,0 +1,71 @@
+import { afterEach, expect, it } from "vitest";
+import type { ZoomStore } from "../map/zoom";
+import { cursorAt, cursorScreen, type CursorPlaces } from "./cursorPlaces";
+
+type Box = { left: number; top: number; width: number; height: number };
+
+function boxed(element: Element, { left, top, width, height }: Box) {
+  element.getBoundingClientRect = () => ({
+    left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}),
+  });
+}
+
+/**
+ * A window with a panel beside the map: a list of rows, or the evaluation's blocks, each as tall as given. A wider
+ * or narrower window wraps the words otherwise, so the same row or block is taller or shorter.
+ */
+function page(kind: "rows" | "blocks", panel: Box, heights: number[]): CursorPlaces & { parts: HTMLElement[] } {
+  document.body.innerHTML = "";
+  const side = document.body.appendChild(document.createElement("div"));
+  const inner = side.appendChild(document.createElement("div"));
+  inner.className = kind === "rows" ? "review-view-panel" : "review-evaluation-side";
+  boxed(inner, panel);
+  const list = inner.appendChild(document.createElement(kind === "rows" ? "ul" : "div"));
+  let top = panel.top + 40;
+  const parts = heights.map((height, index) => {
+    const part = list.appendChild(document.createElement(kind === "rows" ? "li" : "div"));
+    if (kind === "blocks") {
+      part.className = "evaluation-block";
+      part.dataset.id = `block-${index}`;
+    }
+    part.appendChild(document.createElement("span")).textContent = `Part ${index}`;
+    boxed(part, { left: panel.left, top, width: panel.width, height });
+    top += height + 6;
+    return part;
+  });
+  const none = { current: null };
+  return { map: none, stage: none, side: { current: side }, zoom: {} as ZoomStore, projection: null, parts };
+}
+
+const middleOf = (element: HTMLElement) => {
+  const box = element.getBoundingClientRect();
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+};
+
+afterEach(() => { document.body.innerHTML = ""; });
+
+it.each(["rows", "blocks"] as const)("lands on the same %s in a window laid out otherwise", (kind) => {
+  // A wide window: each short. Pointing at the fourth.
+  const wide = page(kind, { left: 1020, top: 60, width: 420, height: 800 }, [60, 32, 32, 32, 32]);
+  const target = wide.parts[3].firstElementChild!;
+  const at = middleOf(wide.parts[3]);
+  const cursor = cursorAt(at.x, at.y, target, wide)!;
+  expect(cursor).toMatchObject({ over: "panel", item: { x: .5, y: .5 } });
+
+  // A narrow window: the first is taller, so the pixels down the panel are over the third there.
+  const narrow = page(kind, { left: 700, top: 60, width: 320, height: 540 }, [110, 32, 32, 32, 32]);
+  const point = cursorScreen(cursor, narrow)!;
+  expect(point).toEqual(middleOf(narrow.parts[3]));
+});
+
+it("goes by the pixels down the panel for a page from before rows and blocks were sent", () => {
+  const places = page("rows", { left: 700, top: 60, width: 320, height: 540 }, [110, 32]);
+  expect(cursorScreen({ over: "panel", x: .5, y: 100 }, places)).toEqual({ x: 860, y: 160 });
+});
+
+it("shows no cursor over a row this page has scrolled out of sight", () => {
+  const wide = page("rows", { left: 1020, top: 60, width: 420, height: 800 }, [32, 32, 32]);
+  const cursor = cursorAt(1100, middleOf(wide.parts[2]).y, wide.parts[2], wide)!;
+  const short = page("rows", { left: 700, top: 60, width: 320, height: 100 }, [32, 32, 32]);
+  expect(cursorScreen(cursor, short)).toBeNull();
+});

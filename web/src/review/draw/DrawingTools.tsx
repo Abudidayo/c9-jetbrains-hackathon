@@ -19,7 +19,8 @@ function TextEntry({ editor, returnToMap }: { editor: DrawingEditor; returnToMap
       returnToMap();
     }}>
       <label htmlFor="draw-text">Map text</label>
-      <input id="draw-text" name="mapText" maxLength={textLimit} autoFocus required
+      <input id="draw-text" name="mapText" maxLength={textLimit} autoFocus required value={editor.textWords}
+        onChange={event => editor.setTextWords(event.target.value)}
         onKeyDown={event => {
           if (event.key === "Escape" && !event.nativeEvent.isComposing) {
             editor.setTextPoint(null);
@@ -148,7 +149,8 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
             {markerTools.map(name => (
               <button key={name} type="button" className="draw-pick" aria-pressed={editor.tool === name}
                 onClick={() => {
-                  editor.select(name, editedMarkerLabel.current ? editor.markerLabel : undefined);
+                  // The same marker again keeps the label the field shows. Another one takes its own name, unless typed.
+                  editor.select(name, editedMarkerLabel.current || name === editor.tool ? editor.markerLabel : undefined);
                   close(true);
                 }}>
                 <DrawIcon name={name} /><span>{name}</span>

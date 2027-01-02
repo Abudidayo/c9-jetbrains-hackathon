@@ -79,7 +79,7 @@ test("a player using an ability stands where they used it", async ({ page }) => 
 test("an unknown round address falls back to the same title, map and roster as the first round", async ({ page }) => {
   await page.goto(`${game}?round=999&seconds=47`);
   await expectRound(page, 1);
-  await expect(page).toHaveTitle("Game review | Team Scouter");
+  await expect(page).toHaveTitle("Cloud9 vs Sentinels - Ascent | Team Scouter");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Cloud9");
   await expect(page.locator(".map-player")).toHaveCount(10);
   const roster = page.getByRole("complementary", { name: "Round details" });

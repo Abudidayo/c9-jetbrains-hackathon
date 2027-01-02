@@ -15,6 +15,7 @@ from scouter.harness.checker import check_draft
 from scouter.harness.draft import Claim, Draft
 from scouter.harness.results import CountResult, CountRow, Sample
 from scouter.harness.runner import MAX_TOOL_CALLS, QUESTION_SECONDS, LimitReached, ToolRunner
+from scouter.harness.sentences import sentence
 from scouter.harness.source import CatalogGameSource, sample_source
 from scouter.models import Kill, RoundRef
 from scouter.utility import seconds_since, shown
@@ -1584,6 +1585,34 @@ def kite_called(name):
         )
 
     return variant_runner(detail, {number: EditedRound(record, renamed) for number, record in data.items()})
+
+
+@pytest.mark.parametrize("agent", ["Jett", "Sage"])
+def test_duels_tell_apart_two_players_who_share_a_name(agent):
+    # Invented: Kite is also called Fern, and plays Jett or, like Fern, Sage.
+    detail, data = sample_source().read_game(GAME_ID)
+
+    def edited(timeline):
+        def edit(player):
+            return player.model_copy(update={"name": "Fern", "agent": agent}) if player.player_id == "kite" else player
+
+        return timeline.model_copy(
+            update={"players": [edit(p) for p in timeline.players or []], "roster": [edit(p) for p in timeline.roster]}
+        )
+
+    runner = variant_runner(detail, {number: EditedRound(record, edited) for number, record in data.items()})
+    runner.run("check_coverage", team="blue")
+    rounds = find_rounds(runner)
+    result = runner.run("duels", round_set=rounds.name)
+    (row,) = result.rows
+    if agent == "Sage":
+        assert row.names == [] and sentence(row, result, rounds) is None
+        return
+    assert row.names == ["Fern (Sage)", "Fern (Jett)"]
+    text = f"{sentence(row, result, rounds)}."
+    draft = Draft(claims=[Claim(text=text, result=result.name, rounds=row.rounds)])
+    verdict = check_draft(draft, runner.results, question="Who fought?", open_game_id=GAME_ID, coach_team_id="blue")
+    assert not verdict.problems, (text, verdict.problems)
 
 
 @pytest.mark.parametrize(

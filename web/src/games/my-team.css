@@ -341,7 +341,7 @@
 .my-team-filters .my-team-panel:not([hidden]) {
   display: grid;
   gap: 16px;
-  width: 360px;
+  width: 384px;
   max-height: min(70vh, 600px);
   padding: 16px 16px 0;
   overflow-y: auto;
@@ -349,6 +349,20 @@
 
 .my-team-filters fieldset {
   min-width: 0;
+}
+
+/* The wheel stops at the end and never moves the page behind. */
+.my-team-other ul,
+.my-team-filters .my-team-panel {
+  overscroll-behavior-y: contain;
+}
+
+/* Thin bars, as in the review. On Windows they take room from the names. */
+.my-team-other ul,
+.my-team-filters .my-team-panel,
+.my-team-opponent-list {
+  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-width: thin;
 }
 
 .my-team-filters legend {

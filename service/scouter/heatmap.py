@@ -228,7 +228,7 @@ def collect_heat_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
         for event, order in events:
             if isinstance(event, Kill):
                 at = event.at.timestamp()
-                if event.label == "kill":  # Teamkills and self-kills are deaths but not kills (D-031).
+                if counts_as_kill(heat, event):
                     killer = last_reading(trail.get(event.killer_id), at, order)
                     heat.kills.append(Strike(at, event.killer_id, killer.cell if killer else None))
                 victim = last_reading(trail.get(event.victim_id), at, order)
@@ -236,6 +236,13 @@ def collect_heat_evidence(detail: GameDetail, rounds: dict[int, RoundData]) -> G
                 heat.deaths.append(Strike(at, event.victim_id, victim.cell if victim else None, death))
     evidence.extent = extent
     return evidence
+
+
+def counts_as_kill(heat: RoundHeat, event: Kill) -> bool:
+    """Teamkills and self-kills are deaths but not kills (D-031). As in Duels, the teams decide: a kill on a teammate is
+    a teamkill whatever the feed labels it."""
+    killer_team, victim_team = heat.teams.get(event.killer_id), heat.teams.get(event.victim_id)
+    return event.label == "kill" and (killer_team is None or killer_team != victim_team)
 
 
 def death_detail(game: GameHeat, heat: RoundHeat, event: Kill, reading: Reading | None) -> HeatDeath | None:

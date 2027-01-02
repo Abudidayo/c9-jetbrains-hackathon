@@ -146,8 +146,10 @@ function StackList({ stack, size, ability, watch, close }: {
 }) {
   const place = useRef<SVGRectElement>(null);
   const unit = useScreenUnit(place);
-  const { visible } = useBoardScale();
-  const box = stackListBox(stack, size, stack.uses.length, unit, visible);
+  const scale = useBoardScale();
+  const box = stackListBox(stack, size, stack.uses.length, unit, scale.visible);
+  // As the marks: zoomed out of sight, the uses are not in the Tab order.
+  const tabIndex = inSight(scale, stack) ? undefined : -1;
   // The zoom draws the list again at every step, so it stays beside its mark.
   const at = useFramePlace(place);
   return (
@@ -158,7 +160,7 @@ function StackList({ stack, size, ability, watch, close }: {
           style={{ left: at.left, top: at.top, width: box.width, maxHeight: `${box.height}px` }}
           onKeyDown={(event) => event.key === "Escape" && close()}>
           {stack.uses.map(({ use, index }) => (
-            <button key={index} type="button" aria-label={markLabel(ability, use)}
+            <button key={index} type="button" tabIndex={tabIndex} aria-label={markLabel(ability, use)}
               title={markLabel(ability, use)} onClick={() => watchUse(watch, use)}>
               Round {use.round_number}, {whenText(use)}
             </button>
@@ -277,7 +279,8 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
       <span aria-hidden="true">{short}{toxic && deployments.length ? ". Arrows: longest possible reach" : ""}</span>
       <span className="sr-only">{long}</span>
     </span>
-    : undefined;
+    // With no marks the key's line is kept empty, so the map doesn't move as marks load or another ability is picked.
+    : still ? undefined : <span className="utility-key" aria-hidden="true">&nbsp;</span>;
   return (
     <div className="review-map-content">
       {getMapByName(game.map)

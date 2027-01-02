@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Profiler, useState, type ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { personLeft } from "../api/client";
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
 import { HeaderPeopleSlot } from "../headerSlot";
@@ -33,7 +34,7 @@ const spot = (change: Partial<LiveSpot> = {}): LiveSpot => ({
   tab: "Replay", round_number: 12, seconds: 5, playing: false, speed: 1, evaluation: "closed", ...change,
 });
 const sam = (change: Partial<LivePerson> = {}): LivePerson => ({
-  id: "sam", name: "Sam", role: "edit", colour: 2, spot: spot(), cursor: null, typing: null, ...change,
+  id: "sam", name: "Sam", role: "edit", colour: 2, spot: spot(), spot_age: null, cursor: null, typing: null, ...change,
 });
 
 type Drawn = { id: string; kind: string; colour: string; size: string; points: { x: number; y: number }[]; place?: string };
@@ -42,6 +43,26 @@ const fetched: string[] = [];
 let down = false;
 // The service refuses every save of the drawings, as it does for someone who can only view.
 let refused = false;
+// A round's frames arrive once this settles.
+let roundsWait: Promise<unknown> = Promise.resolve();
+// A heat map on attack arrives once this settles.
+let attackWait: Promise<unknown> = Promise.resolve();
+
+/** An invented heat map with nobody on it, for the filters asked. */
+function heatAnswer(url: string) {
+  const asked = new URL(url, "http://localhost").searchParams;
+  const rounds = asked.getAll("round").map(Number);
+  const scope = { games: [], round_count: 0 };
+  return Response.json({
+    game_ids: [inventedGame.id], map: inventedGame.map, counted_over: scope, excluded_rounds: [], unassigned: 0,
+    unassigned_by_kind: [], teams: [],
+    rule: { unit: "moments", cell_size: 400, lead_seconds: 2, summary: "Invented rule." },
+    grid: { cell_size: 400, bounds: { min_x: -4000, max_x: 4000, min_y: -4000, max_y: 4000 }, missing: {} },
+    filters: { side: asked.get("side") as "attacker" | "defender" | null,
+      part: asked.get("part") as "before_plant" | "after_plant" | null, rounds: rounds.length ? rounds : null, team_id: null,
+      player_ids: null, show: ["positions", "kills", "deaths"] },
+  } satisfies components["schemas"]["HeatStats"]);
+}
 
 beforeEach(() => {
   FakeSocket.reset();
@@ -49,6 +70,8 @@ beforeEach(() => {
   fetched.length = 0;
   down = false;
   refused = false;
+  roundsWait = Promise.resolve();
+  attackWait = Promise.resolve();
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     fetched.push(`${options?.method ?? "GET"} ${url}`);
@@ -65,7 +88,12 @@ beforeEach(() => {
         { headers: { ETag: `"${savedDrawings.length}"` } });
     }
     if (url.startsWith("/api/work")) return Response.json({ detail: "No saved work here yet." }, { status: 404 });
+    if (url.startsWith(`/api${gamePath}/stats/heatmap`)) {
+      if (url.includes("side=attacker")) await attackWait;
+      return heatAnswer(url);
+    }
     if (url.startsWith(`/api${gamePath}/rounds/`)) {
+      await roundsWait;
       return Response.json({ game_id: inventedGame.id, round_number: Number(url.split("/").at(-1)), players: [], events: [],
         missing: {}, alive: [], star_uses: [] });
     }
@@ -76,6 +104,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  // A question still being typed to little homie stays in the page for the same person. The next test is someone else.
+  personLeft();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -113,11 +143,11 @@ function openShared(shared: Room | null = room) {
   return userEvent.setup();
 }
 
-async function joined(people: LivePerson[] = [sam()]) {
+async function joined(people: LivePerson[] = [sam()], role: Room["role"] = "edit") {
   await screen.findByRole("region", { name: "Round player" });
   await waitFor(() => expect(FakeSocket.last?.sent[0]).toEqual({ type: "hello", ticket: "ticket-1" }));
   const socket = FakeSocket.last!;
-  act(() => socket.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people }));
+  act(() => socket.receive({ type: "welcome", you: "me", name: "Me", role, people }));
   return socket;
 }
 
@@ -157,6 +187,16 @@ it("shows four bubbles and the rest behind +N", async () => {
   await user.click(slot.getByRole("button", { name: "2 more" }));
   const more = screen.getByRole("dialog", { name: "More people" });
   expect(within(more).getAllByRole("button")).toHaveLength(2);
+});
+
+it("tells a screen reader who arrives, in a few words, and not who was there as the game opened", async () => {
+  openShared();
+  const socket = await joined([sam()]);
+  const statuses = () => screen.getAllByRole("status").map((status) => status.textContent).join("|");
+  expect(statuses()).not.toMatch(/Sam/);
+  send(socket, { type: "person", person: sam({ id: "kit", name: "Kit" }) });
+  expect(screen.getByText("Kit is here")).toHaveAttribute("role", "status");
+  expect(statuses()).not.toMatch(/Sam/);
 });
 
 it("tells two people with the same first letter apart", async () => {
@@ -215,6 +255,37 @@ it("moves the others' cursors without drawing the review again", async () => {
   expect(cursor.closest(".live-cursors")).toHaveAttribute("aria-hidden", "true");
 });
 
+it("puts the name beside a cursor on the side that has room, at the window's right and bottom edges", async () => {
+  openShared();
+  const socket = await joined([sam({ spot: spot() })]);
+  const panel = document.querySelector<HTMLElement>(".review-view-panel:not([hidden])")!;
+  panel.getBoundingClientRect = () => new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(80);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(17);
+  const cursor = document.querySelector<HTMLElement>('.live-cursor[data-person="sam"]')!;
+  send(socket, { type: "cursor", id: "sam", cursor: { over: "panel", x: .5, y: window.innerHeight / 2 } });
+  await waitFor(() => expect(cursor).not.toHaveAttribute("data-hidden"));
+  expect(cursor).not.toHaveAttribute("data-bare");
+  expect(cursor).not.toHaveAttribute("data-left");
+  expect(cursor).not.toHaveAttribute("data-up");
+  send(socket, { type: "cursor", id: "sam", cursor: { over: "panel", x: .99, y: window.innerHeight * .99 } });
+  // Once it has glided there.
+  await waitFor(() => {
+    expect(cursor).toHaveAttribute("data-left");
+    expect(cursor).toHaveAttribute("data-up");
+  });
+});
+
+it("shows only the arrow over the round player, whose buttons the name would cover", async () => {
+  openShared();
+  const socket = await joined([sam({ spot: spot() })]);
+  document.querySelector<HTMLElement>(".round-player")!.getBoundingClientRect = () => new DOMRect(0, 500, 900, 100);
+  send(socket, { type: "cursor", id: "sam", cursor: { over: "player", x: .5, y: .5 } });
+  const cursor = document.querySelector<HTMLElement>('.live-cursor[data-person="sam"]')!;
+  await waitFor(() => expect(cursor).not.toHaveAttribute("data-hidden"));
+  expect(cursor).toHaveAttribute("data-bare");
+});
+
 it("shows a cursor only to people at the same place", async () => {
   openShared();
   const socket = await joined([sam({ spot: spot({ round_number: 13 }) })]);
@@ -266,6 +337,113 @@ it("ends take control when the page goes somewhere itself, but not when it draws
   expect(screen.getByRole("tab", { name: "Heatmap" })).toHaveAttribute("aria-selected", "true");
 });
 
+const clock = () => screen.getByRole("slider", { name: "Time in round" });
+
+const heat = (side: "attacker" | "defender"): components["schemas"]["HeatChoice"] => ({
+  team_id: "a", player_id: null, side, part: null, kind: "positions", rounds: null, other_games: [],
+});
+const heatSide = () => within(screen.getByRole("complementary", { name: "Heatmap filters" }));
+
+it("goes back with the person followed to a filter they left while its heat map still loads here", async () => {
+  let arrive = () => {};
+  attackWait = new Promise<void>((resolve) => { arrive = resolve; });
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ tab: "Heatmap", heatmap: heat("defender") }) })]);
+  await user.click(bubbleOf("Sam"));
+  await waitFor(() => expect(heatSide().getByRole("button", { name: "Defense" })).toHaveAttribute("aria-pressed", "true"));
+  send(socket, { type: "spot", id: "sam", spot: spot({ tab: "Heatmap", heatmap: heat("attacker") }) });
+  await waitFor(() => expect(fetched.some((url) => url.includes("side=attacker"))).toBe(true));
+  send(socket, { type: "spot", id: "sam", spot: spot({ tab: "Heatmap", heatmap: heat("defender") }) });
+  arrive();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(heatSide().getByRole("button", { name: "Defense" })).toHaveAttribute("aria-pressed", "true");
+  expect(document.querySelector(".live-frame")).toBeInTheDocument();
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot.heatmap).toMatchObject({ side: "defender" }));
+});
+
+it("ends take control at once when the person picks a side of their own, while its heat map still loads", async () => {
+  attackWait = new Promise(() => {});
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ tab: "Heatmap", heatmap: heat("defender") }) })]);
+  await user.click(bubbleOf("Sam"));
+  await waitFor(() => expect(heatSide().getByRole("button", { name: "Defense" })).toHaveAttribute("aria-pressed", "true"));
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await user.click(heatSide().getByRole("button", { name: "Attack" }));
+  await waitFor(() => expect(document.querySelector(".live-frame")).toBeNull());
+  expect(socket.of("spot").at(-1)?.spot).toMatchObject({ following: null, heatmap: { side: "attacker" } });
+});
+
+it("shows the very moment of the person followed while both are paused, a small step back too", async () => {
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30 }) })]);
+  await user.click(bubbleOf("Sam"));
+  await waitFor(() => expect(clock()).toHaveValue("30"));
+  send(socket, { type: "spot", id: "sam", spot: spot({ round_number: 13, seconds: 29.85 }) });
+  await waitFor(() => expect(clock()).toHaveValue("29.85"));
+});
+
+it("sends a small step of its own while paused, so the others show the same moment", async () => {
+  openShared();
+  const socket = await joined();
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ seconds: 0, playing: false }));
+  // Once what it sent as it opened has gone out.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  fireEvent.change(clock(), { target: { value: 0.15 } });
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ seconds: 0.15, playing: false }));
+});
+
+it("ends take control when the page goes one second on by itself, and stays there", async () => {
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30 }) })]);
+  await user.click(bubbleOf("Sam"));
+  await waitFor(() => expect(clock()).toHaveValue("30"));
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  clock().focus();
+  await user.keyboard("{ArrowRight}");
+  await waitFor(() => expect(document.querySelector(".live-frame")).toBeNull());
+  send(socket, { type: "spot", id: "sam", spot: spot({ round_number: 13, seconds: 40 }) });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(clock()).toHaveValue("31");
+});
+
+it("keeps take control when the page is hidden just after typing, and catches up when it is back", async () => {
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30, playing: true }) })]);
+  await user.click(bubbleOf("Sam"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument());
+  const hidden = (on: boolean) => act(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: on });
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: on ? "hidden" : "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  try {
+    await user.keyboard("a");
+    hidden(true);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.querySelector(".live-frame")).toBeInTheDocument();
+    hidden(false);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument());
+    expect(document.querySelector(".live-frame")).toBeInTheDocument();
+    expect(socket.of("spot").at(-1)?.spot).toMatchObject({ following: "sam" });
+  } finally {
+    Reflect.deleteProperty(document, "hidden");
+    Reflect.deleteProperty(document, "visibilityState");
+  }
+});
+
+it("says it is paused while its round loads, so those following wait with it", async () => {
+  let arrive = () => {};
+  roundsWait = new Promise<void>((resolve) => { arrive = resolve; });
+  const user = openShared();
+  const socket = await joined();
+  await user.click(screen.getByRole("button", { name: "Play" }));
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(socket.of("spot").at(-1)?.spot).toMatchObject({ round_number: 12, seconds: 0, playing: false });
+  arrive();
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ round_number: 12, playing: true }));
+});
+
 it("opens, fills and closes the evaluation with the person followed, and lets you open your own meanwhile", async () => {
   const user = openShared();
   const socket = await joined([sam()]);
@@ -285,6 +463,46 @@ it("opens, fills and closes the evaluation with the person followed, and lets yo
   send(socket, { type: "spot", id: "sam", spot: spot({ seconds: 40 }) });
   await waitFor(() => expect(panel()).toBeNull());
   expect(document.querySelector(".live-frame")).toBeInTheDocument();
+});
+
+it("brings the map back into view when the evaluation of the person followed closes, as a phone has it below", async () => {
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ evaluation: "full" }) })]);
+  const shown: Element[] = [];
+  Element.prototype.scrollIntoView = vi.fn(function (this: Element) { shown.push(this); });
+  try {
+    await user.click(bubbleOf("Sam"));
+    await waitFor(() => expect(document.querySelector(".review-evaluation-side")).toHaveAttribute("data-place", "full"));
+    shown.length = 0;
+    send(socket, { type: "spot", id: "sam", spot: spot() });
+    await waitFor(() => expect(shown).toContain(document.querySelector(".review-map")));
+  } finally {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  }
+});
+
+it.each([null, "ann"])("waits for Ask to close before showing the latest evaluation, with Sam following %s", async (following) => {
+  const user = openShared();
+  // With Ann, three people form a circle. Ann stays put and this page follows Sam.
+  const people = [sam({ spot: spot({ following }) })];
+  if (following) people.push(sam({ id: following, name: "Ann", spot: spot({ following: "me" }) }));
+  const socket = await joined(people);
+  await user.click(bubbleOf("Sam"));
+  await user.click(screen.getByRole("tab", { name: /^Ask/ }));
+  const field = await screen.findByRole("textbox", { name: "Ask a question" });
+  await user.type(field, "Rotate?");
+  for (const evaluation of ["open", "full"] as const) {
+    send(socket, { type: "spot", id: "sam", spot: spot({ following, evaluation, round_number: 13 }) });
+    expect(field).toBeVisible();
+    expect(field).toHaveValue("Rotate?");
+  }
+  expect(roundShown()).toContain("13");
+  await user.click(screen.getByRole("button", { name: "Ask little homie" }));
+  expect(document.querySelector(".review-evaluation-side")).toHaveAttribute("data-place", "full");
+  expect(document.querySelector(".live-frame")).toBeInTheDocument();
+  send(socket, { type: "spot", id: "sam", spot: spot({ following, round_number: 13 }) });
+  await pickRound(user, /^Round 12\b/);
+  expect(document.querySelector(".live-frame")).toBeNull();
 });
 
 it("says which note of the evaluation someone is writing, and tells the others which one this page is in", async () => {
@@ -327,9 +545,11 @@ it("never loops when the person followed follows this page: both stay together",
   expect(new Set(spots.map(({ spot: sent }) => sent.round_number))).toEqual(new Set([12]));
 });
 
-it("ends take control where this page stays in a circle, when it picks a round itself", async () => {
+it.each(["me", "zoe"])("ends take control on a round choice where this page stays in a circle, Sam following %s", async (following) => {
   const user = openShared();
-  const socket = await joined([sam({ spot: spot({ round_number: 13, following: "me" }) })]);
+  const people = [sam({ spot: spot({ round_number: 13, following }) })];
+  if (following === "zoe") people.push(sam({ id: "zoe", name: "Zoe", spot: spot({ following: "me" }) }));
+  const socket = await joined(people);
   await user.click(bubbleOf("Sam"));
   // "me" comes before "sam": this page stays, with the frame, and Sam's follows it.
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -343,7 +563,7 @@ it("ends take control where this page stays in a circle, when it picks a round i
 it("shows the owner's list as their other window changed it", async () => {
   const sharedWith = { id: "sam", email: "sam@example.test", name: "Sam", role: "edit" as const, joined: true };
   openShared({ ...room, role: "owner", members: [sharedWith] });
-  const socket = await joined([]);
+  const socket = await joined([], "owner");
   send(socket, { type: "members", members: [{ ...sharedWith, role: "view" }, { ...sharedWith, id: "lee", email: "lee@example.test", name: null, joined: false }] });
   await waitFor(() => expect(screen.getByTestId("members")).toHaveTextContent("Sam joined, lee@example.test invited"));
 });
@@ -368,9 +588,15 @@ it("ends take control with a short notice when the person leaves", async () => {
   const user = openShared();
   const socket = await joined([sam({ spot: spot({ round_number: 13 }) })]);
   await user.click(bubbleOf("Sam"));
-  send(socket, { type: "left", id: "sam" });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    send(socket, { type: "left", id: "sam" });
+    expect(document.querySelector(".live-frame")).toBeNull();
+    act(() => { vi.advanceTimersByTime(5_000); });
+  } finally {
+    vi.useRealTimers();
+  }
   expect(document.querySelector(".live-notice")).toHaveTextContent("Sam left");
-  expect(document.querySelector(".live-frame")).toBeNull();
 });
 
 it("puts bubbles on the timeline at their moment and on their round in the list, and either takes control", async () => {
@@ -555,6 +781,32 @@ it("erases a drawing someone is carrying where they carry it, and not where it w
   expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(0);
 });
 
+it("takes a drawing someone is carrying into a snapshot where it shows, not where it was saved", async () => {
+  const user = openShared();
+  const socket = await joined([sam()]);
+  const { surface } = await drawingArea("Arrow");
+  drag(surface, [60, 100], [340, 100]);
+  await waitFor(() => expect(savedDrawings).toHaveLength(1));
+  const [arrow] = savedDrawings;
+  // Sam holds it lower down, and hasn't let go.
+  const held = { ...arrow, points: arrow.points.map(({ x, y }) => ({ x, y: y + 300 })) };
+  send(socket, { type: "sketch", id: "sam", drawing: held });
+  const onMap = () => document.querySelector(".review-map-stage [data-drawing=Arrow]")?.getAttribute("points");
+  await waitFor(() => expect(onMap()).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: "Take a snapshot" }));
+  // A click on the map takes the whole map.
+  const board = document.querySelector(".review-map .map-board")!;
+  vi.spyOn(board, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+  const at = { pointerId: 1, button: 0, clientX: 200, clientY: 200 };
+  fireEvent.pointerDown(board, at);
+  fireEvent.pointerUp(document, at);
+  fireEvent.click(board, at);
+  const dialog = await screen.findByRole("dialog", { name: /^Map - / });
+  await waitFor(() => expect(dialog.querySelector("[data-drawing=Arrow]")).toBeInTheDocument());
+  const [start] = onMap()!.split(" ");
+  expect(dialog.querySelector("[data-drawing=Arrow]")!.getAttribute("points")!.split(" ")[0]).toBe(start);
+});
+
 it("drops a drawing being carried once someone else erased it, and letting go brings nothing back", async () => {
   openShared();
   const socket = await joined([sam()]);
@@ -584,6 +836,19 @@ it("drops a drawing being carried once someone else erased it, and letting go br
   expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(0);
 });
 
+it("releases the shared pen stroke when a second finger starts a pinch", async () => {
+  openShared();
+  const socket = await joined();
+  const { surface } = await drawingArea("Pen");
+  drag(surface, [100, 100], [130, 140], { letGo: false });
+  await waitFor(() => expect(socket.of("sketch").at(-1)?.drawing).toMatchObject({ kind: "Pen" }));
+  fireEvent.touchStart(surface, { touches: [{ identifier: 1 }, { identifier: 2 }] });
+  fireEvent.pointerUp(surface, { pointerId: 1, button: 0, clientX: 130, clientY: 140 });
+  expect(document.querySelector('[data-drawing="Pen"]')).toBeNull();
+  await waitFor(() => expect(socket.of("sketch").at(-1)?.drawing).toBeNull());
+  expect(puts()).toBe(0);
+});
+
 it("sends this page's drawing while it is made, with its place", async () => {
   openShared();
   const socket = await joined([sam()]);
@@ -603,6 +868,13 @@ it("sends this page's drawing while it is made, with its place", async () => {
   await waitFor(() => expect(savedDrawings).toMatchObject([{ kind: "Arrow", place: "Replay:12" }]));
 });
 
+it.each([["view", "edit"], ["edit", "view"]] as const)("uses the welcome role when access changed from %s to %s while opening", async (before, role) => {
+  openShared({ ...room, role: before });
+  await joined([], role);
+  expect(Boolean(screen.queryByRole("toolbar", { name: "Drawing tools" }))).toBe(role === "edit");
+  expect(Boolean(screen.queryByRole("button", { name: "Take a snapshot" }))).toBe(role === "edit");
+});
+
 it("takes the drawing tools and the camera away for someone who can only view, at once when their role changes", async () => {
   openShared();
   const socket = await joined([]);
@@ -616,10 +888,81 @@ it("takes the drawing tools and the camera away for someone who can only view, a
   expect(fetched.filter((request) => request.startsWith("PUT"))).toEqual([]);
 });
 
+it("puts a snapshot's note away for someone changed to Can view, and brings it back as it was with Can edit", async () => {
+  const user = openShared();
+  const socket = await joined([]);
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  const board = document.querySelector(".review-map .map-board")!;
+  vi.spyOn(board, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+  const at = { pointerId: 1, button: 0, clientX: 200, clientY: 200 };
+  fireEvent.pointerDown(board, at);
+  fireEvent.pointerUp(document, at);
+  fireEvent.click(board, at);
+  const dialog = await screen.findByRole("dialog", { name: /^Map - / });
+  await user.type(within(dialog).getByRole("textbox", { name: "Note" }), "Hold B with two");
+
+  send(socket, { type: "role", role: "view" });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Map - / })).toBeNull());
+  // The rest of the page is as for anyone who can only view: the evaluation and little homie can be opened.
+  expect(screen.getByRole("button", { name: "Ask little homie" })).toBeInTheDocument();
+
+  send(socket, { type: "role", role: "edit" });
+  const back = await screen.findByRole("dialog", { name: /^Map - / });
+  expect(within(back).getByRole("textbox", { name: "Note" })).toHaveValue("Hold B with two");
+  expect(fetched.filter((request) => request.startsWith("PUT"))).toEqual([]);
+  await user.click(within(back).getByRole("button", { name: "Cancel" }));
+});
+
+it("gives the note bar the keyboard back with Can edit, after Can view took it away while typing", async () => {
+  const user = openShared();
+  const socket = await joined([]);
+  await user.click(await screen.findByRole("button", { name: "Write while you watch" }));
+  const field = await screen.findByRole("textbox", { name: /^Note/ });
+  await waitFor(() => expect(field).toHaveFocus());
+  await user.keyboard("Draft words");
+
+  send(socket, { type: "role", role: "view" });
+  await waitFor(() => expect(field).not.toBeVisible());
+  expect(document.getElementById("review-panel")).toHaveFocus();
+
+  send(socket, { type: "role", role: "edit" });
+  await waitFor(() => expect(field).toBeVisible());
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("Draft words");
+});
+
+it("keeps the way out of take control in the frame's corner once the top bar has scrolled away", async () => {
+  const seen: { element: Element; told: IntersectionObserverCallback }[] = [];
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(readonly told: IntersectionObserverCallback) {}
+    observe(element: Element) { seen.push({ element, told: this.told }); }
+    disconnect() {}
+  });
+  const user = openShared();
+  const socket = await joined([sam()]);
+  await user.click(bubbleOf("Sam"));
+  await waitFor(() => expect(document.querySelector(".live-frame")).toBeInTheDocument());
+  expect(document.querySelector(".live-way-out")).toBeNull();
+
+  const bar = seen.find(({ element }) => element.matches(".live-people"))!;
+  const scrolled = (ratio: number) => act(() => bar.told([{ intersectionRatio: ratio } as IntersectionObserverEntry],
+    {} as IntersectionObserver));
+  scrolled(0);
+  const wayOut = document.querySelector<HTMLElement>(".live-way-out")!;
+  const stop = within(wayOut).getByRole("button", { name: "Stop taking control of Sam" });
+  scrolled(1);
+  expect(document.querySelector(".live-way-out")).toBeNull();
+  scrolled(0);
+  await user.click(within(document.querySelector<HTMLElement>(".live-way-out")!).getByRole("button"));
+  expect(stop).not.toBeInTheDocument();
+  expect(document.querySelector(".live-frame")).toBeNull();
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot.following).toBeNull());
+});
+
 it("marks someone the owner invited as joined, by name, once they are here", async () => {
   const sharedWith = { id: "sam", email: "sam@example.test", name: null, role: "edit" as const, joined: false };
   openShared({ ...room, role: "owner", members: [sharedWith, { ...sharedWith, id: "lee", email: "lee@example.test" }] });
-  const socket = await joined([]);
+  const socket = await joined([], "owner");
   expect(screen.getByTestId("members")).toHaveTextContent("sam@example.test invited, lee@example.test invited");
   send(socket, { type: "person", person: sam() });
   await waitFor(() => expect(screen.getByTestId("members")).toHaveTextContent("Sam joined, lee@example.test invited"));

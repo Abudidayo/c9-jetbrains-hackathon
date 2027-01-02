@@ -1,7 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
 import type { components } from "../../api/schema";
 import { characters, textLimit, useConfirmLeave } from "../evaluation/useEvaluation";
+import { holdsNote } from "../littleHomieNote";
 import { NOTE_WIDTH, placeNote, type NotePlace, type Rect } from "./snapshotView";
 import { useFocusTrap } from "./useFocusTrap";
 
@@ -11,7 +12,7 @@ interface SnapshotNoteProps {
   clock?: ReactNode;
   /** The snapshot's picture, drawn from the match data. */
   picture: ReactNode;
-  /** Where what was picked is on screen now. The note sits beside it and never over it. */
+  /** Where what was picked is on screen now. The note sits beside it, and over it only when there is no room beside it. */
   pick: () => Rect;
   /** The side the note tries first. */
   prefer: "left" | "right";
@@ -32,6 +33,10 @@ interface SnapshotNoteProps {
   cancel: () => void;
   /** Asks little homie for a note on this snapshot. Left out where little homie can't write, as on the hosted site. */
   write?: (signal: AbortSignal) => Promise<components["schemas"]["SnapshotNote"]>;
+  /** The note as it was when the coach left it, and what little homie had put in it. */
+  kept?: { note: string; written: string[] };
+  /** Told each change to the note, so it can be kept when the coach leaves the review. */
+  onNote?: (note: string, written: string[]) => void;
 }
 
 /** Why little homie's button is off where it can't write notes. */
@@ -45,22 +50,13 @@ function withNote(typed: string, last: string | undefined, written: string) {
   return `${typed}${typed.endsWith("\n") ? "" : "\n"}${written}`;
 }
 
-const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
-
-/**
- * Whether the box still holds nine words in a row of little homie's note, or all of a shorter one. Fewer can be just a
- * place and a time, such as "in Defender Side Spawn before the plant in", in the coach's own words.
- */
-function holdsNote(box: string, written: string) {
-  const words = wordsOf(written);
-  const text = ` ${wordsOf(box).join(" ")} `;
-  const run = Math.min(9, words.length);
-  return run > 0 && words.some((_, at) => at + run <= words.length && text.includes(` ${words.slice(at, at + run).join(" ")} `));
-}
-
-/** Keeps the empty note field in sight while it has the focus, also when the picture over it loads and grows. */
-function showField(field: HTMLTextAreaElement | null) {
-  if (field && !field.value && field === document.activeElement) field.scrollIntoView?.({ block: "nearest" });
+/** Whether a line of the note field shows between the top of the note and its buttons. */
+function inSight(field: HTMLTextAreaElement | null) {
+  const box = field?.closest(".snapshot-note")?.getBoundingClientRect();
+  const foot = field?.nextElementSibling?.getBoundingClientRect();
+  if (!field || !box || !foot) return true;
+  const { top, bottom } = field.getBoundingClientRect();
+  return Math.min(bottom, foot.top) - Math.max(top, box.top) >= 24;
 }
 
 function CloseIcon() {
@@ -78,12 +74,15 @@ function CloseIcon() {
  * writes, the coach can go on typing, save or cancel, and closing the note drops what little homie was writing.
  */
 export function SnapshotNote({
-  title, clock, picture, pick, prefer, bounds, canSave, locked, problem, saving, failure, save, cancel, write,
+  title, clock, picture, pick, prefer, bounds, canSave, locked, problem, saving, failure, save, cancel, write, kept,
+  onNote,
 }: SnapshotNoteProps) {
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(kept?.note ?? "");
   useConfirmLeave(note !== "");
   // What little homie put in the box, the last one first. The note is little homie's while the box holds some of it.
-  const [written, setWritten] = useState<string[]>([]);
+  const [written, setWritten] = useState<string[]>(kept?.written ?? []);
+  const noteChanged = useEffectEvent(() => onNote?.(note, written));
+  useEffect(() => noteChanged(), [note, written]);
   const byLittleHomie = written.some((text) => holdsNote(note, text));
   const [writing, setWriting] = useState(false);
   // Why little homie wrote nothing, in plain words.
@@ -101,6 +100,14 @@ export function SnapshotNote({
   });
   useFocusTrap(box);
 
+  // The field stays in sight while it has the focus, also when the picture over it loads and grows. A coach who scrolled
+  // up to look at the picture is left there.
+  const showing = useRef(true);
+  const keepInSight = () => {
+    const field = text.current;
+    if (field && showing.current && field === document.activeElement) field.scrollIntoView?.({ block: "nearest" });
+  };
+
   // Placed once its height is known, and again whenever the picture loads or the window changes size.
   useLayoutEffect(() => {
     const element = box.current;
@@ -115,11 +122,15 @@ export function SnapshotNote({
     };
     fit();
     let frame = 0;
+    let fieldHeight = text.current?.offsetHeight;
     const afterResize = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         fit();
-        showField(text.current);
+        // While the field grows with its text, the browser keeps the line being typed in sight.
+        const height = text.current?.offsetHeight;
+        if (height === fieldHeight) keepInSight();
+        fieldHeight = height;
       });
     };
     const content = element.firstElementChild;
@@ -143,7 +154,7 @@ export function SnapshotNote({
   useEffect(() => {
     if (!placed || saving) return;
     text.current?.focus({ preventScroll: true });
-    showField(text.current);
+    keepInSight();
   }, [placed, saving]);
 
   // Escape cancels wherever the focus is, before anything under the note sees the key.
@@ -215,7 +226,7 @@ export function SnapshotNote({
 
   return (
     <div ref={box} className="snapshot-note" role="dialog" aria-modal="true" aria-labelledby={titleId} data-snapshot-ui style={style}
-      data-cramped={place?.cramped || undefined}>
+      data-cramped={place?.cramped || undefined} onScroll={() => { showing.current = inSight(text.current); }}>
       <div className="snapshot-note-body">
         <div className="snapshot-note-head">
           <div>

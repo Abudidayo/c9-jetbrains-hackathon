@@ -189,7 +189,7 @@ export function GameFilterPanel({
                 onClick={() => onTeam(toggleSelected && key === selectedTeam ? undefined : key)}
               >
                 <TeamBadge team={team} />
-                <span>{label && <TeamName label={label} />}</span>
+                <span title={label && labelText(label)}>{label && <TeamName label={label} />}</span>
                 <span className="my-team-option-count">
                   {team.games}<span className="sr-only">{team.games === 1 ? " game" : " games"}</span>
                 </span>

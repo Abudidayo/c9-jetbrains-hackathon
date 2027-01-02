@@ -1296,6 +1296,27 @@ export interface components {
              */
             team?: string | null;
         };
+        /**
+         * CursorItem
+         * @description The block or row of the panel the pointer is over, so it lands on the same one in a window laid out otherwise.
+         */
+        CursorItem: {
+            /**
+             * Key
+             * @description `block:{id}` for a block of the evaluation, `item:{n}` for the panel's row n, counted from 0.
+             */
+            key: string;
+            /**
+             * X
+             * @description 0 to 1 across it.
+             */
+            x: number;
+            /**
+             * Y
+             * @description 0 to 1 down it.
+             */
+            y: number;
+        };
         /** DuelExcludedKill */
         DuelExcludedKill: {
             /**
@@ -2164,6 +2185,12 @@ export interface components {
         InviteMember: {
             /** Email */
             email: string;
+            /**
+             * Keep
+             * @description True when someone already on the list keeps the access they have.
+             * @default false
+             */
+            keep: boolean;
             role: components["schemas"]["GivenRole"];
             /**
              * Send
@@ -2221,6 +2248,11 @@ export interface components {
             readonly missing: {
                 [key: string]: string;
             };
+            /**
+             * Room
+             * @description The shared copy, for a game someone shared with the coach.
+             */
+            room?: string | null;
             /** @description The saved evaluation could not be read. */
             status: components["schemas"]["EvaluationStatus"] | null;
         };
@@ -2260,6 +2292,8 @@ export interface components {
              * @default
              */
             search: string;
+            /** Shared */
+            shared?: components["schemas"]["SharedGame"][] | null;
             source: components["schemas"]["Source"];
             /** Statuses */
             statuses?: {
@@ -2299,6 +2333,8 @@ export interface components {
          * @description Where someone's pointer is. On the map it is in game coordinates, so it points at the same place for everyone.
          */
         LiveCursor: {
+            /** @description Over a block or row of the panel, where in it. Without it, as from an older page, x and y say. */
+            item?: components["schemas"]["CursorItem"] | null;
             /**
              * Over
              * @enum {string}
@@ -2331,6 +2367,11 @@ export interface components {
             name: string;
             role: components["schemas"]["Role"];
             spot: components["schemas"]["LiveSpot"] | null;
+            /**
+             * Spot Age
+             * @description Milliseconds since the service received their spot, so a page joining during play runs the clock from then. Null without a spot.
+             */
+            spot_age: number | null;
             /**
              * Typing
              * @description The evaluation block they are writing in.
@@ -3165,6 +3206,18 @@ export interface components {
             evaluation?: components["schemas"]["EvaluationDocument"] | null;
             /** Game Id */
             game_id: string;
+        };
+        /**
+         * SharedGame
+         * @description On the hosted site, a game someone shared with the coach: its shared copy, and that copy's status.
+         */
+        SharedGame: {
+            /** Game Id */
+            game_id: string;
+            /** Room */
+            room: string;
+            /** @description The shared copy's evaluation could not be read. */
+            status: components["schemas"]["EvaluationStatus"] | null;
         };
         /** @enum {string} */
         Side: "attacker" | "defender";

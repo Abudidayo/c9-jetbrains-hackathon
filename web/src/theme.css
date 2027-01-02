@@ -453,7 +453,7 @@ body {
   .sample-waiting-slot { top: 146px; } /* The match can have a row of its own over the tabs here. */
 }
 @media (max-width: 760px) {
-  .sample-waiting-slot { inset: auto 0 12px; }
+  .sample-waiting-slot { z-index: 33; inset: auto 0 12px; } /* Over the map's buttons, which would cut its words. */
 }
 
 .sample-waiting-notice {

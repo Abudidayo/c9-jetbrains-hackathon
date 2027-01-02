@@ -32,6 +32,11 @@ const limits = [
     doc: "The most blocks one evaluation holds (BLOCK_LIMIT in service/scouter/store.py).",
     value: limit("EvaluationContent.blocks.maxItems", () => schemas.EvaluationContent?.properties?.blocks?.maxItems),
   },
+  {
+    name: "snapshotDrawingCount",
+    doc: "The most drawings one snapshot keeps (SnapshotDrawings in service/scouter/store.py).",
+    value: limit("SnapshotDrawings.maxItems", () => schemas.SnapshotDrawings?.maxItems),
+  },
 ];
 
 writeFileSync(target, [

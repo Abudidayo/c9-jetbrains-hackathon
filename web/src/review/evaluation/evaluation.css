@@ -110,7 +110,9 @@
 .evaluation-notice-left::first-letter { text-transform: uppercase; }
 .evaluation-notice input:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 
-.evaluation-scroll { flex: 1; padding: 4px 12px 40px; }
+/* Its own layer, so nothing raised in the document (the add buttons between blocks, a block being dragged) ever lies
+   over the bar above it. */
+.evaluation-scroll { flex: 1; isolation: isolate; padding: 4px 12px 40px; }
 
 /* Text boxes look like the page: no box, a faint fill only while typing. */
 .evaluation-text {
@@ -181,8 +183,11 @@
 .evaluation-drop { position: absolute; left: var(--gut); right: var(--gut); z-index: 6; display: none; height: 2px; margin-top: -1px; background: var(--color-accent); pointer-events: none; }
 .evaluation-drop.is-shown { display: block; }
 
-/* Something small beside a block: on Remove's top right corner, so Remove and the text stay clear. */
-.evaluation-beside { z-index: 1; grid-column: 3; grid-row: 1; justify-self: end; margin: -9px -10px 0 0; }
+/* Something small beside a block, between the text and Remove. Where blocks can have it, the right margin is wider for
+   it, so nothing moves as it comes and goes, and Remove stays clear. */
+.evaluation-block:has(> .evaluation-beside) { grid-template-columns: var(--gut) minmax(0, 1fr) calc(var(--gut) + 24px); }
+.evaluation-blocks:has(> .evaluation-block > .evaluation-beside) > .evaluation-drop { right: calc(var(--gut) + 24px); }
+.evaluation-beside { grid-column: 3; grid-row: 1; justify-self: end; margin: 3px 32px 0 0; }
 .evaluation-beside:empty { display: none; }
 
 /* A note from the note bar: its round and moment, and the way back to them. */
@@ -227,10 +232,14 @@ span.evaluation-moment { background: none; padding-left: 0; }
   overflow: hidden;
 }
 .evaluation-snapshot-picture { position: relative; container-type: inline-size; overflow: hidden; margin-top: 8px; border-radius: var(--radius-control); background: var(--color-canvas); }
-/* Beside the map on a small screen, a team's players sit closer so every count fits. */
+/* Beside the map on a small screen, a team's players sit closer so every count fits, and a duel's names have more room. */
 @container (max-width: 270px) {
   .snapshot-panel .review-roster-player { column-gap: 8px; }
   .snapshot-panel .review-abilities { gap: 8px; }
+  .duel-card .duel-card-head { gap: 6px; }
+  .duel-card .duels-player { font-size: 13px; }
+  .duel-card .duels-player .duels-portrait { width: 28px; height: 28px; }
+  .duel-card .duel-card-score { font-size: 22px; }
 }
 .evaluation-snapshot-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 30px; margin-top: 2px; }
 .evaluation-snapshot-foot .evaluation-homie { margin-right: auto; }
@@ -333,7 +342,6 @@ span.evaluation-moment { background: none; padding-left: 0; }
   .evaluation-scroll { padding: 0 6px 24px; }
   .evaluation-top { position: static; padding: 10px calc(6px + var(--gut)) 6px; }
   .evaluation-saved.is-failed { margin-top: 0; padding-left: 0; }
-  .evaluation-beside { margin-right: -6px; }
   /* The title sits directly below the toolbar here, so the ring has to fit inside the field. */
   .evaluation-page[data-locked] .evaluation-text:focus-visible { outline-offset: -2px; }
 }
