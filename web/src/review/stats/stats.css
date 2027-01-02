@@ -25,6 +25,16 @@
 .stats-switch button[aria-selected="true"] { background: var(--color-accent); color: var(--color-accent-ink); font-weight: 600; }
 .stats-switch button:focus-visible { outline-offset: 1px; }
 
+@media (forced-colors: active) {
+  .stats-switch button[aria-selected="true"] { position: relative; }
+  .stats-switch button[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 14px 4px;
+    border-bottom: 2px solid LinkText;
+  }
+}
+
 #stats-view { padding-top: 4px; }
 
 /* The Buy levels card, opened from the level names beside the Economy chart. It is shown by hover or its open state only

@@ -127,6 +127,15 @@
 .review-tab-homie { display: inline-flex; width: 20px; height: 20px; margin-left: -2px; }
 .review-tab-homie svg, .review-tab-homie img { width: 20px; height: 20px; }
 
+/* A system-colour border marks the selection when the browser overrides the fill. */
+@media (forced-colors: active) {
+  .review-tab[aria-selected="true"]::after {
+    height: 0;
+    background: none;
+    border-bottom: 2px solid LinkText;
+  }
+}
+
 /* Everything under the tabs: the map with the player under it, and the panel at the right. */
 .review-body { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .review-grid {
