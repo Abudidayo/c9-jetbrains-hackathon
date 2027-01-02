@@ -3,6 +3,7 @@ import type { components } from "../api/schema";
 import type { ApiResult } from "../api/useApi";
 import { Popover } from "./Popover";
 import { clockLabel } from "./roundClock";
+import { roundTotal } from "./roundHalves";
 import { markText, roundMarks, spreadOut, type RoundMark } from "./roundMarks";
 import { RoundChoices, type RoundPicks } from "./RoundChoices";
 import type { PlayerSettings } from "./playerSettings";
@@ -340,6 +341,7 @@ export function RoundPlayer({
     return () => document.removeEventListener("pointerdown", dismiss, true);
   }, [touchTip]);
   const count = rounds?.length;
+  const total = roundTotal(detail);
   const canPlay = active && Boolean(duration) && request.error === null;
 
   // The focus never stays on a control that has just turned off.
@@ -389,10 +391,10 @@ export function RoundPlayer({
             onClick: () => playback.selectRound(index - 1), children: <Glyph name="previous" /> })}
           <button ref={roundButton} type="button" className="round-player-round" aria-haspopup="dialog"
             aria-expanded={open === "rounds"} disabled={!count}
-            aria-label={pick ? undefined : round ? `Round ${round.number} of ${count}, pick a round` : "Pick a round"}
+            aria-label={pick ? undefined : round ? `Round ${round.number}${total ? ` of ${total}` : ""}, pick a round` : "Pick a round"}
             onClick={() => { askedFrom.current = null; setOpen(open === "rounds" ? null : "rounds"); }}>
             {pick ? <span><b>{pick.picked.length}</b> {pick.picked.length === 1 ? "round" : "rounds"} picked</span>
-              : round ? <span>Round <b>{round.number}</b><span className="round-player-of"> of {count}</span></span> : <span>Rounds</span>}
+              : round ? <span>Round <b>{round.number}</b>{total && <span className="round-player-of"> of {total}</span>}</span> : <span>Rounds</span>}
             <Glyph name="down" size={12} />
           </button>
           {!pick && button({ label: "Next round", shortcut: "]", keys: "]", disabled: !count || index >= count - 1,

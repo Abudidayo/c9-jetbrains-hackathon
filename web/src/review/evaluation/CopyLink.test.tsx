@@ -178,6 +178,16 @@ it("treats both teams as the other team when the coach's team is not known", () 
   expect(namesMatch("Ascent retakes", unknown)).toBe(false);
 });
 
+it("reads a start time without a zone as UTC, whatever the coach's own time zone", () => {
+  for (const zone of ["America/Los_Angeles", "Pacific/Auckland"]) {
+    vi.stubEnv("TZ", zone);
+    for (const time of ["2030-01-01T02:00:00", "2030-01-01T22:00:00"]) {
+      expect(sharedMatch({ ...game, started_at: time }, "", null).names).toContain("2030-01-01");
+    }
+  }
+  vi.unstubAllEnvs();
+});
+
 it("names only the parts of the match that are known", () => {
   const sparse = sharedMatch({ ...game, started_at: null, teams: [{ ...game.teams[0], rounds_won: null },
     { ...game.teams[1], name: null }] }, "North vs Unknown team - Ascent", "north");

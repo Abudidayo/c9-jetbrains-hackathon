@@ -120,6 +120,19 @@ it("shows the name, agent and weapon by pointer and keyboard, with a portrait fa
   expect(screen.getByRole("tooltip")).toHaveTextContent("MothSageHealth not recordedWeapon unavailable");
 });
 
+it("closes the card of a focused face that goes with its round, and leaves it closed on the next", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<MapView {...props} />);
+  await user.tab();
+  expect(screen.getByRole("button", { name: /^Wren/ })).toHaveFocus();
+  expect(screen.getByRole("tooltip")).toBeInTheDocument();
+  // The next round is being read: no faces. Then the same player is on the map again.
+  rerender(<MapView {...props} timeline={{ ...props.timeline, players: [] }} />);
+  rerender(<MapView {...props} />);
+  expect(screen.getByRole("button", { name: /^Wren/ })).not.toHaveFocus();
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
 it("keeps unavailable positions, maps and streams explicit", () => {
   const { rerender } = render(<MapView {...props} mapName={null} />);
   expect(screen.getByText("Map not recorded")).toBeInTheDocument();

@@ -124,7 +124,8 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
 
   const { teamId, playerId, kind } = state;
   // Details are for the picture they were opened on. Another one starts with none open.
-  const picture = JSON.stringify([teamId, playerId, kind, state.side, state.part, state.picked, state.otherGames]);
+  const picture = JSON.stringify([teamId, playerId, kind, state.side, state.part, state.picking, state.picked,
+    state.otherGames]);
   const [openedOn, setOpenedOn] = useState(picture);
   if (openedOn !== picture) {
     setOpenedOn(picture);

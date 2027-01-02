@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { components } from "../api/schema";
-import { roundHalves } from "./roundHalves";
+import { roundHalves, roundTotal } from "./roundHalves";
 
 type Round = components["schemas"]["Round"];
 
@@ -35,4 +35,12 @@ it.each([
   ["__proto__", "First half"],
 ])("names the coach's side only for a side code on the list (%s)", (side, label) => {
   expect(roundHalves([round(1, "n", side), round(2, "s", side)], north)[0].label).toBe(label);
+});
+
+it("says how many rounds there were only when none is missing", () => {
+  const rounds = [round(1, "n", null), round(2, "s", null), round(3, "n", null)];
+  expect(roundTotal({ rounds, missing: {} })).toBe(3);
+  expect(roundTotal({ rounds: rounds.slice(0, 2), missing: { rounds: "Round 3 was not recorded." } })).toBeUndefined();
+  expect(roundTotal({ rounds: [rounds[0], rounds[2]], missing: {} })).toBeUndefined();
+  expect(roundTotal({ rounds: null, missing: {} })).toBeUndefined();
 });

@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { useInvented } from "./support/invented";
 import { signIn } from "./support/session";
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
@@ -9,22 +10,6 @@ async function serviceDown(page: Page) {
   const away = (route: Route) => route.fulfill({ status: 503, json: { detail: "The service is away." } });
   await page.route(all, away);
   return () => page.unroute(all, away);
-}
-
-/** The checks' collection is invented, and the app asks for that by name only here. */
-async function useInvented(page: Page) {
-  for (const path of ["teams", "teams/games", "library/games"]) {
-    await page.route((url) => url.pathname === `/api/${path}`, async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (request.method() === "POST") {
-        await route.fulfill({ response: await route.fetch({ postData: { ...request.postDataJSON(), source: "invented" } }) });
-      } else {
-        url.searchParams.set("source", "invented");
-        await route.fulfill({ response: await route.fetch({ url: url.href }) });
-      }
-    });
-  }
 }
 
 test.beforeEach(async ({ page }) => {

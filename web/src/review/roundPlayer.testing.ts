@@ -10,7 +10,7 @@ export const roundButton = () => screen.getByRole("button", { name: /pick a roun
 
 /** The round chosen, as the round player's round button says it. */
 export function expectRound(number: number) {
-  expect(roundButton()).toHaveAccessibleName(new RegExp(`^Round ${number} of \\d+, pick a round$`));
+  expect(roundButton()).toHaveAccessibleName(new RegExp(`^Round ${number}(?: of \\d+)?, pick a round$`));
 }
 
 /** Opens the round player's pop-up of every round, as the coach does with its round button. */

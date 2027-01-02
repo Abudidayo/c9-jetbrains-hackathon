@@ -8,6 +8,16 @@
     <meta property="og:title" content="Team Scouter" />
     <meta property="og:description" content="Review any pro game." />
     <meta property="og:type" content="website" />
+    <script>
+      // Just after a release, a page can ask for a file of the one before, which is gone. Load it once more, then say so.
+      addEventListener("error", ({ target }) => {
+        if (!(target instanceof HTMLScriptElement)) return;
+        const [visit] = performance.getEntriesByType("navigation");
+        if (visit && visit.type !== "reload") return location.reload();
+        document.getElementById("root").innerHTML = `<p class="form-notice form-error" role="alert" style="padding: 24px">
+          Team Scouter couldn't load. <a class="text-link" href="">Try again</a></p>`;
+      }, true);
+    </script>
   </head>
   <body>
     <div id="root"></div>

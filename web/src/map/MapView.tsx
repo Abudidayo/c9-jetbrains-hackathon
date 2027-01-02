@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AppearanceContext, iconScale } from "./appearance";
@@ -178,6 +178,10 @@ function Portrait({ player, coach, carrier, doing, uncertain, x, y, size, facing
   const team = coach ? "coach" : "opponent";
   // The face is drawn at its own size, then scaled as a whole for the zoom, with what is inside it.
   const { mark } = useBoardScale();
+  // A face that goes while it has the focus, as with the next round, never says it lost it: its card closes with it.
+  const focused = useRef(false);
+  const faceGone = useEffectEvent(() => { if (focused.current) onFocus(null); });
+  useEffect(() => () => faceGone(), []);
   return (
     <g transform={`translate(${x} ${y})${mark === 1 ? "" : ` scale(${mark})`}`} className={top ? "map-player-top" : undefined} aria-hidden={top || undefined}>
       <foreignObject x={-size / 2} y={-size / 2} width={size} height={size} overflow="visible">
@@ -186,7 +190,8 @@ function Portrait({ player, coach, carrier, doing, uncertain, x, y, size, facing
           data-team={team} data-dead={player.alive === false}
           onPointerEnter={() => onHover(player.player_id)} onPointerLeave={() => onHover(null)}
           onPointerMove={() => onHover(player.player_id)}
-          onFocus={() => onFocus(player.player_id)} onBlur={() => onFocus(null)}>
+          onFocus={() => { focused.current = true; onFocus(player.player_id); }}
+          onBlur={() => { focused.current = false; onFocus(null); }}>
           {player.alive === false
             ? <svg className="map-death" viewBox="0 0 24 24" aria-hidden="true" strokeLinecap="round">
                 <path d="M6 6L18 18M18 6L6 18" stroke="var(--map-floor)" strokeWidth="5" />

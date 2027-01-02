@@ -80,7 +80,7 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
       <div className="heat-teams" role="group" aria-label="Team">
         {game.teams.map((team) => (
           <button key={team.id} type="button" className="heat-team" data-team={colours.get(team.id)}
-            aria-pressed={team.id === state.teamId} onClick={() => state.setTeamId(team.id)}>
+            aria-pressed={team.id === state.teamId} onClick={() => { if (team.id !== state.teamId) state.setTeamId(team.id); }}>
             <TeamLogo name={team.name} className="review-monogram" />
             {/* A long name is cut short with an ellipsis; the whole name is the button's tooltip. */}
             <span className="heat-team-name" title={team.name?.trim() || undefined}>{team.name?.trim() || "Team unknown"}</span>

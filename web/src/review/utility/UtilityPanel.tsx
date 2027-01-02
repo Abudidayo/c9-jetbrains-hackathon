@@ -166,7 +166,7 @@ export function UtilityChoice({ coachTeam, opponentTeam, state, view, onFilter }
           {teams.map((team) => (
             <button key={team.id} type="button" aria-pressed={team.id === view?.teamId}
               data-team={team.id === coachTeam?.id ? "coach" : "opponent"} aria-label={teamName(team)}
-              title={teamName(team)} onClick={() => state.setTeamId(team.id)}>
+              title={teamName(team)} onClick={() => { if (team.id !== view?.teamId) state.setTeamId(team.id); }}>
               <TeamLogo name={team.name} className="review-monogram" />
             </button>
           ))}
@@ -239,7 +239,7 @@ function UtilityFaces({ view, state }: { view: UtilityView; state: UtilityState 
         return (
           <button key={`${item.player_id}|${item.agent}`} type="button" className="utility-face" aria-pressed={on}
             aria-label={name} title={name}
-            onClick={() => state.setPlayer({ playerId: item.player_id, agent: item.agent })}>
+            onClick={() => { if (!on) state.setPlayer({ playerId: item.player_id, agent: item.agent }); }}>
             {portrait ? <img src={portrait} alt="" /> : <span aria-hidden="true">{agentInitials(item.agent)}</span>}
           </button>
         );
@@ -271,7 +271,7 @@ function UtilityPick({ stats, view, state }: { stats: UtilityStats; view: Utilit
               <button key={item.row.ability_id} type="button" className="utility-ability" aria-pressed={on}
                 style={abilityStyle(item.info.slot)}
                 aria-label={`${item.info.name}, ${countedOverLabel(item.row.overall, view.sideUnknown)}`}
-                onClick={() => state.setAbilityId(item.row.ability_id)}>
+                onClick={() => { if (!on) state.setAbilityId(item.row.ability_id); }}>
                 <span className="utility-swatch"><AbilityIcon info={item.info} letters /></span>
                 <span>{item.info.name}</span>
                 <b aria-hidden="true">{abilityKeyLetter(item.info.slot)}</b>

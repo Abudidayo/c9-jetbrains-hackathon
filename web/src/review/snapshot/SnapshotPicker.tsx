@@ -119,8 +119,11 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
   const cancelButton = useRef<HTMLButtonElement>(null);
   const keysId = useId();
   const dragging = useRef<Drag | null>(null);
-  // Where the keyboard is: the map (0), a part (1 and up, in `partsOn` order) or the Cancel button (after the parts).
+  // Where the outline is: the map (0), a part (1 and up, in `partsOn` order) or the Cancel button (after the parts). The
+  // pointer and the keyboard share it, so Enter takes what is outlined and Tab goes on from there.
   const stop = useRef(0);
+  // The pointer is over nothing that can be picked, so nothing is outlined and Enter takes nothing.
+  const offParts = useRef(false);
   const latest = useRef({ mapArea, review, take, cancel, mapLabel, highlighting });
 
   useLayoutEffect(() => {
@@ -174,11 +177,16 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
         setDrag({ ...active, to: toBoard(active.square, event.clientX, event.clientY) });
         return;
       }
-      if (ui(event.target)) return setShown(null);
-      const part = partOf(elementOf(event.target));
-      if (part) return setShown({ rect: padded(part.element.getBoundingClientRect(), 4), label: part.label });
+      const part = ui(event.target) ? null : partOf(elementOf(event.target));
+      if (part) {
+        stop.current = partsOn(latest.current.review()).indexOf(part.element) + 1;
+        offParts.current = false;
+        return setShown({ rect: padded(part.element.getBoundingClientRect(), 4), label: part.label });
+      }
       // The pencil outlines only the blocks, as on the board: on the map the coach drags a box or clicks a spot.
-      const hole = !latest.current.highlighting && onMap(event.target) && mapHole();
+      const hole = !ui(event.target) && !latest.current.highlighting && onMap(event.target) && mapHole();
+      if (hole) stop.current = 0;
+      offParts.current = !hole;
       setShown(hole ? { rect: hole, label: MAP_LABEL } : null);
     }
 
@@ -221,6 +229,7 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       const parts = partsOn(latest.current.review());
       const count = parts.length + 2;
       stop.current = ((at % count) + count) % count;
+      offParts.current = false;
       if (stop.current === count - 1) {
         setShown(null);
         setAnnounced("");
@@ -241,7 +250,16 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       if (part) setShown({ rect: padded(element.getBoundingClientRect(), 4), label: part.label });
     }
 
+    // The page moves under the outline when the window changes size or something scrolls.
+    function follow() {
+      if (dragging.current || offParts.current) return;
+      const part = stop.current ? partOf(partsOn(latest.current.review())[stop.current - 1] ?? null) : null;
+      const rect = part ? padded(part.element.getBoundingClientRect(), 4) : stop.current ? null : mapHole();
+      setShown((now) => now && rect ? { ...now, rect } : now);
+    }
+
     function takeStop() {
+      if (offParts.current) return;
       if (stop.current === 0) {
         const square = mapOutline(latest.current.mapArea());
         if (square && mapSquare(latest.current.mapArea())) latest.current.take({ part: "map" }, square, null);
@@ -268,6 +286,12 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
     document.addEventListener("pointercancel", lost, true);
     for (const type of blocked) document.addEventListener(type, press, true);
     document.addEventListener("keydown", keys, true);
+    window.addEventListener("resize", follow);
+    document.addEventListener("scroll", follow, true);
+    // The bars above the review can wrap a moment after the window changes, which moves and resizes the review again.
+    const layout = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(follow);
+    const around = latest.current.review();
+    if (around) layout?.observe(around);
     const picking = latest.current.highlighting ? "is-highlighting" : "is-snapshot-picking";
     document.body.classList.add(picking);
     return () => {
@@ -275,6 +299,9 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       document.removeEventListener("pointercancel", lost, true);
       for (const type of blocked) document.removeEventListener(type, press, true);
       document.removeEventListener("keydown", keys, true);
+      window.removeEventListener("resize", follow);
+      document.removeEventListener("scroll", follow, true);
+      layout?.disconnect();
       document.body.classList.remove(picking);
     };
   }, []);

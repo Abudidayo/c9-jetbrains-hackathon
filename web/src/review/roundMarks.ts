@@ -68,8 +68,7 @@ export function roundMarks({ timeline, frameAt, start, duration, clock, colours,
       } else if (change?.kind === "defused" && showResult) {
         marks.push({ kind: "defused", seconds, timed, words: [{ text: "Spike defused" }] });
       }
-    } else if (event.kind === "cast" && settings.abilities && !event.screen_deploy) {
-      // An inferred Toxic Screen deployment is not a use of its own: the cast before it is.
+    } else if (event.kind === "cast" && settings.abilities) {
       const caster = playerAt(event.at, event.player_id);
       marks.push({ kind: "cast", seconds, timed, team: name(caster).team,
         words: [name(caster), { text: ` used ${abilityInfo(caster?.agent ?? null, event.ability_id).name}` }] });
