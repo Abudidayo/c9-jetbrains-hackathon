@@ -68,10 +68,19 @@ export function Popover({ anchor, close, label, align = "end", side = "up", clas
     fit();
     const resized = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
     if (box.current) resized?.observe(box.current);
+    // The page can scroll under it, as on a phone. It stays beside its button, and closes when the button is gone.
+    const scrolled = (event: Event) => {
+      if (event.target instanceof Node && box.current?.contains(event.target)) return;
+      const button = anchor.current?.getBoundingClientRect();
+      if (button && (button.bottom <= 0 || button.top >= window.innerHeight)) closeLatest.current(false);
+      else fit();
+    };
     window.addEventListener("resize", fit);
+    document.addEventListener("scroll", scrolled, { capture: true, passive: true });
     return () => {
       resized?.disconnect();
       window.removeEventListener("resize", fit);
+      document.removeEventListener("scroll", scrolled, { capture: true });
     };
   }, [anchor, align, side]);
 

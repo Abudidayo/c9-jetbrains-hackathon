@@ -88,8 +88,20 @@ export function spikeChange(event: Spike): SpikeState | undefined {
   }
 }
 
-/** Index one round once. The service delivers changes in chronological order. */
-export function indexRound(timeline: Timeline) {
+/** What the game's list of rounds says about when a round's barriers dropped. */
+type RoundTimes = { started_at?: string | null; clock?: { barriers_drop?: number | null } | null };
+
+/** When the barriers dropped, in microseconds, or null when the record doesn't say. */
+export function dropTime(round: RoundTimes | null | undefined) {
+  const drop = round?.clock?.barriers_drop;
+  return round?.started_at && typeof drop === "number" ? timestampMicros(round.started_at) + Math.round(drop * 1_000_000) : null;
+}
+
+/**
+ * Index one round once. The service delivers changes in chronological order. `drop` is when the barriers dropped, from
+ * `dropTime`.
+ */
+export function indexRound(timeline: Timeline, drop: number | null = null) {
   const roster = new Map(timeline.roster?.map(player => [player.player_id, player]));
   // A sample without a name takes the last name the game gave that player.
   function named(sample: Player): Player {
@@ -159,7 +171,7 @@ export function indexRound(timeline: Timeline) {
     if (!entries.length) starsByPlayer.set(uses.player_id, entries);
     entries.push({ time: timestampMicros(uses.at), value: uses });
   }
-  const paths = new Map([...tracks].map(([id, track]) => [id, pathOf(track)]));
+  const paths = new Map([...tracks].map(([id, track]) => [id, pathOf(track, drop)]));
   return (at: string | number, movement: Movement = "smooth"): RoundFrame => {
     const time = typeof at === "number" ? at : timestampMicros(at);
     const players: Player[] = [];
@@ -171,12 +183,13 @@ export function indexRound(timeline: Timeline) {
       if (!next) continue;
       const current = track[next - 1].value;
       const path = paths.get(id)!;
-      const index = current.position ? spotIndex(path.spots, time) : -1;
+      const spots = movement === "smooth" ? path.smooth : path.spots;
+      const index = current.position ? spotIndex(spots, time) : -1;
       if (index < 0) {
         players.push(current);
         continue;
       }
-      const spot = path.spots[index];
+      const spot = spots[index];
       if (movement === "smooth") {
         const stretch = path.stretches[index];
         const seconds = (time - spot.time) / 1_000_000;
@@ -188,8 +201,8 @@ export function indexRound(timeline: Timeline) {
         players.push(current);
         // A revival is recorded at the place of death again. It is one place on the trail, so look a little further back.
         const first = movement === "recorded" ? Math.max(0, index - 2 * TRAIL_SPOTS) : 0;
-        const trail = path.spots.slice(first, index).flatMap((earlier, offset): TrailSpot[] => {
-          const left = path.spots[first + offset + 1];
+        const trail = spots.slice(first, index).flatMap((earlier, offset): TrailSpot[] => {
+          const left = spots[first + offset + 1];
           return samePlace(earlier.position, left.position) ? []
             : [{ position: earlier.position, time: earlier.time, age: age(left) }];
         });
@@ -225,9 +238,24 @@ function recent(trail: TrailSpot[]) {
 
 const samePlace = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
 
+type TrackSpot = Spot & { entry: number };
+
+/**
+ * The match data reports every player as the barriers drop, and Replay keeps no sample of one who hadn't moved by then.
+ * So Smooth holds each player at their last recorded place until the drop, and moves them on from there.
+ */
+function heldUntilDrop(spots: TrackSpot[], track: PlayerEntry[], drop: number | null) {
+  if (drop === null) return spots;
+  const index = spotIndex(spots, drop);
+  const last = spots[index];
+  if (!last || last.time === drop || index === spots.length - 1) return spots;
+  const held = { ...last, time: drop, entry: indexAfter(track, drop) - 1, exact: true };
+  return [...spots.slice(0, index + 1), held, ...spots.slice(index + 1)];
+}
+
 /** The places recorded for one player, the ways between them, and (worked out when first asked) their facing. */
-function pathOf(track: PlayerEntry[]) {
-  const spots: (Spot & { entry: number })[] = [];
+function pathOf(track: PlayerEntry[], drop: number | null) {
+  const spots: TrackSpot[] = [];
   for (const [entry, { time, value, arrival }] of track.entries()) {
     const position = value.position;
     const last = spots.at(-1);
@@ -239,15 +267,16 @@ function pathOf(track: PlayerEntry[]) {
     spots.push({ time, position, entry, moves: false,
       exact: Boolean(arrival && samePlace(arrival.position, position)) });
   }
-  for (const [index, spot] of spots.entries()) {
-    const next = spots[index + 1];
+  const smooth = heldUntilDrop(spots, track, drop);
+  for (const [index, spot] of smooth.entries()) {
+    const next = smooth[index + 1];
     if (!next) break;
     // Only a player alive at every record from here to the next moves on, and only to a place where it's known
     // whether they were alive.
     spot.moves = track[next.entry].value.alive !== null
       && track.slice(spot.entry, next.entry).every(({ value }) => value.alive === true && value.position);
   }
-  const stretches = planStretches(spots);
+  const stretches = planStretches(smooth);
   let facing: ReturnType<typeof facingTrack> | undefined;
-  return { spots, stretches, facing: () => facing ??= facingTrack(spots, stretches) };
+  return { spots, smooth, stretches, facing: () => facing ??= facingTrack(smooth, stretches) };
 }

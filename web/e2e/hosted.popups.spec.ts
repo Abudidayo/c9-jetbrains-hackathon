@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSettings } from "./support/roundPlayer";
 
 // A box that is still hidden can't take the focus, which only a real browser shows.
 const game = "/library/games/showmatch.1.ascent?round=7&seconds=47";
@@ -133,4 +134,28 @@ test("the review and game lists use one surface for pop-ups and tips", async ({ 
   await page.mouse.move(box.x + box.width / 2 + 24, box.y + box.height / 2 + 24, { steps: 6 });
   await page.mouse.up();
   await matches(".ask-composer");
+});
+
+test("on a phone the settings stay beside their gear while the page scrolls, and close when it is gone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(game);
+  const settings = await openSettings(page);
+  const gear = page.getByRole("button", { name: "Settings", exact: true });
+  const apart = async () => {
+    const button = (await gear.boundingBox())!;
+    const box = (await settings.boundingBox())!;
+    return box.y + box.height <= button.y || button.y + button.height <= box.y;
+  };
+  expect(await apart()).toBe(true);
+  for (const by of [120, 110]) {
+    const before = (await gear.boundingBox())!.y;
+    await page.evaluate(distance => window.scrollBy(0, distance), by);
+    await expect.poll(async () => (await gear.boundingBox())!.y).toBeLessThan(before - 50);
+    await expect.poll(apart).toBe(true);
+  }
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect.poll(async () => {
+    const button = (await gear.boundingBox())!;
+    return button.y + button.height > 0 || await settings.isHidden();
+  }).toBe(true);
 });

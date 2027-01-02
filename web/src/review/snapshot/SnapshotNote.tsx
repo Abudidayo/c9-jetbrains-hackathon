@@ -58,6 +58,11 @@ function holdsNote(box: string, written: string) {
   return run > 0 && words.some((_, at) => at + run <= words.length && text.includes(` ${words.slice(at, at + run).join(" ")} `));
 }
 
+/** Keeps the empty note field in sight while it has the focus, also when the picture over it loads and grows. */
+function showField(field: HTMLTextAreaElement | null) {
+  if (field && !field.value && field === document.activeElement) field.scrollIntoView?.({ block: "nearest" });
+}
+
 function CloseIcon() {
   return (
     <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
@@ -112,7 +117,10 @@ export function SnapshotNote({
     let frame = 0;
     const afterResize = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(fit);
+      frame = requestAnimationFrame(() => {
+        fit();
+        showField(text.current);
+      });
     };
     const content = element.firstElementChild;
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(afterResize);
@@ -133,7 +141,9 @@ export function SnapshotNote({
   // The note takes the focus once it is in its place: a note still out of sight can't take it.
   const placed = place !== null;
   useEffect(() => {
-    if (placed && !saving) text.current?.focus({ preventScroll: true });
+    if (!placed || saving) return;
+    text.current?.focus({ preventScroll: true });
+    showField(text.current);
   }, [placed, saving]);
 
   // Escape cancels wherever the focus is, before anything under the note sees the key.

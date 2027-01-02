@@ -38,6 +38,20 @@ export interface DuelsGrid {
   cell: (row: Contender, col: Contender) => Cell;
 }
 
+/**
+ * A chosen pair's two players in this grid, or undefined when either is not in it. A pair saved while the other team
+ * was the coach's is the other way round now.
+ */
+export function pairIn(grid: DuelsGrid, pair: { row: string; col: string } | undefined) {
+  if (!pair) return undefined;
+  const find = (rowId: string, colId: string) => {
+    const row = grid.rows.find((player) => player.id === rowId);
+    const col = grid.cols.find((player) => player.id === colId);
+    return row && col && { row, col };
+  };
+  return find(pair.row, pair.col) ?? find(pair.col, pair.row);
+}
+
 // A fight is shown 3 seconds early so the coach sees the lead-up, not only the kill.
 export const watchLeadSeconds = 3;
 

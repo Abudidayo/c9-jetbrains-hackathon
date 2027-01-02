@@ -259,7 +259,9 @@ hosted team choice lives in tab memory.
   exact, or when it is known only from their death. A stretch with a known way is never faster than a run. A stretch
   with an unknown way is crossed at an even pace over the whole time, which can be faster than a run, and the player's
   icon is drawn with a dashed outline while on it. It moves a player only while every sample
-  from one place to the next shows them alive with a position, and the next one says whether they are alive. Recorded
+  from one place to the next shows them alive with a position, and the next one says whether they are alive. The feed
+  reports every player at the barrier drop, and Replay keeps no sample for a reading that changes nothing, so Smooth
+  holds each player at their last recorded place until the drop and moves them on from there. Recorded
   spots and Routes show each player only on the last place recorded for them.
   The observations are discrete. Each ability entry gives an `id` and the player's remaining `charges` at that time.
   A kill leaves its victim dead and a respawn brings its player back, even when no report gives that player's status.

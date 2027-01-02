@@ -4,7 +4,7 @@ import type { components } from "../api/schema";
 import { timestampMicros } from "../api/timestamps";
 import { useApi } from "../api/useApi";
 import { AppearanceContext } from "../map/appearance";
-import { emptyFrame, indexRound } from "../map/frame";
+import { dropTime, emptyFrame, indexRound } from "../map/frame";
 import { roundDuration } from "./roundClock";
 
 type Round = components["schemas"]["Round"];
@@ -84,7 +84,8 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
   const request = useApi(load);
   const loaded = request.data !== null;
   const failed = request.error !== null;
-  const frameAt = useMemo(() => request.data && indexRound(request.data), [request.data]);
+  const drop = dropTime(round);
+  const frameAt = useMemo(() => request.data && indexRound(request.data, drop), [request.data, drop]);
   const { movement } = useContext(AppearanceContext);
   const frame = frameAt && Number.isFinite(start) ? frameAt(start + Math.round(seconds * 1_000_000), movement) : emptyFrame;
   // A round that failed to load has nothing to play, so playback stops there instead of running the clock over an

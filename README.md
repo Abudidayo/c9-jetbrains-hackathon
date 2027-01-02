@@ -58,8 +58,16 @@ With uv installed, start the service from the repository root:
 uv run --locked --directory service python server.py
 ```
 
-Open the web app and sign in to see the game list. With no local dataset, the service shows two invented
-games: a short practice drill and a full match. Little homie needs a local model of about 12 GB; the
+Open the web app and sign in to see the game list. Signing in needs an Auth0 application of your own, set up once as
+in [Sign in setup](#sign-in-setup). To look around without one, start the service and the web app as the sample site
+does instead, each in its own terminal:
+
+```sh
+SCOUTER_HOSTED=1 uv run --locked --directory service python server.py
+VITE_SCOUTER_HOSTED=1 VITE_SCOUTER_DEMO=1 npm --prefix web run dev
+```
+
+With no local dataset, the service shows two invented games: a short practice drill and a full match. Little homie needs a local model of about 12 GB; the
 [service README](service/README.md#little-homies-model) says how to get it.
 See [service setup and tests](service/README.md) and the [API contract](docs/API_CONTRACT.md).
 
