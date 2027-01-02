@@ -149,10 +149,10 @@ during a save of its own, it reads once more after it, as the answer on its way 
   hosted site a person's own work on a sample game is put away in the tab until they are back. Work made before anyone
   signed in goes to the first who does.
 - **Back in their own shared game** on the hosted site, what the owner wrote and drew in the tab while signed out is
-  added to it before the game opens (`web/src/share/tabWork.ts`). Nothing in the shared game is taken out or written
-  over, and a title both changed stays the shared game's, with the other as a heading. When it is locked in, or the two
-  together are too much, the game opens and says what isn't saved. What was in the tab when someone else signed in is
-  never added, as it can be theirs.
+  added to it before the game opens (`web/src/share/tabWork.ts`), and also when they sign in on the open game, at Share
+  or at little homie. Nothing in the shared game is taken out or written over, and a title both changed stays the shared
+  game's, with the other as a heading. When it is locked in, or the two together are too much, the game opens and says
+  what isn't saved. What was in the tab when someone else signed in is never added, as it can be theirs.
 - **Two tabs share one sign-in.** When someone signs in in one tab, a tab that still has someone else's work asks the
   service again who is here, also when it is signed out. A question waiting there for a sign-in is not taken along.
 

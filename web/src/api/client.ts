@@ -1287,7 +1287,6 @@ export async function shareGame(gameId: string) {
   try {
     const room = await start;
     keepOwnWorkIn(gameId, room.id);
-    given.set(gameId, { roomId: room.id, ...structuredClone(work) });
     return room;
   } finally {
     sharing.delete(gameId);

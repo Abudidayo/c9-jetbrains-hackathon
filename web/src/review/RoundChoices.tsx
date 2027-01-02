@@ -99,7 +99,8 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
     setCard(next);
   }
   function leave(event: PointerEvent) {
-    if (hovers(event)) setLeaving(true);
+    // A tapped card stays: the page can scroll it past a mouse that only rests there.
+    if (hovers(event) && !card?.touch) setLeaving(true);
   }
   // Leave enough time to cross the half label and the gap between the chip and the card.
   useEffect(() => {

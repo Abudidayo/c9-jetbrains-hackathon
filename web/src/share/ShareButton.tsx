@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { changeMember, inviteMember, removeMember, shareGame } from "../api/client";
+import { changeMember, inviteMember, isHosted, removeMember, shareGame } from "../api/client";
 import type { components } from "../api/schema";
 import { SessionContext, type Coach } from "../auth/session";
 import { signInPath } from "../auth/returnPath";
@@ -9,6 +9,7 @@ import { Icon } from "../games/Icon";
 import { Popover } from "../review/Popover";
 import { useRoom, type Room } from "./room";
 import { reviewAddress } from "./reviewSpot";
+import { addTabWork } from "./tabWork";
 import "./share.css";
 
 type Member = components["schemas"]["Member"];
@@ -188,7 +189,9 @@ function SharePopover({ anchor, gameId, coach, close, membership }: {
 
   function ownRoom() {
     if (latest.current) return Promise.resolve(latest.current);
-    sharing.current ??= shareGame(gameId).then((shared) => {
+    sharing.current ??= shareGame(gameId).then(async (shared) => {
+      // A game they shared before keeps its own work, so what the tab has beyond it is added. A new one has it all.
+      if (isHosted()) await addTabWork(gameId, shared.id);
       latest.current = shared;
       setRoom(shared);
       return shared;
