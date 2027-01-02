@@ -18,7 +18,7 @@ from ..heatmap import UNITS, Cell, GameHeat, HeatQuery, collect_heat_evidence, c
 from ..models import BuyKind, DuelFight, Game, HeatLayerKind, RoundRef, Team, TeamBuy
 from ..places import FACED_RULE, MapPlace, known_maps, places_for_map
 from ..round_parts import RoundPart, round_part
-from ..teams import nonblank_text, plain_text
+from ..teams import nonblank_text
 from ..utility import PLACE_RULE, collect_utility_evidence, seconds_since, shown
 from ..utility import RULE as UTILITY_RULE
 from ..weapons import GUNS_BY_KEY
@@ -26,6 +26,7 @@ from .ability_count import (
     UNKNOWN_PLAYER,
     AbilityCount,
     AbilityScope,
+    duel_labels,
     has_recorded_ability,
     recorded_abilities,
     recorded_names,
@@ -218,29 +219,6 @@ def roster_players(games: Iterable[GameEvidence]) -> list[DuelCountPlayer]:
         for roster in game.rosters
         for player in roster.players
     ]
-
-
-def duel_labels(players: list[DuelCountPlayer], game_ids: set[str]) -> dict[str, str]:
-    """Each player's name by ID. A game with no roster, as when none of its rounds could be read, has the player's
-    name from the round set's other games. As in kill totals, when two players of these games share a name, the agent
-    beside it tells them apart, and a player nothing tells apart has no name."""
-    local = [player for player in players if player.game_id in game_ids]
-    names = recorded_names([*local, *players])
-    namesakes: dict[str, set[str]] = defaultdict(set)
-    for player_id in {player.player_id for player in local} & names.keys():
-        namesakes[plain_text(names[player_id])].add(player_id)
-    agents: dict[str, set[str]] = defaultdict(set)
-    for player in local:
-        if agent := known_agent(player.agent):
-            agents[player.player_id].add(agent)
-    labels = {}
-    for player_id, name in names.items():
-        others = namesakes[plain_text(name)] - {player_id}
-        if not others:
-            labels[player_id] = name
-        elif len(agents[player_id]) == 1 and not any(agents[player_id] & agents[other] for other in others):
-            labels[player_id] = f"{name} ({next(iter(agents[player_id]))})"
-    return labels
 
 
 def heat_in_round(
