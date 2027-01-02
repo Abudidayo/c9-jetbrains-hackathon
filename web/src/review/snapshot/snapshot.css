@@ -210,7 +210,7 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   font: 500 12px/18px var(--font-sans);
 }
 .snapshot-hint[data-mode="highlight"] button { height: 24px; margin-left: 4px; padding: 0 10px; font-size: 12.5px; }
-.snapshot-hint[data-mode="highlight"][data-problem] { color: var(--color-ink); }
+.snapshot-hint[data-problem], .snapshot-hint[data-problem] > svg { color: var(--color-error); }
 
 /* ---- The note ---- */
 .snapshot-note {
@@ -282,16 +282,16 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 }
 .snapshot-note-text:is(:hover, :focus) { background: color-mix(in srgb, var(--color-ink) 9%, transparent); }
 .snapshot-note-text:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.snapshot-note-text[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--color-error); }
 .snapshot-note-text::placeholder { color: var(--color-faint); }
 .snapshot-note-problem {
   display: flex;
   align-items: center;
   gap: 12px;
   margin: 12px 0 0;
-  color: var(--color-muted);
   font-size: 13px;
 }
-.snapshot-note-problem.is-failed { display: block; color: var(--color-ink); }
+.snapshot-note-problem.form-error { align-items: flex-start; gap: 7px; }
 .snapshot-note-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
 /* Little room beside the pick: the picture is left out, as the pick shows through beside the note. */
 .snapshot-note[data-cramped] .snapshot-preview { display: none; }
@@ -377,7 +377,6 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   padding: 6px 12px;
   border: 1px solid var(--color-border-strong);
   background: color-mix(in srgb, var(--color-canvas) 92%, transparent);
-  color: var(--color-muted);
   font-size: 13px;
   text-align: center;
   transform: translate(-50%, -50%);
@@ -387,7 +386,10 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 .snapshot-counted-over p { margin: 2px 0 0; color: var(--color-muted); font-size: 12.5px; line-height: 1.4; }
 .snapshot-counted-over p:first-child { color: var(--color-ink); }
 .snapshot-counted { margin: 4px 0 0; color: var(--color-muted); font-size: 12.5px; }
-.snapshot-missing { margin: 0; padding: 18px 4px; color: var(--color-muted); font-size: 13.5px; text-align: center; }
+.snapshot-missing { margin: 0; padding: 18px 4px; font-size: 13.5px; text-align: center; }
+.snapshot-map-note:not(.form-error), .snapshot-missing:not(.form-error) { color: var(--color-muted); }
+.snapshot-picture [role="alert"] { color: var(--color-error); }
+.snapshot-missing.form-error { justify-content: center; text-align: left; }
 .snapshot-heat-player { position: relative; width: min(100%, 300px); margin: 0 auto; border: 0; background: none; padding: 0; }
 .snapshot-heat-player .heat-mini-art svg { background: var(--color-canvas); }
 .snapshot-heat-player .heat-mini-name { margin-top: 6px; padding: 0; }

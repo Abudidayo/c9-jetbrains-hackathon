@@ -74,7 +74,7 @@ function Missing({ children, title }: { children: ReactNode; title?: string }) {
 /** Says why the data behind a picture is not drawn: on its way, or not loaded. */
 function Waiting({ error, what }: { error: Error | null; what: string }) {
   return error
-    ? <Missing>Couldn't load {what}. {error.message}</Missing>
+    ? <p className="snapshot-missing form-error" role="alert">Couldn't load {what}. {error.message}</p>
     : <LoadingPlaceholder label={`Loading ${what}...`} variant="rows" />;
 }
 
@@ -287,8 +287,9 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
   if (noPicks) return <Missing>No rounds picked</Missing>;
   if (!answer.data) return <Waiting error={answer.error} what="the heat map" />;
   // Nothing drawn is never shown as an empty map: it says why.
-  const message = choice.player_id && !shown.player ? "Player not recorded"
-    : words.empty ?? (art.status === "failed" ? "Map picture missing" : null);
+  const empty = choice.player_id && !shown.player ? "Player not recorded" : words.empty;
+  const pictureMissing = !empty && art.status === "failed";
+  const message = empty ?? (pictureMissing ? "Map picture missing" : null);
   return (
     <>
       <MapFrame mapName={detail.game.map} view={view}>
@@ -301,7 +302,7 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
                 : null}>
               {(at) => <StillDrawings drawings={drawings} view={at} mapName={detail.game.map} />}
             </MapView>
-            {message && <p className="snapshot-map-note">{message}</p>}
+            {message && <p className={`snapshot-map-note${pictureMissing ? " form-error" : ""}`}>{message}</p>}
           </>
         )}
       </MapFrame>
@@ -352,7 +353,7 @@ function HeatPlayerPicture({ view, game }: { view: Extract<SnapshotView, { kind:
         stale={false} unsure={unsure} art={art.image ?? null} view={projection ?? null} layerKey="snapshot"
         tone={heatTone(teamId ? game.colours.get(teamId) : undefined)} />
       {counted && <p className="snapshot-counted">{counted}</p>}
-      {art.status === "failed" && <span className="snapshot-map-note">Map picture missing</span>}
+      {art.status === "failed" && <span className="snapshot-map-note form-error">Map picture missing</span>}
     </div>
   );
 }

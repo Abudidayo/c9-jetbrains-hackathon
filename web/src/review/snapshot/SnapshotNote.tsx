@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
 import type { components } from "../../api/schema";
-import { useConfirmLeave } from "../evaluation/useEvaluation";
+import { characters, textLimit, useConfirmLeave } from "../evaluation/useEvaluation";
 import { NOTE_WIDTH, placeNote, type NotePlace, type Rect } from "./snapshotView";
 import { useFocusTrap } from "./useFocusTrap";
 
@@ -89,6 +89,7 @@ export function SnapshotNote({
   const text = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
   const reasonId = useId();
+  const failureId = useId();
   const latest = useRef({ pick, prefer, bounds, cancel, saving });
   useLayoutEffect(() => {
     latest.current = { pick, prefer, bounds, cancel, saving };
@@ -148,6 +149,7 @@ export function SnapshotNote({
   }, [note]);
 
   const ready = canSave && !saving;
+  const noteTooLong = Boolean(failure && characters(note) > textLimit);
   const stop = () => !saving && cancel();
   const waitWords = saving ? "Saving - this closes once the snapshot is saved" : undefined;
 
@@ -208,16 +210,17 @@ export function SnapshotNote({
         {/* With little room the picture is left out: what was picked shows through beside the note. */}
         <div className="snapshot-preview">{picture}</div>
         <textarea ref={text} className="snapshot-note-text" value={note} placeholder="Add a note (optional)"
-          aria-label="Note" rows={3} readOnly={saving}
+          aria-label="Note" rows={3} readOnly={saving} aria-invalid={noteTooLong || undefined}
+          aria-describedby={noteTooLong ? failureId : undefined}
           onChange={(event) => setNote(event.target.value)} onKeyDown={keys} />
         {problem && (
           <p className="snapshot-note-problem" role="alert">
-            <span title={problem.message}>Evaluation didn't open</span>
+            <span className="form-error" title={problem.message}>Evaluation didn't open</span>
             <button type="button" className="snapshot-button" onClick={problem.retry}>Try again</button>
           </p>
         )}
-        {notWritten && <p className="snapshot-note-problem is-failed" role="alert">{notWritten}</p>}
-        {failure && <p className="snapshot-note-problem is-failed" role="alert">{failure}</p>}
+        {notWritten && <p className="snapshot-note-problem form-error" role="alert">{notWritten}</p>}
+        {failure && <p id={failureId} className="snapshot-note-problem form-error" role="alert">{failure}</p>}
         <div className="snapshot-note-foot">
           <span className="snapshot-note-grow" />
           <button type="button" className="snapshot-button" aria-disabled={saving || undefined} title={waitWords}
