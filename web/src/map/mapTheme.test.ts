@@ -42,7 +42,7 @@ it("gives each ability key its own colour, never a team's, and names its key", (
   expect(abilityKeyLetter("Passive")).toBeUndefined();
   const colours = Object.values(abilityColours);
   expect(new Set(colours).size).toBe(4);
-  expect(colours).not.toContain("#33d2b4");
+  expect(colours).not.toContain("#13ebc9");
   expect(colours).not.toContain("#f4686c");
   expect(abilityColour("Passive")).toBe(mapColours.label);
   expect(abilityColour(undefined)).toBe(mapColours.label);

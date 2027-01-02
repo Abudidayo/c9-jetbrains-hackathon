@@ -9,6 +9,7 @@ import type { Movement } from "../map/movement";
 import type { RoundFrame, Timeline } from "../map/frame";
 import { isPlacedAway, screenDeploys } from "../map/abilities";
 import { RecentCasts } from "./RecentCasts";
+import { roundDoing } from "./playerDoing";
 import { KillLines } from "./KillLines";
 import { teamsGap } from "./teamsGap";
 import { TurretMarks } from "./turret/TurretMarks";
@@ -81,6 +82,9 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   const turrets = useMemo(() => data && blueTeamId && hasStart ? turretPlacements(data, blueTeamId, round?.ended_at) : [],
     [data, blueTeamId, hasStart, round?.ended_at]);
   const now = start + Math.round(seconds * 1_000_000);
+  // What each player is doing now, for their card on the map: an ability just used, a plant or a defuse.
+  const doingAt = useMemo(() => data && roundDoing(data), [data]);
+  const doing = useMemo(() => hasStart && doingAt ? doingAt(now) : undefined, [hasStart, doingAt, now]);
   const turretsMissing = turretsAt(turrets, now).filter(turret => !turret.cast.cast_position)
     .map(turret => `No position for ${turret.name}'s Turret`);
   const hasTurretPosition = turrets.some(turret => turret.cast.cast_position);
@@ -124,7 +128,7 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
         notices={showPlayers && !keySlot && <span className="review-map-key">{key.join(" ")}</span>}
         explanations={!keySlot ? explanations : undefined} keySlot={keySlot}
         keyEntries={showPlayers || hasTurretPosition || casts.any ? keyEntries : undefined}
-        missing={turretsMissing}
+        missing={turretsMissing} doing={doing}
         belowPlayers={(view, icons) => <>
           {turrets.length > 0 && <TurretMarks placements={turrets} mapName={game.map} now={now} view={view} icons={icons} region={region} />}
           {showPlayers && data && frameAt && blueTeamId &&

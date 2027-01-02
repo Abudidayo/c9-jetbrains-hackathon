@@ -10,8 +10,9 @@ import { keyList, keySamples } from "./keySamples";
 import { MapKeyItems, type MapKeyEntry } from "./MapKey";
 import { slideMarkers } from "./glide";
 import type { SlideState } from "./glide";
-import { agentPortraitUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
+import { agentPortraitUrl, gunPictureUrl, mapImageUrl, mapImagesEnabled } from "./mapImages";
 import { agentDisplayName, getAgentByName, getMapByName } from "./catalog";
+import { useFaceCard } from "./faceCard";
 import { emptyFrame, indexRound } from "./frame";
 import type { PlayerMotion, RoundFrame, Timeline } from "./frame";
 import { RUN_SPEED, TRAIL_SECONDS, TRAIL_SPOTS } from "./movement";
@@ -37,7 +38,7 @@ const SITE_LETTER_SCALE = 15 / 11;
 // The ring round a face, as a share of the face: in the team's colour, drawn full for the player's health.
 const RING_SHARE = .09;
 // Smooth: a travel cone is this faint at a run, and fainter as the player slows, so it fades in and out.
-const CONE_OPACITY = .19;
+const CONE_OPACITY = .26;
 const CONE_FULL_SPEED = RUN_SPEED / 2;
 // Smooth: the arrow on a face shows from this share of a run, so a player standing or barely moving gets none, and it
 // fades in and out with the speed as the cone does.
@@ -96,10 +97,20 @@ export type MapViewProps = {
   keyEntries?: readonly MapKeyEntry[];
   /** What else the caller could not draw for want of a position, listed with the players who have none. */
   missing?: string[];
+  /** What each player is doing at the moment shown, by player ID, as the caller's data says (e.g. an ability just
+   *  used). Their card and their face's label say it. */
+  doing?: ReadonlyMap<string, readonly PlayerDoing[]>;
 } & (
   | { timeline: Timeline; at: string; frame?: never; hasSamples?: never }
   | { frame: RoundFrame; hasSamples: boolean; timeline?: never; at?: never }
 );
+
+/** Something a player is doing at the moment shown, in a few words, with a small picture of it. */
+export interface PlayerDoing {
+  key: string;
+  text: string;
+  icon?: ReactNode;
+}
 
 /** Where a map's key goes when it is not above the map: a list element, or null while it is not on screen. */
 export interface MapKeySlot {
@@ -128,8 +139,28 @@ function healthText(player: Player) {
   return typeof player.health === "number" ? `${player.health} HP` : "Health not recorded";
 }
 
-function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broken, onError, onHover, onFocus, top = false }: {
-  player: Player; coach: boolean; carrier: boolean; uncertain: boolean; x: number; y: number; size: number;
+/**
+ * What the map says of a player, in their card and their face's label: what they hold, their health and what they are
+ * doing, only as recorded. A weapon or health that was not recorded is said to be missing. A dead player holds nothing.
+ */
+function playerFacts(player: Player, carrier: boolean, doing: readonly PlayerDoing[] = []): PlayerDoing[] {
+  const gun = player.weapon ? gunPictureUrl(player.weapon) : undefined;
+  const health = healthText(player);
+  return [
+    player.alive !== false && { key: "weapon", text: weaponName(player.weapon),
+      icon: gun && <img className="map-card-gun" src={gun} alt="" draggable={false} /> },
+    health && { key: "health", text: health },
+    player.alive === false && { key: "dead", text: "Dead" },
+    player.alive === null && { key: "alive", text: "Alive or dead unknown" },
+    carrier && { key: "spike", text: "Carrying the spike", icon: <SpikeIcon /> },
+    ...doing,
+  ].filter((fact): fact is PlayerDoing => Boolean(fact));
+}
+
+function Portrait({ player, coach, carrier, doing, uncertain, x, y, size, facing, broken, onError, onHover, onFocus,
+  top = false }: {
+  player: Player; coach: boolean; carrier: boolean; doing?: readonly PlayerDoing[]; uncertain: boolean; x: number;
+  y: number; size: number;
   facing: Facing | null; broken: boolean; onError: (url: string) => void;
   onHover: (id: string | null) => void; onFocus: (id: string | null) => void;
   /** A copy drawn over every other face, for the player hovered or focused: seen, but not a second control. */
@@ -137,9 +168,8 @@ function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broke
 }) {
   const agent = agentDisplayName(player.agent);
   const url = agentPortraitUrl(player.agent);
-  const label = [playerName(player.name), agent || "Unknown agent", weaponName(player.weapon), healthText(player),
-    player.alive === false && "Dead", player.alive === null && "Unknown whether this player was alive",
-    carrier && "Carrying the spike"].filter(Boolean).join(", ");
+  const label = [playerName(player.name), agent || "Unknown agent", ...playerFacts(player, carrier, doing)
+    .map(fact => fact.text)].join(", ");
   const radius = size / 2;
   const ring = size * RING_SHARE;
   const around = 2 * Math.PI * (radius - ring / 2);
@@ -149,7 +179,7 @@ function Portrait({ player, coach, carrier, uncertain, x, y, size, facing, broke
     <g transform={`translate(${x} ${y})`} className={top ? "map-player-top" : undefined} aria-hidden={top || undefined}>
       <foreignObject x={-size / 2} y={-size / 2} width={size} height={size} overflow="visible">
         <button type="button" className="map-player" aria-label={label} inert={top}
-          style={{ padding: player.alive === false ? 0 : ring } as CSSProperties}
+          style={{ padding: player.alive === false ? 0 : ring, fontSize: size / 2 } as CSSProperties}
           data-team={team} data-dead={player.alive === false}
           onPointerEnter={() => onHover(player.player_id)} onPointerLeave={() => onHover(null)}
           onPointerMove={() => onHover(player.player_id)}
@@ -286,7 +316,7 @@ function MotionTip({ movement, player, motion }: { movement: Movement; player: P
 
 export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId, showPlayers = true,
   glide = false, underlay, belowPlayers, children, notices, explanations: drawn = [], region, keySlot,
-  keyEntries = [], missing: notDrawn = [] }: MapViewProps) {
+  keyEntries = [], missing: notDrawn = [], doing }: MapViewProps) {
   const { icons, iconBackground, nameplates, callouts, viewFrom, travelCones, movement: chosen } =
     useContext(AppearanceContext);
   const size = PORTRAIT_SIZE * iconScale[icons];
@@ -314,6 +344,9 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
     return () => animation?.cancel();
   }, [mapName, rotation, region]);
   const unit = useScreenUnit(board);
+  const figure = useRef<HTMLElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  useFaceCard(card, figure, Boolean(map && view));
   const labelSize = Math.max(LABEL_SIZE, LABEL_MIN_PIXELS * unit);
   // A site is named by its letter alone, as on the board: "A", not "A Site".
   const labels = useMemo(() => {
@@ -387,6 +420,8 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   const carrier = spike.kind === "carried"
     ? players.find(player => player.player_id === spike.playerId && player.alive !== false)
     : undefined;
+  const selectedFacts = selected
+    ? playerFacts(selected, carrier?.player_id === selected.player_id, doing?.get(selected.player_id)) : [];
   const spikePoint = (spike.kind === "planted" || spike.kind === "dropped") && spike.actorPosition
     ? view.project(spike.actorPosition) : null;
   let spikeLabel: string | undefined;
@@ -452,7 +487,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
   ]);
 
   return (
-    <figure className="map-view" style={mapThemeStyle} aria-label={`${map.name} round map`} data-icon-background={iconBackground}
+    <figure ref={figure} className="map-view" style={mapThemeStyle} aria-label={`${map.name} round map`} data-icon-background={iconBackground}
       data-movement={movement} data-glide={ease} data-key={keySlot ? "elsewhere" : undefined}>
       <svg ref={board} className="map-board"
         viewBox={region ? `${region.x} ${region.y} ${region.width} ${region.height}` : `0 0 ${MAP_SIZE} ${MAP_SIZE}`}
@@ -476,6 +511,7 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
           <Portrait key={index < shown.length ? player.player_id : "top"} top={index >= shown.length}
             player={player} x={x} y={y} size={size}
             coach={player.team_id === coachTeamId} carrier={carrier?.player_id === player.player_id}
+            doing={doing?.get(player.player_id)}
             uncertain={player.alive === true && Boolean(motion?.get(player.player_id)?.uncertain)}
             facing={facingOf(player)}
             broken={failedPortraits.has(agentPortraitUrl(player.agent) ?? "")}
@@ -495,14 +531,18 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
           </g>
         </g>}
       </svg>
-      {showPlayers && selected && <div className="map-tip" role="tooltip">
-        <strong>{playerName(selected.name)}</strong><span>{agentDisplayName(selected.agent) ?? "Unknown agent"}</span>
-        <small>{weaponName(selected.weapon)}</small>
-        {selected.alive === true && <small>{healthText(selected)}</small>}
+      {/* The hovered or focused player's card, beside their face (useFaceCard). */}
+      {showPlayers && selected && <div ref={card} className="map-card" role="tooltip">
+        {/* Health sits on the name's line, as in the side panel. */}
+        <p className="map-card-name">
+          <strong>{playerName(selected.name)}</strong><span>{agentDisplayName(selected.agent) ?? "Unknown agent"}</span>
+          {selectedFacts.filter(fact => fact.key === "health").map(fact => <b key={fact.key}>{fact.text}</b>)}
+        </p>
+        {selectedFacts.filter(fact => fact.key !== "health").map(fact =>
+          <p key={fact.key} className="map-card-fact" data-icon={Boolean(fact.icon)}>
+            {fact.icon && <span className="map-card-icon" aria-hidden="true">{fact.icon}</span>}<span>{fact.text}</span>
+          </p>)}
         <MotionTip movement={movement} player={selected} motion={motion?.get(selected.player_id)} />
-        {selected.alive === false && <small>Dead</small>}
-        {selected.alive === null && <small>Alive or dead unknown</small>}
-        {carrier && carrier.player_id === selected.player_id && <small>Carrying the spike</small>}
       </div>}
       <figcaption className="map-notices">
         {keySlot ? missingNotes.map((note, index) => <span key={index}>{note}</span>)
