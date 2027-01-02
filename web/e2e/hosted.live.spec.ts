@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
+import { settled } from "./support/mapZoom";
 import { drawingTools, expectRound, openRounds, openSettings, roundButton, roundLoaded } from "./support/roundPlayer";
 import { coach } from "./support/session";
 
@@ -110,17 +111,6 @@ const screenAt = (page: Page, x: number, y: number) => page.evaluate(([x, y]) =>
   const point = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()!);
   return { x: point.x, y: point.y };
 }, [x, y]);
-
-/** Waits until the map stops gliding after a zoom or a turn. */
-async function settled(page: Page) {
-  let last = "";
-  await expect.poll(async () => {
-    const now = await board(page).getAttribute("viewBox");
-    const same = now === last;
-    last = now ?? "";
-    return same;
-  }, { intervals: [60, 60, 60, 120] }).toBe(true);
-}
 
 /** The game point the page sends for a point on screen over the map. */
 async function gamePointUnder(page: Page, live: Awaited<ReturnType<typeof liveService>>, x: number, y: number) {

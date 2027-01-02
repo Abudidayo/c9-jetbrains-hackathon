@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { settled } from "./support/mapZoom";
 import { drawingTools, pickRound, roundLoaded } from "./support/roundPlayer";
 
 /**
@@ -25,17 +26,6 @@ async function viewBox(page: Page): Promise<Box> {
 }
 
 const zoomOf = async (page: Page) => 1024 / (await viewBox(page)).width;
-
-/** Waits until the viewBox stops changing (a button's zoom glides). */
-async function settled(page: Page) {
-  let last = "";
-  await expect.poll(async () => {
-    const now = await board(page).getAttribute("viewBox");
-    const same = now === last;
-    last = now ?? "";
-    return same;
-  }, { intervals: [60, 60, 60, 120] }).toBe(true);
-}
 
 /** The point of the board under a point on screen. */
 const boardAt = (page: Page, x: number, y: number) => page.evaluate(([x, y]) => {
