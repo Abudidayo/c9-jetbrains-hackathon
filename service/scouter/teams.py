@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 from unicodedata import combining, normalize
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from .agents import agent_name
@@ -419,9 +419,11 @@ def teams_router(
     *,
     read_seconds: float = 4.0,
     clock: Callable[[], float] = time.monotonic,
+    visible: Callable[[Request], frozenset[str] | None] = lambda request: None,
 ) -> APIRouter:
     """`read_seconds` bounds how long one overview reads players, so a team with many unread games answers with the
-    players of its newest games and the page asks again for the rest."""
+    players of its newest games and the page asks again for the rest. `visible` names the games someone invited may
+    see, or None for the coach (guests.py); only the lineups route is open to them."""
     router = APIRouter(prefix="/teams")
     # None for a feed whose content can't be read: it stays unreadable until the file changes.
     players_by_game: dict[str, tuple[EntryVersion, dict[str, PlayerGame] | None]] = {}
@@ -462,12 +464,14 @@ def teams_router(
         with read_lock:
             return read_players(entry)
 
-    def team_listing(team_id: str, source: Source, *, prune: bool = False):
+    def team_listing(team_id: str, source: Source, *, prune: bool = False, only: frozenset[str] | None = None):
         listing = get_catalog(refresh=True).entries
         if prune:
             for game_id in players_by_game.keys() - listing.keys():
                 players_by_game.pop(game_id, None)
-        games = team_games([entry for entry in listing.values() if entry.game.source == source], team_id)
+        # Left out before anything is read or named, so nothing of a game someone may not see reaches the answer.
+        entries = [entry for entry in listing.values() if only is None or entry.game.id in only]
+        games = team_games([entry for entry in entries if entry.game.source == source], team_id)
         team = named_teams(match.entry for match in games).get(team_id)
         return team or LibraryTeam(id=team_id, name=None), games
 
@@ -487,9 +491,9 @@ def teams_router(
         return summarize_team(team, games, read_one, limit, out_of_time=lambda: clock() >= deadline)
 
     @router.get("/lineups", operation_id="getTeamLineups")
-    def lineups(team_id: str, source: Source, map_name: str) -> dict[str, list[str]]:
+    def lineups(team_id: str, source: Source, map_name: str, request: Request) -> dict[str, list[str]]:
         with read_lock:
-            _, games = team_listing(team_id, source, prune=True)
+            _, games = team_listing(team_id, source, prune=True, only=visible(request))
         result = {}
         for match in games:
             if match.entry.game.map != map_name:

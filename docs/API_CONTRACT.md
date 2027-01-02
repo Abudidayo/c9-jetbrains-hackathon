@@ -162,7 +162,7 @@ a reason in `missing.status` and is excluded when a specific evaluation status i
 | `GET /teams?source=local` | `TeamDirectory` with the distinct team IDs and recorded names from readable Library cards |
 | `GET /teams/overview?team_id={team_id}&source=local` | `TeamOverview` with the team, its record, recent form, players, filter options and unfiltered game cards |
 | `GET /teams/games?team_id={team_id}&source=local` | `TeamGames` with matching cards, outcomes and both the matching and total game counts |
-| `GET /teams/lineups?team_id={team_id}&source=local&map_name={map}` | Agent names by game ID for that exact map, only when five distinct agents are known for five players |
+| `GET /teams/lineups?team_id={team_id}&source=local&map_name={map}` | Agent names by game ID for that exact map, only when five distinct agents are known for five players. For someone invited, only the games shared with them |
 
 The overview accepts `limit` (0-100) for cards and `include_players=false` to skip replay reads. In that case ignore
 the player fields. My Team requests the first 12 cards this way and fetches the roster separately with `limit=0`.

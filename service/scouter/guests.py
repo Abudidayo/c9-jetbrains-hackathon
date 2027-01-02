@@ -30,6 +30,8 @@ ALLOWED: list[tuple[frozenset[str], re.Pattern[str], bool]] = [
     (READ, re.compile(rf"/games/{GAME}(?:/rounds/[^/]+|/stats/(?:duels|heatmap|utility|economy))?"), True),
     (frozenset({"POST"}), re.compile(rf"/games/{GAME}/(?:ask|snapshot-note)"), True),
     (READ, re.compile(r"/stats/(?:duels|heatmap|utility)"), False),
+    # The agents of their games on a map, for the Heatmap's games picker. The route leaves the others out.
+    (READ, re.compile(r"/teams/lineups"), False),
     (frozenset({"POST"}), re.compile(r"/library/games"), False),
     # The coach's team, so the shared game shows each team in the same colour for everyone (D-027).
     (READ, re.compile(r"/work/my-team"), False),

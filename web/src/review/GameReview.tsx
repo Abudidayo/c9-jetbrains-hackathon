@@ -995,7 +995,15 @@ function GameReviewPage() {
       {!error && (loading || team.loading) && <LoadingPlaceholder label="Loading game..." variant="review" />}
       {error && (error instanceof ApiError && error.status === 404
         ? <p role="alert" className="form-notice form-error">{error.message}</p>
-        : <GameListError message={error.message} onRetry={retryAll} />)}
+        // Someone invited opens only the games shared with them. Asking again can't help: the way out is their Library.
+        : error instanceof ApiError && error.status === 403
+          ? (
+            <div className="game-list-failed">
+              <p className="form-notice form-error" role="alert">{error.message}</p>
+              <Link to="/library" className="my-team-button button-quiet">Go to Library</Link>
+            </div>
+          )
+          : <GameListError message={error.message} onRetry={retryAll} />)}
       {error && back && <BackLink back={back} />}
       {data && !team.loading && <InRoom>{(copy) => <ReviewWithDrawings key={`${gameId}:${copy}`} detail={data} team={team} />}</InRoom>}
     </>

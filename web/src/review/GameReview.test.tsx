@@ -1689,6 +1689,13 @@ it("shows the service error when the game is unavailable", async () => {
   expect(screen.queryByRole("radio")).not.toBeInTheDocument();
 });
 
+it("shows someone invited the way to their Library for a game not shared with them, not a Try again", async () => {
+  openReview(Response.json({ detail: "You can only open the games shared with you." }, { status: 403 }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("You can only open the games shared with you.");
+  expect(screen.getByRole("link", { name: "Go to Library" })).toHaveAttribute("href", "/library");
+  expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+});
+
 type WorkDocument = components["schemas"]["WorkDocument"];
 function noDrawings() {
   return Response.json({ detail: "No saved work here yet." }, { status: 404 });
