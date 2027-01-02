@@ -191,6 +191,11 @@ def kill_weapon(event) -> tuple[str | None, str | None]:
     return None, "a kill did not record one recognised weapon"
 
 
+def same_player(killer_id: str, victim_id: str) -> bool:
+    """Two blank IDs cannot identify a player. A matching recorded ID outweighs the event label."""
+    return killer_id == victim_id and isinstance(killer_id, str) and bool(killer_id.strip())
+
+
 def reported_event(event, at, supplement, time_recorded):
     kind = event["type"]
     actor, target = event_object(event, "actor"), event_object(event, "target")
@@ -216,7 +221,7 @@ def reported_event(event, at, supplement, time_recorded):
             time_recorded=time_recorded,
             killer_id=actor["id"],
             victim_id=target["id"],
-            label=KILL_EVENTS[kind],
+            label="selfkill" if same_player(actor["id"], target["id"]) else KILL_EVENTS[kind],
             weapon=weapon,
             weapon_unknown=weapon_unknown,
         )
@@ -765,8 +770,8 @@ class RoundData:
                 loadouts = player_loadouts(teams)
                 self.economy = {
                     t["id"]: {
-                        "money": t.get("money"),
-                        "loadoutValue": t.get("loadoutValue"),
+                        "money": charge_count(t.get("money")),
+                        "loadoutValue": charge_count(t.get("loadoutValue")),
                         "players": loadouts.get(t["id"]),
                     }
                     for t in teams
@@ -1257,7 +1262,7 @@ def names_winner(segments, number: int) -> bool:
             continue
         teams = segment.get("teams")
         if round_number(segment | {"state": segment}) == number and isinstance(teams, list):
-            if any(isinstance(team, dict) and team.get("won") for team in teams):
+            if any(isinstance(team, dict) and team.get("won") is True for team in teams):
                 return True
     return False
 
@@ -1417,7 +1422,7 @@ def read_game(
                 if team["side"] not in (given := result.sides_given.setdefault(team["id"], [])):
                     given.append(team["side"])
                 result.sides[team["id"]] = team["side"]
-            if team.get("won") and number not in undone_results:
+            if team.get("won") is True and number not in undone_results:
                 if check_rounds and (result.winner is not None or team["id"] not in team_ids):
                     raise InvalidRounds("A round result must name a single winning team from this game.")
                 result.winner = team["id"]

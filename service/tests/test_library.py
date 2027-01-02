@@ -282,7 +282,7 @@ def place_opening_player(path, x):
     path.write_text(json.dumps(envelopes))
 
 
-@pytest.mark.parametrize("x", ["NaN", "Infinity", "-Infinity"])
+@pytest.mark.parametrize("x", ["NaN", "Infinity", "-Infinity", False, "0"])
 def test_check_refuses_a_position_that_is_not_a_finite_number(client, pick, tmp_path, x):
     # The invented game's opening position can't be placed on the map or the heat map grid.
     place_opening_player(pick / "val/practice.json", x)

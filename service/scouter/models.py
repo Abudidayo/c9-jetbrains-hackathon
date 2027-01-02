@@ -253,7 +253,7 @@ MAX_COORDINATE = 1_000_000
 class Position(BaseModel):
     # A position that isn't a finite number can't be placed, so it is unreadable, like one given as text. So is one
     # far off any map.
-    model_config = ConfigDict(allow_inf_nan=False)
+    model_config = ConfigDict(allow_inf_nan=False, strict=True)
 
     x: float
     y: float
@@ -308,7 +308,7 @@ class Kill(BaseModel):
     time_recorded: bool = Field(description="Whether the feed recorded a readable time for this event.")
     killer_id: str
     victim_id: str
-    # The feed's own label for the kill. Duels trust it over rosters; it is not part of the API.
+    # The kill label after identifying self-kills. It is not part of the API.
     label: Literal["kill", "teamkill", "selfkill"] = Field("kill", exclude=True)
     # The gun the kill was made with, for the counts only. None with no `weapon_unknown` is a kill without a gun.
     weapon: str | None = Field(None, exclude=True)

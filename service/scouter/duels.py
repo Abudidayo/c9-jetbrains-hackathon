@@ -3,7 +3,7 @@ from collections.abc import Callable, Iterable, Set
 from dataclasses import dataclass, field
 from itertools import combinations
 
-from .feed import RoundData
+from .feed import RoundData, same_player
 from .models import (
     DuelExcludedKill,
     DuelExcludedRound,
@@ -64,7 +64,7 @@ def names_a_player(player_id: str) -> bool:
 def counts_as_fight(kill: Kill) -> bool:
     """Whether the feed's label lets this kill count as a fight: teamkills and self-kills never do (D-031), and two
     blank IDs are not known to be the same player. Duels also needs the two players on opposing teams."""
-    return kill.label == "kill" and (kill.killer_id != kill.victim_id or not names_a_player(kill.killer_id))
+    return kill.label == "kill" and not same_player(kill.killer_id, kill.victim_id)
 
 
 def collect_duel_evidence(
