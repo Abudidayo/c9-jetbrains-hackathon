@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Navigate, useMatch } from "react-router-dom";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPath, matchPath, Navigate, useLocation, useMatch } from "react-router-dom";
 import { AppMark } from "../Header";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ApiError, getSession, signedOutEvent } from "../api/client";
@@ -9,19 +9,55 @@ import { SignInPage } from "./SignInPage";
 // How long to wait before asking the local service about the session again after it could not be reached.
 export const recheckAfter = 3000;
 
+const signInPath = "/sign-in";
+const homePath = "/my-team";
+
+function returnPath(state: unknown) {
+  if (typeof state !== "object" || state === null || !("returnTo" in state)) return homePath;
+  const { returnTo } = state;
+  if (typeof returnTo !== "string" || !returnTo.startsWith("/") || returnTo.startsWith("//")) return homePath;
+  try {
+    const url = new URL(returnTo, window.location.origin);
+    if (url.origin !== window.location.origin || url.pathname.startsWith("//")
+      || matchPath(signInPath, decodeURI(url.pathname))) return homePath;
+    return createPath(url);
+  } catch {
+    return homePath;
+  }
+}
+
 export function SessionGate({ children }: { children: ReactNode }) {
   // undefined: not known yet. A failed check leaves it unknown, so a coach with a valid session gets back in
   // once the local service answers, even offline, without reloading.
   const [coach, setCoach] = useState<Coach | null>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [signedOutHere, setSignedOutHere] = useState(false);
+  const channel = useRef<BroadcastChannel | null>(null);
   const known = coach !== undefined;
-  const onSignIn = useMatch("/sign-in");
+  const location = useLocation();
+  const onSignIn = useMatch(signInPath);
 
   useEffect(() => {
     const clear = () => setCoach(null);
     window.addEventListener(signedOutEvent, clear);
     return () => window.removeEventListener(signedOutEvent, clear);
+  }, []);
+
+  useEffect(() => {
+    let opened: BroadcastChannel;
+    try {
+      opened = new BroadcastChannel(signedOutEvent);
+    } catch {
+      // A tab can still sign out itself and handle expired sessions when the channel is unavailable.
+      return;
+    }
+    channel.current = opened;
+    opened.onmessage = () => setCoach(null);
+    return () => {
+      channel.current = null;
+      opened.close();
+    };
   }, []);
 
   useEffect(() => {
@@ -61,10 +97,18 @@ export function SessionGate({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  if (coach && onSignIn) return <Navigate to="/my-team" replace />;
-  if (coach === null && !onSignIn) return <Navigate to="/sign-in" replace />;
+  if (coach && onSignIn) return <Navigate to={returnPath(location.state)} replace />;
+  if (coach === null && (!onSignIn || (signedOutHere && location.state))) {
+    return <Navigate to={signInPath} state={signedOutHere ? null : { returnTo: createPath(location) }} replace />;
+  }
   return (
-    <SessionContext.Provider value={{ coach: coach ?? null, setCoach: (next) => { setError(""); setCoach(next); } }}>
+    <SessionContext.Provider value={{ coach: coach ?? null, setCoach: (next) => {
+      // Only the button signs out here. An expired session or a sign-out in another tab keeps this tab's address.
+      setSignedOutHere(next === null);
+      if (next === null) channel.current?.postMessage(null);
+      setError("");
+      setCoach(next);
+    } }}>
       {coach ? children : <SignInPage serviceError={error} />}
     </SessionContext.Provider>
   );

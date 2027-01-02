@@ -311,6 +311,14 @@ body {
   background: var(--color-accent);
 }
 
+@media (forced-colors: active) {
+  .app-nav-link[aria-current]::after {
+    height: 0;
+    background: none;
+    border-bottom: 2px solid LinkText;
+  }
+}
+
 .app-nav-link:focus-visible {
   outline-offset: -6px;
 }

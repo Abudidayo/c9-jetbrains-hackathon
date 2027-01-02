@@ -214,7 +214,7 @@ async function fetchResponse(path: string, options: RequestInit, hosted: boolean
   }
   if (!response.ok) {
     signal?.throwIfAborted();
-    if (response.status === 401) window.dispatchEvent(new Event(signedOutEvent));
+    if (response.status === 401 && path !== "/auth/sign-out") window.dispatchEvent(new Event(signedOutEvent));
     const error = await readError(response, signal, hosted);
     signal?.throwIfAborted();
     const detail = error?.detail;
@@ -833,6 +833,11 @@ export function forgotPassword(details: AuthBody<"forgotPassword">) {
   return request<"forgotPassword">("/auth/forgot-password", postJson(details));
 }
 
-export function signOut() {
-  return request<"signOut">("/auth/sign-out", { method: "POST" });
+export async function signOut() {
+  try {
+    await request<"signOut">("/auth/sign-out", { method: "POST" });
+  } catch (error) {
+    // The button still ends the browser session when the service says it has already ended.
+    if (!(error instanceof ApiError && error.status === 401)) throw error;
+  }
 }
