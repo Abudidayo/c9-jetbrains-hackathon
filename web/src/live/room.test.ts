@@ -139,3 +139,16 @@ it("shows nothing for a sketch that isn't a drawing", async () => {
   socket.receive({ type: "sketch", id: "sam", drawing: { kind: "Nonsense" } });
   expect(room.people.get("sam")!.sketch).toBeNull();
 });
+
+it("dates a playing spot from its age on arrival and on a change of role", async () => {
+  const playing = person("sam", { spot: spot({ playing: true }) });
+  const fiveSecondsIn = { ...playing, spot_age: 5_000 };
+  const { room, socket } = await join([fiveSecondsIn, person("lee")]);
+  const start = performance.now() - 5_000;
+  expect(room.people.get("sam")!.spotAt).toBe(start);
+  expect(room.people.get("lee")!.spotAt).toBe(performance.now());
+  await vi.advanceTimersByTimeAsync(2_000);
+  const changed = { ...playing, role: "view" as const, spot_age: 7_000 };
+  socket.receive({ type: "person", person: changed });
+  expect(room.people.get("sam")!.spotAt).toBe(start);
+});

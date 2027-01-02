@@ -109,6 +109,8 @@ during a save of its own, it reads once more after it, as the answer on its way 
 
 - The page sends `spot` when something in it changes: another tab, another round, play, pause, a seek, a filter, the
   evaluation opening, the zoom. Not on every tick of the clock: `seconds`, `playing` and `speed` are enough to run on.
+  In `welcome` and `person`, a person with a spot has `spot_age`, the milliseconds since the service received that spot.
+  A page joining during play runs the clock from then. Without the field it runs from receipt as before.
 - `cursor` goes out at most 20 times a second, `sketch` at most 15, and `ping` every 25 seconds. The service drops a
   connection that sends far more, or a message over 64 KB (`sketch`: 200 KB).
 - A page that loses the connection tries again after 1, 2, 4, 8 and then every 15 seconds, with a new ticket. On every

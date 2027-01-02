@@ -248,9 +248,11 @@ export class LiveRoom {
 
   private upsert(person: LivePerson, now: number) {
     const before = this.people.get(person.id);
+    // Older services send the last spot without its age. Only the service dates it, never the other page.
+    const age = "spot_age" in person && typeof person.spot_age === "number" ? person.spot_age : 0;
     this.people.set(person.id, {
       ...person,
-      spotAt: now,
+      spotAt: now - age,
       cursorAt: person.cursor ? now : before?.cursorAt ?? 0,
       sketch: before?.sketch ?? null,
     });
