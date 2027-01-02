@@ -96,8 +96,8 @@ const boardBox = (stage: HTMLElement | null) => stage?.querySelector(".map-board
 /** What this page's pointer is over, as the others' pages can show it. Null where nothing is shown: over Ask and the top bar. */
 export function cursorAt(x: number, y: number, target: Element | null, places: CursorPlaces): LiveCursor | null {
   if (document.body.classList.contains("is-highlighting") || target?.closest(`${askParts}, ${topBar}`)) return null;
-  const map = places.map.current;
-  if (map?.contains(target) && places.projection) {
+  // Only over the board itself: the zoom and drawing tools beside it are controls, which the name would cover.
+  if (places.stage.current?.contains(target) && places.projection) {
     const board = boardBox(places.stage.current);
     const point = board && gamePointAt({ x, y }, board, places.zoom.get(), places.projection);
     if (point) return { over: "map", x: point.x, y: point.y };

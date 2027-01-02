@@ -624,6 +624,37 @@ it("sends a save the service refused for good again only when the coach asks", a
   }
 });
 
+it("sends a change made while a save was on its way once the service refuses that save, and not again", async () => {
+  let answer: ((reply: Response) => void) | null = null;
+  const { user, page, service } = await openEvaluation({
+    save: () => new Promise(resolve => { answer = resolve; }),
+  });
+  const title = await within(page).findByRole("textbox", { name: "Title" });
+  await user.type(title, "Mid hold while we wait");
+  await waitFor(() => expect(answer).not.toBeNull());
+  // Corrected while that save is on its way, then the service refuses it for good.
+  await user.clear(title);
+  await user.type(title, "Mid hold");
+  const refuse = answer!;
+  answer = null;
+  act(() => refuse(Response.json({ detail: "This version is invalid." }, { status: 400 })));
+  await waitFor(() => expect(answer).not.toBeNull());
+  expect(lastSave(service)?.content.title).toBe("Mid hold");
+
+  // Refused again: the same words are not sent again by themselves.
+  act(() => answer!(Response.json({ detail: "This version is invalid." }, { status: 400 })));
+  expect(await within(page).findByRole("alert")).toHaveTextContent(/^Not saved/);
+  const sent = service.saves.length;
+  await act(() => new Promise(resolve => setTimeout(resolve, 700)));
+  expect(service.saves).toHaveLength(sent);
+  // The next change is sent, and saved.
+  answer = null;
+  await user.type(title, ".");
+  await waitFor(() => expect(answer).not.toBeNull());
+  act(() => answer!(new Response(null, { status: 204 })));
+  await waitFor(() => expect(service.saved?.content.title).toBe("Mid hold."));
+});
+
 it("sends saves one after another, the last change last", async () => {
   const held: (() => void)[] = [];
   const { user, page, service } = await openEvaluation({
@@ -1323,6 +1354,24 @@ describe("two tabs or two people at once", () => {
       { id: "b-text", kind: "text", text: "Edited in tab two." },
     ]));
     expect(blockTexts()).toEqual(["Edited in tab two."]);
+  });
+
+  it("offers no Undo for a block that came back because the other person wrote in it, and moves no focus later", async () => {
+    const blocks = everyKind.slice(0, 2);
+    const { user, page, service } = await openEvaluation({ saved: savedEvaluation(blocks) });
+    const text = await within(page).findByRole("group", { name: "Text, block 2 of 2" });
+    service.saveElsewhere(savedEvaluation([blocks[0], { id: "b-text", kind: "text", text: "Invented body text, and more." }]));
+
+    await user.click(within(text).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(blockTexts()).toEqual(["Invented heading", "Invented body text, and more."]));
+    expect(within(page).queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+
+    // What is typed next stays where it is typed.
+    const heading = within(page).getAllByRole("textbox").find(box => (box as HTMLTextAreaElement).value === "Invented heading")!;
+    await user.click(heading);
+    await user.keyboard("{End} plan B");
+    expect(blockTexts()).toEqual(["Invented heading plan B", "Invented body text, and more."]);
+    expect(heading).toHaveFocus();
   });
 });
 

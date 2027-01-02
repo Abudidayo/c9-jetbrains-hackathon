@@ -213,6 +213,11 @@ test("take control follows the other page, shows their frame, and ends on the X,
   const frame = page.locator(".live-frame");
   await expect(frame).toBeVisible();
   await expect(frame).toHaveCSS("pointer-events", "none");
+  // With high contrast colours, which take shadows away, the frame is still there.
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(frame).toHaveCSS("border-top-style", "solid");
+  await expect(frame).toHaveCSS("border-top-width", "3px");
+  await page.emulateMedia({ forcedColors: "none" });
   await expect.poll(() => live.lastSpot()).toMatchObject({ round_number: round, speed: 2, following: "sam" });
   await expect(page.getByRole("button", { name: "Fast forward, 2x" })).toBeVisible();
 
@@ -376,6 +381,14 @@ test("nothing of someone's cursor covers the top bar or the words on the tabs", 
   live.send({ type: "cursor", id: "sam", cursor: { over: "page", x: .5, y: .15 } });
   await expect(arrowOf(page, "sam").getByText("Sam")).toBeHidden();
   await expect(arrowOf(page, "sam").locator("svg")).toBeVisible();
+
+  // Zoom in and the drawing tools lie over the map, but are controls: they are sent as such, for the arrow alone.
+  for (const name of ["Zoom in", "Arrow"]) {
+    const sent = live.sent.length;
+    await page.getByRole("button", { name, exact: true }).hover();
+    await expect.poll(() => live.sent.slice(sent).some((message) => message.type === "cursor")).toBe(true);
+    await expect.poll(() => (last() as { over: string }).over, name).toBe("page");
+  }
 });
 
 /** How far someone's arrow is from a point of an element on screen, once it stops gliding. */

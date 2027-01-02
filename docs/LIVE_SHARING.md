@@ -120,10 +120,11 @@ Once they are taken out of it, its card goes.
   A spot sent again, after a drop or when take control starts or ends, has its clock run on to now.
 - Over a block of the evaluation or a row of the panel, `cursor` has `item`: which one, and where in it from 0 to 1,
   so it lands on the same one in a window laid out otherwise. A row is named with its place in the list and a few
-  letters for the list itself, its rows' first words and whether it is the last answer still shown while the next one
-  loads. A page showing another list, or without that row, shows no cursor there rather than one on another row. `y`
-  still gives the pixels down the panel, for a page from before `item`, and a cursor without `item` is shown by them
-  as before.
+  letters for the list itself, made from each row's first words, leaving out letters that stand in for a picture, and
+  whether it is the last answer still shown while the next one loads. Of a row inside another, as a player's
+  abilities, only its place counts. A page showing another list, or without that row, shows no cursor there rather
+  than one on another row. `y` still gives the pixels down the panel, for a page from before `item`, and a cursor
+  without `item` is shown by them as before.
 - `cursor` goes out at most 20 times a second, `sketch` at most 15, and `ping` every 25 seconds. The service drops a
   connection that sends far more, or a message over 64 KB (`sketch`: 200 KB).
 - A page that loses the connection tries again after 1, 2, 4, 8 and then every 15 seconds, with a new ticket. On every
@@ -190,9 +191,9 @@ Once they are taken out of it, its card goes.
 - **A drawing someone is carrying** shows where they carry it, and is erased there. It then drops from their hand, and
   letting go brings nothing back. Nobody else can pick it up meanwhile.
 - **Who sees whose cursor.** Only people at the same place: the same tab, and on the Replay the same round. A cursor
-  over the evaluation shows to those who have it open. Over the tabs, the round player and other controls the arrow
-  shows without the name, which would cover them. At the window's right or bottom edge the name goes to the left of the
-  arrow or above it.
+  over the evaluation shows to those who have it open. Over the tabs, the round player, the map's zoom and drawing
+  tools and other controls the arrow shows without the name, which would cover them. At the window's right or bottom
+  edge the name goes to the left of the arrow or above it.
 - **Bubbles** are at the right of the top bar, beside Share. On the round player, the bubble of someone in the same
   round sits on the line at their moment and moves with it, right beside your own handle when you are at the same
   moment. In the list of rounds, bubbles sit on the round each person is in, and in the evaluation beside the note they
