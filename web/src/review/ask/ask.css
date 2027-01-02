@@ -31,7 +31,7 @@
 .ask-dock {
   position: absolute;
   width: max-content;
-  right: 1px;
+  right: 8px;
   bottom: min(146px, 20%);
   z-index: 31;
   display: flex;
