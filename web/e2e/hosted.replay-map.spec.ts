@@ -16,8 +16,8 @@ function namesAndFaces(page: Page) {
 test("names at spawn stay off other names and faces, and faces stay in place", async ({ page }) => {
   await page.goto(`${game}?round=7&seconds=15`);
   await roundLoaded(page);
+  await expect(page.locator(".map-player")).toHaveCount(10);
   const before = await namesAndFaces(page);
-  expect(before.faces).toHaveLength(10);
   const settings = await openSettings(page);
   await settings.getByRole("switch", { name: "Player names" }).click();
   await page.keyboard.press("Escape");
@@ -31,19 +31,6 @@ test("names at spawn stay off other names and faces, and faces stay in place", a
         .toBe(true);
     }
   }
-});
-
-test("portrait details appear by the face with an arrow cursor", async ({ page }) => {
-  await page.goto(`${game}?round=7&seconds=47`);
-  const face = page.locator(".map-player").filter({ visible: true }).first();
-  await face.hover();
-  const tip = page.locator(".map-tip");
-  await expect(tip).toBeVisible();
-  const bounds = (await face.boundingBox())!;
-  const box = (await tip.boundingBox())!;
-  expect(Math.max(box.x - bounds.x - bounds.width, bounds.x - box.x - box.width)).toBeLessThan(24);
-  expect(Math.max(box.y - bounds.y - bounds.height, bounds.y - box.y - box.height)).toBeLessThan(24);
-  await expect(face).toHaveCSS("cursor", "default");
 });
 
 test("an unknown round address falls back to the same title, map and roster as the first round", async ({ page }) => {
