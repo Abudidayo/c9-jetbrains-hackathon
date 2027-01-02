@@ -264,3 +264,26 @@ test("on a phone the note bar is turned on from Settings, and the clock keeps it
   expect(clock.y).toBeGreaterThan(play.y);
   expect(clock.y + clock.height).toBeLessThan(play.y + play.height);
 });
+
+for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
+  test(`the link to copy by hand stays inside the evaluation at ${width}x${height}, and Esc goes back to the button`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("refused")) } });
+    });
+    await openReview(page);
+    const evaluation = await openEvaluation(page);
+    await evaluation.getByRole("button", { name: "Text", exact: true }).click();
+    await page.keyboard.type("Hold mid");
+    await evaluation.getByRole("button", { name: "Copy link" }).click();
+    const field = evaluation.getByRole("textbox", { name: /^Couldn't copy/ });
+    await expect(field).toBeFocused();
+    const [panel, notice] = [await box(page, ".evaluation-page"), await box(page, ".evaluation-notice")];
+    expect(notice.x).toBeGreaterThanOrEqual(panel.x + 4);
+    expect(notice.x + notice.width).toBeLessThanOrEqual(panel.x + panel.width - 4);
+    if (process.env.ROSTER_SHOTS) await page.screenshot({ path: `${process.env.ROSTER_SHOTS}/link-${width}.png`, animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await expect(field).toHaveCount(0);
+    await expect(evaluation.getByRole("button", { name: "Copy link" })).toBeFocused();
+  });
+}

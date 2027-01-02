@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { noMatch, type SharedMatch } from "./EvaluationShareMatch";
 import { copiedWords, publicLink } from "./publicLink";
 import type { Evaluation } from "./useEvaluation";
@@ -7,6 +7,8 @@ type Notice =
   | { tone: "done" | "quiet" | "error"; words: string }
   | { tone: "manual"; link: string };
 
+// The room kept between a notice and the evaluation's edge.
+const edge = 8;
 // How long a notice stays. One with the link to copy by hand stays until the coach is done with it.
 const noticeTime = { done: 2500, quiet: 3000, error: 5000 };
 
@@ -20,6 +22,18 @@ export function CopyLink({ evaluation, match = noMatch }: { evaluation: Evaluati
   const [count, setCount] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const words = useRef<HTMLDivElement>(null);
+
+  // By the button, and moved over where it would stick out of the evaluation.
+  useLayoutEffect(() => {
+    const element = words.current;
+    const page = element?.closest(".evaluation-page")?.getBoundingClientRect();
+    if (!element || !page || !notice) return;
+    element.style.translate = "";
+    const { left, right } = element.getBoundingClientRect();
+    const over = Math.max(0, page.left + edge - left) || Math.min(0, page.right - edge - right);
+    if (over) element.style.translate = `${over}px`;
+  }, [notice, count]);
 
   useEffect(() => {
     if (!notice || notice.tone === "manual") return;
@@ -76,7 +90,7 @@ export function CopyLink({ evaluation, match = noMatch }: { evaluation: Evaluati
         </svg>
       </button>
       {/* Always there, so screen readers read each notice as it comes. */}
-      <div className="evaluation-notice" role="status">
+      <div ref={words} className="evaluation-notice" role="status">
         {notice?.tone === "manual" ? (
           <label key={count} role="alert">
             <span className="form-error">Couldn't copy. Copy it from here:</span>

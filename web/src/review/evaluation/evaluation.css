@@ -222,7 +222,12 @@ span.evaluation-moment { background: none; padding-left: 0; }
   resize: none;
   overflow: hidden;
 }
-.evaluation-snapshot-picture { position: relative; overflow: hidden; margin-top: 8px; border-radius: var(--radius-control); background: var(--color-canvas); }
+.evaluation-snapshot-picture { position: relative; container-type: inline-size; overflow: hidden; margin-top: 8px; border-radius: var(--radius-control); background: var(--color-canvas); }
+/* Beside the map on a small screen, a team's players sit closer so every count fits. */
+@container (max-width: 270px) {
+  .snapshot-panel .review-roster-player { column-gap: 8px; }
+  .snapshot-panel .review-abilities { gap: 8px; }
+}
 .evaluation-snapshot-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 30px; margin-top: 2px; }
 .evaluation-snapshot-foot .evaluation-homie { margin-right: auto; }
 .evaluation-edit-title, .evaluation-open {
@@ -311,16 +316,22 @@ span.evaluation-moment { background: none; padding-left: 0; }
   .review-evaluation-side[data-place="shrinking"] > .evaluation-page { width: var(--evaluation-column); margin-left: auto; }
 }
 
+/* The panel is narrower there, so the margins give their room to the page. */
+@media (max-width: 1100px) {
+  .evaluation-page { --gut: 30px; }
+  .evaluation-scroll { padding-inline: 6px; }
+  .evaluation-top { padding-right: calc(6px + var(--gut)); }
+  .evaluation-saved.is-failed { padding-left: calc(var(--gut) - 5px); }
+}
+
 @media (max-width: 760px) {
   .evaluation-full-page { display: none; }
-  .evaluation-page { --gut: 30px; }
   .evaluation-scroll { padding: 0 6px 24px; }
   .evaluation-top { position: static; padding: 10px calc(6px + var(--gut)) 6px; }
   .evaluation-saved.is-failed { margin-top: 0; padding-left: 0; }
   .evaluation-beside { margin-right: -6px; }
   /* The title sits directly below the toolbar here, so the ring has to fit inside the field. */
   .evaluation-page[data-locked] .evaluation-text:focus-visible { outline-offset: -2px; }
-  .evaluation-notice { right: auto; left: -4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

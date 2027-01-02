@@ -74,7 +74,8 @@ coach's alone. A save checks the person's place again at the moment it is writte
 meanwhile saves nothing.
 
 `/rooms/{id}/evaluation` and `/rooms/{id}/drawings` work like the older routes: whole documents, `ETag`, `If-Match`, and
-412 when someone else saved first. The web app then reads, merges by block or drawing ID, and saves again. Each save
+412 when someone else saved first. The web app then reads, merges by block or drawing ID (two people's words in one note
+are both kept), and saves again. Each save
 sends `work` with the new ETag to everyone in the room, and a page that doesn't have that version reads it again. The
 ETag is empty when the work was taken away.
 

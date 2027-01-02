@@ -281,6 +281,8 @@ it("says which note of the evaluation someone is writing, and tells the others w
   await user.click(await within(screen.getByRole("region", { name: "Evaluation" })).findByRole("button", { name: "Text" }));
   const note = await screen.findByPlaceholderText("Write something");
   const id = note.closest<HTMLElement>(".evaluation-block")!.dataset.id!;
+  // The caret resting in a note says nothing. Typing does.
+  await user.type(note, "x");
   await waitFor(() => expect(socket.of("typing").at(-1)?.block).toBe(id));
   const block = () => within(document.querySelector<HTMLElement>(".evaluation-block")!);
   expect(block().queryByRole("button", { name: /Sam/ })).toBeNull();
