@@ -21,6 +21,7 @@ export interface CardAnchor {
   left: number;
   right: number;
   top: number;
+  resized?: boolean;
   /** Why the round can't be picked for the heat, when it can't. */
   note?: string;
 }
@@ -185,9 +186,10 @@ function FaceToFace({ columns, round, colours }: { columns: TeamColumn[]; round:
  * a tap on a touch screen (D-057). It reads the economy answer the review already holds, so hovering one round after
  * another asks the service for nothing. The rows can be inspected and scrolled without covering any chip.
  */
-export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnter, onPointerLeave, onBlur, returnToChip }: {
+export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnter, onPointerLeave, onBlur, onNoRoom, returnToChip }: {
   id: string; anchor: CardAnchor; economy: ApiResult<Economy>; teams: Team[]; colours: TeamColours;
-  onPointerEnter: PointerEventHandler; onPointerLeave: PointerEventHandler; onBlur: () => void; returnToChip: () => void;
+  onPointerEnter: PointerEventHandler; onPointerLeave: PointerEventHandler; onBlur: () => void; onNoRoom?: () => void;
+  returnToChip: () => void;
 }) {
   const card = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CSSProperties>({ visibility: "hidden" });
@@ -195,14 +197,24 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
   // Over the chip, centred on it where it fits and kept inside the window, never over the chip itself. A short window
   // caps the card's height, so it still ends above the chip.
   useLayoutEffect(() => {
-    const box = card.current?.getBoundingClientRect();
-    if (!box) return;
+    const element = card.current;
+    if (!element) return;
+    const box = element.getBoundingClientRect();
     const centre = (anchor.left + anchor.right) / 2;
     const width = box.width;
     const left = Math.min(Math.max(centre - width / 2, EDGE), Math.max(EDGE, window.innerWidth - EDGE - width));
     const bottom = Math.max(EDGE, window.innerHeight - anchor.top + GAP);
-    setPlace({ left, bottom, maxHeight: Math.max(0, window.innerHeight - bottom - EDGE) });
-  }, [anchor, economy]);
+    const maxHeight = Math.max(0, window.innerHeight - bottom - EDGE);
+    // If the viewport shrank, keep an already-open card only when at least one loadout can still be read.
+    const firstRow = anchor.resized ? element.querySelector(".round-buy-row")?.getBoundingClientRect() : undefined;
+    const minimum = firstRow ? firstRow.bottom - box.top + element.scrollTop : 36;
+    if (maxHeight < minimum && onNoRoom && box.width) {
+      if (document.activeElement === element) returnToChip();
+      else onNoRoom();
+      return;
+    }
+    setPlace({ left, bottom, maxHeight });
+  }, [anchor, economy, onNoRoom, returnToChip]);
 
   const { data, error } = economy;
   return (
@@ -219,7 +231,7 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
       {anchor.note && <p className="round-buy-blocked">{anchor.note}</p>}
       {data?.buys ? <FaceToFace columns={roundBuys(data, anchor.round, teams, colours)} round={anchor.round} colours={colours} /> : <>
         <p className="round-buy-title">Round {anchor.round}</p>
-        <p className="round-buy-note">
+        <p className={error ? "form-error" : "round-buy-note"} role={error ? "alert" : undefined}>
           {error ? `The buys could not be loaded. ${error.message}` : !data ? "Loading the buys..."
             : data.missing.buys ?? "No buys were recorded for this game."}
         </p>
