@@ -12,6 +12,7 @@
   top: 0;
   z-index: 3;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   min-height: 52px;
@@ -19,10 +20,23 @@
   background: var(--color-raised);
 }
 .evaluation-top-end { display: flex; flex: none; align-items: center; gap: 12px; margin-left: auto; }
-/* A save that failed wraps rather than being cut off. */
+/* A save that failed says so on a line of its own under the bar, level with the text, and wraps rather than being cut off. */
 .evaluation-saved { flex: 1; min-width: 0; color: var(--color-faint); font-size: 12px; line-height: 1.35; text-wrap: pretty; }
-.evaluation-saved.is-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--color-error); font-weight: 500; }
-.evaluation-saved button { color: var(--color-accent); font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.evaluation-saved.is-failed {
+  order: 1;
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: -4px;
+  padding-left: calc(var(--gut) + 1px);
+  color: var(--color-error);
+  font-size: 13px;
+  font-weight: 500;
+  animation: evaluation-notice-in .16s ease-out both;
+}
+.evaluation-saved button { color: var(--color-accent); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .evaluation-state { color: var(--color-faint); font-size: 13px; font-weight: 500; }
 .evaluation-state[data-locked] { color: var(--color-ink); font-weight: 600; }
 .evaluation-button {
@@ -163,10 +177,9 @@
 .evaluation-drop { position: absolute; left: var(--gut); right: var(--gut); z-index: 6; display: none; height: 2px; margin-top: -1px; background: var(--color-accent); pointer-events: none; }
 .evaluation-drop.is-shown { display: block; }
 
-/* Something small beside a block, level with its first line, in Remove's place while it is there. */
-.evaluation-beside { grid-column: 3; grid-row: 1; justify-self: end; margin: 3px 4px 0 0; }
+/* Something small beside a block: on Remove's top right corner, so Remove and the text stay clear. */
+.evaluation-beside { z-index: 1; grid-column: 3; grid-row: 1; justify-self: end; margin: -9px -10px 0 0; }
 .evaluation-beside:empty { display: none; }
-.evaluation-block:has(> .evaluation-beside:not(:empty)) > .evaluation-remove { visibility: hidden; }
 
 /* A note from the note bar: its round and moment, and the way back to them. */
 .evaluation-moment {
@@ -302,14 +315,16 @@ span.evaluation-moment { background: none; padding-left: 0; }
   .evaluation-full-page { display: none; }
   .evaluation-page { --gut: 30px; }
   .evaluation-scroll { padding: 0 6px 24px; }
-  .evaluation-top { position: static; flex-wrap: wrap; padding: 10px calc(6px + var(--gut)) 6px; }
+  .evaluation-top { position: static; padding: 10px calc(6px + var(--gut)) 6px; }
+  .evaluation-saved.is-failed { margin-top: 0; padding-left: 0; }
+  .evaluation-beside { margin-right: -6px; }
   /* The title sits directly below the toolbar here, so the ring has to fit inside the field. */
   .evaluation-page[data-locked] .evaluation-text:focus-visible { outline-offset: -2px; }
   .evaluation-notice { right: auto; left: -4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .evaluation-undo, .evaluation-notice { animation: none; }
+  .evaluation-undo, .evaluation-notice, .evaluation-saved.is-failed { animation: none; }
   .evaluation-text, .evaluation-grip, .evaluation-remove, .evaluation-insert, .evaluation-add, .evaluation-button,
   .evaluation-snapshot-title.is-editable svg, .evaluation-edit-title, .evaluation-open, .evaluation-icon-button,
   .evaluation-moment { transition: none; }

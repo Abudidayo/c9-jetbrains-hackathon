@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { inventedGame } from "../../api/fixtures";
@@ -1109,6 +1110,10 @@ describe("two tabs or two people at once", () => {
     await user.type(title, " from tab two");
     const held = await within(page).findByRole("alert");
     expect(held).toHaveTextContent("Locked in elsewhere. Your changes are not saved.");
+    // One way on: Unlock and save, and no Edit beside it doing the same.
+    expect(within(page).getAllByRole("button", { name: /Unlock and save|^Edit$/ })).toEqual([
+      within(held).getByRole("button", { name: "Unlock and save" }),
+    ]);
     // The saved evaluation stays as the other tab locked it.
     expect(service.saved?.status).toBe("Done");
     expect(service.saved?.content.title).toBe("Invented title");
@@ -1405,26 +1410,184 @@ describe("refresh", () => {
   });
 });
 
-describe("for working on a game together later", () => {
-  it("tells which block the caret is in, and shows what is asked for beside a block", async () => {
-    openReview({ saved: savedEvaluation(everyKind.slice(0, 2)) });
-    const writing = vi.fn();
+describe("working on a game together", () => {
+  it("tells the block someone types in until ten seconds after their last key or until they leave it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      openReview({ saved: savedEvaluation(everyKind.slice(0, 2)) });
+      const writing = vi.fn();
+      function Page() {
+        const editor = useEvaluation(inventedGame.id, true);
+        return <EvaluationPage editor={editor} matchTitle="" onWriting={writing}
+          besideBlock={id => id === "b-text" ? <span>Beside the text</span> : null} />;
+      }
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<Page />);
+      const page = await screen.findByRole("region", { name: "Evaluation" });
+      const heading = await within(page).findByRole("textbox", { name: "Heading" });
+      // The caret resting in a block says nothing.
+      await user.click(heading);
+      expect(writing).not.toHaveBeenCalled();
+      await user.keyboard("x");
+      expect(writing).toHaveBeenLastCalledWith("b-heading");
+      await act(() => vi.advanceTimersByTimeAsync(9000));
+      await user.keyboard("y");
+      await act(() => vi.advanceTimersByTimeAsync(9900));
+      expect(writing).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(200));
+      expect(writing).toHaveBeenLastCalledWith(null);
+      expect(heading).toHaveFocus();
+
+      await user.type(within(page).getByRole("textbox", { name: "Text" }), "z");
+      expect(writing).toHaveBeenLastCalledWith("b-text");
+      await user.click(within(page).getByRole("textbox", { name: "Title" }));
+      expect(writing).toHaveBeenLastCalledWith(null);
+      expect(writing).toHaveBeenCalledTimes(4);
+      // What is beside a block leaves Remove within reach.
+      const text = within(page).getByRole("group", { name: "Text, block 2 of 2" });
+      expect(within(text).getByText("Beside the text")).toBeVisible();
+      expect(within(text).getByRole("button", { name: "Remove" })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the words both typed in the same note, whoever saves first", async () => {
+    const first = savedEvaluation([{ id: "n", kind: "text", text: "First note" }]);
+    // The other saves first: this page's save is refused and puts both together.
+    const { service } = openReview({ saved: first });
+    const { result } = renderHook(() => useEvaluation(inventedGame.id, true));
+    await waitFor(() => expect(result.current.load.state).toBe("ready"));
+    service.saveElsewhere(savedEvaluation([{ id: "n", kind: "text", text: "First note plus B words" }]));
+    act(() => result.current.setText("n", "First note plus A words"));
+    await waitFor(() => expect(result.current.save.state).toBe("saved"));
+    expect(service.saved?.content.blocks).toEqual([{ id: "n", kind: "text", text: "First note plus A words plus B words" }]);
+    expect(result.current.evaluation.blocks).toEqual(service.saved?.content.blocks);
+    cleanup();
+
+    // This page saves first, and reads what the other put together.
+    const other = openReview({ saved: first });
+    const { result: page } = renderHook(() => useEvaluation(inventedGame.id, true));
+    await waitFor(() => expect(page.current.load.state).toBe("ready"));
+    act(() => page.current.setText("n", "First note plus A words"));
+    await waitFor(() => expect(page.current.save.state).toBe("saved"));
+    other.service.saveElsewhere(savedEvaluation([{ id: "n", kind: "text", text: "First note plus A words plus B words" }]));
+    const saves = other.service.saves.length;
+    await act(() => page.current.refresh());
+    expect(page.current.evaluation.blocks).toEqual([{ id: "n", kind: "text", text: "First note plus A words plus B words" }]);
+    // Nothing more to send: both have the same text.
+    await act(() => new Promise(resolve => setTimeout(resolve, 700)));
+    expect(other.service.saves).toHaveLength(saves);
+  });
+
+  it("keeps the caret in the same words when the other's words come in before it", async () => {
+    const { service } = openReview({ saved: savedEvaluation([{ id: "n", kind: "text", text: "note" }]) });
     function Page() {
-      const editor = useEvaluation(inventedGame.id, true);
-      return <EvaluationPage editor={editor} matchTitle="" onWriting={writing}
-        besideBlock={id => id === "b-text" ? <span>Beside the text</span> : null} />;
+      return <EvaluationPage editor={useEvaluation(inventedGame.id, true)} matchTitle="" />;
     }
     const user = userEvent.setup();
     render(<Page />);
-    const page = await screen.findByRole("region", { name: "Evaluation" });
-    const heading = await within(page).findByRole("textbox", { name: "Heading" });
-    await user.click(heading);
-    expect(writing).toHaveBeenLastCalledWith("b-heading");
-    await user.click(within(page).getByRole("textbox", { name: "Text" }));
-    expect(writing).toHaveBeenLastCalledWith("b-text");
-    await user.click(within(page).getByRole("textbox", { name: "Title" }));
-    expect(writing).toHaveBeenLastCalledWith(null);
-    expect(writing).toHaveBeenCalledTimes(3);
-    expect(within(within(page).getByRole("group", { name: "Text, block 2 of 2" })).getByText("Beside the text")).toBeVisible();
+    const note = await screen.findByRole("textbox", { name: "Text" }) as HTMLTextAreaElement;
+    await user.click(note);
+    note.setSelectionRange(2, 2);
+    fireEvent.select(note);
+    service.saveElsewhere(savedEvaluation([{ id: "n", kind: "text", text: "Their note" }]));
+    await act(async () => { window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => expect(note).toHaveValue("Their note"));
+    expect([note.selectionStart, note.selectionEnd]).toEqual([8, 8]);
+  });
+});
+
+describe("changed to Can view while typing", () => {
+  function sharedHook(saves?: (document: EvaluationDocument) => Response) {
+    const room = { canEdit: true };
+    const opened = openReview({ saved: savedEvaluation([{ id: "n", kind: "text", text: "Saved note" }]), save: saves });
+    const hook = renderHook(() => useEvaluation(inventedGame.id, true), {
+      wrapper: ({ children }) => <RoomContext value={{ room: null, canEdit: room.canEdit, setRoom: () => {} }}>{children}</RoomContext>,
+    });
+    const change = (canEdit: boolean) => {
+      room.canEdit = canEdit;
+      hook.rerender();
+    };
+    return { ...opened, ...hook, change };
+  }
+
+  it("sends what was typed before when the service still takes it", async () => {
+    const { result, service, change } = sharedHook();
+    await waitFor(() => expect(result.current.load.state).toBe("ready"));
+    act(() => result.current.setText("n", "Saved note and more"));
+    change(false);
+    await waitFor(() => expect(service.saved?.content.blocks[0]).toMatchObject({ text: "Saved note and more" }));
+    await waitFor(() => expect(result.current.save.state).toBe("saved"));
+    expect(result.current.evaluation.blocks[0]).toMatchObject({ text: "Saved note and more" });
+  });
+
+  it("puts the saved version back with a short red line when it can't be saved, and never sends it later", async () => {
+    let viewOnly = false;
+    const { result, service, change } = sharedHook(() => viewOnly
+      ? Response.json({ detail: "Only people who can edit save here." }, { status: 403 })
+      : new Response(null, { status: 204 }));
+    await waitFor(() => expect(result.current.load.state).toBe("ready"));
+    act(() => result.current.setText("n", "Saved note and unsaved words"));
+    viewOnly = true;
+    change(false);
+    await waitFor(() => expect(result.current.save).toEqual({ state: "dropped", message: "Not saved: you can only view now." }));
+    expect(result.current.evaluation.blocks[0]).toMatchObject({ text: "Saved note" });
+    const tries = service.saves.length;
+
+    // Can edit again: the red line goes, and what was not saved is never sent.
+    viewOnly = false;
+    change(true);
+    await waitFor(() => expect(result.current.save.state).toBe("idle"));
+    await act(() => result.current.catchUp());
+    await act(() => new Promise(resolve => setTimeout(resolve, 700)));
+    expect(service.saves).toHaveLength(tries);
+    expect(service.saved?.content.blocks[0]).toMatchObject({ text: "Saved note" });
+  });
+
+  it("gives up changes held by a lock from elsewhere", async () => {
+    const { result, service, change } = sharedHook();
+    await waitFor(() => expect(result.current.load.state).toBe("ready"));
+    act(() => result.current.setText("n", "Typed here"));
+    service.saveElsewhere(savedEvaluation([{ id: "n", kind: "text", text: "Saved note" }], "Done"));
+    await act(() => result.current.refresh());
+    expect(result.current.save.state).toBe("held");
+    change(false);
+    await waitFor(() => expect(result.current.save.state).toBe("dropped"));
+    expect(result.current.evaluation).toMatchObject({ status: "Done", blocks: [{ text: "Saved note" }] });
+    change(true);
+    await act(() => new Promise(resolve => setTimeout(resolve, 700)));
+    expect(service.saved?.content.blocks[0]).toMatchObject({ text: "Saved note" });
+  });
+
+  it("says so in red on the page, on a line of its own", async () => {
+    openReview({
+      saved: savedEvaluation([{ id: "n", kind: "text", text: "Saved note" }]),
+      save: () => Response.json({ detail: "Only people who can edit save here." }, { status: 403 }),
+    });
+    let setCanEdit: (canEdit: boolean) => void = () => {};
+    function Page() {
+      const [canEdit, set] = useState(true);
+      setCanEdit = set;
+      return (
+        <RoomContext value={{ room: null, canEdit, setRoom: () => {} }}>
+          <Editor />
+        </RoomContext>
+      );
+    }
+    function Editor() {
+      return <EvaluationPage editor={useEvaluation(inventedGame.id, true)} matchTitle="" />;
+    }
+    const user = userEvent.setup();
+    render(<Page />);
+    const note = await screen.findByRole("textbox", { name: "Text" });
+    await user.type(note, " and more");
+    act(() => setCanEdit(false));
+    const line = await screen.findByRole("alert");
+    expect(line).toHaveTextContent(/^Not saved: you can only view now\.$/);
+    expect(line).toHaveClass("evaluation-saved", "is-failed");
+    expect(within(line).queryByRole("button")).toBeNull();
+    expect(note).toHaveValue("Saved note");
+    expect(note).toHaveAttribute("readonly");
   });
 });
