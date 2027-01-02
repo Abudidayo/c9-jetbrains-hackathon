@@ -35,14 +35,17 @@ interface RoundChoicesProps {
   economy: ApiResult<Economy>;
 }
 
-/** Where a round's buy card goes: over its chip. A tap on a touch screen keeps it until the next tap elsewhere. */
+/** Where a round's buy card goes: by its chip. A tap on a touch screen keeps it until the next tap elsewhere. */
 type OpenCard = CardAnchor & { chip: Element; touch: boolean };
 
-/** Over the rounds, so the halves' names stay in view, and centred on the chip. */
+/** Clear of the rounds, so the halves' names stay in view, and centred on the chip. */
 function cardAt(chip: Element, round: number, note: string | undefined, touch = false, resized = false): OpenCard {
   const box = chip.getBoundingClientRect();
-  const top = (chip.closest(".review-pop") ?? chip.closest(".review-rounds"))?.getBoundingClientRect().top ?? box.top;
-  return { round, note, left: box.left, right: box.right, top: Math.min(top, box.top), chip, touch, resized };
+  const list = (chip.closest(".review-pop") ?? chip.closest(".review-rounds"))?.getBoundingClientRect() ?? box;
+  return {
+    round, note, left: box.left, right: box.right, top: Math.min(list.top, box.top), bottom: Math.max(list.bottom, box.bottom),
+    chip, touch, resized,
+  };
 }
 
 function focusVisible(element: Element) {

@@ -837,8 +837,8 @@ with a slight glow in colors to represent that".
   what both teams took in at barrier drop, the coach's team first, in the team colours of D-027. Each team has its
   side, its kind of round and its value, then a row per player: face, name, agent, main gun and sidearm, armor, the
   abilities held with their charges, and the ultimate. It works when choosing one round and when picking rounds for the
-  Heatmap, where it also says why a round can't be picked. It sits above the chips so the coach can hover or scroll
-  the rows and still reach other rounds. Enter moves focus into the card and Escape returns to the chip. It uses
+  Heatmap, where it also says why a round can't be picked. It sits above the chips, or below them where that has
+  more room, so the coach can hover or scroll the rows and still reach other rounds. Enter moves focus into the card and Escape returns to the chip. It uses
   the "<team> bought" rows of D-032 with the value in the team's line.
 - **No winner in the card:** the card replaces the chip's old tooltip and never says who won the round, so a buy is
   never read as the round's result (D-032). The chip's colour and the line under the bar still say who won.

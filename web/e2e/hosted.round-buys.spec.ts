@@ -1,21 +1,21 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-import { openRounds, roundChip } from "./support/roundPlayer";
+import { openRounds, roundButton, roundChip, roundLoaded } from "./support/roundPlayer";
 
 /**
- * A round's buys over its chip in the round player's list of rounds (D-057), on the invented full match. The card sits
- * above the chip, inside the window, with the next chip still reachable.
+ * A round's buys by its chip in the round player's list of rounds (D-057), on the invented full match. The card sits
+ * above the list, or below it where there is more room, inside the window, with every chip still reachable.
  */
 const GAME = "/library/games/showmatch.1.ascent";
 
-async function checkCardPlace(page: Page, chip: Locator) {
+async function checkCardPlace(page: Page) {
   const card = page.locator(".round-buy-card");
   await expect(card).toBeVisible();
   const box = (await card.boundingBox())!;
-  const below = (await chip.boundingBox())!;
+  const list = (await page.getByRole("dialog", { name: "Rounds" }).boundingBox())!;
   const { width, height } = page.viewportSize()!;
   expect(box.y).toBeGreaterThanOrEqual(0);
-  expect(box.y + box.height).toBeLessThanOrEqual(below.y);
+  expect(box.y + box.height <= list.y || box.y >= list.y + list.height, "the card covers the list").toBe(true);
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(width);
   expect(box.y + box.height).toBeLessThanOrEqual(height);
@@ -37,7 +37,7 @@ for (const width of [1280, 1640]) {
     // Face to face: the coach's team on the left, one row for each pair of players.
     await expect(card.locator(".round-buy-team").first()).toContainText("Cloud9");
     await expect(card.locator(".round-buy-row")).toHaveCount(5);
-    await checkCardPlace(page, five);
+    await checkCardPlace(page);
     const ultimate = card.locator(".round-buy-ult").first();
     await ultimate.hover();
     await expect(page.locator(".round-buy-tip")).toContainText(/ultimate/i);
@@ -57,7 +57,7 @@ test.describe("on a phone", () => {
     const chip = await roundChip(page, 5);
     await chip.tap();
     await expect(page.locator(".round-buy-card")).toContainText("Round 5");
-    await checkCardPlace(page, chip);
+    await checkCardPlace(page);
     await page.locator(".round-player-key").tap();
     await expect(page.locator(".round-buy-card")).toBeHidden();
   });
@@ -109,11 +109,15 @@ test.describe("small devices", () => {
     test(`both rosters are reachable at ${width}x${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await page.goto(GAME);
+      await roundLoaded(page);
+      // With the player in the middle, the list leaves more room below it than above on a phone held upright. Sideways
+      // the list can fill the window and leave no room at all, but not from here.
+      await roundButton(page).evaluate(node => node.scrollIntoView({ block: "center" }));
       const chip = await roundChip(page, 5);
       await chip.tap();
       const card = page.locator(".round-buy-card");
       await expect(card.locator(".round-buy-side")).toHaveCount(10);
-      await checkCardPlace(page, chip);
+      await checkCardPlace(page);
       await expect(card.locator(".round-buy-face").first()).toBeVisible();
       const last = card.locator(".round-buy-row").last();
       await expect(card).toHaveCSS("overflow-y", "auto");

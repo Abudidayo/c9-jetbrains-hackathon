@@ -16,18 +16,19 @@ import "./round-buy-card.css";
 type Economy = components["schemas"]["Economy"];
 type Team = components["schemas"]["Team"];
 
-/** Where the card goes: over the chip it is for, by the chip's box on the page. */
+/** Where the card goes: by the chip it is for, clear of the whole list of rounds, whose top and bottom these are. */
 export interface CardAnchor {
   round: number;
   left: number;
   right: number;
   top: number;
+  bottom: number;
   resized?: boolean;
   /** Why the round can't be picked for the heat, when it can't. */
   note?: string;
 }
 
-// The gap between the card and its chip, and the room kept clear at the window's edges.
+// The gap between the card and the list of rounds, and the room kept clear at the window's edges.
 const GAP = 8;
 const EDGE = 16;
 
@@ -206,8 +207,9 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
       ? current : anchor && card.current?.contains(anchor) ? { anchor, detail, touch } : null);
   }
 
-  // Over the chip, centred on it where it fits and kept inside the window, never over the chip itself. A short window
-  // caps the card's height, so it still ends above the chip.
+  // Above the list of rounds, centred on the chip where it fits and kept inside the window, never over the list. Where
+  // the card doesn't fit there, as on a phone with the player in the middle, it goes below if that has more room. A
+  // short window caps the card's height.
   useLayoutEffect(() => {
     const element = card.current;
     if (!element) return;
@@ -216,7 +218,10 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
     const width = box.width;
     const left = Math.min(Math.max(centre - width / 2, EDGE), Math.max(EDGE, window.innerWidth - EDGE - width));
     const bottom = Math.max(EDGE, window.innerHeight - anchor.top + GAP);
-    const maxHeight = Math.max(0, window.innerHeight - bottom - EDGE);
+    const above = window.innerHeight - bottom - EDGE;
+    const below = window.innerHeight - EDGE - (anchor.bottom + GAP);
+    const under = above < element.scrollHeight + box.height - element.clientHeight && below > above;
+    const maxHeight = Math.max(0, under ? below : above);
     // If the viewport shrank, keep an already-open card only when at least one loadout can still be read.
     const firstRow = anchor.resized ? element.querySelector(".round-buy-row")?.getBoundingClientRect() : undefined;
     const minimum = firstRow ? firstRow.bottom - box.top + element.scrollTop : 36;
@@ -225,7 +230,7 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
       else onNoRoom();
       return;
     }
-    setPlace({ left, bottom, maxHeight });
+    setPlace({ left, maxHeight, ...(under ? { top: anchor.bottom + GAP } : { bottom }) });
   }, [anchor, economy, onNoRoom, returnToChip]);
 
   const { data, error } = economy;
