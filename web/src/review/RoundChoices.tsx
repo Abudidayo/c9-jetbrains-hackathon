@@ -209,7 +209,11 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                       if (event.relatedTarget?.id !== cardId && card?.round === item.number && !card.touch) close();
                     },
                     onKeyDown: (event: KeyboardEvent<HTMLLabelElement>) => {
-                      if (event.key === "Escape") close();
+                      if (event.key === "Escape") {
+                        // Used when it closes a card: a note open beside the list stays, for the next Escape.
+                        if (card) event.preventDefault();
+                        close();
+                      }
                       if (event.key === "Enter") {
                         event.preventDefault();
                         show(cardAt(event.currentTarget, item.number, note, button));

@@ -21,7 +21,7 @@ export function useEscapeOnTop(box: RefObject<HTMLElement | null>, close: () => 
     latest.current = close;
   });
   useEffect(() => {
-    const popUpOver = () => [...document.querySelectorAll(".review-pop, [role=dialog]")]
+    const over = (popUps: string) => [...document.querySelectorAll(popUps)]
       .some((element) => !element.contains(box.current) && !box.current?.contains(element));
     const inBox = (event: KeyboardEvent) => event.target instanceof Node && Boolean(box.current?.contains(event.target));
     const closeNow = (event: KeyboardEvent) => {
@@ -30,10 +30,12 @@ export function useEscapeOnTop(box: RefObject<HTMLElement | null>, close: () => 
       latest.current();
     };
     const first = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && inBox(event) && !popUpOver()) closeNow(event);
+      // A `.review-pop` hears Escape wherever the keyboard is. Any other, as the heat map's games, only its own.
+      if (event.key === "Escape" && inBox(event) && !over(".review-pop")) closeNow(event);
     };
     const last = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || inBox(event) || popUpOver() || typing(event.target)) return;
+      if (event.key !== "Escape" || event.defaultPrevented || inBox(event) || over(".review-pop, [role=dialog]")
+        || typing(event.target)) return;
       closeNow(event);
     };
     document.addEventListener("keydown", first, true);
