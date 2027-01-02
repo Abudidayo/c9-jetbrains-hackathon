@@ -5,6 +5,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
+from itertools import product
 from time import monotonic
 from typing import Literal
 
@@ -16,7 +17,7 @@ from ..models import Observation, RoundRef, Side
 from ..places import MapPlace, places_for_map
 from ..store import SnapshotView
 from ..teams import nonblank_text, plain_text
-from .asked_count import IF_THEY_DO, asked_count, match_name, match_question
+from .asked_count import IF_THEY_DO, MatchQuestion, asked_count, match_name, match_question, names_sides
 from .briefing import Briefing, briefing_card
 from .checker import NOT_IN_DATA, Problem, Verdict, check_draft
 from .compare import Comparison
@@ -115,6 +116,10 @@ NAMED_ROUNDS = re.compile(
     r"(\s+(?:onwards?|(?:on|and\s+after)(?!\s+\w))\b)?",
     re.IGNORECASE,
 )
+
+
+def buy_of(rounds: RoundSet) -> str | None:
+    return rounds.buy_level or {True: "pistol", False: "non-pistol", None: None}[rounds.pistol]
 
 
 def happened_in(row: CountRow) -> dict[int, bool]:
@@ -267,7 +272,8 @@ class _Question:
         # The count the question names, and whether the model may still be asked about rows of another kind.
         self.asked_count = asked_count(asked.question)
         self.match_question = match_question(asked.question, teams, runner.coach_team_id)
-        self.match_player_name: str | None = None
+        # The game's players with the name the question gives. Two can share one.
+        self.match_player_names: list[str] = []
         self.may_doubt = True
         self.only_doubted = False
         # The other team's side in the rounds an open game's question is about, when its words only imply one.
@@ -725,6 +731,65 @@ class _Question:
         ]
         return [self.show(coverage), "Round sets ready to use:\n" + "\n".join(lines)]
 
+    def count_directly(self) -> tuple[Answer | None, list[str]]:
+        """Answer a question whose every word says what to count, without the model: rounds won, or the kills and deaths
+        of one player or of the top players. Without an answer, the model gets the question and what was counted."""
+        intent = self.match_question
+        if intent is None or self.asked_rounds.winner:
+            return None, []
+        # Two teams, or two players, with one name.
+        if self.whose or len(self.match_player_names) > 1:
+            return None, []
+        if not names_sides(self.context["question"], self.asked_rounds.sides):
+            return None, []
+        # With a place highlighted, "who got the most kills?" can mean there.
+        if self.places and intent.tool == "kill_totals":
+            return None, []
+        made: list[ToolResult] = []
+        try:
+            claims = self._direct_claims(intent, made)
+        except ValueError:  # Such as a total that isn't known.
+            claims = []
+        if claims and (verdict := self.check(claims)).passed:
+            self.sides = self.runner.open_sides()
+            self.good_claims = claims
+            return self.answered(verdict), []
+        return None, ["\n".join(["Already counted for this question:", *map(self.show, made)])] if made else []
+
+    def _direct_claims(self, intent: MatchQuestion, made: list[ToolResult]) -> list[CitedClaim]:
+        """The rows that answer the whole question, or none. What it counts is added to `made` either way."""
+        teams = [intent.team_id] if intent.team_id else list(self.team_words)
+        sets = []
+        for team_id, side, buy in product(teams, self.asked_rounds.sides or [None], self.asked_rounds.buys or [None]):
+            ready = (
+                item for item in self._match_sets() if (item.team_id, item.side, buy_of(item)) == (team_id, side, buy)
+            )
+            rounds = next(ready, None)
+            if rounds is None:
+                # The sets ready for a buy level are one for each side.
+                filters = ({"side": side_label(side)} if side else {}) | (buy_filter(buy) if buy else {})
+                rounds = self.prepare("find_rounds", {"game_set": self.game_set, "team": team_id, **filters})
+                made.append(rounds)
+            if not rounds.rounds:
+                return []
+            sets.append(rounds)
+        player = {"player": self.match_player_names[0]} if intent.player else {}
+        counts: dict[str, CountResult] = {}
+        for rounds, (kind, _) in product(sets, intent.measures or [(None, None)]):
+            args = {"kind": kind, **player} if kind else {}
+            result = self.prepare(intent.tool, {"round_set": rounds.name, **args})
+            made.append(result)
+            counts[result.name] = result
+        tops, gaps = self._match_evidence(counts)
+        if gaps:
+            return []
+        if any(least is not None for _, least in intent.measures):
+            # One tie can be cut to what an answer holds: a note says how many more there are.
+            keys = tops[0][:MAX_CLAIMS] if len(tops) == 1 else [key for group in tops for key in group]
+        else:
+            keys = [f"{name}.{i}" for name, result in counts.items() for i in range(1, len(result.rows) + 1)]
+        return [claim for key in keys for claim in self._cite(key, counts)] if len(keys) <= MAX_CLAIMS else []
+
     def highlights(self, places: list[str], *, attack_first: bool, side: Side | None) -> list[str]:
         """Count the side named in the question, or try both sides when it is unclear."""
         counts = []
@@ -886,7 +951,7 @@ class _Question:
             if problem := self._ranking_problem(result):
                 return problem
             if intent.player and (not row.player_name or match_name(row.player_name) != intent.player):
-                return f"Choose the row for {self.match_player_name}."
+                return f"Choose the row for {self.match_player_names[0]}."
         if intent and result.tool == intent.tool:
             rounds = round_set_for(result, self.runner.results)
             if not self.asked_rounds.fits(row, rounds):
@@ -909,7 +974,7 @@ class _Question:
                 or not item.rounds
             ):
                 continue
-            buy = item.buy_level or {True: "pistol", False: "non-pistol", None: None}[item.pistol]
+            buy = buy_of(item)
             if buy not in (buys or [None]) or (sides and item.side not in sides):
                 continue
             if not sides and not buys and item.side is not None:
@@ -965,10 +1030,12 @@ class _Question:
                             counted |= refs
                     if pool:
                         if least is not None:
+                            # A count over both sides is one ranking, also for a team with such rounds on one side only.
+                            both = not self.asked_rounds.sides and (refs != expected or scope.side is None)
                             bucket = grouped[
                                 kind,
                                 least,
-                                scope.side if refs != expected else rounds.side,
+                                scope.side if both else rounds.side,
                                 rounds.buy_level,
                                 rounds.pistol,
                             ]
@@ -1015,7 +1082,7 @@ class _Question:
             ),
             None,
         )
-        buy = rounds.buy_level or {True: "pistol", False: "non-pistol", None: None}[rounds.pistol]
+        buy = buy_of(rounds)
         whose = "our" if rounds.team_id == self.runner.coach_team_id else "their"
         return " ".join(filter(None, ("This leaves out", whose, side_label(side) if side else None, buy, "rounds.")))
 
@@ -1105,7 +1172,7 @@ class _Question:
                 continue
             if made.buy_level and made.team_id != whose:
                 continue
-            buy = made.buy_level or {True: "pistol", False: "non-pistol", None: None}[made.pistol]
+            buy = buy_of(made)
             won_by = None if made.winner is None else (made.winner == "team") == (made.team_id == winner)
             if (
                 side_of(other_id, made) == self.their_side
@@ -1281,14 +1348,11 @@ def _answer(
     )
     if intent := question.match_question:
         question.asked_rounds = replace(question.asked_rounds, match_team=intent.team_id)
-        question.match_player_name = next(
-            (
-                player.player_name
-                for player in game.players or []
-                if player.player_name and match_name(player.player_name) == intent.player
-            ),
-            None,
-        )
+        question.match_player_names = [
+            player.player_name
+            for player in game.players or []
+            if player.player_name and match_name(player.player_name) == intent.player
+        ]
     other_id = next((key for key in teams if key != coach_team_id), coach_team_id)
     question.map_places = places_for_map(game.label.map)
     places = {place.name for place in question.map_places}
@@ -1347,6 +1411,11 @@ def _answer(
         else:
             tools = ToolList(game, coach_team_id, teams)
             opening = question.open(other_id, coach_team_id, games.name)
+            question.name_wider_look(asked, source, reach_for("same_map"))
+            direct, already_counted = question.count_directly()
+            if direct is not None:
+                return direct
+            opening.extend(already_counted)
             # The open round's sides only decide the order for a question about that round, such as "like this".
             names = {team: [name] if name else [] for team, name in teams.items()}
             for name, team in players.items():
@@ -1382,7 +1451,6 @@ def _answer(
             messages = first_messages(
                 asked, game, teams, coach_team_id, opening, review, about_open_round=about_open_round
             )
-            question.name_wider_look(asked, source, reach_for("same_map"))
         question.sides = runner.open_sides()
         for _ in range(MAX_TURNS):
             remaining = runner.remaining_seconds

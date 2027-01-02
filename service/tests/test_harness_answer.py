@@ -71,9 +71,12 @@ def test_scripted_questions(case):
     calls = [entry.model_dump() for entry in answer.calls]
     wanted = [call(entry["tool"], **with_team_ids(entry["arguments"])) for entry in case["expected_calls"]]
     assert calls[len(calls) - len(wanted) :] == wanted
-    assert len(model.turns) == len(case["expected_calls"]) + len(case["drafts"])
+    assert len(model.turns) == (len(case["expected_calls"]) + len(case["drafts"]) if case["drafts"] else 0)
     assert answer.title == expected.get("title")
-    if not case["drafts"] and not answer.title:
+    if case["expected_calls"] and not case["drafts"]:
+        # Plain code counts what these ask for and answers them without the model.
+        assert [entry["tool"] for entry in calls[: len(READY)]] == READY
+    elif not case["drafts"] and not answer.title:
         # Plain code answers these before the model is asked: the data doesn't have it, or it asks why a round or the
         # game was won or lost.
         assert calls == [call("find_games", game_id=GAME)]

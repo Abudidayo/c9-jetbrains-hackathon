@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from ..abilities import ability_names
+from ..models import Side
 from ..teams import plain_text
 from ..weapons import GUNS_BY_KEY
 from .match_counts import KillKind
@@ -257,6 +258,14 @@ def match_question(
             )
         )
     return MatchQuestion("kill_totals", measures, team_id, person)
+
+
+def names_sides(question: str, sides: Sequence[Side]) -> bool:
+    """Whether these are all the sides the question's words name. "Attack non-pistol rounds" can be read without its
+    side, which the model may still see and plain code must not miss."""
+    words = match_name(question)
+    named = {"attacker": r"\b(?:attack|offen[cs])", "defender": r"\bdefen[cds]"}
+    return {side for side, word in named.items() if re.search(word, words)} == set(sides)
 
 
 def asked_count(question: str) -> AskedCount | None:
