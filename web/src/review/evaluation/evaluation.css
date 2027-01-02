@@ -110,7 +110,9 @@
 .evaluation-notice-left::first-letter { text-transform: uppercase; }
 .evaluation-notice input:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 
-.evaluation-scroll { flex: 1; padding: 4px 12px 40px; }
+/* Its own layer, so nothing raised in the document (the add buttons between blocks, a block being dragged) ever lies
+   over the bar above it. */
+.evaluation-scroll { flex: 1; isolation: isolate; padding: 4px 12px 40px; }
 
 /* Text boxes look like the page: no box, a faint fill only while typing. */
 .evaluation-text {

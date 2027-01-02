@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, ty
 import { ApiError } from "../../api/client";
 import type { components } from "../../api/schema";
 import { characters, textLimit, useConfirmLeave } from "../evaluation/useEvaluation";
+import { holdsNote } from "../littleHomieNote";
 import { NOTE_WIDTH, placeNote, type NotePlace, type Rect } from "./snapshotView";
 import { useFocusTrap } from "./useFocusTrap";
 
@@ -47,19 +48,6 @@ function withNote(typed: string, last: string | undefined, written: string) {
   if (last && typed.includes(last)) return typed.replace(last, () => written);
   if (!typed.trim()) return written;
   return `${typed}${typed.endsWith("\n") ? "" : "\n"}${written}`;
-}
-
-const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
-
-/**
- * Whether the box still holds nine words in a row of little homie's note, or all of a shorter one. Fewer can be just a
- * place and a time, such as "in Defender Side Spawn before the plant in", in the coach's own words.
- */
-function holdsNote(box: string, written: string) {
-  const words = wordsOf(written);
-  const text = ` ${wordsOf(box).join(" ")} `;
-  const run = Math.min(9, words.length);
-  return run > 0 && words.some((_, at) => at + run <= words.length && text.includes(` ${words.slice(at, at + run).join(" ")} `));
 }
 
 /** Whether a line of the note field shows between the top of the note and its buttons. */

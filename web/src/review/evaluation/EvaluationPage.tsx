@@ -352,7 +352,7 @@ interface BlockProps {
   register: (id: string, element: HTMLDivElement | null) => void;
   locked: boolean;
   full: boolean;
-  add: (kind: NewBlockKind, at: number) => void;
+  add: (kind: NewBlockKind, before: string) => void;
   move: (id: string, step: -1 | 1, focus: HTMLElement | null) => void;
   remove: (id: string) => void;
   grab: (event: ReactPointerEvent<HTMLButtonElement>, id: string) => void;
@@ -395,7 +395,7 @@ function Block({
       data-id={block.id} role="group" aria-label={`${name}, block ${index + 1} of ${count}`} onKeyDown={keys}>
       {!locked && index > 0 && (
         <div className="evaluation-insert">
-          <AddButtons add={kind => add(kind, index)} full={full} before={index + 1} />
+          <AddButtons add={kind => add(kind, block.id)} full={full} before={index + 1} />
         </div>
       )}
       {!locked && (
@@ -522,6 +522,8 @@ export function EvaluationPage({
   const [undoHeld, setUndoHeld] = useState(false);
   // Puts a block being dragged back where it was, without changing the order.
   const cancelDrag = useRef<(() => void) | null>(null);
+  // The blocks' order when the drag started, as their IDs.
+  const dragOrder = useRef("");
 
   useEffect(() => () => cancelDrag.current?.(), []);
 
@@ -591,16 +593,17 @@ export function EvaluationPage({
     before.current = new Map(Array.from(elements.current, ([id, element]) => [id, element.getBoundingClientRect().top]));
   }
 
-  function add(kind: NewBlockKind, at = blocks.length) {
+  function add(kind: NewBlockKind, beforeId?: string) {
     rememberPositions();
-    const id = editor.add(kind, at);
+    const id = editor.add(kind, beforeId);
+    if (id === null) before.current = null;
     focusAfter.current = id === null ? null : { id };
   }
 
   function move(id: string, step: -1 | 1, focused: HTMLElement | null) {
     const from = blocks.findIndex(block => block.id === id);
-    const to = from + step;
-    if (from < 0 || to < 0 || to >= blocks.length) return;
+    const next = from < 0 ? undefined : blocks[from + step];
+    if (!next) return;
     rememberPositions();
     // The focus stays where it was: in the text with the cursor where it was, or on the block's control.
     if (focused instanceof HTMLTextAreaElement) {
@@ -613,13 +616,16 @@ export function EvaluationPage({
       const tool = focused?.getAttribute("aria-label");
       focusAfter.current = { id, tool: tool ?? undefined };
     }
-    editor.moveTo(from, to);
+    editor.move(id, step < 0 ? { before: next.id } : { after: next.id });
   }
 
   function remove(id: string) {
     rememberPositions();
     const gone = editor.remove(id);
-    if (!gone) return;
+    if (!gone) {
+      before.current = null;
+      return;
+    }
     setRemoved(gone);
     // The focus goes to Undo, so one more key press puts the block back.
     focusAfter.current = () => undoButton.current?.focus();
@@ -723,13 +729,14 @@ export function EvaluationPage({
       document.body.style.cursor = "";
       dropLine.current?.classList.remove("is-shown");
       // Measured before the transforms go, so each block slides from where it was shown to its new place.
-      if (keep) rememberPositions();
+      if (keep && to !== from) rememberPositions();
       for (const element of items) {
         element.style.transition = "none";
         element.style.transform = "";
       }
       dragged.classList.remove("is-dragging");
-      if (keep) editor.moveTo(from, to);
+      // Dropped next to the block it was shown next to, found by its ID.
+      if (keep && to !== from) editor.move(id, to < from ? { before: order[to] } : { after: order[to] });
     };
     const drop = () => end(true);
     const cancel = () => end(false);
@@ -743,6 +750,7 @@ export function EvaluationPage({
 
     cancelDrag.current?.();
     cancelDrag.current = cancel;
+    dragOrder.current = order.join("\n");
     document.addEventListener("pointermove", pointerMoved);
     document.addEventListener("scroll", follow, true);
     document.addEventListener("pointerup", drop);
@@ -752,6 +760,12 @@ export function EvaluationPage({
 
   // Nothing changes in an evaluation that is locked in, or for someone who can only view it.
   const locked = evaluation.status === "Done" || !editor.canEdit;
+
+  // Someone else locks it in, or changes the order, while a block is held: it goes back where it was, as the places it
+  // was measured against have changed.
+  useEffect(() => {
+    if (locked || blocks.map(block => block.id).join("\n") !== dragOrder.current) cancelDrag.current?.();
+  }, [blocks, locked]);
   // Nothing written yet: there is nothing to lock in.
   const written = Boolean(evaluation.title.trim())
     || blocks.some(block => block.kind === "snapshot" || block.text.trim());

@@ -15,7 +15,9 @@ import { mapInAddress, teamAddressName, teamInAddress, useGameListAddress } from
 import { useRetryableApi } from "./useRetryableApi";
 import type { Room } from "../share/room";
 import { useLeaveNotice } from "../share/roomNotice";
-import { loadSharedGame, useLibraryRooms } from "../share/sharedGames";
+import {
+  loadSharedGame, roomStatus, statusesNow, useLibraryRooms, useReadAgain, useStatusAgain,
+} from "../share/sharedGames";
 import { Icon } from "./Icon";
 import { evaluationStatusWords, gameCount, mapLabel, teamFromKey, teamKey, teamLabels } from "./teamLabels";
 import "./my-team.css";
@@ -44,15 +46,17 @@ function AddGameTile() {
 }
 
 /** A game someone else shared, on the hosted site: its own card, opening in their copy. */
-function SharedGameCard({ room, savedTeam }: { room: Room; savedTeam?: string | null }) {
+function SharedGameCard({ room, savedTeam, readAgain }: { room: Room; savedTeam?: string | null; readAgain: number }) {
   const load = useCallback((signal: AbortSignal) => loadSharedGame(room, signal), [room]);
   const { data } = useApi(load);
+  const readStatus = useCallback((signal: AbortSignal) => roomStatus(room, signal), [room]);
+  const status = useStatusAgain(readAgain, readStatus);
   if (!data) return null;
   const to = `/library/games/${encodeURIComponent(room.game_id)}?room=${encodeURIComponent(room.id)}`;
   return (
     <li>
-      <GameCard game={data.game} status={data.status} coachTeam={homeTeamIn(data.game.teams, savedTeam)}
-        sharedBy={room.owner} to={to} />
+      <GameCard game={data.game} status={status === undefined ? data.status : status}
+        coachTeam={homeTeamIn(data.game.teams, savedTeam)} sharedBy={room.owner} to={to} />
     </li>
   );
 }
@@ -84,7 +88,12 @@ function GameList({ source, canAddGames }: {
   const [searched, setSearched] = useState(initialSearch);
   const searchInput = useRef<HTMLInputElement>(null);
   const savedTeam = useTeamChoice();
-  const { shared, statuses: roomStatuses, loadingRooms } = useLibraryRooms();
+  const { shared, statuses: roomStatuses, loadingRooms, together } = useLibraryRooms();
+  // Someone else can change a game's evaluation while the Library is open, so its cards read them again.
+  const readAgain = useReadAgain(together);
+  const statusesAgain = useStatusAgain(readAgain, statusesNow);
+  const statusOf = (gameId: string, status: LibraryList["games"][number]["status"]) =>
+    statusesAgain && gameId in statusesAgain ? statusesAgain[gameId] : status;
   const [answer, setAnswer] = useState<LibraryAnswer | null>(null);
   // Each answer shown starts its cards again from its first page.
   const [answers, setAnswers] = useState(0);
@@ -131,7 +140,9 @@ function GameList({ source, canAddGames }: {
   // On the hosted site a game someone shared is its own card, first. On the coach's own service the game is already in
   // the list, so its card gets their bubble.
   const shownShared = isHosted() && !search && !activeFilters ? shared : [];
-  const sharedCards = shownShared.map((room) => <SharedGameCard key={room.id} room={room} savedTeam={savedTeam.data?.team_id} />);
+  const sharedCards = shownShared.map((room) => (
+    <SharedGameCard key={room.id} room={room} savedTeam={savedTeam.data?.team_id} readAgain={readAgain} />
+  ));
   const sharedBy = (gameId: string) => isHosted() ? undefined : shared.find((room) => room.game_id === gameId)?.owner;
   const hasGames = Boolean(library?.total_games);
   const empty = !waiting && shown?.total_games === 0 && shown.unreadable_games === 0;
@@ -265,8 +276,8 @@ function GameList({ source, canAddGames }: {
           readyToRestore={!savedTeam.loading}
           card={({ game, status }) => (
             // The coach's team comes first and keeps its teal (D-063). Who that is depends on who played (D-041).
-            <GameCard game={game} status={status} coachTeam={homeTeamIn(game.teams, savedTeam.data?.team_id)}
-              sharedBy={sharedBy(game.id)} />
+            <GameCard game={game} status={statusOf(game.id, status)}
+              coachTeam={homeTeamIn(game.teams, savedTeam.data?.team_id)} sharedBy={sharedBy(game.id)} />
           )}
         />
       ) : !empty && (canAddGames || (waiting && !shown) || problem) && (

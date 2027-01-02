@@ -84,6 +84,9 @@ sends `work` with the new ETag to everyone in the room, and a page that doesn't 
 ETag is empty when the work was taken away. A page reads one version at a time. When `work` comes during a read, or
 during a save of its own, it reads once more after it, as the answer on its way can be older than that `work`.
 
+The Library is not in a room, so it hears no `work`. While the person shares a game or was invited to one, it reads its
+cards' evaluation states again every 5 seconds the page is in sight, and when the page comes back into sight.
+
 ## Invites
 
 - Inviting someone already on the list sends their invite again. They keep the access they have, unless the owner
