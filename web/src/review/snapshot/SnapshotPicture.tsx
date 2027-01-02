@@ -10,6 +10,7 @@ import { AppearanceContext } from "../../map/appearance";
 import { emptyFrame, indexRound } from "../../map/frame";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
+import { indexAbilityStates } from "../abilityTimers";
 import { StillDrawings } from "../draw/CoachDrawings";
 import { busiestText, heatTone, leftOutMayHold, noTeamNote, plural as heatPlural, thinPicture } from "../heatmap/heatDrawing";
 import { HeatFoot } from "../heatmap/HeatmapMap";
@@ -592,16 +593,22 @@ function RoundTeamPicture({ view, game }: { view: Extract<SnapshotView, { kind: 
   const request = usePictureData(game.cache, roundKey(gameId, round?.number ?? ""),
     (signal) => round ? getRound(gameId, round.number, signal) : noLoad());
   const frameAt = useMemo(() => request.data ? indexRound(request.data) : null, [request.data]);
+  const time = start + Math.round(seconds * 1_000_000);
+  const abilities = useMemo(() => Number.isFinite(time) ? indexAbilityStates(request.data?.abilities)(time) : null,
+    [request.data?.abilities, time]);
   if (!round) return <Missing>Round {view.round_number} not recorded</Missing>;
   if (!team) return <Missing>Team not recorded</Missing>;
   if (!request.data) return <Waiting error={request.error} what="the round" />;
-  const frame = frameAt && Number.isFinite(start) ? frameAt(start + Math.round(seconds * 1_000_000)) : emptyFrame;
+  const frame = frameAt && Number.isFinite(time) ? frameAt(time) : emptyFrame;
   const roster = frame.players.filter((player) => player.team_id === team.id);
   const carrier = frame.spike.kind === "carried" ? frame.spike.playerId : null;
   return (
     <div className="review-side snapshot-panel">
       <RosterTeam team={team} round={round} roster={roster} colours={colours} carrier={carrier}
-        alive={frame.alive.get(team.id)} stars={frame.stars} loading={false} />
+        alive={frame.alive.get(team.id)} stars={frame.stars} loading={false} timers={abilities?.size ? playerId => {
+          const states = abilities.get(playerId);
+          return states && { abilities: states, time, start };
+        } : undefined} />
       {!roster.length && <Missing>Players not recorded</Missing>}
     </div>
   );

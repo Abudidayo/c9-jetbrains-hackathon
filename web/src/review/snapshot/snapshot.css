@@ -261,7 +261,6 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   position: relative;
   overflow: hidden;
   margin-top: 12px;
-  padding: 10px 12px;
   border-radius: var(--radius-control);
   background: var(--color-canvas);
 }
@@ -344,7 +343,8 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 
 /* ---- The picture of a snapshot ---- */
 .snapshot-picture { position: relative; }
-.snapshot-map { margin: -10px -12px; background: var(--color-canvas); container-type: inline-size; }
+:is(.snapshot-preview, .evaluation-snapshot-picture) .snapshot-picture { padding: 10px 12px; }
+.snapshot-map { background: var(--color-canvas); container-type: inline-size; }
 /* The map takes the picture's whole height at the box's own shape, as on the board; the key and the notes follow
    under it, so they never take room from the map. */
 .snapshot-map-frame { position: relative; margin: 0 auto; }
@@ -361,8 +361,8 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
    can. A long key wraps in even lines instead of being cut off at the picture's edges. */
 .snapshot-map-frame .map-notices {
   order: 1;
-  width: calc(100cqw - 24px);
-  margin-inline: calc((100% - 100cqw + 24px) / 2);
+  width: 100cqw;
+  margin-inline: calc((100% - 100cqw) / 2);
   gap: 2px 12px;
 }
 .snapshot-map-frame .map-notices:not(:empty) { padding: 6px 0 8px; }
@@ -382,7 +382,7 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   transform: translate(-50%, -50%);
 }
 /* What a map picture was counted over, and what it leaves out, said under the map so it never covers a mark. */
-.snapshot-counted-over { margin-top: 16px; }
+.snapshot-counted-over { margin-top: 6px; }
 .snapshot-counted-over p { margin: 2px 0 0; color: var(--color-muted); font-size: 12.5px; line-height: 1.4; }
 .snapshot-counted-over p:first-child { color: var(--color-ink); }
 .snapshot-counted { margin: 4px 0 0; color: var(--color-muted); font-size: 12.5px; }
@@ -396,6 +396,7 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 .snapshot-picture .economy-team { margin-top: 0; }
 /* A panel of the review drawn in a picture keeps the panel's look, without the room the review's columns give it. */
 .snapshot-panel.review-side { padding: 0; }
+.snapshot-panel .review-roster-team { margin-top: 0; }
 .snapshot-panel .heat-each-head { margin-top: 0; padding-top: 0; border-top: 0; }
 .snapshot-heat-notes .heat-key { margin: 0 0 8px; }
 .snapshot-heat-notes .heat-thin { margin: 0 auto 8px; }
