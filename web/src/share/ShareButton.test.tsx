@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resetRestores } from "./roomStore";
 import { coach, drawings, gameId, member, room, standIn } from "./data.testing";
@@ -273,4 +273,49 @@ it("opens the pop-up on coming back from signing in, once", async () => {
   openGame({ entry: { pathname: `/library/games/${gameId}`, search: "?round=7&seconds=42.3", state: { share: true } } });
   const pop = await screen.findByRole("dialog", { name: "Share" });
   await waitFor(() => expect(within(pop).getByRole("textbox", { name: "Invite by email" })).toHaveFocus());
+});
+
+it.each(["role", "remove", "invite"])("ignores an older role reply after a confirmed %s", async next => {
+  const editor = room({ members: [...room().members, guest] });
+  const { user, service, pop, field } = await openShare([editor]);
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const path = "/rooms/room-1/members/m-guest";
+  service.on("PATCH", path, async () => {
+    await held;
+    return Response.json(room({ members: [...room().members, { ...guest, role: "view" }] }));
+  });
+  const access = () => within(pop).queryByRole("combobox", { name: "Access for guest@example.test" });
+  await user.selectOptions(access()!, "Can view");
+  if (next === "role") {
+    service.on("PATCH", path, editor);
+    await user.selectOptions(access()!, "Can edit");
+  } else if (next === "remove") {
+    service.on("DELETE", path, room());
+    await user.click(within(pop).getByRole("button", { name: "Remove guest@example.test" }));
+  } else {
+    service.on("POST", "/rooms/room-1/members", { member: guest, link: link("again"), sent: true });
+    await user.type(field, "guest@example.test{Enter}");
+    await waitFor(() => expect(within(pop).getByRole("status")).toHaveTextContent("Invite sent again"));
+  }
+  await act(async () => release());
+  if (next === "remove") expect(access()).toBeNull();
+  else expect(access()).toHaveValue("edit");
+});
+
+it("keeps a new invite when the earlier removal answers last", async () => {
+  const { user, service, pop, field } = await openShare([room({ members: [...room().members, guest] })]);
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  service.on("DELETE", "/rooms/room-1/members/m-guest", async () => {
+    await held;
+    return Response.json(room());
+  });
+  await user.click(within(pop).getByRole("button", { name: "Remove guest@example.test" }));
+  const invited = { ...guest, id: "new-invite" };
+  service.on("POST", "/rooms/room-1/members", { member: invited, link: link("new"), sent: true });
+  await user.type(field, "guest@example.test{Enter}");
+  await within(pop).findByRole("combobox", { name: "Access for guest@example.test" });
+  await act(async () => release());
+  expect(within(pop).getByRole("combobox", { name: "Access for guest@example.test" })).toHaveValue("edit");
 });
