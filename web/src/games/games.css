@@ -6,29 +6,21 @@
   gap: 20px 16px;
 }
 
-.game-grid > li,
+.game-grid > li:not(.library-loading),
 .my-team-game-grid > li {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.game-grid:has(.library-loading) {
-  container-type: inline-size;
+/* Give each placeholder its own grid cell, so a second row can't stretch Add a game. */
+.library-loading, .library-loading .loading-placeholder, .library-loading .loading-cards { display: contents; }
+.library-loading .loading-cards > span {
+  height: auto;
+  /* The picture has the same aspect ratio as the card. Leave the card body's height underneath. */
+  padding-bottom: 40.5px;
 }
 
-.library-loading {
-  grid-column: 1 / -1;
-}
-
-/* When two cards and the gap fit, leave the first column for Add a game. */
-@container (min-width: 472px) {
-  .library-loading:not(:first-child) {
-    grid-column-start: 2;
-  }
-}
-
-.library-loading .loading-cards,
 .library-page .game-list-more .loading-cards {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 228px), 1fr));
   gap: 20px 16px;
@@ -508,7 +500,7 @@ a.game-card[data-locked]:is(:hover, :focus-visible) .game-art-image {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :is(.game-grid, .my-team-game-grid) > li:has(.game-card) {
+  :is(.game-grid, .my-team-game-grid):not([data-returned]) > li:has(.game-card) {
     animation: game-enter .26s ease-out backwards;
     animation-delay: min(385ms, (sibling-index() - 1) * 35ms);
   }

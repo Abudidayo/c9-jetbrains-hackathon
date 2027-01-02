@@ -28,7 +28,7 @@ interface RoundChoicesProps {
   colours: TeamColours;
   selected?: number;
   /** The score after the chosen round. Off where the round's result is kept out of view. */
-  showScore: boolean;
+  showResult: boolean;
   selectRound: (number: number) => void;
   /** Picking rounds for the Heatmap: each round is a check box instead of a choice of one. */
   pick?: RoundPicks;
@@ -72,7 +72,7 @@ function useTouchTap() {
   };
 }
 
-export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showScore, selectRound, pick, economy }: RoundChoicesProps) {
+export const RoundChoices = memo(function RoundChoices({ detail, colours, selected, showResult, selectRound, pick, economy }: RoundChoicesProps) {
   const { game, rounds } = detail;
   const id = useId();
   const list = useRef<HTMLFieldSetElement>(null);
@@ -152,10 +152,10 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
               <span id={`${id}-${index}`} className="review-half-label">{half.label}</span>
               <div className="review-half-rounds">
                 {half.rounds.map((item) => {
-                  const result = roundResult(item, game.teams);
-                  const winner = result.winner;
+                  const result = showResult ? roundResult(item, game.teams) : undefined;
+                  const winner = result?.winner;
                   const winnerName = winner?.name?.trim() || "winner unknown";
-                  const label = `Round ${item.number}, ${winnerName}`;
+                  const label = showResult ? `Round ${item.number}, ${winnerName}` : `Round ${item.number}`;
                   const checked = selected === item.number;
                   // The kind of round of each team, coach's first (D-057). `data-buy` names the coach's team's kind.
                   const teamBuys = buys?.buys ? roundBuys(buys, item.number, game.teams, colours) : undefined;
@@ -207,7 +207,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
                       </label>
                     );
                   }
-                  const description = [showScore ? result.how : undefined, buyText].filter(Boolean).join(". ");
+                  const description = [result?.how, buyText].filter(Boolean).join(". ");
                   return (
                     <label key={item.number} className="review-round" {...cardEvents()}
                       data-team={winner && colours.get(winner.id)} data-buy={buy}>
@@ -224,7 +224,7 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
           ))}
         </fieldset>
       ) : <p className="review-rounds-missing">{detail.missing.rounds ?? "No rounds recorded."}</p>}
-      {round && showScore && <RoundScore round={round} teams={game.teams} />}
+      {round && showResult && !pick && <RoundScore round={round} teams={game.teams} />}
       {card && createPortal(
         <RoundBuyCard key={card.round} id={cardId} anchor={card} economy={economy} teams={game.teams} colours={colours}
           onPointerEnter={keepOpen} onPointerLeave={leave} onBlur={close} onNoRoom={close}
