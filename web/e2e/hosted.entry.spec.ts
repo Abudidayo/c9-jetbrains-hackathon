@@ -24,7 +24,10 @@ test("the clock stays clear of the speed button on narrow screens", async ({ pag
     const apart = async () => {
       const speedBox = (await fast.boundingBox())!;
       const clockBox = (await clock.boundingBox())!;
-      expect(speedBox.x + speedBox.width, `speed and clock at ${width}px`).toBeLessThan(clockBox.x);
+      // The clock may move to a second row where the fonts are a little wider, but nothing covers it.
+      const sideBySide = speedBox.x + speedBox.width < clockBox.x;
+      const below = speedBox.y + speedBox.height <= clockBox.y;
+      expect(sideBySide || below, `speed and clock at ${width}px`).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     };
     await apart();
