@@ -16,6 +16,11 @@ type Asked = { text: string; asked_at: string };
 const kept = new Map<string, Replies>();
 window.addEventListener(personLeftEvent, () => kept.clear());
 const left = new DOMException("The coach left the review.", "AbortError");
+/**
+ * Whether someone just signed in at a question of this game and the review starts again for them, as they aren't who was
+ * here before: the question is asked once it is open again.
+ */
+export const waitsToAsk = (gameId: string) => Object.values(kept.get(gameId) ?? {}).some(({ state }) => state === "signed-out");
 const keyOf = ({ text, asked_at }: Asked) => `${asked_at} ${text}`;
 
 function failure(cause: unknown, request: AskRequest): Exclude<Reply, { state: "asking" } | Answered> {
@@ -55,6 +60,8 @@ export function useAnswers(gameId: string) {
     const last = replies[key];
     const before = last?.state === "answered" ? last : last && last.state !== "asking" ? last.before : undefined;
     setLatest(null);
+    const { [key]: waiting, ...others } = kept.get(gameId) ?? {};
+    if (waiting?.state === "signed-out") kept.set(gameId, others);
     // One sign-in form at a time: a question left at an earlier one can be tried again instead.
     setReplies(now => ({
       ...Object.fromEntries(Object.entries(now).map(([asked, reply]) => [asked, reply.state === "signed-out"
@@ -99,7 +106,9 @@ export function useAnswers(gameId: string) {
     forget: (signedIn: boolean) => {
       stop();
       const waiting = signedIn ? Object.entries(replies).filter(([, { state }]) => state === "signed-out") : [];
-      setReplies(Object.fromEntries(waiting.map(([key, reply]) => [key, { ...reply, before: undefined }])));
+      const stays = Object.fromEntries(waiting.map(([key, reply]) => [key, { ...reply, before: undefined }]));
+      setReplies(stays);
+      if (waiting.length) kept.set(gameId, stays);
       setLatest(null);
       const stay = new Set(waiting.map(([key]) => key));
       return (question: Asked) => stay.has(keyOf(question));

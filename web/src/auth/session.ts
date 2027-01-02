@@ -9,6 +9,8 @@ export const SessionContext = createContext<{
   setCoach: (coach: Coach | null) => void;
   /** True while the hosted site asks whether this browser is still signed in. */
   checking?: boolean;
+  /** On the hosted site, changes when someone else signs in on the page than before (`peopleHere`). */
+  people?: number;
 } | null>(null);
 
 export function useSession() {

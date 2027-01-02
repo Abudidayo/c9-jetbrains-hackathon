@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { closeRoomWork, evaluationSavesSettled, getDrawings, openRoomWork, personLeft, saveDrawings } from "../../api/client";
+import { closeRoomWork, evaluationSavesSettled, getDrawings, getSession, openRoomWork, saveDrawings, signOut } from "../../api/client";
 import { CopyContext, RoomContext, useWorkCopy } from "../../share/room";
 import { refusedAsViewer, unreachable, workService } from "../workService.testing";
 import { useEvaluation } from "./useEvaluation";
@@ -146,9 +146,16 @@ it("reads only once when nobody asked to catch up meanwhile", async () => {
   expect(service.gets).toEqual([own("g-once")]);
 });
 
-it("stops queued evaluation edits when the local user leaves during a save", async () => {
+/** Someone is signed in on this page, as the next check of the session finds. */
+async function here(service: ReturnType<typeof workService>, name: string) {
+  service.answer("GET", "/api/auth/session", () => Response.json({ email: `${name}@example.test`, name }));
+  await getSession();
+}
+
+it("stops queued evaluation edits once someone else is signed in", async () => {
   const path = own("g-person");
   const service = workService({ [path]: evaluation("Initial") });
+  await here(service, "first");
   const page = open("g-person", null);
   await ready(page);
   const release = service.answerLate(path);
@@ -156,22 +163,23 @@ it("stops queued evaluation edits when the local user leaves during a save", asy
   await waitFor(() => expect(service.puts).toHaveLength(1));
   act(() => page.result.current.setTitle("Private correction"));
   page.unmount();
-  personLeft();
+  await here(service, "second");
   release();
   await evaluationSavesSettled();
   expect(service.puts).toHaveLength(1);
 });
 
-it("stops a local drawing save that was still reading when the person left", async () => {
+it("stops a drawing save that was still reading when someone else signed in", async () => {
   const path = "/api/work/games/g-drawing/drawings";
   const document = { schema_version: 1, updated_at: "2030-01-01T00:00:00Z", content: [] };
   const service = workService({ [path]: document });
+  await here(service, "first");
   const page = renderHook(() => useWorkCopy("g-drawing"));
   const copy = page.result.current;
   const release = service.hold("GET", path);
   const reading = getDrawings(copy);
   page.unmount();
-  personLeft();
+  await here(service, "second");
   release();
   const { etag } = await reading;
   await expect(saveDrawings(copy, document, etag)).rejects.toThrow();
@@ -209,4 +217,121 @@ it.each(["refresh", "retry", "another writer"])("keeps corrections after a lost 
   expect(textOf(service.saved(path))).toEqual([expected]);
   expect(textOf({ content: page.result.current.evaluation })).toEqual([expected]);
   page.unmount();
+});
+
+it("replaces words from a lost save also when someone else saved after it", async () => {
+  const path = shared("r-lost-then-theirs");
+  const service = workService({ [path]: evaluation("Initial") });
+  const page = open("g-lost-then-theirs", "r-lost-then-theirs");
+  await ready(page);
+  service.answer("PUT", path, () => {
+    service.put(path, { ...evaluation("Rush A"), content: { ...evaluation("Rush A").content, title: "Their title" } });
+    return new Response(null, { status: 502 });
+  });
+  act(() => {
+    page.result.current.setText("note", "Rush A");
+    page.result.current.flush();
+  });
+  await waitFor(() => expect(page.result.current.save.state).toBe("failed"));
+  act(() => page.result.current.setText("note", "Hold B"));
+  await act(() => page.result.current.catchUp());
+  await waitFor(() => expect(page.result.current.save.state).toBe("saved"));
+  expect(service.saved(path)).toMatchObject({ content: { title: "Their title" } });
+  expect(textOf(service.saved(path))).toEqual(["Hold B"]);
+  page.unmount();
+});
+
+it("replaces the words of any save whose answer was lost, not only the last one", async () => {
+  const path = own("g-lost-twice");
+  const service = workService({ [path]: evaluation("Initial") });
+  const page = open("g-lost-twice", null);
+  await ready(page);
+  const send = async (text: string) => {
+    act(() => {
+      page.result.current.setText("note", text);
+      page.result.current.flush();
+    });
+    await waitFor(() => expect(page.result.current.save.state).toBe("failed"));
+  };
+  // The first save is written and its answer lost. The second never arrives.
+  service.answer("PUT", path, (body) => {
+    service.put(path, body);
+    return new Response(null, { status: 502 });
+  });
+  await send("Rush A");
+  act(() => page.result.current.setText("note", "Hold B"));
+  service.answer("PUT", path, () => new Response(null, { status: 502 }));
+  await send("Hold B");
+
+  service.answer("PUT", path, () => Response.json({ detail: "Changed" }, { status: 412 }));
+  act(() => {
+    page.result.current.setText("note", "Hold B now");
+    page.result.current.flush();
+  });
+  await waitFor(() => expect(page.result.current.save.state).toBe("saved"));
+  expect(textOf(service.saved(path))).toEqual(["Hold B now"]);
+  page.unmount();
+});
+
+const signOutPath = "/api/auth/sign-out";
+
+it("sends what was typed last before someone signs out", async () => {
+  const path = own("g-sign-out");
+  const service = workService({ [path]: evaluation("Initial") });
+  const page = open("g-sign-out", null);
+  await ready(page);
+  act(() => page.result.current.setText("note", "Typed last"));
+  service.answer("POST", signOutPath, () => new Response(null, { status: 204 }));
+  await act(() => signOut());
+  expect(service.asked.slice(-2)).toEqual([`PUT ${path}`, `POST ${signOutPath}`]);
+  expect(textOf(service.saved(path))).toEqual(["Typed last"]);
+  page.unmount();
+});
+
+it("signs out all the same when the last save gets no answer", async () => {
+  const path = own("g-silent");
+  const service = workService({ [path]: evaluation("Initial") });
+  const page = open("g-silent", null);
+  await ready(page);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const release = service.hold("PUT", path);
+  act(() => page.result.current.setText("note", "Typed last"));
+  service.answer("POST", signOutPath, () => new Response(null, { status: 204 }));
+  const leaving = signOut();
+  await vi.advanceTimersByTimeAsync(2900);
+  expect(service.asked).not.toContain(`POST ${signOutPath}`);
+  await vi.advanceTimersByTimeAsync(200);
+  await leaving;
+  expect(service.asked.at(-1)).toBe(`POST ${signOutPath}`);
+  vi.useRealTimers();
+  release();
+  page.unmount();
+});
+
+it("keeps what could not be saved for the same person, and never shows it to someone else", async () => {
+  const path = own("g-back-again");
+  const service = workService({ [path]: evaluation("Initial") });
+  await here(service, "first");
+  const page = open("g-back-again", null);
+  await ready(page);
+  service.answer("PUT", path, unreachable);
+  act(() => {
+    page.result.current.setText("note", "Not saved yet");
+    page.result.current.flush();
+  });
+  await waitFor(() => expect(page.result.current.save.state).toBe("failed"));
+  page.unmount();
+
+  await here(service, "first");
+  const again = open("g-back-again", null);
+  await ready(again);
+  expect(textOf({ content: again.result.current.evaluation })).toEqual(["Not saved yet"]);
+  again.unmount();
+
+  await here(service, "second");
+  const other = open("g-back-again", null);
+  await ready(other);
+  expect(textOf({ content: other.result.current.evaluation })).toEqual(["Initial"]);
+  expect(other.result.current.save.state).toBe("idle");
+  other.unmount();
 });

@@ -64,10 +64,11 @@ function Page({ title, description, children }: PageProps) {
   );
 }
 
-/** The game review, in the shared game it is open in, if any. Each game is its own. */
+/** The game review, in the shared game it is open in, if any. Each game is its own, and so is each person's page. */
 function GameReviewPage() {
   const { gameId = "" } = useParams();
-  return <GameRoom key={gameId} gameId={gameId}><GameReview /></GameRoom>;
+  const people = useContext(SessionContext)?.people ?? 0;
+  return <GameRoom key={`${people} ${gameId}`} gameId={gameId}><GameReview /></GameRoom>;
 }
 
 /** What a page shows someone invited to a game on the coach's computer: no adding games, and no team of their own. */

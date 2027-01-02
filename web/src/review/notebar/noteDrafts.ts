@@ -1,4 +1,4 @@
-import { copyKey, type WorkCopy } from "../../api/client";
+import { copyKey, onCopyClosed, type WorkCopy } from "../../api/client";
 import type { RoundMoment } from "../evaluation/useEvaluation";
 
 /** What the note bar of a game still has in hand. */
@@ -28,3 +28,6 @@ export function keepNoteDraft(copy: WorkCopy, draft: NoteDraft) {
   if ([...drafts.values()].some(({ text }) => text.trim())) window.addEventListener("beforeunload", confirmLeave);
   else window.removeEventListener("beforeunload", confirmLeave);
 }
+
+// Taken out of someone else's shared game, or someone else signed in.
+onCopyClosed((copy) => keepNoteDraft(copy, none));

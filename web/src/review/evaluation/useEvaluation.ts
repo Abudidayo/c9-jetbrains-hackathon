@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ApiError, copyKey, evaluationSavesSettled, getEvaluation, goneWords, isCopyClosed, isNothingSaved, onCopyClosed,
+  ApiError, beforeSignOut, copyKey, evaluationSavesSettled, getEvaluation, goneWords, isCopyClosed, isNothingSaved, onCopyClosed,
   saveEvaluation, trackEvaluationSave,
 } from "../../api/client";
 import { blockLimit, snapshotDrawingCount, textLimit } from "../../api/limits";
@@ -88,7 +88,8 @@ function plainMessage(error: unknown, fallback: string) {
 interface Saved {
   evaluation: Evaluation | null;
   etag: string | null;
-  unanswered?: Evaluation;
+  /** What was sent since without an answer: any of these may be what the service has now. */
+  unanswered?: Evaluation[];
 }
 
 interface Kept {
@@ -133,16 +134,15 @@ function allSaved(key: string) {
   if (!unconfirmed.size) window.removeEventListener("beforeunload", confirmLeave);
 }
 
-// Taken out of someone else's shared game: what could not be saved there is dropped.
+// Taken out of someone else's shared game, or someone else signed in: what could not be saved is dropped.
 onCopyClosed((copy) => allSaved(copyKey(copy)));
 
 const nothingYet: Evaluation = { title: "", blocks: [], status: "Not started" };
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-// A lost reply can hide a successful write. Only an exact match makes it our own
-// earlier version, so a correction replaces those words and keeps another writer's.
-function mergeBase(saved: Saved, theirs: Evaluation) {
-  return saved.unanswered && same(saved.unanswered, theirs) ? theirs : saved.evaluation;
+/** `mine` on top of `theirs`, which was saved since this page last read or saved it. */
+function mergeSaved(mine: Evaluation, { evaluation, unanswered }: Saved, theirs: Evaluation, statusChosen: boolean) {
+  return mergeEvaluations(mine, evaluation, theirs, statusChosen, unanswered);
 }
 
 function fromDocument(document: { content: { title: string; blocks: EvaluationBlock[] }; status: EvaluationStatus }) {
@@ -322,7 +322,10 @@ export function useEvaluation(gameId: string, active: boolean) {
           saved.current = { evaluation: draft, etag };
         } catch (caught) {
           dirty.current = true;
-          if (caught instanceof ApiError && !caught.fromService) saved.current = { ...saved.current, unanswered: draft };
+          if (caught instanceof ApiError && !caught.fromService) {
+            const before = saved.current.unanswered?.filter(sent => sent !== draft) ?? [];
+            saved.current = { ...saved.current, unanswered: [...before, draft] };
+          }
           let error = caught;
           if (error instanceof ApiError && error.status === changedElsewhere) {
             // Saved from another tab since this one read it: keep what that tab saved where this one changed nothing.
@@ -330,7 +333,7 @@ export function useEvaluation(gameId: string, active: boolean) {
               const read = await getEvaluation(copy);
               const theirs = fromDocument(read.document);
               const { evaluation: next, held } =
-                mergeEvaluations(latest.current, mergeBase(saved.current, theirs), theirs, statusChosen.current);
+                mergeSaved(latest.current, saved.current, theirs, statusChosen.current);
               saved.current = { evaluation: theirs, etag: read.etag };
               latest.current = next;
               setEvaluation(next);
@@ -459,7 +462,7 @@ export function useEvaluation(gameId: string, active: boolean) {
             try {
               const read = await getEvaluation(copy);
               const theirs = fromDocument(read.document);
-              const merged = mergeEvaluations(latest.current, mergeBase(saved.current, theirs), theirs, statusChosen.current);
+              const merged = mergeSaved(latest.current, saved.current, theirs, statusChosen.current);
               source = merged.evaluation;
               // A plain Save doesn't grant permission to unlock a version another tab locked.
               if (theirs.status === "Done" && !unlock) source = { ...source, status: "Done" };
@@ -582,7 +585,7 @@ export function useEvaluation(gameId: string, active: boolean) {
       return;
     }
     const { evaluation: next, held } =
-      mergeEvaluations(latest.current, mergeBase(saved.current, theirs), theirs, statusChosen.current);
+      mergeSaved(latest.current, saved.current, theirs, statusChosen.current);
     saved.current = { evaluation: theirs, etag: read.etag };
     statusSettled.current = true;
     if (!same(next, latest.current)) {
@@ -668,6 +671,10 @@ export function useEvaluation(gameId: string, active: boolean) {
     await refresh();
     if (unsaved.get(key)?.state === "failed") flush();
   }, [flush, key, refresh]);
+
+  useEffect(() => beforeSignOut(() => {
+    if (timer.current !== undefined || unsaved.get(key)?.state === "failed") flush();
+  }), [flush, key]);
 
   // Back to this tab, the evaluation is read again: another tab may have saved it meanwhile.
   useEffect(() => {

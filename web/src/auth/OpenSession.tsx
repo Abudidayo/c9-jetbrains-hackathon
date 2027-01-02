@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiError, getSession, personLeft, signedInEvent, signedOutEvent } from "../api/client";
+import { flushSync } from "react-dom";
+import { ApiError, getSession, peopleHere, personLeft, signedInEvent, signedOutEvent } from "../api/client";
 import { remembered, rememberCoach, SessionContext, type Coach } from "./session";
+import { useSignInElsewhere } from "./signInElsewhere";
 
 // Set once someone signs in on the hosted site, so a later visit knows to ask whether the session is still there. The
 // session itself is the service's cookie; this only saves a visitor who never signed in a call that would fail.
@@ -31,16 +33,29 @@ function hint(signedIn: boolean) {
 export function OpenSession({ always = false, children }: { always?: boolean; children: ReactNode }) {
   // undefined: not known yet.
   const [coach, setCoach] = useState<Coach | null | undefined>(() => remembered() ?? (always || hinted() ? undefined : null));
+  const [people, setPeople] = useState(peopleHere);
   const channel = useRef<BroadcastChannel | null>(null);
+  useSignInElsewhere(coach, () => {
+    rememberCoach(null);
+    setCoach(undefined);
+  });
+
+  // At once for someone else, so the page they don't belong on is gone before anything more is done as them.
+  const arrive = useCallback((found: Coach) => {
+    hint(true);
+    const show = () => {
+      setPeople(peopleHere());
+      setCoach(found);
+    };
+    if (people === peopleHere()) show();
+    else flushSync(show);
+  }, [people]);
 
   useEffect(() => {
     if (coach !== undefined) return;
     const controller = new AbortController();
     getSession(controller.signal).then(
-      (found) => {
-        hint(true);
-        setCoach(found);
-      },
+      arrive,
       (cause: unknown) => {
         if (controller.signal.aborted) return;
         if (cause instanceof ApiError && cause.status === 401) hint(false);
@@ -48,19 +63,20 @@ export function OpenSession({ always = false, children }: { always?: boolean; ch
       },
     );
     return () => controller.abort();
-  }, [coach]);
+  }, [coach, arrive]);
 
   useEffect(() => {
-    const signedIn = (event: Event) => {
-      hint(true);
-      setCoach((event as CustomEvent<Coach>).detail);
-    };
+    const signedIn = (event: Event) => arrive((event as CustomEvent<Coach>).detail);
+    window.addEventListener(signedInEvent, signedIn);
+    return () => window.removeEventListener(signedInEvent, signedIn);
+  }, [arrive]);
+
+  useEffect(() => {
     const signedOut = () => {
       hint(false);
       rememberCoach(null);
       setCoach(null);
     };
-    window.addEventListener(signedInEvent, signedIn);
     window.addEventListener(signedOutEvent, signedOut);
     let opened: BroadcastChannel | null = null;
     try {
@@ -74,7 +90,6 @@ export function OpenSession({ always = false, children }: { always?: boolean; ch
       // Other tabs then find out on their next call.
     }
     return () => {
-      window.removeEventListener(signedInEvent, signedIn);
       window.removeEventListener(signedOutEvent, signedOut);
       channel.current = null;
       opened?.close();
@@ -90,7 +105,9 @@ export function OpenSession({ always = false, children }: { always?: boolean; ch
     setCoach(next);
   }, []);
 
-  const session = useMemo(() => ({ coach: coach ?? null, checking: coach === undefined, setCoach: change }), [coach, change]);
+  const session = useMemo(() => ({
+    coach: coach ?? null, checking: coach === undefined, setCoach: change, people,
+  }), [coach, change, people]);
   return (
     <SessionContext.Provider value={session}>
       {children}

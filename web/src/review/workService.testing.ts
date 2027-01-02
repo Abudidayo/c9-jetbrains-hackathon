@@ -67,7 +67,7 @@ export function workService(start: Record<string, unknown> = {}) {
       next.set(`PUT ${path}`, { late });
       return release;
     },
-    answer(method: "GET" | "PUT", path: string, answer: Answer) {
+    answer(method: "GET" | "PUT" | "POST", path: string, answer: Answer) {
       next.set(`${method} ${path}`, { answer });
     },
   };

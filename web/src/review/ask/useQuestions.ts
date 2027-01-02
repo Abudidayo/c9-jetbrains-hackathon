@@ -5,7 +5,7 @@ import {
 import { useApi } from "../../api/useApi";
 import type { Highlight } from "./highlight";
 import { homieState } from "./homieState";
-import { useAnswers } from "./useAnswers";
+import { useAnswers, waitsToAsk } from "./useAnswers";
 
 export const questionLimit = 500;
 const questionsVersion = 1;
@@ -232,6 +232,18 @@ export function useQuestions(gameId: string) {
     window.addEventListener(personLeftEvent, left);
     return () => window.removeEventListener(personLeftEvent, left);
   }, []);
+
+  // Someone else signed in at a question and the review started again for them: the question gets its answer now.
+  const [waits] = useState(() => waitsToAsk(gameId));
+  const askWaiting = useEffectEvent(() => {
+    for (const question of shown?.questions ?? []) {
+      const reply = replyTo(question);
+      if (reply?.state === "signed-out") void send(question, reply.request);
+    }
+  });
+  useEffect(() => {
+    if (waits && canAsk) askWaiting();
+  }, [waits, canAsk]);
 
   return {
     questions: shown?.questions ?? [],

@@ -73,6 +73,43 @@ export function mergeBlocks(base: EvaluationBlock[], mine: EvaluationBlock[], th
   return order.map(id => kept.get(id)!);
 }
 
+/** `base`, with each part that `theirs` has just as one of `sent` had it taken from there. */
+function withSent<T extends object>(base: T, sent: T[], theirs: T): T {
+  const from = { ...base };
+  for (const key of Object.keys(theirs) as (keyof T)[]) {
+    if (sent.some(save => same(save[key], theirs[key]))) from[key] = theirs[key];
+  }
+  return from;
+}
+
+/**
+ * What this page's changes start from when the answer to a save of its own was lost, so the save may have gone in. What
+ * the saved evaluation has just as one of those saves (`sent`) had it is this page's own earlier version, not someone
+ * else's: a correction made since replaces it. What someone else changed since stays a change of theirs.
+ */
+function startedFrom(base: Evaluation, sent: Evaluation[], theirs: Evaluation): Evaluation {
+  if (!sent.length) return base;
+  const sentBlocks = (id: string) => sent.flatMap(save => save.blocks.filter(block => block.id === id));
+  const theirsById = new Map(theirs.blocks.map(block => [block.id, block]));
+  const was = new Map<string, EvaluationBlock>();
+  for (const block of base.blocks) {
+    const their = theirsById.get(block.id);
+    if (their) was.set(block.id, withSent(block, sentBlocks(block.id), their));
+    // Gone from both the saved evaluation and a save of this page: this page took it out.
+    else if (sentBlocks(block.id).length === sent.length) was.set(block.id, block);
+  }
+  for (const block of theirs.blocks) {
+    const added = was.has(block.id) ? [] : sentBlocks(block.id);
+    if (added.length) was.set(block.id, withSent(added.at(-1)!, added, block));
+  }
+  const ids = sent.some(save => !moved(save.blocks, theirs.blocks))
+    ? new Set([...theirsById.keys(), ...was.keys()]) : was.keys();
+  return {
+    ...withSent(base, sent, theirs),
+    blocks: [...ids].flatMap(id => was.get(id) ?? []),
+  };
+}
+
 export interface Merged {
   evaluation: Evaluation;
   /**
@@ -85,13 +122,14 @@ export interface Merged {
 /**
  * This page's evaluation on top of one saved elsewhere since this page read `base`. The title keeps the changes of both
  * (`mergeText`), the blocks are merged by ID (`mergeBlocks`), and the status is this page's only when the coach chose one
- * here. Moving the status to In progress by itself is not a change of the coach's.
+ * here. Moving the status to In progress by itself is not a change of the coach's. `sent` are this page's saves since
+ * `base` whose answer was lost (`startedFrom`).
  */
 export function mergeEvaluations(
-  mine: Evaluation, base: Evaluation | null, theirs: Evaluation, statusChosen: boolean,
+  mine: Evaluation, base: Evaluation | null, theirs: Evaluation, statusChosen: boolean, sent: Evaluation[] = [],
 ): Merged {
-  const from = base ?? nothingYet;
-  const statusChanged = base ? mine.status !== base.status : statusChosen;
+  const from = startedFrom(base ?? nothingYet, sent, theirs);
+  const statusChanged = base ? mine.status !== from.status : statusChosen;
   const evaluation: Evaluation = {
     title: mergeText(from.title, mine.title, theirs.title),
     blocks: mergeBlocks(from.blocks, mine.blocks, theirs.blocks),

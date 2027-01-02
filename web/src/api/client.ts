@@ -851,6 +851,7 @@ export async function saveMyTeam(
 export interface WorkCopy {
   gameId: string;
   room: string | null;
+  /** Someone else signed in on this page since: nothing of this copy is sent any more. */
   closed?: boolean;
 }
 
@@ -894,17 +895,16 @@ export function onCopyClosed(listener: (copy: WorkCopy) => void) {
   return () => { closedListeners.delete(listener); };
 }
 
-// On the coach's service a later write would use whoever is signed in then. Close the copies
-// used by both editors on sign-out, even if the next person opens the very same game.
-const localCopies = new Map<string, WorkCopy>();
+// The copies the person here has open or has had open. A save goes out as whoever is signed in by then, so once that is
+// someone else these are closed, and the next person gets copies of their own, also of the very same game.
+const openedCopies = new Map<string, WorkCopy>();
 
 export function reviewCopy(gameId: string, room: string | null): WorkCopy {
-  const copy = { gameId, room };
-  if (isHosted()) return copy;
+  const copy: WorkCopy = { gameId, room };
   const key = copyKey(copy);
-  const opened = localCopies.get(key);
+  const opened = openedCopies.get(key);
   if (opened) return opened;
-  localCopies.set(key, copy);
+  openedCopies.set(key, copy);
   return copy;
 }
 
@@ -1049,7 +1049,22 @@ export function forgotPassword(details: AuthBody<"forgotPassword">) {
   return request<"forgotPassword">("/auth/forgot-password", postJson(details));
 }
 
+// What sends the last changes of each open editor.
+const lastSaves = new Set<() => unknown>();
+// How long signing out waits for them: a service that doesn't answer can't keep someone signed in.
+const lastSaveTime = 3000;
+
+/** Called before someone signs out, while their work can still be saved. Gives back what ends it. */
+export function beforeSignOut(save: () => unknown) {
+  lastSaves.add(save);
+  return () => { lastSaves.delete(save); };
+}
+
 export async function signOut() {
+  await Promise.race([
+    Promise.allSettled([...lastSaves].map((save) => save())).then(evaluationSavesSettled),
+    new Promise((resolve) => setTimeout(resolve, lastSaveTime)),
+  ]);
   try {
     await request<"signOut">("/auth/sign-out", { method: "POST" });
   } catch (error) {
@@ -1073,17 +1088,56 @@ let person: string | null = null;
 export function personLeft(signedIn = false) {
   if (!signedIn) person = null;
   tabDocuments.questions.clear();
-  for (const copy of localCopies.values()) {
-    copy.closed = true;
-    closedListeners.forEach(listener => listener(copy));
-  }
-  localCopies.clear();
   window.dispatchEvent(new CustomEvent(personLeftEvent, { detail: { signedIn } }) satisfies PersonLeft);
+}
+
+// Whose work this page holds: whoever signed in on it last, also after they signed out. What was made before anyone
+// signed in goes to the first who does.
+let holder: string | null = null;
+let people = 0;
+const hereListeners = new Set<(email: string) => void>();
+// On the hosted site, what each person who was here left in the tab, for when they are back.
+const leftInTab = new Map<string, { evaluation: Map<string, WorkDocument<"evaluation">>; drawings: Map<string, WorkDocument<"drawings">> }>();
+
+/** Goes up when someone else signs in on this page than before, so what shows a person's work can start again. */
+export const peopleHere = () => people;
+
+/** Told who signed in, each time the page finds out. */
+export function onPersonHere(listener: (email: string) => void) {
+  hereListeners.add(listener);
+  return () => { hereListeners.delete(listener); };
+}
+
+/**
+ * Someone else signed in than whose work this page holds. Nobody sees or sends what isn't theirs: the work in the tab
+ * is put away for its own person, and what wasn't saved yet is dropped.
+ */
+function startFresh(before: string, now: string) {
+  people += 1;
+  for (const copy of openedCopies.values()) {
+    copy.closed = true;
+    closedListeners.forEach((listener) => listener(copy));
+  }
+  openedCopies.clear();
+  ownRooms.clear();
+  sharing.clear();
+  roomWork.clear();
+  const { evaluation, drawings } = tabDocuments;
+  leftInTab.set(before, { evaluation: new Map(evaluation), drawings: new Map(drawings) });
+  evaluation.clear();
+  drawings.clear();
+  const theirs = leftInTab.get(now);
+  theirs?.evaluation.forEach((document, gameId) => evaluation.set(gameId, document));
+  theirs?.drawings.forEach((document, gameId) => drawings.set(gameId, document));
 }
 
 function personHere({ email }: Coach) {
   const before = person;
   person = email.trim().toLowerCase();
+  if (holder !== null && holder !== person) startFresh(holder, person);
+  holder = person;
+  const here = person;
+  hereListeners.forEach((listener) => listener(here));
   if (before !== null && before !== person) personLeft(true);
 }
 
