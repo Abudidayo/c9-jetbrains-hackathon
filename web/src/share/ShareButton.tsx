@@ -260,7 +260,7 @@ function SharePopover({ anchor, gameId, coach, close }: {
             return (
               <li key={person.waiting ? person.id : person.email} className="share-person">
                 <span className="share-person-words">
-                  <span className="share-person-name" title={person.name ? person.email : undefined}>{name}</span>
+                  <span className="share-person-name" title={person.email}>{name}</span>
                   {!person.joined && <span className="share-person-state">Invited</span>}
                 </span>
                 {person.role === "owner" ? <span className="share-person-state">Owner</span> : (
