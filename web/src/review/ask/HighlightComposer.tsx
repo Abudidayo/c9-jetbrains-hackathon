@@ -16,24 +16,47 @@ const composerWidth = () => Math.min(WIDTH, window.innerWidth - 2 * GUTTER);
 // question field and Send stay in sight.
 const composerMaxHeight = () => Math.max(0, window.innerHeight - 2 * EDGE);
 
-/**
- * Where the box goes: beside what was highlighted, never over it. A box on the map prefers its right, as on the board,
- * unless that would reach over the panel beside the map (`stopAt`); a block of that panel prefers its left. It stays
- * inside the review, never closer than 16 pixels to the side of the screen, and wholly on screen top to bottom.
- */
-function composerPlace(pick: Rect, fullHeight: number, width: number, bounds: Rect, prefer: "left" | "right", stopAt: number) {
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
+const overlap = (start: number, size: number, from: number, to: number) =>
+  Math.max(0, Math.min(start + size, to) - Math.max(start, from));
+
+/** Prefer the board's position beside the highlight, then keep it clear above or below on narrow screens. */
+function composerPlace(pick: Rect, fullHeight: number, formHeight: number, width: number, bounds: Rect,
+  prefer: "left" | "right", stopAt: number) {
   const maxHeight = composerMaxHeight();
   const height = Math.min(fullHeight, maxHeight);
+  const bottomEdge = window.innerHeight - EDGE;
+  const minLeft = Math.max(bounds.left + EDGE, GUTTER);
+  const maxLeft = Math.min(bounds.right - EDGE, window.innerWidth - GUTTER) - width;
+  const left = pick.left - GAP - width;
   const right = pick.right + GAP;
-  const left = prefer === "right" && right + width <= Math.min(stopAt, bounds.right - EDGE) ? right : pick.left - GAP - width;
-  const lowest = Math.max(bounds.left + EDGE, GUTTER);
-  const highest = Math.min(bounds.right - EDGE, window.innerWidth - GUTTER) - width;
-  const top = Math.max(bounds.top + 10, Math.min(pick.top, bounds.bottom - height - 10));
+  const sides = prefer === "right" ? [right, left] : [left, right];
+  const beside = sides.find(x => x >= minLeft && x <= maxLeft && (x !== right || prefer === "left" || x + width <= stopAt));
+  if (beside !== undefined) {
+    const top = clamp(pick.top, bounds.top + 10, bounds.bottom - height - 10);
+    return { left: beside, top: clamp(top, EDGE, bottomEdge - height), width, maxHeight };
+  }
+
+  const centred = clamp((pick.left + pick.right - width) / 2, minLeft, maxLeft);
+  const above = pick.top - GAP;
+  const below = pick.bottom + GAP;
+  const roomAbove = above - EDGE;
+  const roomBelow = bottomEdge - below;
+  // If the full box does not fit, let its suggestions scroll while keeping the form clear.
+  const putBelow = roomBelow >= height || roomBelow >= roomAbove;
+  const room = putBelow ? roomBelow : roomAbove;
+  if (room >= formHeight) {
+    const capped = Math.min(maxHeight, room);
+    return { left: centred, top: putBelow ? below : above - Math.min(height, capped), width, maxHeight: capped };
+  }
+
+  // Even the form would cover the highlight. Moving towards an edge leaves as much of it visible as possible.
+  const leastOverlap = (at: number, min: number, max: number, size: number, from: number, to: number) =>
+    [at, min, max].reduce((best, next) => overlap(next, size, from, to) < overlap(best, size, from, to) ? next : best);
   return {
-    left: Math.max(lowest, Math.min(left, highest)),
-    top: Math.max(EDGE, Math.min(top, window.innerHeight - EDGE - height)),
-    width,
-    maxHeight,
+    left: leastOverlap(centred, minLeft, maxLeft, width, pick.left, pick.right),
+    top: leastOverlap(clamp(pick.top, EDGE, bottomEdge - height), EDGE, bottomEdge - height, height, pick.top, pick.bottom),
+    width, maxHeight,
   };
 }
 
@@ -50,6 +73,8 @@ interface ComposerProps {
   name: string;
   /** Where what was highlighted is on screen now. */
   pick: () => Rect;
+  /** A map highlight has its own outline, which follows the rendered board. */
+  anchor?: () => SVGRectElement | null;
   prefer: "left" | "right";
   /** The part of the screen the box stays inside, and where the panel beside the map starts. */
   bounds: () => Rect;
@@ -67,26 +92,26 @@ interface ComposerProps {
  * from. Asking opens Ask with the question and what was highlighted. Escape, or the close button, cancels. The keyboard
  * stays in the box until it closes.
  */
-export function HighlightComposer({ name, pick, prefer, bounds, stopAt, outlined, suggestions, canAsk, ask, cancel }: ComposerProps) {
+export function HighlightComposer({ name, pick, anchor, prefer, bounds, stopAt, outlined, suggestions, canAsk, ask, cancel }: ComposerProps) {
   const [draft, setDraft] = useState("");
   const [place, setPlace] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
   const [outline, setOutline] = useState<Rect | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const titleId = useId();
-  const latest = useRef({ pick, prefer, bounds, stopAt, cancel });
+  const latest = useRef({ pick, anchor, prefer, bounds, stopAt, cancel });
   useLayoutEffect(() => {
-    latest.current = { pick, prefer, bounds, stopAt, cancel };
+    latest.current = { pick, anchor, prefer, bounds, stopAt, cancel };
   });
   useFocusTrap(box);
 
-  // Placed once its height is known, and again when the window changes size.
+  // The board can finish resizing after the window's resize event.
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
     const fit = () => {
-      const { pick, prefer, bounds, stopAt } = latest.current;
-      const picked = pick();
+      const { pick, anchor, prefer, bounds, stopAt } = latest.current;
+      const picked = anchor?.()?.getBoundingClientRect() ?? pick();
       setOutline(picked);
       const width = composerWidth();
       // The height is read at the width the box will have, as a narrower box wraps its questions onto more lines, and
@@ -95,12 +120,26 @@ export function HighlightComposer({ name, pick, prefer, bounds, stopAt, outlined
       const cap = element.style.maxHeight;
       element.style.maxHeight = "none";
       const height = element.offsetHeight;
+      const picks = element.querySelector<HTMLElement>(".ask-composer-picks");
+      const formHeight = picks ? height - picks.offsetHeight : height;
       element.style.maxHeight = cap;
-      setPlace(composerPlace(picked, height, width, bounds(), prefer, stopAt()));
+      setPlace(composerPlace(picked, height, formHeight, width, bounds(), prefer, stopAt()));
     };
     fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+    let frame = 0;
+    const afterResize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
+    const board = latest.current.anchor?.()?.ownerSVGElement;
+    const resized = board && typeof ResizeObserver !== "undefined" ? new ResizeObserver(afterResize) : null;
+    if (board) resized?.observe(board);
+    window.addEventListener("resize", afterResize);
+    return () => {
+      resized?.disconnect();
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", afterResize);
+    };
   }, []);
 
   // The question field takes the focus once the box is in its place: a box still out of sight can't take it.

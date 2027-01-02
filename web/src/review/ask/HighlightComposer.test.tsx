@@ -33,7 +33,9 @@ it("keeps the board's 344 pixel box beside what was highlighted on a wide screen
 
 it("fits a 320 by 240 pixel screen with three suggestions: the box scrolls inside, and Send stays on screen", () => {
   // jsdom lays nothing out, so the box says it is taller than the screen, as three suggestions make it there.
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(400);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("ask-composer-picks") ? 300 : 400;
+  });
   vi.stubGlobal("innerWidth", 320);
   vi.stubGlobal("innerHeight", 240);
   render(
@@ -43,10 +45,10 @@ it("fits a 320 by 240 pixel screen with three suggestions: the box scrolls insid
       canAsk ask={() => {}} cancel={() => {}} />,
   );
   const box = screen.getByRole("dialog", { name: "Ask about B Main" });
-  expect(box.style.maxHeight).toBe("224px");
+  expect(box.style.maxHeight).toBe("158px");
   const top = parseFloat(box.style.top);
-  expect(top).toBeGreaterThanOrEqual(8);
-  expect(top + 224).toBeLessThanOrEqual(240 - 8);
+  expect(top).toBe(8);
+  expect(top + 158).toBeLessThan(180);
   // Only the suggestions scroll. The question field and Send sit above them, always in the box.
   const picks = box.querySelector(".ask-composer-picks")!;
   expect(picks.querySelectorAll(".ask-composer-question")).toHaveLength(3);

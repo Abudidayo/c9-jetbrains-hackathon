@@ -284,6 +284,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   }, [pause, setTab, changeSide]);
   const askOpener = useRef<HTMLButtonElement>(null);
   const askField = useRef<HTMLInputElement>(null);
+  const bringAskIntoFocus = useCallback(() => {
+    const field = askField.current;
+    if (!field) return;
+    field.focus({ preventScroll: true });
+    const { top, bottom } = field.getBoundingClientRect();
+    if (top < 0 || bottom > window.innerHeight) field.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, []);
   const [typing, setTyping] = useState(false);
   // Opening Ask puts the cursor in its question box; showing it again after the pencil leaves the focus where it is,
   // and so does passing over its tab with the arrow keys.
@@ -294,16 +301,16 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     changeSide(next);
   }, [changeSide]);
   useEffect(() => {
-    if (askOpen && !keepFocus.current) askField.current?.focus({ preventScroll: true });
+    if (askOpen && !keepFocus.current) bringAskIntoFocus();
     keepFocus.current = false;
-  }, [askOpen]);
+  }, [askOpen, bringAskIntoFocus]);
   // A question asked from the pencil's box moves the focus to Ask, open or not before.
   const focusAsk = useRef(false);
   useEffect(() => {
     if (!showAsk || !focusAsk.current) return;
     focusAsk.current = false;
-    askField.current?.focus({ preventScroll: true });
-  }, [showAsk]);
+    bringAskIntoFocus();
+  }, [showAsk, bringAskIntoFocus]);
   const coachTeam = detail.game.teams.find((team) => team.id === blueTeamId);
   const opponentTeam = detail.game.teams.find((team) => team.id !== blueTeamId);
   // The replay's key sits in the settings pop-up, so the map has the room above it.
@@ -776,7 +783,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       )}
       {highlightStep.step === "asking" && (
         <HighlightComposer key={JSON.stringify(highlightStep.picked)} name={highlightStep.picked.name}
-          pick={highlightStep.pick} prefer={highlightStep.prefer} outlined={highlightStep.panel}
+          pick={highlightStep.pick}
+          anchor={highlightStep.panel ? undefined : () => mapArea.current?.querySelector<SVGRectElement>(".ask-highlight-box") ?? null}
+          prefer={highlightStep.prefer} outlined={highlightStep.panel}
           bounds={() => onScreen(reviewBody.current)}
           stopAt={() => mapArea.current?.getBoundingClientRect().right ?? window.innerWidth}
           suggestions={suggestionsFor(economy || aboutEconomy(highlightStep.picked), questions.questions)}
