@@ -3678,7 +3678,6 @@ it("opens and closes Ask with both buttons, moves focus, and loads the empty con
   expect(opener).toHaveAttribute("aria-controls", panel.id);
   expect(field).toHaveFocus();
   expect(field).toHaveAttribute("placeholder", "Ask about this game");
-  expect(field).toHaveAttribute("maxlength", "500");
   expect(viewPanel).toHaveAttribute("inert");
   expect(within(panel).getByText("About: This game")).toBeVisible();
   expect(within(panel).getByRole("heading", { name: "Little homie" }))

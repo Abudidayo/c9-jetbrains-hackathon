@@ -264,7 +264,7 @@ test("an expired invite says so in one sentence, with a way home", async ({ page
   await roundLoaded(page);
 });
 
-test("a game someone shared is first in the Library, with their bubble, and opens in their copy", async ({ page }) => {
+test("a game someone shared is in the Library, with their bubble, and opens in their copy", async ({ page }) => {
   await standInSharing(page, { rooms: [room({ id: "room-theirs", role: "view", owner: "Invented Owner", members: [] })] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(game);
@@ -275,9 +275,9 @@ test("a game someone shared is first in the Library, with their bubble, and open
 
   await page.getByRole("link", { name: "Library", exact: true }).click();
   const cards = page.getByRole("list", { name: "Games" }).getByRole("link");
-  const shared = cards.first();
+  const shared = cards.filter({ has: page.locator(".share-owner-bubble") });
+  await expect(shared).toHaveCount(1);
   await expect(shared).toHaveAccessibleName(/shared by Invented Owner/);
-  await expect(cards.filter({ hasText: /shared by/ })).toHaveCount(1);
   await shared.locator(".share-owner-bubble").hover();
   const name = shared.locator(".share-owner-name");
   await expect(name).toBeVisible();
@@ -285,6 +285,11 @@ test("a game someone shared is first in the Library, with their bubble, and open
   // It is part of the card, which opens the game.
   await expect(shared.locator(".share-owner-bubble")).toHaveCSS("cursor", "pointer");
   await shots(page, "hosted-7-library");
+  // It is searched and counted with the coach's own games.
+  await expect(page.locator(".library-count")).toHaveText("3 games");
+  await page.getByRole("searchbox", { name: "Search games" }).fill("Sentinels");
+  await expect(page.locator(".library-count")).toHaveText("2 of 3 games");
+  await expect(shared).toHaveCount(1);
   await shared.click();
   await expect(page).toHaveURL(`${game}?room=room-theirs`);
   await roundLoaded(page);
@@ -302,7 +307,7 @@ test("a long owner's name stays inside the card in the Library", async ({ page }
   await page.getByRole("link", { name: "Library", exact: true }).click();
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    const card = page.getByRole("list", { name: "Games" }).getByRole("link").first();
+    const card = page.getByRole("list", { name: "Games" }).getByRole("link", { name: /shared by/ });
     await card.locator(".share-owner-bubble").hover();
     const name = card.locator(".share-owner-name");
     await expect(name).toBeVisible();
@@ -323,7 +328,7 @@ test("what a shared game's card says stands clear of its owner's bubble", async 
   await signInHere(page);
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "Library", exact: true }).click();
-  const card = page.getByRole("list", { name: "Games" }).getByRole("link").first();
+  const card = page.getByRole("list", { name: "Games" }).getByRole("link", { name: /shared by/ });
   const label = card.locator(".game-evaluation");
   const bubble = card.locator(".share-owner-bubble");
   for (const width of [1440, 390, 320]) {

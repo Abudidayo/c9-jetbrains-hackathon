@@ -8,6 +8,13 @@ import { homieState } from "./homieState";
 import { useAnswers, waitsToAsk } from "./useAnswers";
 
 export const questionLimit = 500;
+
+/** A question's length as the service counts it: an emoji is one character, as a letter is. */
+export const questionLength = (text: string) => Array.from(text).length;
+
+/** What was typed, cut where the service stops taking a question, which a field's `maxLength` would cut early. */
+export const withinQuestionLimit = (text: string) =>
+  questionLength(text) > questionLimit ? Array.from(text).slice(0, questionLimit).join("") : text;
 const questionsVersion = 1;
 
 /**
@@ -80,7 +87,7 @@ function isTimestamp(value: unknown): value is string {
 
 function isQuestion(value: unknown): value is Question {
   return typeof value === "object" && value !== null && "text" in value && "asked_at" in value
-    && typeof value.text === "string" && Boolean(value.text.trim()) && value.text.length <= questionLimit
+    && typeof value.text === "string" && Boolean(value.text.trim()) && questionLength(value.text) <= questionLimit
     && isTimestamp(value.asked_at);
 }
 
@@ -266,7 +273,7 @@ export function useQuestions(gameId: string) {
     /** Asks a question, about what the coach highlighted, if anything. */
     ask: (text: string, highlight: Highlight | null, about: AskAbout) => {
       const conversation = conversations.get(gameId);
-      if (!canAsk || asking || !conversation || !text || text.length > questionLimit) return;
+      if (!canAsk || asking || !conversation || !text || questionLength(text) > questionLimit) return;
       const question: Question = { text, asked_at: new Date().toISOString(), ...highlight ? { highlight } : {} };
       conversation.latest = [...conversation.latest, question];
       conversation.askedHere = [...conversation.askedHere, question];

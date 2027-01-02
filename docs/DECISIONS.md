@@ -1243,7 +1243,9 @@ Asked for by Abudi on 2027-01-02. How it works is in `docs/LIVE_SHARING.md`.
   rounds.
 - **Take control** is the name Abudi gave to following someone: clicking a bubble shows you what they see, and an X on
   the same bubble ends it. People who can edit can both draw and write meanwhile.
-- **Little homie stays private.** Nobody sees someone else's questions or answers until one is added to the evaluation.
+- **Little homie stays private.** Nobody invited sees someone else's questions or answers until one is added to the
+  evaluation. Accounts that sign in on the coach's computer without an invite are all the coach, so they share one list
+  (docs/API_CONTRACT.md).
 - **The hosted site now takes new accounts**, so an invited person can sign in. This changes D-060, which allowed none.
   Asking little homie there is still only for the judges' emails. Shared work there is kept in memory, never on disk.
 - **Real games stay on the coach's computer** (docs/DATA_LICENSING.md). Sharing works between people who use the same

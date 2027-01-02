@@ -3770,6 +3770,18 @@
             "title": "Missing",
             "type": "object"
           },
+          "room": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shared copy, for a game someone shared with the coach.",
+            "title": "Room"
+          },
           "status": {
             "anyOf": [
               {
@@ -3895,6 +3907,21 @@
             "default": "",
             "title": "Search",
             "type": "string"
+          },
+          "shared": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SharedGame"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared"
           },
           "source": {
             "$ref": "#/components/schemas/Source"
@@ -6235,6 +6262,41 @@
           "game_id"
         ],
         "title": "ShareGame",
+        "type": "object"
+      },
+      "SharedGame": {
+        "description": "On the hosted site, a game someone shared with the coach: its shared copy, and that copy's status.",
+        "properties": {
+          "game_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Game Id",
+            "type": "string"
+          },
+          "room": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Room",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shared copy's evaluation could not be read."
+          }
+        },
+        "required": [
+          "room",
+          "game_id",
+          "status"
+        ],
+        "title": "SharedGame",
         "type": "object"
       },
       "Side": {

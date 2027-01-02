@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
 import { visibleViewport, type Rect } from "../snapshot/snapshotView";
 import { useFocusTrap } from "../snapshot/useFocusTrap";
-import { questionLimit } from "./useQuestions";
+import { withinQuestionLimit } from "./useQuestions";
 
 // The board's question box: 344 pixels wide, 14 from what was highlighted. On a screen narrower than that and its
 // gutters, it takes the screen's width less 16 pixels on each side.
@@ -198,8 +198,8 @@ export function HighlightComposer({ name, pick, anchor, prefer, bounds, stopAt, 
           <button type="button" className="ask-close" aria-label="Close" onClick={cancel}><CloseIcon /></button>
         </div>
         <form className="ask-composer-row" onSubmit={submit}>
-          <input ref={field} className="field" aria-label="Your question" placeholder={`Ask a question about ${name}`} maxLength={questionLimit}
-            value={draft} onChange={(event) => setDraft(event.target.value)} />
+          <input ref={field} className="field" aria-label="Your question" placeholder={`Ask a question about ${name}`}
+            value={draft} onChange={(event) => setDraft(withinQuestionLimit(event.target.value))} />
           <button type="submit" className="button-main ask-send" aria-label="Send" disabled={!canAsk}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10.5 5.5L15 10l-4.5 4.5" /></svg>
           </button>

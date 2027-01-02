@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { longNames, useLongNames } from "./support/longNames";
 
 /** Takes a part of the Stats tab whole with the camera, and saves it. */
 async function take(page: Page, part: ReturnType<Page["locator"]>) {
@@ -36,5 +37,44 @@ for (const [width, height] of [[1024, 850], [768, 850]]) {
     const colour = await pictures.locator("[data-kind=economy_team] .review-team").first()
       .evaluate((name) => getComputedStyle(name).color);
     expect(colour).toBe("rgb(19, 235, 201)");
+  });
+}
+
+for (const [width, height] of [[1440, 900], [1024, 768]]) {
+  test(`a saved duel cuts a long name short before the score at ${width}x${height}`, async ({ page }) => {
+    await useLongNames(page);
+    await page.setViewportSize({ width, height });
+    await page.goto("/library/games/showmatch.1.ascent");
+    await page.getByRole("tab", { name: "Stats" }).click();
+    const long = longNames.Kite;
+    await page.locator(`.duels-grid tbody th[title^="${long}"]`).locator("xpath=..").locator(".duels-cell").first().click();
+    await take(page, page.locator(".duels-fights").first());
+    await page.getByRole("tab", { name: "Evaluation" }).click();
+    await page.evaluate(() => document.fonts.ready);
+
+    const head = page.locator(".evaluation-snapshot-picture .duel-card-head").first();
+    await expect(head).toBeVisible();
+    const [coach, score, opponent] = await head.evaluate((row) =>
+      [row.children[0].querySelector("b")!, row.children[1], row.children[2].querySelector("b")!].map((part) => {
+        // Where the letters are drawn: past the box of a name too long for it, unless the box cuts it.
+        const range = document.createRange();
+        range.selectNodeContents(part);
+        const letters = range.getBoundingClientRect();
+        const box = part.getBoundingClientRect();
+        const clips = getComputedStyle(part).overflowX !== "visible";
+        return {
+          left: clips ? Math.max(letters.left, box.left) : letters.left,
+          right: clips ? Math.min(letters.right, box.right) : letters.right,
+          cut: part.scrollWidth > part.clientWidth,
+        };
+      }));
+    expect(coach.right).toBeLessThanOrEqual(score.left);
+    expect(score.right).toBeLessThanOrEqual(opponent.left);
+    // A name cut short ends with dots, and says itself in full on hover.
+    const name = head.locator(".duels-player").first();
+    await expect(name).toHaveAttribute("title", new RegExp(`^${long}, `));
+    // An ordinary name is whole.
+    expect(opponent.cut).toBe(false);
+    if (coach.cut) expect(await name.locator("b").evaluate((b) => getComputedStyle(b).textOverflow)).toBe("ellipsis");
   });
 }
