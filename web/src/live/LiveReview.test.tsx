@@ -113,11 +113,11 @@ function openShared(shared: Room | null = room) {
   return userEvent.setup();
 }
 
-async function joined(people: LivePerson[] = [sam()]) {
+async function joined(people: LivePerson[] = [sam()], role: Room["role"] = "edit") {
   await screen.findByRole("region", { name: "Round player" });
   await waitFor(() => expect(FakeSocket.last?.sent[0]).toEqual({ type: "hello", ticket: "ticket-1" }));
   const socket = FakeSocket.last!;
-  act(() => socket.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people }));
+  act(() => socket.receive({ type: "welcome", you: "me", name: "Me", role, people }));
   return socket;
 }
 
@@ -343,7 +343,7 @@ it("ends take control where this page stays in a circle, when it picks a round i
 it("shows the owner's list as their other window changed it", async () => {
   const sharedWith = { id: "sam", email: "sam@example.test", name: "Sam", role: "edit" as const, joined: true };
   openShared({ ...room, role: "owner", members: [sharedWith] });
-  const socket = await joined([]);
+  const socket = await joined([], "owner");
   send(socket, { type: "members", members: [{ ...sharedWith, role: "view" }, { ...sharedWith, id: "lee", email: "lee@example.test", name: null, joined: false }] });
   await waitFor(() => expect(screen.getByTestId("members")).toHaveTextContent("Sam joined, lee@example.test invited"));
 });
@@ -603,6 +603,13 @@ it("sends this page's drawing while it is made, with its place", async () => {
   await waitFor(() => expect(savedDrawings).toMatchObject([{ kind: "Arrow", place: "Replay:12" }]));
 });
 
+it.each([["view", "edit"], ["edit", "view"]] as const)("uses the welcome role when access changed from %s to %s while opening", async (before, role) => {
+  openShared({ ...room, role: before });
+  await joined([], role);
+  expect(Boolean(screen.queryByRole("toolbar", { name: "Drawing tools" }))).toBe(role === "edit");
+  expect(Boolean(screen.queryByRole("button", { name: "Take a snapshot" }))).toBe(role === "edit");
+});
+
 it("takes the drawing tools and the camera away for someone who can only view, at once when their role changes", async () => {
   openShared();
   const socket = await joined([]);
@@ -619,7 +626,7 @@ it("takes the drawing tools and the camera away for someone who can only view, a
 it("marks someone the owner invited as joined, by name, once they are here", async () => {
   const sharedWith = { id: "sam", email: "sam@example.test", name: null, role: "edit" as const, joined: false };
   openShared({ ...room, role: "owner", members: [sharedWith, { ...sharedWith, id: "lee", email: "lee@example.test" }] });
-  const socket = await joined([]);
+  const socket = await joined([], "owner");
   expect(screen.getByTestId("members")).toHaveTextContent("sam@example.test invited, lee@example.test invited");
   send(socket, { type: "person", person: sam() });
   await waitFor(() => expect(screen.getByTestId("members")).toHaveTextContent("Sam joined, lee@example.test invited"));

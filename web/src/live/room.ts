@@ -267,7 +267,6 @@ export class LiveRoom {
     const now = performance.now();
     switch (message.type) {
       case "welcome": {
-        const roleChanged = this.role !== null && this.role !== message.role;
         this.you = message.you;
         this.yourName = message.name;
         this.role = message.role;
@@ -278,7 +277,7 @@ export class LiveRoom {
         // What this page had before the connection dropped goes out again.
         if (this.spot) this.connection.send({ type: "spot", spot: this.spot });
         if (this.cursor) this.connection.send({ type: "cursor", cursor: this.cursor });
-        if (roleChanged) this.hooks.role?.(message.role);
+        this.hooks.role?.(message.role);
         this.emit("people", "cursor", "sketch", "follow", "typing");
         this.hooks.arrived?.();
         return;
