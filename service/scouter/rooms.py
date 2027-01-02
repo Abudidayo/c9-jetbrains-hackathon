@@ -234,8 +234,11 @@ class Rooms:
 
     # Who may do what.
 
-    def invite(self, room_id: str, person: Identity, email: str, role: GivenRole) -> tuple[RoomRecord, MemberRecord]:
-        """Adds someone, or finds them to send their invite again with the role given now."""
+    def invite(
+        self, room_id: str, person: Identity, email: str, role: GivenRole, *, keep: bool = False
+    ) -> tuple[RoomRecord, MemberRecord]:
+        """Adds someone, or finds them to send their invite again with the role given now. With `keep` they stay with
+        the one they have: the list the owner invites from can be older than a change made in another tab."""
         with self._changing():
             state = self._owned(room_id, person)
             record = state.record
@@ -247,7 +250,7 @@ class Rooms:
                     raise HTTPException(422, f"A game can be shared with up to {MEMBERS_PER_ROOM} people.")
                 member = MemberRecord(id=new_id(), email=email, role=role)
                 record.members.append(member)
-            elif member.role != role:
+            elif member.role != role and not keep:
                 member.role = role
                 self.listeners.role_changed(room_id, member.id, role)
             self._persist()

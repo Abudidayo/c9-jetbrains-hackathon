@@ -7,7 +7,7 @@ const spot = (change: Partial<LiveSpot> = {}): LiveSpot => ({
   tab: "Replay", round_number: 3, seconds: 10, playing: false, speed: 1, evaluation: "closed", ...change,
 });
 const person = (id: string, change: Partial<LivePerson> = {}): LivePerson => ({
-  id, name: id.toUpperCase(), role: "edit", colour: 1, spot: spot(), cursor: null, typing: null, ...change,
+  id, name: id.toUpperCase(), role: "edit", colour: 1, spot: spot(), spot_age: null, cursor: null, typing: null, ...change,
 });
 const arrow = { id: "d1", kind: "Arrow", colour: "White", size: "Medium", points: [{ x: 1, y: 2 }, { x: 3, y: 4 }], place: "Replay:3" };
 
@@ -72,13 +72,35 @@ it("follows along a chain to someone who follows nobody", async () => {
   expect(room.leader()?.id).toBe("bo");
 });
 
-it("ends take control with a short notice when the person leaves", async () => {
+it("ends take control with a short notice when the person leaves and stays away", async () => {
   const { room, socket } = await join([person("sam")]);
   room.takeControl("sam");
   socket.receive({ type: "left", id: "sam" });
+  expect(room.people.size).toBe(0);
+  expect(room.leader()).toBeNull();
+  await vi.advanceTimersByTimeAsync(4_900);
+  expect(room.notice).toBeNull();
+  await vi.advanceTimersByTimeAsync(200);
   expect(room.following).toBeNull();
   expect(room.notice).toBe("SAM left");
-  expect(room.people.size).toBe(0);
+});
+
+it("goes on following someone who refreshes their page, and someone not back yet after this page's own drop", async () => {
+  const { room, socket } = await join([person("sam")]);
+  room.takeControl("sam");
+  socket.receive({ type: "left", id: "sam" });
+  await vi.advanceTimersByTimeAsync(2_000);
+  socket.receive({ type: "person", person: person("sam", { spot: spot({ round_number: 9 }) }) });
+  expect(room.leader()?.spot?.round_number).toBe(9);
+  socket.drop();
+  await vi.advanceTimersByTimeAsync(1_000);
+  const again = FakeSocket.last!;
+  again.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people: [] });
+  await vi.advanceTimersByTimeAsync(1_000);
+  again.receive({ type: "person", person: person("sam") });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(room.leader()?.id).toBe("sam");
+  expect(room.notice).toBeNull();
 });
 
 it("keeps everyone through a short drop, and lets them go after about five seconds without the connection", async () => {
@@ -138,4 +160,74 @@ it("shows nothing for a sketch that isn't a drawing", async () => {
   const { room, socket } = await join([person("sam")]);
   socket.receive({ type: "sketch", id: "sam", drawing: { kind: "Nonsense" } });
   expect(room.people.get("sam")!.sketch).toBeNull();
+});
+
+it("dates a playing spot from its age on arrival and on a change of role", async () => {
+  const playing = person("sam", { spot: spot({ playing: true }) });
+  const fiveSecondsIn = { ...playing, spot_age: 5_000 };
+  const { room, socket } = await join([fiveSecondsIn, person("lee")]);
+  const start = performance.now() - 5_000;
+  expect(room.people.get("sam")!.spotAt).toBe(start);
+  expect(room.people.get("lee")!.spotAt).toBe(performance.now());
+  await vi.advanceTimersByTimeAsync(2_000);
+  const changed = { ...playing, role: "view" as const, spot_age: 7_000 };
+  socket.receive({ type: "person", person: changed });
+  expect(room.people.get("sam")!.spotAt).toBe(start);
+});
+
+it("sends its place as it is now, not as it was when it last moved, after a drop and on take control", async () => {
+  const { room, socket } = await join([person("sam")]);
+  room.setSpot(spot({ seconds: 10, playing: true, speed: 2 }));
+  await vi.advanceTimersByTimeAsync(3_000);
+  socket.drop();
+  await vi.advanceTimersByTimeAsync(1_000);
+  const again = FakeSocket.last!;
+  again.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people: [person("sam")] });
+  // Playing at double speed for four seconds since it was sent at 10.
+  expect(again.of("spot").at(-1)!.spot).toMatchObject({ seconds: 18, playing: true });
+  await vi.advanceTimersByTimeAsync(500);
+  room.takeControl("sam");
+  expect(again.of("spot").at(-1)!.spot).toMatchObject({ seconds: 19, following: "sam" });
+  await vi.advanceTimersByTimeAsync(500);
+  room.stopControl();
+  expect(again.of("spot").at(-1)!.spot).toMatchObject({ seconds: 20, following: null });
+  // A paused place stays where it is.
+  room.setSpot(spot({ seconds: 20, playing: false }));
+  await vi.advanceTimersByTimeAsync(2_000);
+  room.takeControl("sam");
+  expect(again.of("spot").at(-1)!.spot.seconds).toBe(20);
+  expect(room.mySpot!.seconds).toBe(20);
+});
+
+it("lets go of a sketch across a short drop unless more of it arrives", async () => {
+  const people = [person("sam"), person("lee")];
+  const { room, socket } = await join(people);
+  for (const { id } of people) socket.receive({ type: "sketch", id, drawing: arrow });
+  socket.drop();
+  await vi.advanceTimersByTimeAsync(1_000);
+  const again = FakeSocket.last!;
+  again.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people });
+  expect(room.people.get("sam")!.sketch?.live).toBe(false);
+  again.receive({ type: "sketch", id: "lee", drawing: arrow });
+  await vi.advanceTimersByTimeAsync(landingFor);
+  expect(room.people.get("sam")!.sketch).toBeNull();
+  expect(room.people.get("lee")!.sketch?.live).toBe(true);
+});
+
+it("says once who arrives, not who was already there, nor someone back from a refresh", async () => {
+  const { room, socket } = await join([person("sam")]);
+  expect(room.arrival).toBeNull();
+  socket.receive({ type: "person", person: person("kit", { name: "Kit" }) });
+  expect(room.arrival).toBe("Kit is here");
+  // A change of role is no arrival.
+  socket.receive({ type: "person", person: person("kit", { name: "Kit", role: "view" }) });
+  expect(room.arrival).toBe("Kit is here");
+  room.clearArrival();
+  socket.receive({ type: "left", id: "sam" });
+  socket.receive({ type: "person", person: person("sam", { name: "Sam" }) });
+  expect(room.arrival).toBeNull();
+  socket.receive({ type: "left", id: "sam" });
+  await vi.advanceTimersByTimeAsync(lostAfter + 1);
+  socket.receive({ type: "person", person: person("sam", { name: "Sam" }) });
+  expect(room.arrival).toBe("Sam is here");
 });

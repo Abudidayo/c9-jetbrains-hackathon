@@ -1,5 +1,5 @@
-import { createContext } from "react";
-import { useSearchParams } from "react-router-dom";
+import { createContext, useEffect, useRef } from "react";
+import { useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 import { labelText, teamKey, type TeamLabel } from "./teamLabels";
 
 type NamedTeam = { id: string; name: string | null };
@@ -9,13 +9,21 @@ export const GameListHistory = createContext<Map<string, GameListVisit> | null>(
 
 export function useGameListAddress() {
   const [address, setAddress] = useSearchParams();
+  const location = useLocation();
+  const navigation = useNavigationType();
+  // A change takes a moment to reach `address`. One made meanwhile goes on from it, so quick choices are all kept.
+  const coming = useRef<URLSearchParams | null>(null);
+  useEffect(() => {
+    if (navigation !== "REPLACE" || address.toString() === coming.current?.toString()) coming.current = null;
+  }, [location, address, navigation]);
 
   function update(values: Record<string, string | undefined>) {
-    const next = new URLSearchParams(address);
+    const next = new URLSearchParams(coming.current ?? address);
     for (const [key, value] of Object.entries(values)) {
       if (value) next.set(key, value);
       else next.delete(key);
     }
+    coming.current = next;
     // Editing a list updates the same history entry. Opening a game gets a new one.
     setAddress(next, { replace: true });
   }

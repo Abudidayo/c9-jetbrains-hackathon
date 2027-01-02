@@ -1,10 +1,10 @@
 import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { PageTitle } from "../PageTitle";
 import { AppMark } from "../Header";
-import { ApiError, createAccount, forgotPassword, signIn } from "../api/client";
+import { createAccount, forgotPassword, signIn } from "../api/client";
 import { KineticType } from "./KineticType";
 import { useSession } from "./session";
-import { signInFaults, type SignInField as Field } from "./signInFaults";
+import { emailFault, refusedFields, signInFaults, type SignInField as Field } from "./signInFaults";
 import "./sign-in.css";
 
 const offlineMessage = "No internet connection. Connect and try again.";
@@ -17,18 +17,6 @@ const noNotice: Notice = { text: "", error: false, fields: [] };
 
 function problem(text: string, ...fields: Field[]): Notice {
   return { text, error: true, fields };
-}
-
-// The fields the service's answer is about. A wrong sign-in can't say which of the two was wrong.
-function faultyFields(cause: unknown): Field[] {
-  if (!(cause instanceof ApiError)) return [];
-  if (cause.status === 401) return ["email", "password"];
-  if (cause.status !== 400 && cause.status !== 422) return [];
-  const text = cause.message.toLowerCase();
-  if (text.includes("password") && !text.includes("resetting")) return ["password"];
-  if (text.includes("team")) return ["team"];
-  if (text.includes("a name")) return ["name"];
-  return ["email"];
 }
 
 function subscribeOnline(update: () => void) {
@@ -80,15 +68,17 @@ export function SignInPage({ serviceError, heading, email: invited = "" }: {
       const details = { email: email.trim(), password };
       setCoach(creating ? await createAccount({ ...details, [who]: called.trim() }) : await signIn(details));
     } catch (cause) {
-      setNotice(problem(cause instanceof Error ? cause.message : "Could not sign in. Try again.", ...faultyFields(cause)));
+      setNotice(problem(cause instanceof Error ? cause.message : creating ? "Could not create the account. Try again." : "Could not sign in. Try again.",
+        ...refusedFields(cause)));
     } finally {
       setBusy(null);
     }
   }
 
   async function resetPassword() {
-    if (!email.trim()) {
-      setNotice(problem("Type your email address first.", "email"));
+    const fault = email.trim() ? emailFault(email.trim()) : "Type your email address first.";
+    if (fault) {
+      setNotice(problem(fault, "email"));
       document.getElementById("lg-email")?.focus();
       return;
     }
@@ -98,7 +88,7 @@ export function SignInPage({ serviceError, heading, email: invited = "" }: {
       setNotice({ text: (await forgotPassword({ email: email.trim() })).message, error: false, fields: [] });
     } catch (cause) {
       setNotice(problem(cause instanceof Error ? cause.message : "Could not send the reset link. Try again.",
-        ...faultyFields(cause)));
+        ...refusedFields(cause)));
     } finally {
       setBusy(null);
     }

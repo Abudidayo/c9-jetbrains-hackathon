@@ -939,6 +939,15 @@ describe("death details", () => {
     expect(main.querySelector(".heat-tip")).toHaveTextContent("Ana (Jett)");
   });
 
+  it("closes on Escape when the mouse opened it and the focus is elsewhere", async () => {
+    const { user, main, board, at } = await showDeaths([death]);
+    fireEvent.pointerMove(board, { ...at, pointerType: "mouse" });
+    expect(main.querySelector(".heat-tip")).toHaveTextContent("Ana (Jett)");
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.keyboard("{Escape}");
+    expect(main.querySelector(".heat-tip")).toBeNull();
+  });
+
   it("opens with a tap and stays open after the finger lifts, until Escape", async () => {
     const { main, board, at } = await showDeaths([death]);
     fireEvent.pointerDown(board, { ...at, pointerType: "touch" });

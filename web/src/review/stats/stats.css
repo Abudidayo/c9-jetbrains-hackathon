@@ -157,8 +157,11 @@
   margin: 0 -3px;
   width: calc(100% + 6px);
 }
-/* With only one or two opponents they still take a fair share of the width, so the team's name fits over them. */
-.duels-col { width: max(clamp(36px, 14cqi, 54px), 46cqi / var(--duels-cols, 5)); }
+/* With only one or two opponents they still take a fair share of the width, so the team's name fits over them. They
+   always leave room for the row portrait and a name (a snapshot beside the map on a tablet is narrow). */
+.duels-col {
+  width: min(max(clamp(36px, 14cqi, 54px), 46cqi / var(--duels-cols, 5)), (100cqi - 71px) / var(--duels-cols, 5) - 3px);
+}
 /* With substitutes, leave room for the row portrait and name before sharing out the rest, including the 3px gaps. */
 .duels-grid:has(.duels-col:nth-child(7)) {
   .duels-col { width: min(54px, (100cqi - 71px) / var(--duels-cols) - 3px); }

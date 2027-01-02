@@ -1181,8 +1181,8 @@ Decided by Abudi on 2027-01-01, after using the new look (D-063).
 - **Fewer words:** a screen doesn't explain itself. Sentences that say what a view is, or repeat a heading, are gone. A
   number still says what it was counted over, in a few words or on hover, and missing data is still shown as missing.
 - **No notes on the pages:** "Sample data, invented results", "Changes you make here are temporary", the "Invented game"
-  tags and the Riot Games notice are off the pages. One "About" button in the header opens all of it, on every page, as
-  the sample must still be labelled as invented and Riot's policy asks for its notice.
+  tags and the Riot Games notice are off the pages. One "About" button in the header opens all of it, on every page with
+  invented games, as the sample must still be labelled as invented and Riot's policy asks for its notice.
 - **Team logos are plain:** no ring or outline round a logo. The team's name beside it carries its colour. Players'
   faces keep the ring, as it shows their health.
 - **Errors are red:** the words and the field at fault.
@@ -1248,7 +1248,9 @@ Asked for by Abudi on 2027-01-02. How it works is in `docs/LIVE_SHARING.md`.
   rounds.
 - **Take control** is the name Abudi gave to following someone: clicking a bubble shows you what they see, and an X on
   the same bubble ends it. People who can edit can both draw and write meanwhile.
-- **Little homie stays private.** Nobody sees someone else's questions or answers until one is added to the evaluation.
+- **Little homie stays private.** Nobody invited sees someone else's questions or answers until one is added to the
+  evaluation. Accounts that sign in on the coach's computer without an invite are all the coach, so they share one list
+  (docs/API_CONTRACT.md).
 - **The hosted site now takes new accounts**, so an invited person can sign in. This changes D-060, which allowed none.
   Asking little homie there is still only for the judges' emails. Shared work there is kept in memory, never on disk.
 - **Real games stay on the coach's computer** (docs/DATA_LICENSING.md). Sharing works between people who use the same

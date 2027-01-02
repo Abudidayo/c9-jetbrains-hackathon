@@ -36,8 +36,11 @@ TOKEN_POSTS = {"/invites/open", "/invites/accept", "/rooms/restore"}
 HOSTED_PROTECTED = re.compile(
     r"(?:/auth/session|/auth/sign-out|/games/[^/]+/ask|/rooms(?:/.*)?|/invites/accept)\n?", re.DOTALL
 )
-TOO_MANY_ACCOUNTS = "Too many new accounts on the sample site right now. Try again in an hour."
-TOO_MANY_RESETS = "Too many password resets on the sample site right now. Try again in an hour."
+TOO_MANY_ACCOUNTS = "Too many new accounts on the sample site right now. Try again in 10 minutes."
+TOO_MANY_RESETS = "Too many password resets on the sample site right now. Try again in 10 minutes."
+# The day's limits, which start again a day after each one counted.
+TOO_MANY_ACCOUNTS_TODAY = "Too many new accounts on the sample site today. Try again tomorrow."
+TOO_MANY_RESETS_TODAY = "Too many password resets on the sample site today. Try again tomorrow."
 RESERVED_EMAIL = "This email can't make an account here. Sign in with the login you were given."
 # Printable ASCII without spaces or @: letters from other alphabets can look like these and fold into them.
 EMAIL_PATTERN = r"^[!-?A-~]+@[!-?A-~]+\.[!-?A-~]+$"
@@ -235,16 +238,16 @@ def install_auth(
     # limit of its own, so a stranger can't use up what the people invited need; the site as a whole has a higher one.
     new_accounts = (
         Limits(
-            each=[Window(10, 600, TOO_MANY_ACCOUNTS), Window(30, 86_400, TOO_MANY_ACCOUNTS)],
-            site=[Window(50, 600, TOO_MANY_ACCOUNTS), Window(300, 86_400, TOO_MANY_ACCOUNTS)],
+            each=[Window(10, 600, TOO_MANY_ACCOUNTS), Window(30, 86_400, TOO_MANY_ACCOUNTS_TODAY)],
+            site=[Window(50, 600, TOO_MANY_ACCOUNTS), Window(300, 86_400, TOO_MANY_ACCOUNTS_TODAY)],
         )
         if hosted
         else Limits()
     )
     resets = (
         Limits(
-            each=[Window(10, 600, TOO_MANY_RESETS), Window(30, 86_400, TOO_MANY_RESETS)],
-            site=[Window(50, 600, TOO_MANY_RESETS), Window(500, 86_400, TOO_MANY_RESETS)],
+            each=[Window(10, 600, TOO_MANY_RESETS), Window(30, 86_400, TOO_MANY_RESETS_TODAY)],
+            site=[Window(50, 600, TOO_MANY_RESETS), Window(500, 86_400, TOO_MANY_RESETS_TODAY)],
         )
         if hosted
         else Limits()

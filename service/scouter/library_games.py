@@ -1,5 +1,6 @@
 import re
 from collections import Counter
+from typing import Annotated
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -30,6 +31,14 @@ CARD_STAGES = {
 }
 
 
+class SharedGame(BaseModel):
+    """On the hosted site, a game someone shared with the coach: its shared copy, and that copy's status."""
+
+    room: Annotated[str, Field(min_length=1, max_length=200)]
+    game_id: Annotated[str, Field(min_length=1, max_length=200)]
+    status: EvaluationStatus | None = Field(description="The shared copy's evaluation could not be read.")
+
+
 class LibraryQuery(BaseModel):
     source: Source
     search: str = ""
@@ -39,6 +48,8 @@ class LibraryQuery(BaseModel):
     evaluation: EvaluationStatus | None = None
     order: GameOrder = "newest"
     statuses: dict[str, EvaluationStatus] | None = None
+    # Listed, searched, filtered, sorted and counted with the coach's own games.
+    shared: list[SharedGame] | None = Field(None, max_length=500)
     # A page of the matching games, as My team pages its games. Without a limit every match is listed.
     offset: int = Field(0, ge=0)
     limit: int | None = Field(None, ge=1, le=100)
@@ -47,6 +58,7 @@ class LibraryQuery(BaseModel):
 class LibraryGame(Observation):
     game: Game
     status: EvaluationStatus | None = Field(description="The saved evaluation could not be read.")
+    room: str | None = Field(None, description="The shared copy, for a game someone shared with the coach.")
 
 
 class LibraryGames(BaseModel):
@@ -112,18 +124,24 @@ def team_choices(entries: list[Entry]) -> list[OpponentGames]:
 
 def query_library(listing: Catalog, query: LibraryQuery, store: CoachStore | None) -> LibraryGames:
     entries = [entry for entry in listing.entries.values() if entry.game.source == query.source]
+    # A game someone shared is one more card of a game in this source, with its shared copy's status.
+    by_id = {entry.game.id: entry for entry in entries}
+    shared = [(by_id[item.game_id], item) for item in query.shared or [] if item.game_id in by_id]
+    cards = [(entry, None) for entry in entries] + shared
     chosen_map = map_key(query.map_name)
     words = plain_text(query.search).split()
     # A game's status is read once: for the evaluation filter, or for a card on this page.
     statuses: dict[str, EvaluationStatus | None] = {}
 
-    def status(game_id: str) -> EvaluationStatus | None:
+    def status(game_id: str, room: SharedGame | None) -> EvaluationStatus | None:
+        if room is not None:
+            return room.status
         if game_id not in statuses:
             statuses[game_id] = status_for(game_id, query, store)
         return statuses[game_id]
 
-    matches = []
-    for entry in entries:
+    matches: list[tuple[Game, SharedGame | None]] = []
+    for entry, room in cards:
         game = entry.game
         if not plays(game, query.team_id, query.team_name):
             continue
@@ -132,19 +150,23 @@ def query_library(listing: Catalog, query: LibraryQuery, store: CoachStore | Non
         text = searchable(game)
         if not all(word in text for word in words):
             continue
-        if query.evaluation is None or status(game.id) == query.evaluation:
-            matches.append(game)
+        if query.evaluation is None or status(game.id, room) == query.evaluation:
+            matches.append((game, room))
 
-    dated = [game for game in matches if game.started_at is not None]
-    dated.sort(key=game_date_key, reverse=query.order == "newest")
-    undated = [game for game in matches if game.started_at is None]
+    dated = [match for match in matches if match[0].started_at is not None]
+    dated.sort(key=lambda match: game_date_key(match[0]), reverse=query.order == "newest")
+    undated = [match for match in matches if match[0].started_at is None]
     end = None if query.limit is None else query.offset + query.limit
     page = (dated + undated)[query.offset : end]
+    counted = [entry for entry, _ in cards]
     return LibraryGames(
-        games=[LibraryGame(game=game, status=status(game.id)) for game in page],
+        games=[
+            LibraryGame(game=game, status=status(game.id, room), room=room.room if room else None)
+            for game, room in page
+        ],
         matching_games=len(matches),
-        total_games=len(entries),
-        teams=team_choices(entries),
+        total_games=len(cards),
+        teams=team_choices(counted),
         maps=map_names(entry.game for entry in entries),
         unreadable=listing.unreadable,
         unreadable_games=len(listing.unreadable),

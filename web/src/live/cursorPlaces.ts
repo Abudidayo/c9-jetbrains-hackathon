@@ -34,6 +34,35 @@ function scrollerOf(panel: HTMLElement) {
   return panel;
 }
 
+/** The rows of a panel outside the evaluation, counted in the same order on every page. */
+const rows = "li, tr";
+
+/**
+ * The block or row of the panel under the pointer, and where in it. It is the same one on every page, however each
+ * window lays it out: rows and blocks differ in height, so pixels down the panel would land on another one.
+ */
+function itemAt(x: number, y: number, target: Element | null, panel: HTMLElement): LiveCursor["item"] {
+  const block = target?.closest<HTMLElement>(".evaluation-block[data-id]");
+  const row = block ? null : target?.closest(rows);
+  const element = block ?? row;
+  if (!element || !panel.contains(element)) return null;
+  const key = block ? `block:${block.dataset.id}` : `item:${[...panel.querySelectorAll(rows)].indexOf(row!)}`;
+  const box = element.getBoundingClientRect();
+  // The service takes a key of 100 characters at most.
+  if (!box.width || !box.height || key.length > 100) return null;
+  const part = (value: number) => Math.min(1, Math.max(0, value));
+  return { key, x: part((x - box.left) / box.width), y: part((y - box.top) / box.height) };
+}
+
+/** The block or row an item names on this page, or null where this page doesn't have it. */
+function elementOf(key: string, panel: HTMLElement) {
+  if (key.startsWith("block:")) {
+    return panel.querySelector(`.evaluation-block[data-id="${CSS.escape(key.slice("block:".length))}"]`);
+  }
+  const row = /^item:(\d+)$/.exec(key);
+  return row ? panel.querySelectorAll(rows)[Number(row[1])] ?? null : null;
+}
+
 const boardBox = (stage: HTMLElement | null) => stage?.querySelector(".map-board")?.getBoundingClientRect() ?? null;
 
 /** What this page's pointer is over, as the others' pages can show it. Null where nothing is shown: over Ask and the top bar. */
@@ -48,7 +77,11 @@ export function cursorAt(x: number, y: number, target: Element | null, places: C
   const panel = panelOf(places.side.current);
   if (panel?.contains(target)) {
     const box = panel.getBoundingClientRect();
-    if (box.width) return { over: "panel", x: (x - box.left) / box.width, y: y - box.top + scrollerOf(panel).scrollTop };
+    // The pixels down the panel are for a page from before `item`.
+    if (box.width) {
+      const item = itemAt(x, y, target, panel);
+      return { over: "panel", x: (x - box.left) / box.width, y: y - box.top + scrollerOf(panel).scrollTop, ...item && { item } };
+    }
   }
   const player = target?.closest<HTMLElement>(".round-player");
   if (player) {
@@ -81,8 +114,12 @@ export function cursorScreen(cursor: LiveCursor, places: CursorPlaces) {
     const panel = panelOf(places.side.current);
     const box = panel?.getBoundingClientRect();
     if (!panel || !box?.width) return null;
-    const y = box.top + cursor.y - scrollerOf(panel).scrollTop;
-    return y < box.top || y > box.bottom ? null : { x: box.left + cursor.x * box.width, y };
+    const element = cursor.item && elementOf(cursor.item.key, panel);
+    const over = element?.getBoundingClientRect();
+    const point = cursor.item && over
+      ? { x: over.left + cursor.item.x * over.width, y: over.top + cursor.item.y * over.height }
+      : { x: box.left + cursor.x * box.width, y: box.top + cursor.y - scrollerOf(panel).scrollTop };
+    return point.y < box.top || point.y > box.bottom ? null : point;
   }
   if (cursor.over === "player") {
     const box = document.querySelector(".round-player")?.getBoundingClientRect();

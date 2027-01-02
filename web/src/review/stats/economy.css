@@ -35,6 +35,8 @@
 .economy-legend li { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .economy-legend li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .economy-key-sample { flex: none; width: 12px; height: 2px; border-radius: 1px; background: var(--team-colour); }
+/* Each team's sample keeps its colour where the browser picks the colours, as the chart's lines do. */
+@media (forced-colors: active) { .economy-key-sample { forced-color-adjust: none; } }
 .economy-key-missing { box-sizing: border-box; width: 8px; height: 8px; border: 1.5px dashed var(--color-muted); border-radius: 50%; }
 
 .economy-chart {
@@ -246,6 +248,7 @@
 .economy-col-value { width: 40px; }
 .economy-loadouts tbody th { color: var(--color-ink); font-weight: 600; }
 .economy-value { color: var(--color-ink); text-align: right !important; white-space: nowrap; }
+.economy-value-tip { cursor: default; }
 .economy-player { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .economy-player > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .economy-player img, .economy-player > i { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--color-selected); object-fit: cover; }
@@ -276,6 +279,13 @@
 @container (max-width: 280px) {
   .economy-player img, .economy-player > i { display: none; }
   .economy-col-gun { width: 44px; }
+}
+/* Narrower still (a snapshot beside the map on a tablet), the gun, ultimate and value give up a little room so the
+   names still read. */
+@container (max-width: 250px) {
+  .economy-col-gun { width: 34px; }
+  .economy-col-ult { width: 28px; }
+  .economy-col-value { width: 36px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent, type Ref } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
 import { abilityInfo, abilityKeyOrder } from "../../map/abilities";
@@ -203,6 +203,15 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
       window.removeEventListener("resize", place);
     };
   }, [tip]);
+
+  // A tip opened by the pointer has no focus to take Escape, so the page listens for it while one is open.
+  const tipOpen = tip !== null;
+  useEffect(() => {
+    if (!tipOpen) return;
+    const dismiss = (event: KeyboardEvent) => { if (event.key === "Escape") setTip(null); };
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [tipOpen]);
 
   function showTip(event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) {
     const column = event.currentTarget;
@@ -423,9 +432,12 @@ function LoadoutRow({ player, teamId, round }: { player: PlayerLoadout; teamId: 
       <td><Armor armor={player.armor} missing={player.missing.armor} /></td>
       <td><Charges player={player} /></td>
       <td><Ultimate player={player} /></td>
-      <td className="economy-value" title={`${valueWords}. ${left}.`}>
-        <Amount value={player.loadout_value} missing={player.missing.loadout_value} />
-        <span className="sr-only">. {left}</span>
+      <td className="economy-value">
+        {/* The credits left are only in these words, so a tap shows them too. */}
+        <ReviewTip className="economy-value-tip" round={round} text={`${valueWords}. ${left}.`}>
+          <Amount value={player.loadout_value} missing={player.missing.loadout_value} />
+          <span className="sr-only">. {left}</span>
+        </ReviewTip>
       </td>
     </tr>
   );

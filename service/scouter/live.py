@@ -106,6 +106,7 @@ class Connection:
     closing: int | None = None
     # Where this tab is, for when it becomes the one its person used last.
     spot: dict | None = None
+    spot_at: float = 0  # zero-ok: a clock reading, set with each spot and read only once there is one
     buckets: dict[str, tuple[float, float]] = field(default_factory=dict)
     _numbers: Iterator[int] = field(default_factory=count)
 
@@ -176,6 +177,7 @@ class Person:
     role: Role
     colour: int
     spot: dict | None = None
+    spot_at: float = 0  # zero-ok: a clock reading, set with each spot and read only once there is one
     cursor: dict | None = None
     typing: str | None = None
     last: Connection | None = None
@@ -187,6 +189,7 @@ class Person:
             "role": self.role,
             "colour": self.colour,
             "spot": self.spot,
+            "spot_age": round((time.monotonic() - self.spot_at) * 1000) if self.spot is not None else None,
             "cursor": self.cursor,
             "typing": self.typing,
         }
@@ -277,6 +280,9 @@ class Hub:
 
     def _update(self, room: RoomLive, person: Person, kind: str, value) -> None:
         setattr(person, kind, value)
+        if kind == "spot" and person.last is not None:
+            # Switching back to an older tab keeps the time its spot first arrived.
+            person.spot_at = person.last.spot_at
         name = {"cursor": "cursor", "typing": "block", "spot": "spot"}[kind]
         self._send_others(room, person.id, (kind, person.id), {"type": kind, name: value})
 
@@ -295,6 +301,7 @@ class Hub:
                 conns.append(conn)
             if kind == "spot":
                 conn.spot = value
+                conn.spot_at = time.monotonic()
             if switched:
                 # The person moved to another tab or device: they are where it is, before what it says, so a pointer
                 # or a drawing from it never shows where the other one was. The other one's pointer goes with it.
@@ -492,7 +499,8 @@ def install_live(
                 ):
                     hub.said(conn, "spot", spot.model_dump(mode="json"))
                 case MyCursor(cursor=cursor):
-                    hub.said(conn, "cursor", cursor.model_dump(mode="json") if cursor else None)
+                    # Without `item` when the page sent none, as an older page sends it.
+                    hub.said(conn, "cursor", cursor.model_dump(mode="json", exclude_none=True) if cursor else None)
                 case MySketch(drawing=drawing) if role != "view":
                     hub.said(conn, "sketch", drawing)
                 case MyTyping(block=block) if role != "view":

@@ -6,6 +6,7 @@ import { agentDisplayName } from "../map/catalog";
 import { agentPortraitUrl, gunPictureUrl } from "../map/mapImages";
 import { playerName } from "../map/playerDisplay";
 import { TeamLogo } from "../teams/TeamLogo";
+import { hovers } from "./hovers";
 import { roundBuys } from "./roundBuys";
 import { TipBox } from "./ReviewTip";
 import { formatValue, kindGlow, kindNames, sideName, type TeamBuy } from "./stats/economy";
@@ -23,6 +24,8 @@ export interface CardAnchor {
   right: number;
   top: number;
   bottom: number;
+  /** The button that opened the list, which the card also stays clear of where it fits. */
+  button?: { top: number; bottom: number };
   resized?: boolean;
   /** Why the round can't be picked for the heat, when it can't. */
   note?: string;
@@ -208,8 +211,8 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
   }
 
   // Above the list of rounds, centred on the chip where it fits and kept inside the window, never over the list. Where
-  // the card doesn't fit there, as on a phone with the player in the middle, it goes below if that has more room. A
-  // short window caps the card's height.
+  // the card doesn't fit there, as on a phone with the player in the middle, it goes below if that has more room. It
+  // stays clear of the list's button too, unless it only fits over it. A short window caps the card's height.
   useLayoutEffect(() => {
     const element = card.current;
     if (!element) return;
@@ -217,10 +220,14 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
     const centre = (anchor.left + anchor.right) / 2;
     const width = box.width;
     const left = Math.min(Math.max(centre - width / 2, EDGE), Math.max(EDGE, window.innerWidth - EDGE - width));
-    const bottom = Math.max(EDGE, window.innerHeight - anchor.top + GAP);
-    const above = window.innerHeight - bottom - EDGE;
-    const below = window.innerHeight - EDGE - (anchor.bottom + GAP);
-    const under = above < element.scrollHeight + box.height - element.clientHeight && below > above;
+    const height = element.scrollHeight + box.height - element.clientHeight;
+    const { button = anchor } = anchor;
+    const both = { top: Math.min(anchor.top, button.top), bottom: Math.max(anchor.bottom, button.bottom) };
+    const roomFor = (clear: typeof both) => [clear.top - GAP - EDGE, window.innerHeight - EDGE - (clear.bottom + GAP)];
+    const clear = Math.max(...roomFor(both)) >= height ? both : anchor;
+    const bottom = Math.max(EDGE, window.innerHeight - clear.top + GAP);
+    const [above, below] = roomFor(clear);
+    const under = above < height && below > above;
     const maxHeight = Math.max(0, under ? below : above);
     // If the viewport shrank, keep an already-open card only when at least one loadout can still be read.
     const firstRow = anchor.resized ? element.querySelector(".round-buy-row")?.getBoundingClientRect() : undefined;
@@ -230,7 +237,7 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
       else onNoRoom();
       return;
     }
-    setPlace({ left, maxHeight, ...(under ? { top: anchor.bottom + GAP } : { bottom }) });
+    setPlace({ left, maxHeight, ...(under ? { top: clear.bottom + GAP } : { bottom }) });
   }, [anchor, economy, onNoRoom, returnToChip]);
 
   const { data, error } = economy;
@@ -240,9 +247,9 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
       onPointerEnter={onPointerEnter}
       onPointerLeave={event => {
         onPointerLeave(event);
-        if (event.pointerType !== "touch") setTip(null);
+        if (hovers(event)) setTip(null);
       }}
-      onPointerOver={event => { if (event.pointerType !== "touch") explain(event.target); }}
+      onPointerOver={event => { if (hovers(event)) explain(event.target); }}
       onFocus={event => explain(event.target)}
       onClick={event => explain(event.target, true)}
       onBlur={event => {

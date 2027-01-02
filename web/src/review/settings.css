@@ -84,6 +84,16 @@
 .settings-switch[aria-checked="true"] i { background: var(--color-accent); }
 .settings-switch[aria-checked="true"] i::after { background: var(--color-accent-ink); transform: translateX(12px); }
 
+/* Where the browser picks the colours, fills are taken away: the switch keeps its own, in the system's colours. */
+@media (forced-colors: active) {
+  .settings-switch i { forced-color-adjust: none; background: Canvas; box-shadow: inset 0 0 0 1px CanvasText; }
+  .settings-switch i::after { background: CanvasText; }
+  .settings-switch[aria-checked="true"] i { background: Highlight; box-shadow: none; }
+  .settings-switch[aria-checked="true"] i::after { background: HighlightText; }
+  .settings-switch[aria-disabled="true"] i { box-shadow: inset 0 0 0 1px GrayText; }
+  .settings-switch[aria-disabled="true"] i::after { background: GrayText; }
+}
+
 /* Why a switch can't be turned on. */
 .settings-note { margin: 0; padding: 0 52px 6px 8px; color: var(--color-faint); font-size: 12px; line-height: 1.35; }
 

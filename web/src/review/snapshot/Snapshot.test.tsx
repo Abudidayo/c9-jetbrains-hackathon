@@ -9,7 +9,8 @@ import type { components } from "../../api/schema";
 import { useMapImage } from "../../map/useMapImage";
 import { GameReview } from "../GameReview";
 import { expectRound, pickRound, roundButton } from "../roundPlayer.testing";
-import { ApiError } from "../../api/client";
+import { ApiError, ownCopy } from "../../api/client";
+import { keepSnapshotNote } from "./keptNote";
 import { LITTLE_HOMIE_LATER, SnapshotNote } from "./SnapshotNote";
 import { MAP_LABEL, PICK_HINT } from "./SnapshotPicker";
 
@@ -179,6 +180,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // A note left open is kept for its game while the page is open.
+  keepSnapshotNote(ownCopy(gameId), null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -377,6 +380,20 @@ it("takes a box of the Replay's map by dragging, and saves it with a note to the
   expect(view.region!.y_max).toBeGreaterThan(view.region!.y_min);
 });
 
+it("ends a drag let go over the hint, taking its box, so the next click takes nothing", async () => {
+  const { user } = openReview();
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  const board = document.querySelector(".review-map .map-board")!;
+  const hint = screen.getByText(PICK_HINT);
+  fireEvent.pointerDown(board, pointer(300, 500));
+  fireEvent.pointerMove(document, pointer(600, 700));
+  fireEvent.pointerUp(hint, pointer(600, 700));
+  fireEvent.click(hint, pointer(600, 700));
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText(/^Map - .+, round 12$/)).toBeVisible();
+  expect(document.querySelector(".snapshot-box")).not.toBeInTheDocument();
+});
+
 it("takes the whole map with a click on it, with no Whole map button", async () => {
   const { service, user } = openReview();
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
@@ -436,6 +453,29 @@ it("cancels with Escape while picking and while writing the note, and gives the 
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.queryByText(/Esc to cancel/)).not.toBeInTheDocument();
   expect(service.saves).toEqual([]);
+});
+
+it("keeps a note being written when the coach goes Back, and opens it again on coming back to the game", async () => {
+  const first = openReview();
+  await first.user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await first.user.keyboard("{Enter}");
+  await first.user.type(within(await waitFor(note)).getByRole("textbox", { name: "Note" }), "Rush A");
+  // Back, as to the Library.
+  cleanup();
+
+  const { service, user } = openReview();
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText("Map - Whole map, round 12")).toBeVisible();
+  expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue("Rush A");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  await waitFor(() => expect(savedSnapshots(service)).toEqual([expect.objectContaining({ note: "Rush A" })]));
+  cleanup();
+
+  // Saved, or cancelled, it is not kept.
+  openReview();
+  await screen.findByRole("button", { name: "Take a snapshot" });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("takes a team's column in Economy with its camera, and puts the note beside it", async () => {
@@ -528,6 +568,8 @@ it("shows a saved snapshot as a block with its picture, and opens the review whe
   const block = await within(page).findByRole("group", { name: "Snapshot, block 1 of 2" });
   expect(within(block).queryByRole("textbox", { name: "Snapshot title" })).not.toBeInTheDocument();
   expect(await within(block).findByRole("region", { name: "South bought, round 13" })).toBeInTheDocument();
+  // In the Economy view's look, whose rules give the team's name its colour, as in the live block.
+  expect(within(block).getByRole("region", { name: "South bought, round 13" }).closest(".economy-view")).not.toBeNull();
   expect(within(block).getByRole("textbox", { name: "Note" })).toHaveValue("Invented note.");
 
   await user.click(within(block).getByRole("button", { name: "Open in review: Economy - South bought, round 13" }));
@@ -540,12 +582,51 @@ it("shows a saved snapshot as a block with its picture, and opens the review whe
   await user.click(screen.getByRole("tab", { name: "Evaluation" }));
   const mapBlock = await within(screen.getByRole("region", { name: "Evaluation" }))
     .findByRole("group", { name: "Snapshot, block 2 of 2" });
-  // The picture keeps its key under it, though the live replay keeps it in the settings pop-up.
-  expect(await within(mapBlock).findByText("Teal: North. Red: South. X: death.")).toBeVisible();
+  // The picture keeps its key under it, though the live replay keeps it in the settings pop-up. Nobody has died yet.
+  expect(await within(mapBlock).findByText("Teal: North. Red: South.")).toBeVisible();
   await user.click(within(mapBlock).getByRole("button", { name: /^Open in review/ }));
   expect(screen.getByRole("tab", { name: "Replay" })).toHaveAttribute("aria-selected", "true");
   await waitFor(() => expect(screen.getByRole("slider", { name: "Time in round" })).toHaveAttribute("aria-valuetext", "0:30 of 1:30"));
   expect(document.querySelector(".round-player-clock")).toHaveTextContent("0:30 / of 1:30");
+});
+
+it("opens a snapshot of a box on the whole map, whatever the zoom was", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query,
+    addEventListener() {}, removeEventListener() {} }));
+  const { user } = openReview(savedWith(snapshotBlock("s-box", "Map - B Site, round 13, 0:30",
+    { kind: "replay_map", round_number: 13, seconds: 30, region: { x_min: 600, y_min: 300, x_max: 800, y_max: 500 }, drawings: [] })));
+  const liveMap = () => document.querySelector(".review-map-stage .map-board")!;
+  await user.click(await screen.findByRole("button", { name: "Zoom in" }));
+  await waitFor(() => expect(liveMap().getAttribute("viewBox")).not.toBe("0 0 1024 1024"));
+  await user.click(screen.getByRole("tab", { name: "Evaluation" }));
+  const block = await within(screen.getByRole("region", { name: "Evaluation" })).findByRole("group", { name: "Snapshot, block 1 of 1" });
+  await user.click(within(block).getByRole("button", { name: /^Open in review/ }));
+  await waitFor(() => expect(liveMap().getAttribute("viewBox")).toBe("0 0 1024 1024"));
+});
+
+it("explains in a map picture's key only the marks it shows, at its moment and in its box", async () => {
+  const { user, service } = openReview(savedWith(
+    snapshotBlock("s-whole", "Map - Ascent, round 13, 0:30",
+      { kind: "replay_map", round_number: 13, seconds: 30, region: null, drawings: [] }),
+    snapshotBlock("s-box", "Map - Corner, round 13, 0:30",
+      { kind: "replay_map", round_number: 13, seconds: 30, region: { x_min: 0, y_min: 0, x_max: 128, y_max: 128 }, drawings: [] }),
+  ));
+  // Invented: Ana alive and Cy dead at the start of round 13, and a smoke Ana used at that moment, all mid-map.
+  const sample = { at: "2030-01-01T13:00:00Z", previous_event_at: null, weapon: null, abilities: null, missing: {} };
+  service.rounds[13] = { game_id: gameId, round_number: 13, missing: {}, alive: [], star_uses: [], players: [
+    { ...sample, player_id: "ana", name: "Ana", agent: "Jett", team_id: "a", position: { x: 100, y: -2000 }, alive: true },
+    { ...sample, player_id: "cy", name: "Cy", agent: "Omen", team_id: "b", position: { x: 300, y: -2200 }, alive: false },
+  ], events: [{ at: "2030-01-01T13:00:29Z", kind: "cast", time_recorded: true, player_id: "ana", ability_id: "cloudburst",
+    screen_deploy: false, charges_left: 0, cast_position: { x: 100, y: -2000 }, cast_direction: null,
+    position_source: "supplement", missing: {} }] };
+  await user.click(await screen.findByRole("tab", { name: "Evaluation" }));
+  const page = screen.getByRole("region", { name: "Evaluation" });
+  const whole = await within(page).findByRole("group", { name: "Snapshot, block 1 of 2" });
+  expect(await within(whole).findByText("Teal: North. Red: South. X: death. Tags: where cast, not where landed.")).toBeVisible();
+  // A box of an empty corner: no death, tag or player is in it.
+  const corner = within(page).getByRole("group", { name: "Snapshot, block 2 of 2" });
+  expect(await within(corner).findByText("Teal: North. Red: South.")).toBeVisible();
+  expect(within(corner).queryByText(/estimated|moving/i)).not.toBeInTheDocument();
 });
 
 it("lets a panel picture wider than its room scroll sideways, from the keyboard too, and leaves a map picture as it is", async () => {
@@ -649,6 +730,17 @@ it("says Saved to Evaluation only once the save worked, and keeps the note and i
   expect(await screen.findByText("Saved to Evaluation")).toBeVisible();
   expect(screen.queryByRole("dialog", { name: /^Map - / })).not.toBeInTheDocument();
   expect(savedSnapshots(service).map((block) => block.note)).toEqual(["Invented note."]);
+});
+
+it("says the evaluation is too big when the service has no room for the snapshot", async () => {
+  const { service, user } = openReview();
+  service.answer.push(() => Response.json({ detail: "This is too big to keep on the sample site. Remove some drawings or snapshots." }, { status: 413 }));
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  expect(await within(note()).findByRole("alert")).toHaveTextContent(
+    "Not saved: the evaluation is too big. Remove something from it.");
 });
 
 it("leaves a snapshot the service refuses out of the evaluation, so later saves still work", async () => {
@@ -773,13 +865,21 @@ it("says why a fights map snapshot could not load a round, as the other pictures
     drawings: [],
   })));
   const answer = vi.mocked(fetch).getMockImplementation()!;
-  vi.mocked(fetch).mockImplementation(async (url, options) => String(url).endsWith("/rounds/13")
+  let down = true;
+  vi.mocked(fetch).mockImplementation(async (url, options) => down && String(url).endsWith("/rounds/13")
     ? Response.json({ detail: "Round not found." }, { status: 404 })
     : answer(url, options));
   await user.click(await screen.findByRole("tab", { name: "Evaluation" }));
   const block = await within(screen.getByRole("region", { name: "Evaluation" }))
     .findByRole("group", { name: "Snapshot, block 1 of 1" });
   expect(await within(block).findByRole("alert")).toHaveTextContent("Could not load round 13. Round not found.");
+  // Try again is beside the picture, which is only looked at, so it can be clicked, and it loads the round.
+  down = false;
+  const again = within(block).getByRole("button", { name: "Try again" });
+  expect(again.closest("[inert]")).toBeNull();
+  await user.click(again);
+  await waitFor(() => expect(within(block).queryByRole("alert")).not.toBeInTheDocument());
+  expect(within(block).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
 });
 
 it("stops a snapshot picture's requests when the review is left, so none keeps trying on the hosted site", async () => {
@@ -1282,6 +1382,20 @@ it("says a snapshot with more drawing than one can keep is too big, before it is
   const points = Array.from({ length: 12_000 }, (_, index) => ({ x: index, y: -index }));
   const drawings = { schema_version: 2, updated_at: "2030-01-02T12:00:00Z", content: [{ id: "pen", kind: "Pen", colour: "Red", size: "Thin", points }] };
   service.drawings = drawings;
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  expect(await within(note()).findByRole("alert")).toHaveTextContent(
+    /^Not saved: too much drawing\./);
+  expect(service.saves).toEqual([]);
+});
+
+it("says the same of a snapshot with more drawings than one can keep, however small they are", async () => {
+  const { service, user } = openReview();
+  const points = [{ x: 0, y: 0 }, { x: 9, y: 9 }];
+  const content = Array.from({ length: 501 }, (_, index) => ({ id: `pen-${index}`, kind: "Pen", colour: "Red", size: "Thin", points }));
+  service.drawings = { schema_version: 2, updated_at: "2030-01-02T12:00:00Z", content };
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
   await user.keyboard("{Enter}");
   await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));

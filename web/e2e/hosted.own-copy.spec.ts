@@ -167,3 +167,21 @@ test("edits made during the first invite move into the shared game", async ({ pa
   await expect(title).toHaveValue("Updated plan");
   await expect(drawn(page)).toHaveCount(1);
 });
+
+test("the owner's card and evaluation filter use the status locked by an editor", async ({ browser, baseURL }) => {
+  const { owner, guest } = await together(browser, baseURL!);
+  const evaluation = await openEvaluation(guest);
+  await evaluation.getByRole("textbox", { name: "Title", exact: true }).fill("Shared plan");
+  const saved = guest.waitForResponse(r => r.url().endsWith("/evaluation") && r.request().method() === "PUT"
+    && r.request().postDataJSON().status === "Done" && r.ok());
+  await evaluation.getByRole("button", { name: "Lock in", exact: true }).click();
+  await saved;
+  await owner.getByRole("link", { name: "Library" }).first().click();
+  const card = owner.locator(`a[href="/library/games/${game}"]`);
+  await expect(card).toHaveAccessibleName(/Locked in/);
+  await owner.goto("/library?evaluation=Done");
+  await expect(card).toHaveAccessibleName(/Locked in/);
+  await owner.goto("/library?evaluation=Not+started");
+  await expect(owner.getByRole("link", { name: /Ascent/ }).first()).toBeVisible();
+  await expect(card).toHaveCount(0);
+});

@@ -31,6 +31,9 @@ project during the Hackathon Period. This repository contains **code only**. Rea
 | Cast maps | individual casts | binned zones, >= 2 casts per cell (the case the organiser ruling covered) |
 | API | FastAPI bound to `127.0.0.1` | none; static files |
 
+Public mode is what a public export of GRID data would have to meet; none exists. Today's hosted site holds no GRID data
+at all: it runs the FastAPI service on two invented games, so its round lists and positions are invented too (D-030).
+
 Public-mode safety is enforced in the **payload**, not the UI: restricted fields must be absent from the generated
 JSON, bundles, network responses, browser storage and logs. Hiding elements with CSS or a frontend flag does not count.
 

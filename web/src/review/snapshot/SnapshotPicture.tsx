@@ -40,7 +40,7 @@ import {
 } from "../utility/utilityText";
 import { utilityView } from "../utility/utilityView";
 import { keptAnswer, usePictureData, type PictureCache } from "./pictureData";
-import { SnapshotContext } from "./snapshotParts";
+import { PictureActionsContext, SnapshotContext } from "./snapshotParts";
 import {
   boxOf, isMapView, readSnapshotDrawings, type HeatChoice, type MapSnapshotView, type SnapshotView, type UtilityChoice,
 } from "./snapshotView";
@@ -121,7 +121,7 @@ function ReplayPicture({ view, game }: { view: Extract<SnapshotView, { kind: "re
       {(box) => (
         <ReplayMap game={game.detail.game} round={round} blueTeamId={game.coachTeamId} region={box}
           frame={frame} frameAt={frameAt} start={start} seconds={seconds} glide={false} request={request}>
-          {(projection) => <StillDrawings drawings={drawings} view={projection} mapName={game.detail.game.map} />}
+          {(projection) => <StillDrawings drawings={drawings} view={projection} mapName={game.detail.game.map} picture />}
         </ReplayMap>
       )}
     </MapFrame>
@@ -167,7 +167,7 @@ function StatsPicture({ view, game }: { view: Extract<SnapshotView, { kind: "sta
       {(box) => (
         <StatsMap game={detail.game} rounds={detail.rounds} coachTeamId={coachTeamId} opponentTeamId={opponentTeamId}
           state={state} round={round} request={request} region={box} readRound={readRound}>
-          {(projection) => <StillDrawings drawings={drawings} view={projection} mapName={detail.game.map} />}
+          {(projection) => <StillDrawings drawings={drawings} view={projection} mapName={detail.game.map} picture />}
         </StatsMap>
       )}
     </MapFrame>
@@ -235,7 +235,7 @@ function UtilityPicture({ view, game }: { view: Extract<SnapshotView, { kind: "u
           <>
             <UtilityMap game={detail.game} coachTeam={coachTeam} opponentTeam={opponentTeam} state={state} region={box} still
               watch={() => {}}>
-              {(projection) => <StillDrawings drawings={drawings} view={projection} mapName={detail.game.map} />}
+              {(projection) => <StillDrawings drawings={drawings} view={projection} mapName={detail.game.map} picture />}
             </UtilityMap>
             {unplacedNote && noPosition === uses.length && <p className="snapshot-map-note">{unplacedNote}</p>}
           </>
@@ -301,7 +301,7 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
               underlay={(at) => !message && art.image
                 ? <HeatSpots layerKey="snapshot" tone={heatTone(teamId ? game.colours.get(teamId) : undefined)} spots={spots} mask={{ href: art.image.src, rotation: at.rotation }} />
                 : null}>
-              {(at) => <StillDrawings drawings={drawings} view={at} mapName={detail.game.map} />}
+              {(at) => <StillDrawings drawings={drawings} view={at} mapName={detail.game.map} picture />}
             </MapView>
             {message && <p className={`snapshot-map-note${pictureMissing ? " form-error" : ""}`}>{message}</p>}
           </>
@@ -381,8 +381,11 @@ function EconomyPicture({ view, game }: { view: Extract<SnapshotView, { kind: "e
   const buy = answer.data.buys.find((item) => item.round_number === view.round_number && item.team_id === team.id);
   return (
     <>
-      <TeamBlock entry={{ team, colour: colours.get(team.id) ?? "opponent", buy }} colours={colours}
-        round={view.round_number} />
+      {/* In the Economy view's look, as the block is there, so the team's name keeps its colour. */}
+      <div className="stats-panel economy-view snapshot-panel">
+        <TeamBlock entry={{ team, colour: colours.get(team.id) ?? "opponent", buy }} colours={colours}
+          round={view.round_number} />
+      </div>
       <EconomyCounted economy={answer.data} />
     </>
   );
@@ -658,18 +661,25 @@ function useScrollsSideways(box: RefObject<HTMLDivElement | null>, kind: Snapsho
 /**
  * A snapshot's picture, drawn again from the match data each time it is shown: nothing counted is kept with the
  * snapshot (DECISIONS D-037). What can no longer be drawn says why, and is never shown as empty or as zero. The
- * picture is only looked at, so nothing in it takes a click or the keyboard. A panel wider than the room it has
- * scrolls sideways as a whole, by pointer or from the keyboard, so no part of it is cut off.
+ * picture is only looked at, so nothing in it takes a click or the keyboard: a panel's Try again is put beside it. A
+ * panel wider than the room it has scrolls sideways as a whole, by pointer or from the keyboard, so no part of it is
+ * cut off.
  */
 export function SnapshotPicture({ view, game }: { view: SnapshotView; game: PictureGame }) {
   const box = useRef<HTMLDivElement>(null);
   const scrolls = useScrollsSideways(box, view.kind);
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const picture = (
-    <div className="snapshot-picture" data-kind={view.kind} inert>
-      <SnapshotContext.Provider value={null}>
-        <PictureOf view={view} game={game} />
-      </SnapshotContext.Provider>
-    </div>
+    <>
+      <div className="snapshot-picture" data-kind={view.kind} inert>
+        <SnapshotContext.Provider value={null}>
+          <PictureActionsContext value={actions}>
+            <PictureOf view={view} game={game} />
+          </PictureActionsContext>
+        </SnapshotContext.Provider>
+      </div>
+      <div ref={setActions} className="snapshot-picture-actions" />
+    </>
   );
   // A picture of the map fits its width. The other pictures are panels of the review, which can be wider than the
   // room a snapshot has (an Economy chart of many rounds on a phone).

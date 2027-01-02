@@ -119,9 +119,9 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
   const cancelButton = useRef<HTMLButtonElement>(null);
   const keysId = useId();
   const dragging = useRef<Drag | null>(null);
-  // Where the outline is: the map (0), a part (1 and up, in `partsOn` order) or the Cancel button (after the parts). The
-  // pointer and the keyboard share it, so Enter takes what is outlined and Tab goes on from there.
-  const stop = useRef(0);
+  // What is outlined: the map, a part or the Cancel button. The pointer and the keyboard share it, so Enter takes what
+  // is outlined and Tab goes on from there, even when parts come or go meanwhile (an answer arrives).
+  const outlined = useRef<Element | "map" | "cancel">("map");
   // The pointer is over nothing that can be picked, so nothing is outlined and Enter takes nothing.
   const offParts = useRef(false);
   const latest = useRef({ mapArea, review, take, cancel, mapLabel, highlighting });
@@ -151,7 +151,7 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
   // Said once the live region is on the page, so a screen reader hears it after the dialog's own name.
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      if (stop.current === 0 && mapOutline(latest.current.mapArea())) setAnnounced(`Outlined: ${latest.current.mapLabel}`);
+      if (outlined.current === "map" && mapOutline(latest.current.mapArea())) setAnnounced(`Outlined: ${latest.current.mapLabel}`);
     }, 100);
     return () => window.clearTimeout(timer);
   }, []);
@@ -170,22 +170,44 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
     // The map shows through, as the part a click takes.
     const mapHole = () => mapOutline(latest.current.mapArea());
 
+    // The part outlined, or the same part drawn again in its place.
+    function outlinedPart() {
+      const at = outlined.current;
+      if (typeof at === "string") return null;
+      if (at.isConnected) return partOf(at);
+      const same = (part: Element) => ["data-snapshot-part", "data-snapshot-label"]
+        .every((name) => part.getAttribute(name) === at.getAttribute(name));
+      return partOf(partsOn(latest.current.review()).find(same) ?? null);
+    }
+
+    // The map moved or changed size under a drag since it began (the person followed zoomed, or the page scrolled):
+    // the same spot on screen is now another spot on the map, so the box would take ground it isn't drawn over.
+    function mapMoved({ square }: Drag) {
+      const now = mapSquare(latest.current.mapArea());
+      return !now || [now.left - square.left, now.top - square.top, now.size - square.size].some((change) => Math.abs(change) > .5);
+    }
+
     function point(event: PointerEvent) {
       const active = dragging.current;
       if (active) {
         if (event.pointerId !== active.pointerId) return;
+        // The drag ends without taking anything, and picking goes on.
+        if (mapMoved(active)) {
+          setDrag(null);
+          return setShown(latest.current.highlighting ? null : { rect: mapHole() ?? active.square, label: MAP_LABEL });
+        }
         setDrag({ ...active, to: toBoard(active.square, event.clientX, event.clientY) });
         return;
       }
       const part = ui(event.target) ? null : partOf(elementOf(event.target));
       if (part) {
-        stop.current = partsOn(latest.current.review()).indexOf(part.element) + 1;
+        outlined.current = part.element;
         offParts.current = false;
         return setShown({ rect: padded(part.element.getBoundingClientRect(), 4), label: part.label });
       }
       // The pencil outlines only the blocks, as on the board: on the map the coach drags a box or clicks a spot.
       const hole = !ui(event.target) && !latest.current.highlighting && onMap(event.target) && mapHole();
-      if (hole) stop.current = 0;
+      if (hole) outlined.current = "map";
       offParts.current = !hole;
       setShown(hole ? { rect: hole, label: MAP_LABEL } : null);
     }
@@ -195,6 +217,7 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       if (!active || event.pointerId !== active.pointerId) return;
       setDrag(null);
       swallowNextClick();
+      if (mapMoved(active)) return;
       // A click takes the whole map for a snapshot, and highlights the spot around it for a question.
       const end = toBoard(active.square, event.clientX, event.clientY);
       const box = dragBox(active.from, end) ?? (latest.current.highlighting ? spotBox(active.from) : null);
@@ -203,7 +226,11 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
     }
 
     function press(event: Event) {
-      if (ui(event.target)) return;
+      if (ui(event.target)) {
+        // A drag ends wherever it is let go, also over the hint.
+        if (event.type === "pointerup") letGo(event as PointerEvent);
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       if (event.type === "pointerdown") {
@@ -224,54 +251,59 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       }
     }
 
-    // The keyboard's stops: the map, each part, then the Cancel button.
-    function show(at: number) {
+    // The keyboard's stops: the map, each part, then the Cancel button. `step` is 1 for the next one, -1 for the last.
+    function show(step: number) {
       const parts = partsOn(latest.current.review());
       const count = parts.length + 2;
-      stop.current = ((at % count) + count) % count;
+      const part = outlinedPart();
+      const from = outlined.current === "cancel" ? count - 1 : part ? parts.indexOf(part.element) + 1 : 0;
+      const stop = (((from + step) % count) + count) % count;
       offParts.current = false;
-      if (stop.current === count - 1) {
+      if (stop === count - 1) {
+        outlined.current = "cancel";
         setShown(null);
         setAnnounced("");
         cancelButton.current?.focus({ preventScroll: true });
         return;
       }
       hintBox.current?.focus({ preventScroll: true });
-      if (stop.current === 0) {
+      if (stop === 0) {
+        outlined.current = "map";
         const hole = mapHole();
         const { mapLabel: label } = latest.current;
         setAnnounced(hole ? `Outlined: ${label}` : "");
         return setShown(hole ? { rect: hole, label } : null);
       }
-      const element = parts[stop.current - 1];
+      const element = parts[stop - 1];
+      outlined.current = element;
       element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-      const part = partOf(element);
-      setAnnounced(part ? `Outlined: ${part.label}` : "");
-      if (part) setShown({ rect: padded(element.getBoundingClientRect(), 4), label: part.label });
+      const next = partOf(element);
+      setAnnounced(next ? `Outlined: ${next.label}` : "");
+      if (next) setShown({ rect: padded(element.getBoundingClientRect(), 4), label: next.label });
     }
 
     // The page moves under the outline when the window changes size or something scrolls.
     function follow() {
       if (dragging.current || offParts.current) return;
-      const part = stop.current ? partOf(partsOn(latest.current.review())[stop.current - 1] ?? null) : null;
-      const rect = part ? padded(part.element.getBoundingClientRect(), 4) : stop.current ? null : mapHole();
+      const part = outlinedPart();
+      const rect = part ? padded(part.element.getBoundingClientRect(), 4) : outlined.current === "map" ? mapHole() : null;
       setShown((now) => now && rect ? { ...now, rect } : now);
     }
 
     function takeStop() {
       if (offParts.current) return;
-      if (stop.current === 0) {
+      if (outlined.current === "map") {
         const square = mapOutline(latest.current.mapArea());
         if (square && mapSquare(latest.current.mapArea())) latest.current.take({ part: "map" }, square, null);
         return;
       }
-      const part = partOf(partsOn(latest.current.review())[stop.current - 1] ?? null);
+      const part = outlinedPart();
       if (part) latest.current.take(part.target, part.element.getBoundingClientRect(), part.element);
     }
 
     function keys(event: KeyboardEvent) {
       const onButton = event.target instanceof Element && Boolean(event.target.closest("button"));
-      if (event.key === "Tab") show(stop.current + (event.shiftKey ? -1 : 1));
+      if (event.key === "Tab") show(event.shiftKey ? -1 : 1);
       else if ((event.key === "Enter" || event.key === " ") && !onButton) takeStop();
       else if (event.key === "Escape") latest.current.cancel();
       else return;

@@ -51,6 +51,7 @@
   font-weight: 600;
   line-height: 1.08;
   letter-spacing: -.01em;
+  overflow-wrap: anywhere; /* A long name in an invite. */
 }
 
 /* The two tabs read like the header's sections: a straight underline under the open one, square at both ends. */

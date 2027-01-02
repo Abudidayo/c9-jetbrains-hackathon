@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { hostedStartPath } from "../src/hostedStart";
 
-const message = "Getting the sample game ready. This can take up to a minute.";
+const message = "Getting the sample game ready. This can take a minute or two.";
 
 const sizes = [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 768, height: 1024 }, { width: 390, height: 800 }];
 
@@ -67,4 +67,22 @@ test("nothing moves under the pointer when a round is slow to come", async ({ pa
   await page.mouse.up();
   await expect(heatmap).toHaveAttribute("aria-selected", "true");
   answer();
+});
+
+test("the waiting notice can be read on a small phone, with the map's buttons at the same place", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 500 });
+  await page.goto(hostedStartPath);
+  await expect(page.getByRole("group", { name: "What happened" })).toBeAttached();
+  await page.route((url) => url.pathname.endsWith("/rounds/2"), () => {}); // It never answers.
+  await page.keyboard.press("]"); // The next round: its button has no room here.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.getByRole("status").getByText(message, { exact: true })).toBeVisible();
+  const covered = await page.locator(".sample-waiting-notice").evaluate((notice) => {
+    (notice as HTMLElement).style.pointerEvents = "auto"; // So that the page can say what lies on top.
+    const { left, top, width, height } = notice.getBoundingClientRect();
+    const spots = Array.from({ length: 60 }, (_, at) =>
+      document.elementFromPoint(left + width * ((at % 20) + .5) / 20, top + height * (Math.floor(at / 20) + .5) / 3));
+    return spots.filter((spot) => spot !== notice).map((spot) => spot?.className);
+  });
+  expect(covered).toEqual([]);
 });

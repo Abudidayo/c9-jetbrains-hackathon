@@ -161,7 +161,8 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  /* Clipped, not hidden: focus on something zoomed out of sight must never scroll the map away from its controls. */
+  overflow: clip;
   background: radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--color-ink) 2%, transparent), transparent 70%);
   color: var(--color-muted);
 }
@@ -175,6 +176,7 @@
 }
 .review-map-content > .map-view { grid-row: 1; }
 .review-map-notices { grid-row: 2; padding: 4px 12px; font-size: 12.5px; }
+.review-map-loading { position: absolute; right: 0; bottom: 0; left: 0; padding: 4px 12px; pointer-events: none; }
 .review-map-key { font-size: 12.5px; overflow-wrap: anywhere; }
 .review-kills { pointer-events: none; }
 .review-kill-line { fill: none; stroke: var(--team-colour); stroke-width: 3; stroke-linecap: round; }
@@ -193,6 +195,8 @@
 .review-view-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .review-view-panel[hidden] { display: none; }
 .review-view-panel > *, .review-evaluation-side {
+  /* Words for screen readers only are placed in the panel that scrolls them, so they never stretch the page. */
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -416,13 +420,14 @@
   .review-map-content, .heat-map { position: relative; inset: auto; }
   .review-map-content > .map-view, .heat-board > .map-view { position: relative; inset: auto; height: auto; }
   .review-map-content .map-board, .heat-board .map-board { height: auto; max-height: 62vh; }
+  .review-map-loading { top: 100%; bottom: auto; }
 }
 @media (max-width: 760px) and (max-height: 500px) {
   .review-map { height: 80vh; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .review-tab, .review-tab::after, .review-round span, .review-roster-ring circle, .review-roster-portrait > *,
+  .review-tab, .review-tab::after, .review-round span, .review-roster-ring circle[data-health], .review-roster-portrait > *,
   .review-roster-identity strong, .review-abilities li > * { transition: none; }
 }
 

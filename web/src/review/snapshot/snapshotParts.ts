@@ -1,4 +1,5 @@
-import { createContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { BoardBox } from "../../map";
 import { MAP_SIZE } from "../../map/projection";
 import type { PartTarget, Rect, WholePart } from "./snapshotView";
@@ -12,6 +13,15 @@ export interface SnapshotControls {
 }
 
 export const SnapshotContext = createContext<SnapshotControls | null>(null);
+
+/** Beside a snapshot's picture, where what a panel in it offers to click can be clicked: the picture is only looked at. */
+export const PictureActionsContext = createContext<HTMLElement | null>(null);
+
+/** A button of a panel, such as Try again, beside the picture when the panel is drawn in one, else where it is. */
+export function PictureAction({ children }: { children: ReactNode }) {
+  const slot = useContext(PictureActionsContext);
+  return slot ? createPortal(children, slot) : children;
+}
 
 /**
  * Marks the element of a part the camera can take whole, so a click on it while picking takes it, and the picking

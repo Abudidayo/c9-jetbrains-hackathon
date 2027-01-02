@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSettings, roundLoaded } from "./support/roundPlayer";
 
 const game = "/library/games/showmatch.1.ascent?round=7&seconds=47";
 
@@ -73,4 +74,59 @@ test("the game search and Ask use the same field, and the Heatmap keeps a compac
   await page.getByRole("button", { name: "Select games" }).click();
   await expect(done).toHaveCSS("background-color", fill);
   expect((await done.boundingBox())!.height).toBeLessThan(height);
+});
+
+test("in forced colors a switch shows on and off, each team keeps its colour and the note field its frame", async ({ page }) => {
+  // Without motion, each look is read once it has settled.
+  await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+  await page.goto(game);
+  await roundLoaded(page);
+  const settings = await openSettings(page);
+  const slow = settings.getByRole("switch", { name: "Slow motion" });
+  // The knob stands out from its track, and the track is not the same on and off.
+  const looks = () => slow.evaluate(button => {
+    const track = button.querySelector("i")!;
+    const canvas = getComputedStyle(button.closest(".settings-pop")!).backgroundColor;
+    const knob = getComputedStyle(track, "::after").backgroundColor;
+    const { backgroundColor, boxShadow } = getComputedStyle(track);
+    return { track: `${backgroundColor} ${boxShadow}`, knobShows: knob !== backgroundColor,
+      edgeShows: backgroundColor !== canvas || boxShadow !== "none" };
+  });
+  const was = await slow.getAttribute("aria-checked");
+  const before = await looks();
+  await slow.click();
+  await expect(slow).not.toHaveAttribute("aria-checked", was!);
+  await expect.poll(async () => (await looks()).track).not.toBe(before.track);
+  const after = await looks();
+  await slow.click();
+  const [off, on] = was === "true" ? [after, before] : [before, after];
+  expect({ off, on }).toMatchObject({ off: { knobShows: true, edgeShows: true }, on: { knobShows: true, edgeShows: true } });
+  await page.keyboard.press("Escape");
+
+  const write = page.getByRole("button", { name: "Write while you watch" });
+  if (await write.getAttribute("aria-pressed") !== "true") await write.click();
+  const field = page.locator(".note-bar-field");
+  await expect(field).toBeVisible();
+  const frame = () => field.evaluate(label => {
+    const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(label);
+    return { shows: outlineStyle === "solid" && parseFloat(outlineWidth) >= 1
+      && outlineColor !== getComputedStyle(label).backgroundColor, outlineColor };
+  });
+  // Turning the bar on puts the cursor in the field.
+  const note = page.getByRole("textbox", { name: /^Note at Round/ });
+  await note.blur();
+  const resting = await frame();
+  expect(resting.shows).toBe(true);
+  await note.focus();
+  const focused = await frame();
+  expect(focused.shows).toBe(true);
+  expect(focused.outlineColor).not.toBe(resting.outlineColor);
+  await write.click();
+
+  await page.getByRole("tab", { name: "Stats", exact: true }).click();
+  await page.getByRole("tab", { name: "Economy", exact: true }).click();
+  const samples = page.locator(".economy-key-sample");
+  await expect(samples).toHaveCount(2);
+  const inks = await samples.evaluateAll(all => all.map(sample => getComputedStyle(sample).backgroundColor));
+  expect(inks[0]).not.toBe(inks[1]);
 });

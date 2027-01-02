@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resetRestores } from "./roomStore";
 import { coach, drawings, gameId, member, room, standIn } from "./data.testing";
@@ -19,6 +19,7 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** A game nobody shared yet, on the coach's own service, with the pop-up open. */
@@ -50,7 +51,7 @@ it("shares the game on the first invite, shows the person at once, and is ready 
   answer(Response.json({ member: guest, link: link("guest"), sent: true }));
   await waitFor(() => expect(within(pop).getByRole("combobox", { name: "Access for guest@example.test" })).toBeEnabled());
   expect(service.called("POST", "/rooms")).toEqual([expect.objectContaining({ body: { game_id: gameId, evaluation: null, drawings: null } })]);
-  expect(service.called("POST", "/rooms/room-1/members")).toEqual([expect.objectContaining({ body: { email: "guest@example.test", role: "edit" } })]);
+  expect(service.called("POST", "/rooms/room-1/members")).toEqual([expect.objectContaining({ body: { email: "guest@example.test", role: "edit", keep: true } })]);
   expect(screen.getByText("room room-1 can edit")).toBeVisible();
   expect(within(pop).getByRole("status")).toBeEmptyDOMElement();
 });
@@ -71,6 +72,38 @@ it("copies the link when no email went out", async () => {
   await user.type(field, "guest@example.test{Enter}");
   expect(await within(pop).findByRole("status")).toHaveTextContent(/^Invite link copied$/);
   expect(await navigator.clipboard.readText()).toBe(link("guest"));
+});
+
+it("shows the link to copy by hand when the browser can't copy it", async () => {
+  const { user, service, pop, field } = await openShare([room()]);
+  service.on("POST", "/rooms/room-1/members", { member: guest, link: link("guest"), sent: false });
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("Denied", "NotAllowedError"));
+  await user.type(field, "guest@example.test{Enter}");
+  const byHand = await within(pop).findByRole("textbox", { name: "Invite link" });
+  expect(byHand).toHaveValue(link("guest"));
+  expect(byHand).toHaveFocus();
+  expect(within(pop).getByRole("alert")).toHaveTextContent("Couldn't copy. Copy it from here:");
+});
+
+it("leaves the next address alone when an earlier invite is refused late", async () => {
+  let refuse: (response: Response) => void = () => {};
+  const { user, service, pop, field } = await openShare([room()]);
+  service.on("POST", "/rooms/room-1/members", () => new Promise((resolve) => { refuse = resolve; }));
+  await user.type(field, "first@example.test{Enter}");
+  await user.type(field, "second@example.test");
+  await waitFor(() => expect(service.called("POST", "/rooms/room-1/members")).toHaveLength(1));
+  refuse(Response.json({ detail: "Wait a minute before sending this again." }, { status: 429 }));
+  expect(await within(pop).findByRole("alert")).toHaveTextContent("first@example.test: Wait a minute before sending this again.");
+  expect(field).toHaveValue("second@example.test");
+  expect(field).not.toHaveAttribute("aria-invalid");
+});
+
+it("names the letter an address can't have", async () => {
+  const { user, service, pop, field } = await openShare([room()]);
+  await user.type(field, "josé@example.test{Enter}");
+  expect(within(pop).getByRole("alert")).toHaveTextContent(`An email address here can't have "é" in it.`);
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(service.called("POST", "/rooms/room-1/members")).toEqual([]);
 });
 
 it("says a link made on the coach's own computer opens only there", async () => {
@@ -111,7 +144,7 @@ it("sends an invite again to someone already invited", async () => {
   await user.type(field, "Guest@Example.test{Enter}");
   expect(await within(pop).findByRole("status")).toHaveTextContent("Invite sent again");
   expect(within(pop).getAllByRole("listitem")).toHaveLength(1);
-  expect(service.called("POST", "/rooms/room-1/members")[0].body).toEqual({ email: "Guest@Example.test", role: "edit" });
+  expect(service.called("POST", "/rooms/room-1/members")[0].body).toEqual({ email: "Guest@Example.test", role: "edit", keep: true });
 });
 
 it("lists the people with their name once they joined, and the owner not at all", async () => {
@@ -219,9 +252,14 @@ it("sends an invite again without changing the access when none was picked", asy
   const viewer = { ...guest, role: "view" as const };
   const { user, service, pop, field } = await openShare([room({ members: [...room().members, viewer] })]);
   service.on("POST", "/rooms/room-1/members", { member: viewer, link: link("guest"), sent: true });
-  await user.type(field, "guest@example.test{Enter}");
+  // The choice beside the address says what the invite will give.
+  const access = within(pop).getByRole("combobox", { name: "Access" });
+  expect(access).toHaveValue("edit");
+  await user.type(field, "guest@example.test");
+  expect(access).toHaveValue("view");
+  await user.type(field, "{Enter}");
   expect(await within(pop).findByRole("status")).toHaveTextContent("Invite sent again");
-  expect(service.called("POST", "/rooms/room-1/members")[0].body).toEqual({ email: "guest@example.test", role: "view" });
+  expect(service.called("POST", "/rooms/room-1/members")[0].body).toEqual({ email: "guest@example.test", role: "view", keep: true });
 });
 
 it("gets the link of an earlier invite without sending another email", async () => {
@@ -233,7 +271,7 @@ it("gets the link of an earlier invite without sending another email", async () 
   await waitFor(() => expect(within(pop).getByRole("status")).toHaveTextContent("Invite link copied"));
   expect(await navigator.clipboard.readText()).toBe(link("earlier"));
   expect(service.called("POST", "/rooms/room-1/members")).toEqual([expect.objectContaining({
-    body: { email: "guest@example.test", role: guest.role, send: false },
+    body: { email: "guest@example.test", role: guest.role, keep: true, send: false },
   })]);
 });
 
@@ -273,4 +311,49 @@ it("opens the pop-up on coming back from signing in, once", async () => {
   openGame({ entry: { pathname: `/library/games/${gameId}`, search: "?round=7&seconds=42.3", state: { share: true } } });
   const pop = await screen.findByRole("dialog", { name: "Share" });
   await waitFor(() => expect(within(pop).getByRole("textbox", { name: "Invite by email" })).toHaveFocus());
+});
+
+it.each(["role", "remove", "invite"])("ignores an older role reply after a confirmed %s", async next => {
+  const editor = room({ members: [...room().members, guest] });
+  const { user, service, pop, field } = await openShare([editor]);
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const path = "/rooms/room-1/members/m-guest";
+  service.on("PATCH", path, async () => {
+    await held;
+    return Response.json(room({ members: [...room().members, { ...guest, role: "view" }] }));
+  });
+  const access = () => within(pop).queryByRole("combobox", { name: "Access for guest@example.test" });
+  await user.selectOptions(access()!, "Can view");
+  if (next === "role") {
+    service.on("PATCH", path, editor);
+    await user.selectOptions(access()!, "Can edit");
+  } else if (next === "remove") {
+    service.on("DELETE", path, room());
+    await user.click(within(pop).getByRole("button", { name: "Remove guest@example.test" }));
+  } else {
+    service.on("POST", "/rooms/room-1/members", { member: guest, link: link("again"), sent: true });
+    await user.type(field, "guest@example.test{Enter}");
+    await waitFor(() => expect(within(pop).getByRole("status")).toHaveTextContent("Invite sent again"));
+  }
+  await act(async () => release());
+  if (next === "remove") expect(access()).toBeNull();
+  else expect(access()).toHaveValue("edit");
+});
+
+it("keeps a new invite when the earlier removal answers last", async () => {
+  const { user, service, pop, field } = await openShare([room({ members: [...room().members, guest] })]);
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  service.on("DELETE", "/rooms/room-1/members/m-guest", async () => {
+    await held;
+    return Response.json(room());
+  });
+  await user.click(within(pop).getByRole("button", { name: "Remove guest@example.test" }));
+  const invited = { ...guest, id: "new-invite" };
+  service.on("POST", "/rooms/room-1/members", { member: invited, link: link("new"), sent: true });
+  await user.type(field, "guest@example.test{Enter}");
+  await within(pop).findByRole("combobox", { name: "Access for guest@example.test" });
+  await act(async () => release());
+  expect(within(pop).getByRole("combobox", { name: "Access for guest@example.test" })).toHaveValue("edit");
 });

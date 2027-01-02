@@ -79,12 +79,16 @@ interface ServiceOptions {
   /** False for someone invited with Can view. */
   canEdit?: boolean;
   saved?: EvaluationDocument;
+  /** The coach's saved team, north unless given. */
+  myTeam?: string;
   load?: () => Response | Promise<Response>;
   save?: (document: EvaluationDocument) => Response | Promise<Response>;
+  /** True for a save the service takes but whose answer is lost on the way back. */
+  loseAnswer?: (document: EvaluationDocument) => boolean;
 }
 
 /** A pretend local service that keeps the evaluation in memory, and the review open on the invented game. */
-function openReview({ saved, load, save, canEdit = true }: ServiceOptions = {}) {
+function openReview({ saved, load, save, loseAnswer, canEdit = true, myTeam = "north" }: ServiceOptions = {}) {
   // Each save makes a new version, and a save made from an older version is refused, as by the local service.
   const service = {
     saved, version: 1, saves: [] as EvaluationDocument[], requests: [] as string[],
@@ -98,7 +102,7 @@ function openReview({ saved, load, save, canEdit = true }: ServiceOptions = {}) 
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     service.requests.push(`${options?.method ?? "GET"} ${url}`);
     if (url === `/api${gamePath}`) return Response.json(detail);
-    if (url === "/api/work/my-team") return Response.json({ team_id: "north" });
+    if (url === "/api/work/my-team") return Response.json({ team_id: myTeam });
     if (url === `/api/work${gamePath}/drawings`) return nothingSaved();
     if (url.startsWith(`/api${gamePath}/rounds/`)) {
       return Response.json({ game_id: inventedGame.id, round_number: 1, players: [], events: [], missing: {} });
@@ -115,6 +119,7 @@ function openReview({ saved, load, save, canEdit = true }: ServiceOptions = {}) 
       const reply = await (save?.(document) ?? new Response(null, { status: 204 }));
       if (reply.status !== 204) return reply;
       service.saveElsewhere(document);
+      if (loseAnswer?.(document)) throw new TypeError("Failed to fetch");
       return new Response(null, { status: 204, headers: { ETag: tag() } });
     }
     if (url === evaluationPath) {
@@ -420,6 +425,27 @@ it.each([true, false])("saves whether little homie wrote a snapshot's note (%s),
   expect(within(block).queryAllByText("Written by little homie")).toHaveLength(byLittleHomie ? 1 : 0);
 });
 
+it("keeps one snapshot, with the last note, when it is saved again after the answer to its save was lost", async () => {
+  let lost = 0;
+  const { service } = openReview({ loseAnswer: () => lost++ === 0 });
+  const { result } = renderHook(() => useEvaluation(inventedGame.id, true));
+  await waitFor(() => expect(result.current.load.state).toBe("ready"));
+  const view = { kind: "duels_table", moment: null } as const;
+  await act(async () => {
+    expect(await result.current.addSnapshot({ view, title: "Invented snapshot", note: "Rush A" }))
+      .toMatchObject({ saved: false, reason: "failed" });
+  });
+  await act(async () => {
+    expect(await result.current.addSnapshot({ view, title: "Invented snapshot", note: "Hold B instead" }))
+      .toEqual({ saved: true });
+  });
+  const one = [{ kind: "snapshot", title: "Invented snapshot", note: "Hold B instead" }];
+  expect(service.saved?.content.blocks).toHaveLength(1);
+  expect(service.saved?.content.blocks).toMatchObject(one);
+  expect(result.current.evaluation.blocks).toHaveLength(1);
+  expect(result.current.evaluation.blocks).toMatchObject(one);
+});
+
 it("shows snapshots and little homie's text that are saved, without offering to add them", async () => {
   const { page } = await openEvaluation({ saved: savedEvaluation(everyKind) });
   expect(await within(page).findByRole("textbox", { name: "Title" })).toHaveValue("Invented title");
@@ -475,6 +501,86 @@ it("says when a save failed, keeps the change and saves it on Try again", async 
   await user.click(within(alert).getByRole("button", { name: "Try again" }));
   expect(await within(page).findByText("Saved")).toBeVisible();
   expect(service.saved?.content.blocks).toHaveLength(1);
+});
+
+it("saves by itself once the service can be reached again, when the browser says so or after a wait", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let away = true;
+    const { user, page, service } = await openEvaluation({
+      save: () => {
+        if (away) throw new TypeError("Failed to fetch");
+        return new Response(null, { status: 204 });
+      },
+    });
+    const title = await within(page).findByRole("textbox", { name: "Title" });
+    await user.type(title, "Retake B");
+    expect(await within(page).findByRole("alert")).toHaveTextContent(/^Not saved/);
+
+    away = false;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => expect(service.saved?.content.title).toBe("Retake B"));
+    expect(within(page).queryByRole("alert")).not.toBeInTheDocument();
+
+    away = true;
+    await user.type(title, " late");
+    expect(await within(page).findByRole("alert")).toHaveTextContent(/^Not saved/);
+    away = false;
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    await waitFor(() => expect(service.saved?.content.title).toBe("Retake B late"));
+    expect(within(page).queryByRole("alert")).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("sends a save again by itself after a sign-in that had ended", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let signedIn = false;
+    const { user, page, service } = await openEvaluation({
+      save: () => signedIn ? new Response(null, { status: 204 })
+        : Response.json({ detail: "Sign in to use Team Scouter." }, { status: 401 }),
+    });
+    await user.type(await within(page).findByRole("textbox", { name: "Title" }), "Retake B");
+    expect(await within(page).findByRole("alert")).toHaveTextContent(/^Not saved/);
+    signedIn = true;
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(service.saved?.content.title).toBe("Retake B");
+    expect(within(page).queryByRole("alert")).not.toBeInTheDocument();
+    // The frame that fits the text boxes again, before the real clock is back.
+    await act(() => vi.advanceTimersByTimeAsync(100));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("sends a save the service refused for good again only when the coach asks", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let refuse = true;
+    const { user, page, service } = await openEvaluation({
+      save: () => refuse
+        ? Response.json({ detail: "This version is invalid." }, { status: 400 })
+        : new Response(null, { status: 204 }),
+    });
+    await user.type(await within(page).findByRole("textbox", { name: "Title" }), "Retake B");
+    const alert = await within(page).findByRole("alert");
+    expect(alert).toHaveTextContent(/^Not saved/);
+    const sent = service.saves.length;
+
+    refuse = false;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(service.saves).toHaveLength(sent);
+    expect(alert).toBeInTheDocument();
+
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(service.saved?.content.title).toBe("Retake B"));
+    expect(within(page).queryByRole("alert")).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("sends saves one after another, the last change last", async () => {
@@ -624,6 +730,23 @@ it("says in plain words when the service refuses a save, without its code", asyn
   await user.type(within(page).getByRole("textbox", { name: "Heading" }), "Invented");
   expect(await within(page).findByText("Saved")).toBeVisible();
   expect(service.saved?.content.blocks[0]).toMatchObject({ kind: "heading", text: "Invented" });
+});
+
+it("says the evaluation is too big when the service has no room for it, and offers no try that can't work", async () => {
+  let refuse = true;
+  const { user, page } = await openEvaluation({
+    save: () => refuse
+      ? Response.json({ detail: "This is too big to keep on the sample site. Remove some drawings or snapshots." }, { status: 413 })
+      : new Response(null, { status: 204 }),
+  });
+  await user.click(await within(page).findByRole("button", { name: "Heading" }));
+  const alert = await within(page).findByRole("alert");
+  expect(alert).toHaveTextContent(/^Not saved\. The evaluation is too big\. Shorten or remove something\.$/);
+  expect(within(alert).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+
+  refuse = false;
+  await user.type(within(page).getByRole("textbox", { name: "Heading" }), "A");
+  expect(await within(page).findByText("Saved")).toBeVisible();
 });
 
 it("stops adding blocks at the most an evaluation can hold, and says so", async () => {
@@ -1038,6 +1161,25 @@ it("shows the match in the title's place without making it text the coach saves"
   expect(JSON.stringify(service.saves)).not.toMatch(/North|South|Ascent|2030/);
 });
 
+it("keeps both teams out of the public link when the coach's team did not play the game (D-042)", async () => {
+  const { user, page } = await openEvaluation({
+    myTeam: "invented-third-team",
+    saved: savedEvaluation([
+      { id: "b-north", kind: "text", text: "North rotate late" },
+      { id: "b-south", kind: "text", text: "South hold B" },
+      { id: "b-plain", kind: "text", text: "Stack A on eco" },
+    ]),
+  });
+  await within(page).findByDisplayValue("Stack A on eco");
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await user.click(within(page).getByRole("button", { name: "Copy link" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+  const shared = decodeURIComponent(new URL(writeText.mock.calls[0][0]).hash);
+  expect(shared).toContain("Stack A on eco");
+  expect(shared).not.toMatch(/North|South/);
+  expect(within(page).getByText(/2 notes left out/)).toBeVisible();
+});
+
 it("copies a public link with the coach's own title and never puts the match in it", async () => {
   const { user, page } = await openEvaluation();
   const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
@@ -1144,6 +1286,96 @@ describe("two tabs or two people at once", () => {
       { id: "b-text", kind: "text", text: "Edited in tab two." },
     ]));
     expect(blockTexts()).toEqual(["Edited in tab two."]);
+  });
+});
+
+describe("a block held while the other person changes the evaluation", () => {
+  const four: EvaluationBlock[] = [
+    { id: "b-one", kind: "text", text: "Invented one." },
+    { id: "b-two", kind: "text", text: "Invented two." },
+    { id: "b-three", kind: "text", text: "Invented three." },
+    { id: "b-four", kind: "text", text: "Invented four." },
+  ];
+
+  /** Holds "Invented two." over the third block, as if dragged there by its handle. */
+  async function holdSecond(service: { saved?: EvaluationDocument }, page: HTMLElement) {
+    await within(page).findByRole("group", { name: "Text, block 2 of 4" });
+    // Each block is 60 pixels tall, one under the other from 100 pixels down.
+    const order = () => Array.from(page.querySelectorAll<HTMLElement>("[data-id]"), element => element.dataset.id);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const index = this.dataset.id ? order().indexOf(this.dataset.id) : -1;
+      return index < 0 ? new DOMRect(0, 100, 640, 240) : new DOMRect(0, 100 + index * 60, 640, 60);
+    });
+    const grip = within(within(page).getByRole("group", { name: "Text, block 2 of 4" }))
+      .getByRole("button", { name: "Drag to reorder" });
+    fireEvent.pointerDown(grip, { button: 0, clientY: 190 });
+    fireEvent.pointerMove(document, { clientY: 262 });
+    expect(page.querySelector(".evaluation-drop")).toHaveClass("is-shown");
+    return service;
+  }
+
+  /** The other person's save arrives, as when the page reads the evaluation again. */
+  async function theirSave(service: { saveElsewhere: (document: EvaluationDocument) => void }, document: EvaluationDocument) {
+    service.saveElsewhere(document);
+    await act(async () => { document_().dispatchEvent(new Event("visibilitychange")); });
+  }
+  const document_ = () => document;
+
+  it("goes back where it was when the other person locks it in, and nothing moves on release", async () => {
+    const { page, service } = await openEvaluation({ saved: savedEvaluation(four) });
+    await holdSecond(service, page);
+    await theirSave(service, savedEvaluation(four, "Done"));
+    await within(page).findByRole("button", { name: "Edit" });
+    expect(page.querySelector(".is-dragging")).toBeNull();
+    expect(page.querySelector(".evaluation-drop")).not.toHaveClass("is-shown");
+
+    const saves = service.saves.length;
+    fireEvent.pointerUp(document, { clientY: 262 });
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+    expect(blockTexts()).toEqual(["Invented one.", "Invented two.", "Invented three.", "Invented four."]);
+    expect(service.saves).toHaveLength(saves);
+    expect(service.saved?.status).toBe("Done");
+    expect(within(page).getByText("Locked in")).toBeVisible();
+  });
+
+  it("goes back where it was when the other person removes a block, and no other block is moved", async () => {
+    const { page, service } = await openEvaluation({ saved: savedEvaluation(four) });
+    await holdSecond(service, page);
+    await theirSave(service, savedEvaluation(four.slice(1)));
+    await waitFor(() => expect(blockTexts()).toEqual(["Invented two.", "Invented three.", "Invented four."]));
+    expect(page.querySelector(".is-dragging")).toBeNull();
+
+    const saves = service.saves.length;
+    fireEvent.pointerUp(document, { clientY: 262 });
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+    expect(blockTexts()).toEqual(["Invented two.", "Invented three.", "Invented four."]);
+    expect(service.saves).toHaveLength(saves);
+  });
+
+  it("is moved by the keyboard next to the block shown beside it", async () => {
+    const { user, page, service } = await openEvaluation({ saved: savedEvaluation(four) });
+    const grip = within(await within(page).findByRole("group", { name: "Text, block 2 of 4" }))
+      .getByRole("button", { name: "Drag to reorder" });
+    grip.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(blockTexts()).toEqual(["Invented one.", "Invented three.", "Invented two.", "Invented four."]);
+    await waitFor(() => expect(lastSave(service)?.content.blocks.map(block => block.id))
+      .toEqual(["b-one", "b-three", "b-two", "b-four"]));
+  });
+
+  it("puts a removed block back after the block it followed, when the other person added one before it", async () => {
+    const { user, page, service } = await openEvaluation({ saved: savedEvaluation(four.slice(0, 3)) });
+    const two = await within(page).findByRole("group", { name: "Text, block 2 of 3" });
+    await user.click(within(two).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(service.saved?.content.blocks.map(block => block.id)).toEqual(["b-one", "b-three"]));
+    const added: EvaluationBlock = { id: "b-new", kind: "text", text: "Invented new." };
+    await theirSave(service, savedEvaluation([added, four[0], four[2]]));
+    await waitFor(() => expect(blockTexts()).toEqual(["Invented new.", "Invented one.", "Invented three."]));
+
+    await user.click(within(page).getByRole("button", { name: "Undo" }));
+    expect(blockTexts()).toEqual(["Invented new.", "Invented one.", "Invented two.", "Invented three."]);
+    await waitFor(() => expect(service.saved?.content.blocks.map(block => block.id))
+      .toEqual(["b-new", "b-one", "b-two", "b-three"]));
   });
 });
 
@@ -1256,6 +1488,31 @@ describe("notes with a moment", () => {
     await waitFor(() => expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("42"));
   });
 
+  it("shows a snapshot's note as little homie's only while it still holds little homie's words", async () => {
+    const { user, page, service } = await openEvaluation({ saved: savedEvaluation(everyKind.slice(2, 3)) });
+    const snapshot = await within(page).findByRole("group", { name: "Snapshot, block 1 of 1" });
+    const note = within(snapshot).getByRole("textbox", { name: "Note" });
+    const saved = () => lastSave(service)?.content.blocks[0];
+
+    await user.type(note, " Watch it.");
+    await waitFor(() => expect(saved()).toMatchObject({ note: "Invented note. Watch it.", note_by_little_homie: true }));
+    expect(within(snapshot).getByText("Written by little homie")).toBeVisible();
+
+    // Replaced with the coach's own words.
+    await user.clear(note);
+    await user.type(note, "My own words.");
+    await waitFor(() => expect(saved()).toMatchObject({ note: "My own words.", note_by_little_homie: false }));
+    expect(within(snapshot).queryByText("Written by little homie")).not.toBeInTheDocument();
+
+    // Little homie's words back, then emptied.
+    await user.clear(note);
+    await user.type(note, "Invented note.");
+    await waitFor(() => expect(saved()).toMatchObject({ note: "Invented note.", note_by_little_homie: true }));
+    await user.clear(note);
+    await waitFor(() => expect(saved()).toMatchObject({ note: "", note_by_little_homie: false }));
+    expect(within(snapshot).queryByText("Written by little homie")).not.toBeInTheDocument();
+  });
+
   it("keeps the moment when the note is edited", async () => {
     const { user, page, service } = await openEvaluation({ saved: savedEvaluation([note]) });
     await user.type(await within(page).findByRole("textbox", { name: "Text" }), " early");
@@ -1315,6 +1572,40 @@ describe("the note bar", () => {
     expect(await screen.findByRole("textbox", { name: named })).toHaveValue("Half a thought");
   });
 
+  it("keeps the exact moment the note was started at, not a tenth of a second later", async () => {
+    localStorage.setItem("scouter.player", JSON.stringify({ noteBar: true }));
+    const { user, service } = openReview({ saved: savedEvaluation([]) });
+    const field = await screen.findByRole("textbox", { name: /^Note at Round 1/ });
+    fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: "84.47" } });
+    await user.type(field, "Everyone alive{Enter}");
+    await waitFor(() => expect(lastSave(service)?.content.blocks).toEqual([
+      { id: expect.any(String), kind: "text", text: "Everyone alive", moment: { round_number: 1, seconds: 84.47 } },
+    ]));
+  });
+
+  it("says a failed note once when the evaluation is open beside the map", async () => {
+    localStorage.setItem("scouter.player", JSON.stringify({ noteBar: true }));
+    let fail = true;
+    const { user, service } = await openEvaluation({
+      saved: savedEvaluation([]),
+      save: () => fail
+        ? Response.json({ detail: "The saved work could not be written." }, { status: 503 })
+        : new Response(null, { status: 204 }),
+    });
+    await user.type(screen.getByRole("textbox", { name: /^Note at Round 1/ }), "Lurk{Enter}");
+    await waitFor(() => expect(screen.getAllByText(/^Not saved\./)).toHaveLength(2));
+    expect(screen.getAllByRole("alert")).toEqual([within(evaluationPage()).getByRole("alert")]);
+
+    // Closed, the note bar says it.
+    await user.click(screen.getByRole("tab", { name: "Replay" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Evaluation" })).not.toBeInTheDocument());
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Not saved. The saved work could not be written.");
+    fail = false;
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(service.saved?.content.blocks).toHaveLength(1));
+  });
+
   it("says when the evaluation is locked in, and keeps what was typed", async () => {
     localStorage.setItem("scouter.player", JSON.stringify({ noteBar: true }));
     const { user, service } = openReview({ saved: savedEvaluation([], "Done") });
@@ -1354,7 +1645,7 @@ describe("someone who can only view", () => {
     expect(within(page).getByRole("button", { name: "Full page" })).toBeVisible();
     // No note bar.
     expect(screen.queryByRole("button", { name: "Write while you watch" })).not.toBeInTheDocument();
-    expect(document.querySelector(".note-bar")).toBeNull();
+    expect(document.querySelector(".note-bar")).not.toBeVisible();
     await act(() => new Promise(resolve => setTimeout(resolve, 700)));
     expect(service.requests.filter(request => request.startsWith("PUT"))).toEqual([]);
   });

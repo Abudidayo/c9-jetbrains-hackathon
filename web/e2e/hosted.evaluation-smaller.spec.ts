@@ -289,7 +289,10 @@ test("a shared evaluation prints dark words on white paper", async ({ page }) =>
   await expect(page.getByRole("heading", { name: "Retake drills" })).toBeVisible();
   const colours = () => page.evaluate(() => ["h1", "h2", "p"].map(tag => getComputedStyle(document.querySelector(tag)!).color));
   expect(await colours()).toEqual(["rgb(236, 232, 225)", "rgb(236, 232, 225)", "rgb(185, 182, 176)"]);
+  // The page's scrollbar is dark too, which shows where one takes room, as on Windows.
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
   await page.emulateMedia({ media: "print" });
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "normal");
   expect(await colours()).toEqual(["rgb(17, 17, 17)", "rgb(17, 17, 17)", "rgb(34, 34, 34)"]);
 });
 
@@ -315,6 +318,13 @@ test("a shared evaluation says so when its notes never load", async ({ page }) =
   await page.route("**/evaluation/reader.js", route => route.abort());
   await page.goto("/evaluation/index.html#v1.invented");
   await expect(page.getByText("The notes didn't load. Reload the page.")).toBeVisible({ timeout: 12_000 });
+});
+
+test("a shared evaluation opens with more than 500 notes, as when two edits were put together", async ({ page }) => {
+  const lines = [["h1", "Plans"], ...Array.from({ length: 501 }, (_, index) => ["p", `Call ${index + 1}`])];
+  await page.goto(`/evaluation/index.html#v1.${encodeURIComponent(JSON.stringify(lines))}`);
+  await expect(page.locator("article > *")).toHaveCount(502);
+  await expect(page.locator("article > p").last()).toHaveText("Call 501");
 });
 
 test("on a phone the note bar is turned on from Settings, and the clock keeps its place", async ({ page }) => {

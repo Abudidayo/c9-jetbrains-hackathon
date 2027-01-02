@@ -8,6 +8,8 @@ import { AppearanceContext } from "../map/appearance";
 import type { Movement } from "../map/movement";
 import type { RoundFrame, Timeline } from "../map/frame";
 import { isPlacedAway, screenDeploys } from "../map/abilities";
+import { mapProjection } from "../map/projection";
+import { marksInPicture } from "./pictureMarks";
 import { RecentCasts } from "./RecentCasts";
 import { roundDoing } from "./playerDoing";
 import { KillLines } from "./KillLines";
@@ -49,13 +51,14 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   );
 
   // A picture of a moment can bring a frame worked out for another movement style. It shows the coach's.
-  const { movement } = useContext(AppearanceContext);
+  const { movement, viewFrom } = useContext(AppearanceContext);
   const shown = frameAt && Number.isFinite(start) && (frame.movement ?? "smooth") !== movement
     ? { ...frameAt(start + Math.round(seconds * 1_000_000), movement), spike: frame.spike } : frame;
   const map = getMapByName(game.map);
   const hasStart = Number.isFinite(start);
   const showPlayers = Boolean(hasStart && blueTeamId && data && !noPositions);
-  const hasNotices = !round || loading || error || !hasStart || !blueTeamId || !map || noPositions;
+  // Loading takes no room of its own, so the map keeps its size while a round loads.
+  const hasNotices = !round || error || !hasStart || !blueTeamId || !map || noPositions;
   // Only a positioned dead player draws an X. A kill event alone gives no place.
   // At a shared timestamp Replay shows only the last update for each player.
   const hasDeath = useMemo(() => (data?.players ?? []).some(sample => {
@@ -88,19 +91,23 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   const turretsMissing = turretsAt(turrets, now).filter(turret => !turret.cast.cast_position)
     .map(turret => `No position for ${turret.name}'s Turret`);
   const hasTurretPosition = turrets.some(turret => turret.cast.cast_position);
+  // A picture's key explains only the marks it draws, at its moment and in its box.
+  const marks = !keySlot && map && hasStart
+    ? marksInPicture({ data, frame: shown, now, region, project: mapProjection(map, viewFrom).project, turrets })
+    : { ...casts, death: true, turret: hasTurretPosition };
   const key = [
     `Teal: ${teamName(game.teams.find(team => team.id === blueTeamId))}. `
       + `Red: ${teamName(game.teams.find(team => team.id !== blueTeamId))}.`,
-    "X: death.",
-    casts.any && "Tags: where cast, not where landed.",
+    marks.death && "X: death.",
+    (marks.solid || marks.afar) && "Tags: where cast, not where landed.",
   ].filter((line): line is string => Boolean(line));
   const explanations = [
-    casts.kept && "Small icons: where a Toxic Screen was sent out from, kept for the round whether or not it is still up.",
-    casts.aimed && "Green arrows show possible Toxic Screen reach (up to 60 m), cut off at the map edge. "
+    marks.kept && "Small icons: where a Toxic Screen was sent out from, kept for the round whether or not it is still up.",
+    marks.aimed && "Green arrows show possible Toxic Screen reach (up to 60 m), cut off at the map edge. "
       + "It may have been sent shorter; where the wall ended is not in the data.",
-    casts.afar && "Dashed tags: utility placed away from the player, from afar or at a spot they aimed at, such as "
+    marks.afar && "Dashed tags: utility placed away from the player, from afar or at a spot they aimed at, such as "
       + "Astra's stars, Brimstone's smokes or a Trapwire. Where it was placed is not in the data.",
-    hasTurretPosition && TURRET_NOTE,
+    marks.turret && TURRET_NOTE,
   ].filter((note): note is string => Boolean(note));
   // The Map key in the Appearance menu: a drawing of each mark this round shows and a few words, so only the kinds of
   // mark on the map are listed. What needs more words is in the hover title.
@@ -141,9 +148,10 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
             {children?.(view)}
           </>}
         </MapView>}
+      {round && loading && <LoadingPlaceholder variant="line" label={`Loading round ${number}...`}
+        className="review-map-loading" />}
       {hasNotices && <div className="review-map-notices">
         {!round && <p>No rounds recorded</p>}
-        {round && loading && <LoadingPlaceholder variant="line" label={`Loading round ${number}...`} />}
         {error && <p className="form-error" title={error.message}>Round {number} didn't load.</p>}
         {round && !loading && !error && !hasStart && <p>Round start not recorded</p>}
         {round && !loading && !error && !blueTeamId && <p>{teamsGap(game.teams)}</p>}

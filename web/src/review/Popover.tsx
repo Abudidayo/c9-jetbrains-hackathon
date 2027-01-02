@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode, type RefObject } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 // The room kept clear at the window's edges, and between the pop-up and its button.
 const EDGE = 8;
@@ -66,8 +66,15 @@ export function Popover({ anchor, close, label, align = "end", side = "up", clas
       });
     };
     fit();
-    const resized = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
-    if (box.current) resized?.observe(box.current);
+    // What fills it can come a moment after it opens, as the map key does. It moves before the next frame is drawn,
+    // never on a frame after it is seen.
+    const refit = () => flushSync(fit);
+    const resized = typeof ResizeObserver === "function" ? new ResizeObserver(refit) : null;
+    const filled = typeof MutationObserver === "function" ? new MutationObserver(refit) : null;
+    if (box.current) {
+      resized?.observe(box.current);
+      filled?.observe(box.current, { childList: true, subtree: true, characterData: true });
+    }
     // The page can scroll under it, as on a phone. It stays beside its button, and closes when the button is gone.
     const scrolled = (event: Event) => {
       if (event.target instanceof Node && box.current?.contains(event.target)) return;
@@ -79,6 +86,7 @@ export function Popover({ anchor, close, label, align = "end", side = "up", clas
     document.addEventListener("scroll", scrolled, { capture: true, passive: true });
     return () => {
       resized?.disconnect();
+      filled?.disconnect();
       window.removeEventListener("resize", fit);
       document.removeEventListener("scroll", scrolled, { capture: true });
     };
