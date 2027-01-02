@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiError, getSession, signedInEvent, signedOutEvent } from "../api/client";
+import { ApiError, getSession, personLeft, signedInEvent, signedOutEvent } from "../api/client";
 import { remembered, rememberCoach, SessionContext, type Coach } from "./session";
 
 // Set once someone signs in on the hosted site, so a later visit knows to ask whether the session is still there. The
@@ -65,7 +65,10 @@ export function OpenSession({ always = false, children }: { always?: boolean; ch
     let opened: BroadcastChannel | null = null;
     try {
       opened = new BroadcastChannel(signedOutEvent);
-      opened.onmessage = signedOut;
+      opened.onmessage = () => {
+        personLeft();
+        signedOut();
+      };
       channel.current = opened;
     } catch {
       // Other tabs then find out on their next call.

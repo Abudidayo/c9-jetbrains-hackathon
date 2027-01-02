@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPath, Navigate, useLocation, useMatch } from "react-router-dom";
 import { AppMark } from "../Header";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
-import { ApiError, getSession, signedOutEvent } from "../api/client";
+import { ApiError, getSession, personLeft, signedOutEvent } from "../api/client";
 import { SessionContext, remembered, rememberCoach, type Coach } from "./session";
 import { returnPath, signInPath } from "./returnPath";
 import { SignInPage } from "./SignInPage";
@@ -41,6 +41,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     }
     channel.current = opened;
     opened.onmessage = () => {
+      personLeft();
       rememberCoach(null);
       setCoach(null);
     };
