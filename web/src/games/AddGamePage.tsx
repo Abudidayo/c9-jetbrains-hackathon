@@ -424,7 +424,7 @@ function AddGameContent() {
           <div className="finder-header">
             <h1 className="page-title">Add a game</h1>
             {step.kind === "pick" && (teams.length > 0 || directory.loading) &&
-              <button className="my-team-button" onClick={() => setImporting(!importing)}>
+              <button className="my-team-button button-quiet" onClick={() => setImporting(!importing)}>
                 {importing ? "Browse games" : "Import a file or folder"}
               </button>}
           </div>

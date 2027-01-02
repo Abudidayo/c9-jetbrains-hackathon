@@ -173,7 +173,7 @@ function GameList({ source, canAddGames }: {
               <button type="button" className="text-link library-clear" onClick={clear}>Clear search and filters</button>
             )}
           </div>
-          <label className="library-search">
+          <label className="library-search field">
             <Icon name="search" />
             <input
               ref={searchInput}
@@ -260,7 +260,7 @@ function GameList({ source, canAddGames }: {
           </strong>
           {canAddGames && (
             <>
-              <Link to="add" className="my-team-button library-add-button">Add a game</Link>
+              <Link to="add" className="my-team-button button-quiet library-add-button">Add a game</Link>
             </>
           )}
         </div>
@@ -268,7 +268,7 @@ function GameList({ source, canAddGames }: {
       {noMatch && (
         <div className="my-team-empty">
           <p>No games match your search and filters.</p>
-          <button type="button" className="my-team-button" onClick={clear}>Clear search and filters</button>
+          <button type="button" className="my-team-button button-quiet" onClick={clear}>Clear search and filters</button>
         </div>
       )}
     </>

@@ -190,7 +190,7 @@ export function HighlightComposer({ name, pick, anchor, prefer, bounds, stopAt, 
           left: outline.left - 3, top: outline.top - 3, width: outline.right - outline.left + 6, height: outline.bottom - outline.top + 6,
         }} />
       )}
-      <div ref={box} className="ask-composer" role="dialog" aria-modal="true" aria-labelledby={titleId} data-snapshot-ui
+      <div ref={box} className="ask-composer popup-surface" role="dialog" aria-modal="true" aria-labelledby={titleId} data-snapshot-ui
         style={style}>
         <div className="ask-composer-head">
           <LittleHomieFace />
@@ -198,9 +198,9 @@ export function HighlightComposer({ name, pick, anchor, prefer, bounds, stopAt, 
           <button type="button" className="ask-close" aria-label="Close" onClick={cancel}><CloseIcon /></button>
         </div>
         <form className="ask-composer-row" onSubmit={submit}>
-          <input ref={field} aria-label="Your question" placeholder={`Ask a question about ${name}`} maxLength={questionLimit}
+          <input ref={field} className="field" aria-label="Your question" placeholder={`Ask a question about ${name}`} maxLength={questionLimit}
             value={draft} onChange={(event) => setDraft(event.target.value)} />
-          <button type="submit" className="ask-send" aria-label="Send" disabled={!canAsk}>
+          <button type="submit" className="button-main ask-send" aria-label="Send" disabled={!canAsk}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10.5 5.5L15 10l-4.5 4.5" /></svg>
           </button>
         </form>

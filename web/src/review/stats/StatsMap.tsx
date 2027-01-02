@@ -7,6 +7,7 @@ import { agentDisplayName, agentPortraitUrl, getMapByName, MapView, type BoardBo
 import { AppearanceContext, iconScale } from "../../map/appearance";
 import type { Timeline } from "../../map/frame";
 import { playerName } from "../../map/playerDisplay";
+import { MAP_SIZE } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
 import { useScreenUnit } from "../../map/useScreenUnit";
 import { clockLabel, roundDuration } from "../roundClock";
@@ -210,13 +211,21 @@ type TagPlace = { x: number; y: number; tags: string[]; weight: number };
 
 /**
  * Where the tags go: each at the middle of its line, and tags that would cover each other on screen joined into one at
- * the middle of their lines, so none hides under another. `unit` is board units to one pixel on screen.
+ * the middle of their lines, so none hides under another. One that would reach past the board's side moves in, and one
+ * wider than the board gets its width. `unit` is board units to one pixel on screen.
  */
-function tagPlaces(marks: { from: { x: number; y: number }; to: { x: number; y: number }; tag: string }[], unit: number) {
+function tagPlaces(marks: { from: { x: number; y: number }; to: { x: number; y: number }; tag: string }[], unit: number,
+  board: Pick<BoardBox, "x" | "width">) {
+  const room = board.width / unit - 2 * TAG_GAP;
+  const width = (tags: string[]) => Math.min(tagWidth(tags), room);
+  const inside = ({ x, tags }: TagPlace) => {
+    const reach = (width(tags) / 2 + TAG_GAP) * unit;
+    return Math.min(board.x + board.width - reach, Math.max(board.x + reach, x));
+  };
   const places: TagPlace[] = marks.map(({ from, to, tag }) =>
     ({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, tags: [tag], weight: 1 }));
   const cover = (a: TagPlace, b: TagPlace) =>
-    Math.abs(a.x - b.x) < ((tagWidth(a.tags) + tagWidth(b.tags)) / 2 + TAG_GAP) * unit
+    Math.abs(inside(a) - inside(b)) < ((width(a.tags) + width(b.tags)) / 2 + TAG_GAP) * unit
     && Math.abs(a.y - b.y) < (TAG_HEIGHT + TAG_GAP) * unit;
   // Joining two tags makes a wider one, which can then cover another: join until no two cover each other.
   for (let joined = true; joined;) {
@@ -237,11 +246,13 @@ function tagPlaces(marks: { from: { x: number; y: number }; to: { x: number; y: 
       }
     }
   }
-  return places;
+  return places.map((place) => ({ ...place, x: inside(place), width: width(place.tags) }));
 }
 
 /** Each kill as a line from the killer to the player who died, with its tag in the middle. */
-function KillMarks({ kills, project }: { kills: Located[]; project: (point: GamePoint) => { x: number; y: number } }) {
+function KillMarks({ kills, project, board = { x: 0, width: MAP_SIZE } }: {
+  kills: Located[]; project: (point: GamePoint) => { x: number; y: number }; board?: Pick<BoardBox, "x" | "width">;
+}) {
   const anchor = useRef<SVGGElement>(null);
   const unit = useScreenUnit(anchor);
   const scale = iconScale[useContext(AppearanceContext).icons];
@@ -271,12 +282,14 @@ function KillMarks({ kills, project }: { kills: Located[]; project: (point: Game
         );
       })}
       {/* Tags are drawn above every face and keep their size on screen, however large the map is drawn. */}
-      {tagPlaces(projected.map(({ kill, from, to }) => ({ from, to, tag: kill.tag })), unit).map((place) => {
-        const width = Math.max(120, tagWidth(place.tags) + 20);
+      {tagPlaces(projected.map(({ kill, from, to }) => ({ from, to, tag: kill.tag })), unit, board).map(({ x, y, tags, width }) => {
+        const room = Math.max(120, width + 20);
         return (
-          <g key={place.tags.join(",")} transform={`translate(${place.x} ${place.y}) scale(${unit})`} aria-hidden="true">
-            <foreignObject x={-width / 2} y={-11} width={width} height={22} overflow="visible">
-              <span className="stats-kill-tag">{place.tags.join(", ")}</span>
+          <g key={tags.join(",")} transform={`translate(${x} ${y}) scale(${unit})`} aria-hidden="true">
+            <foreignObject x={-room / 2} y={-11} width={room} height={22} overflow="visible">
+              <span className="stats-kill-tag" style={width < tagWidth(tags) ? { width, whiteSpace: "normal" } : undefined}>
+                {tags.join(", ")}
+              </span>
             </foreignObject>
           </g>
         );
@@ -419,7 +432,7 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
       <MapView mapName={game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId="" showPlayers={false}
         notices={notices} region={region}>
         {(projection) => <>
-          <KillMarks kills={located} project={projection.project} />
+          <KillMarks kills={located} project={projection.project} board={region} />
           {children?.(projection)}
         </>}
       </MapView>

@@ -175,7 +175,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
         <>
           <div className="ask-message">
             <p className={reply.limited ? undefined : "form-error"} role="alert">{reply.message}</p>
-            <button type="button" className="ask-button" disabled={asking}
+            <button type="button" className="button-quiet button-small ask-button" disabled={asking}
               onClick={() => askAgain(question, reply.request)}>Try again</button>
           </div>
           {reply.before && answerTo(question, reply.before)}
@@ -191,7 +191,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
       default: return (
         <div className="ask-message">
           <p>Answer not kept</p>
-          <button type="button" className="ask-button" disabled={asking}
+          <button type="button" className="button-quiet button-small ask-button" disabled={asking}
             onClick={() => askAgain(question, about(highlight))}>Ask again</button>
         </div>
       );
@@ -208,7 +208,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
           <span className="ask-context">About: {highlight?.name ?? (economy ? "Economy" : "This game")}</span>
         </div>
         {(hasConversation || unreadable || startOver) && (
-          <button type="button" className="ask-button ask-new" onClick={reset}>
+          <button type="button" className="button-quiet button-small ask-button ask-new" onClick={reset}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" /></svg>
             New question
           </button>
@@ -219,7 +219,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
         {error && (
           <div className="ask-message">
             <p className="form-error" role="alert">Earlier questions didn't load. {error.message}</p>
-            <button type="button" className="ask-button" onClick={work.retryLoad}>Try again</button>
+            <button type="button" className="button-quiet button-small ask-button" onClick={work.retryLoad}>Try again</button>
           </div>
         )}
         {unreadable && <div className="ask-message"><p className="form-error" role="alert">Earlier questions unreadable</p></div>}
@@ -244,7 +244,7 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
         {saveError && (
           <div className="ask-message">
             <p className="form-error" role="alert">Questions not saved. {saveError}</p>
-            <button type="button" className="ask-button" onClick={work.retrySave}>Try again</button>
+            <button type="button" className="button-quiet button-small ask-button" onClick={work.retrySave}>Try again</button>
           </div>
         )}
       </div>
@@ -257,10 +257,10 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
         </div>
       )}
       <form className="ask-form" onSubmit={submit}>
-        <input ref={input} aria-label="Ask a question" placeholder={highlight ? `Ask about ${highlight.name}` : "Ask about this game"}
+        <input ref={input} className="field" aria-label="Ask a question" placeholder={highlight ? `Ask about ${highlight.name}` : "Ask about this game"}
           maxLength={questionLimit} aria-invalid={questionFailed || undefined}
           value={draft} readOnly={!canAsk} onChange={event => setDraft(event.target.value)} />
-        <button type="submit" className="ask-send" aria-label="Ask" disabled={!canAsk || asking}>
+        <button type="submit" className="button-main ask-send" aria-label="Ask" disabled={!canAsk || asking}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9" /></svg>
         </button>
       </form>

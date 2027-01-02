@@ -30,3 +30,19 @@ test("a phone's fields have words large enough that an iPhone doesn't zoom in", 
   await page.getByRole("tab", { name: "Ask little homie" }).tap();
   await check(1);
 });
+
+test("a tag with many times stays on the map", async ({ page }) => {
+  for (const round of [15, 17]) {
+    await page.goto(`${game}?round=${round}`);
+    await page.getByRole("tab", { name: "Stats", exact: true }).tap();
+    await page.getByRole("tab", { name: "Economy" }).tap();
+    await expect(page.locator(".stats-kill-tag").filter({ hasText: /,.*,/ }).first()).toBeVisible();
+    await expect.poll(() => page.locator(".map-board").evaluate((board) => {
+      const { left, right } = board.getBoundingClientRect();
+      return [...board.querySelectorAll(".stats-kill-tag")].filter((tag) => {
+        const box = tag.getBoundingClientRect();
+        return box.left < left || box.right > right;
+      }).map((tag) => tag.textContent);
+    })).toEqual([]);
+  }
+});

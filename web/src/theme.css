@@ -28,7 +28,7 @@
   --color-lock: #ff4655;
   /* Little homie: what it draws and its cursor. Never a team colour. */
   --color-homie: #d394e6;
-  /* The buy levels, cheap to expensive, as the Economy chart draws them and the round bar's chips glow (D-057). */
+  /* The buy levels, from cheap to expensive, used on the Economy chart and buy cards. */
   --color-buy-eco: #e9c46a;
   --color-buy-half: #8d989f;
   --color-buy-full: #5bd69a;
@@ -89,10 +89,20 @@ body {
   clip-path: none;
 }
 
+/* Give menus and hover cards their outline without changing their size. */
+.popup-surface,
+.snapshot-tip.popup-surface,
+.utility-uses {
+  border-radius: var(--radius-box);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-pop);
+}
+
 /* The shared controls: the main button in bone, a quiet button, a text link, a text field and the notice under a
    form. */
 .button-main,
-.button-quiet {
+.button-quiet,
+.app-sign-out {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -122,14 +132,22 @@ body {
   cursor: default;
 }
 
-.button-quiet {
+.button-quiet,
+.app-sign-out {
   padding-inline: 10px;
   color: var(--color-muted);
 }
 
-.button-quiet:hover {
+.button-quiet:hover,
+.app-sign-out:hover {
   background: color-mix(in srgb, var(--color-ink) 5%, transparent);
   color: var(--color-ink);
+}
+
+.button-small {
+  min-height: 26px;
+  padding-inline: 10px;
+  font-size: 13px;
 }
 
 .text-link {
@@ -172,7 +190,7 @@ body {
 }
 
 .field:hover,
-.field:focus {
+.field:focus-within {
   background: color-mix(in srgb, var(--color-ink) 9%, transparent);
 }
 
@@ -351,19 +369,7 @@ body {
 
 .app-sign-out {
   min-height: 32px;
-  padding-inline: 10px;
   margin-right: -10px;
-  border-radius: var(--radius-control);
-  color: var(--color-muted);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color .14s, color .14s;
-}
-
-.app-sign-out:hover {
-  background: color-mix(in srgb, var(--color-ink) 5%, transparent);
-  color: var(--color-ink);
 }
 
 .app-sign-out:disabled {

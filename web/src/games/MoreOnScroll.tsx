@@ -36,7 +36,7 @@ export function GameListError({ message, onRetry }: { message: string; onRetry: 
   return (
     <div className="game-list-failed">
       <p className="form-notice form-error" role="alert">{message}</p>
-      <button type="button" className="my-team-button" onClick={onRetry}>Try again</button>
+      <button type="button" className="my-team-button button-quiet" onClick={onRetry}>Try again</button>
     </div>
   );
 }
@@ -68,7 +68,7 @@ export function ListEnd({ shown, total, pageSize, state, onMore, filtered = fals
       )}
       {/* Without a way to watch the scroll, the coach asks for the next games. */}
       {more && state === "ready" && !paused && !canWatch() && (
-        <button type="button" className="my-team-button game-list-show" onClick={onMore}>Show more games</button>
+        <button type="button" className="my-team-button button-quiet game-list-show" onClick={onMore}>Show more games</button>
       )}
       {!more && total > pageSize && (
         <p className="game-list-end">

@@ -86,18 +86,18 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
   return (
     <>
       <div className="heat-games-scrim" onClick={close} aria-hidden="true" />
-      <div className="heat-games" role="dialog" aria-modal="true" aria-label={`Games in the heat map, ${teamName} on ${map}`} tabIndex={-1}
+      <div className="heat-games popup-surface" role="dialog" aria-modal="true" aria-label={`Games in the heat map, ${teamName} on ${map}`} tabIndex={-1}
         ref={dialog} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
         <div className="heat-games-head">
           <b>{teamName} on {map}</b>
-          <button type="button" disabled={!matches.length}
+          <button type="button" className="button-quiet button-small" disabled={!matches.length}
             title={lineups.loading ? "Loading agents..." : !reference ? "Lineup unavailable"
               : !matches.length ? "No other recorded lineup matches" : undefined}
             aria-pressed={matches.length > 0 && matches.length === selected.size && matches.every(item => selected.has(item.id))}
             onClick={() => choose(matches.map(item => item.id))}>Same five agents</button>
-          <button type="button" disabled={!offered.length} aria-pressed={all}
+          <button type="button" className="button-quiet button-small" disabled={!offered.length} aria-pressed={all}
             onClick={() => choose(offered.map(item => item.id))}>All on {map}</button>
-          <button type="button" aria-disabled={!chosen.length} onClick={() => { if (chosen.length) choose([]); }}>Clear</button>
+          <button type="button" className="button-quiet button-small" aria-disabled={!chosen.length} onClick={() => { if (chosen.length) choose([]); }}>Clear</button>
         </div>
         <div className="heat-games-list">
           {lineups.error && (
@@ -154,7 +154,7 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
         </div>
         <div className="heat-games-foot">
           <span><b>{chosen.length + 1}{data && ` of ${offered.length + 1}`}</b> {offered.length || chosen.length ? "games" : "game"} selected</span>
-          <button type="button" className="heat-games-done" onClick={close}>Done</button>
+          <button type="button" className="button-main button-small" onClick={close}>Done</button>
         </div>
       </div>
     </>
@@ -165,7 +165,7 @@ function PickerError({ message, retry }: { message: string; retry: () => void })
   return (
     <div className="heat-games-error">
       <p className="form-error" role="alert">{message}</p>
-      <button type="button" className="heat-retry" onClick={retry}>Try again</button>
+      <button type="button" className="button-quiet button-small heat-retry" onClick={retry}>Try again</button>
     </div>
   );
 }

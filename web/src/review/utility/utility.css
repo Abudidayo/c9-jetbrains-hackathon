@@ -1,6 +1,5 @@
 /* Utility sits in the review's side panel beside the map (the prototype's Utility board). Sizes, colours and type
    follow the prototype's source. */
-.review-grid > .utility-panel { padding: 16px 22px 24px; }
 .utility-panel { container-type: inline-size; }
 
 /* As on the board (Lineups), the panel opens with the players' faces. The team being looked at is two logo tiles at
@@ -116,6 +115,7 @@
 .utility-ability em { font-size: 13px; font-style: normal; text-align: right; }
 .utility-ability:hover { background: var(--color-control); color: var(--color-ink); }
 .utility-ability[aria-pressed="true"] { background: var(--color-selected); color: var(--color-ink); }
+.utility-ability[aria-pressed="true"] b { color: var(--color-muted); }
 
 /* The chosen ability: "Killjoy Turret", and how often over which rounds. */
 .utility-name h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 16px; font-weight: 600; line-height: 1.25; }
@@ -226,9 +226,6 @@
   padding: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: var(--radius-box);
-  background: var(--color-raised);
-  box-shadow: 0 0 0 1px var(--color-border-strong), 0 18px 44px rgb(0 0 0 / .6);
 }
 .utility-uses button {
   flex: none;

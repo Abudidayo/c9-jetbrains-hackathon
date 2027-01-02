@@ -328,9 +328,9 @@ export function inspectPage(): PageReading {
   const modals = [...document.querySelectorAll("dialog[open], [role=dialog][aria-modal=true]")]
     .filter((dialog) => !hidden(dialog));
   const scope = modals.at(-1) ?? document.body;
-  // A pop-up that is not modal, such as the round player's list of rounds or its settings, covers what is under it on
+  // A pop-up that is not modal, such as the list of rounds, a round's buy card or the settings, covers what is under it on
   // purpose and closes on any click outside it. While it is open, the controls it covers don't count.
-  const popUps = [...scope.querySelectorAll("[role=dialog]:not([aria-modal=true])")]
+  const popUps = [...scope.querySelectorAll("[role=dialog]:not([aria-modal=true]), .round-buy-card")]
     .filter((popUp) => !hidden(popUp)).map((popUp) => ({ popUp, rect: popUp.getBoundingClientRect() }));
   const underPopUp = (element: Element, rect: DOMRect) => popUps.some((open) => !open.popUp.contains(element)
     && rect.left < open.rect.right && open.rect.left < rect.right && rect.top < open.rect.bottom && open.rect.top < rect.bottom);

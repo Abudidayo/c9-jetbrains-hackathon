@@ -4,8 +4,7 @@ import "./team-logo.css";
 
 // A team's logo where the prototype shows one. A team that isn't on the logo list, or whose logo isn't installed or
 // doesn't load, keeps its initials ("?" without a name), so a missing logo shows as missing and never as a blank box.
-// `className` gives both the size the screen uses. The logo sits in a box of that size, as the initials do, so the box can
-// carry the team-colour ring (`team-logo.css`) that a dark logo's light-silhouette filter would otherwise turn white.
+// The logo and the fallback initials use the size set by `className`.
 export function TeamLogo({ name, className }: { name: string | null | undefined; className: string }) {
   const logo = teamLogo(name);
   const [failed, setFailed] = useState<string>();

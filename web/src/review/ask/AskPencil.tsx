@@ -31,7 +31,7 @@ export function AskPencil({ on, off, toggle, ref }: { on: boolean; off: boolean;
     <button ref={ref} type="button" className={`snapshot-camera ask-pencil${on ? " is-on" : ""}${off ? " is-off" : ""}`} aria-pressed={on}
       aria-label={PENCIL_LABEL} data-snapshot-ui inert={off} onClick={toggle}>
       <PixelPencil />
-      <span className="snapshot-tip" aria-hidden="true">{on ? "Stop highlighting" : PENCIL_LABEL}</span>
+      <span className="snapshot-tip popup-surface" aria-hidden="true">{on ? "Stop highlighting" : PENCIL_LABEL}</span>
     </button>
   );
 }
