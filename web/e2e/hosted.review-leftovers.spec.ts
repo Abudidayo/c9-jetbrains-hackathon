@@ -5,22 +5,32 @@ const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: t
 const evaluation = (page: Page) => page.getByRole("region", { name: "Evaluation", exact: true });
 const rounds = (page: Page) => page.getByRole("button", { name: /^Round \d+ of/ });
 
-test("a keyboard focus ring shows on the locked evaluation title and text", async ({ page }) => {
-  await page.goto(game);
-  await tab(page, "Evaluation").click();
-  const title = evaluation(page).getByRole("textbox", { name: "Title", exact: true });
-  await title.fill("Review notes");
-  await evaluation(page).getByRole("button", { name: "Text", exact: true }).click();
-  await evaluation(page).getByRole("textbox", { name: "Text", exact: true }).fill("Hold the angle.");
-  await evaluation(page).getByRole("button", { name: "Lock in", exact: true }).click();
-  await page.keyboard.press("Tab");
-  await expect(title).toBeFocused();
-  await expect(title).toHaveCSS("outline-style", "solid");
-  await page.keyboard.press("Tab");
-  const text = evaluation(page).getByRole("textbox", { name: "Text", exact: true });
-  await expect(text).toBeFocused();
-  await expect(text).toHaveCSS("outline-style", "solid");
-});
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`the locked evaluation shows a full keyboard focus ring at ${size.width} px`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto(game);
+    await tab(page, "Evaluation").click();
+    const title = evaluation(page).getByRole("textbox", { name: "Title", exact: true });
+    await title.fill("Review notes");
+    await evaluation(page).getByRole("button", { name: "Text", exact: true }).click();
+    await evaluation(page).getByRole("textbox", { name: "Text", exact: true }).fill("Hold the angle.");
+    await evaluation(page).getByRole("button", { name: "Lock in", exact: true }).click();
+    await page.keyboard.press("Tab");
+    await expect(title).toBeFocused();
+    await expect(title).toHaveCSS("outline-style", "solid");
+    const roomUnderToolbar = await title.evaluate((element) => {
+      const { outlineWidth, outlineOffset } = getComputedStyle(element);
+      const toolbar = element.closest(".evaluation-page")!.querySelector(".evaluation-top")!;
+      return element.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom
+        - parseFloat(outlineWidth) - parseFloat(outlineOffset);
+    });
+    expect(roomUnderToolbar).toBeGreaterThanOrEqual(0);
+    await page.keyboard.press("Tab");
+    const text = evaluation(page).getByRole("textbox", { name: "Text", exact: true });
+    await expect(text).toBeFocused();
+    await expect(text).toHaveCSS("outline-style", "solid");
+  });
+}
 
 test("the Heatmap keeps a closed picker closed when returning to the tab", async ({ page }) => {
   await page.goto(game);

@@ -213,6 +213,8 @@
   .evaluation-page { --gut: 30px; }
   .evaluation-scroll { padding: 0 6px 24px; }
   .evaluation-top { position: static; flex-wrap: wrap; padding: 10px calc(6px + var(--gut)) 6px; }
+  /* The title sits directly below the toolbar here, so the ring has to fit inside the field. */
+  .evaluation-page[data-locked] .evaluation-text:focus-visible { outline-offset: -2px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
