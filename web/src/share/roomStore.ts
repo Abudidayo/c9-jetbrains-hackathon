@@ -69,7 +69,7 @@ export function restoreKept(roomId: string): Promise<Room | null> {
   if (started) return started;
   const kept = readKept()[roomId];
   const attempt = kept ? restoreRoom({
-    grant: kept.grant, ...roomWorkInTab(roomId, kept.gameId), members: kept.role === "owner" ? kept.members : [],
+    grant: kept.grant, ...roomWorkInTab(roomId, kept.gameId, kept.role), members: kept.role === "owner" ? kept.members : [],
   }).then(
     (room) => {
       keepRoom(room);

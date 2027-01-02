@@ -1128,9 +1128,9 @@ function keepRoomWork<Kind extends "evaluation" | "drawings">(roomId: string | n
   roomWork.set(roomId, { ...kept, [kind]: structuredClone(document) });
 }
 
-/** The work this tab last had in a shared game, or else its own work on that game. */
-export function roomWorkInTab(roomId: string, gameId: string): RoomWork {
-  const own = workInTab(gameId);
+/** The work this tab last had in a shared game, or for the owner only, their own work. */
+export function roomWorkInTab(roomId: string, gameId: string, role: Room["role"]): RoomWork {
+  const own = role === "owner" ? workInTab(gameId) : { evaluation: null, drawings: null };
   const kept = roomWork.get(roomId);
   return { evaluation: kept?.evaluation ?? own.evaluation, drawings: kept?.drawings ?? own.drawings };
 }

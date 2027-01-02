@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getDrawings, saveGameWork } from "../api/client";
-import { resetRestores } from "./roomStore";
+import { keepRoom, resetRestores, restoreKept } from "./roomStore";
 import { coach, drawings, gameId, member, nothingSaved, room, standIn } from "./data.testing";
 import { openGame } from "./share.testing";
 
@@ -208,4 +208,22 @@ it("treats no saved work in a room as no saved work, not as a lost game", async 
   openGame();
   expect(await screen.findByText("No saved work here yet.")).toBeVisible();
   await waitFor(() => expect(screen.getByText("room room-1 can edit")).toBeVisible());
+});
+
+it("restores only work from the invited copy, even when the guest has their own evaluation and drawings", async () => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  const guest = room({ id: "invited", role: "edit", members: [] });
+  keepRoom(guest);
+  const stamp = { schema_version: 1, updated_at: "2030-01-01T00:00:00Z" };
+  await saveGameWork(gameId, "evaluation", { ...stamp, status: "In progress", content: { title: "Private", blocks: [] } });
+  await saveGameWork(gameId, "drawings", { ...stamp, content: [] });
+  const service = standIn();
+  service.on("POST", "/rooms/restore", guest);
+  await restoreKept(guest.id);
+  expect(service.called("POST", "/rooms/restore")[0].body).toMatchObject({ evaluation: null, drawings: null });
+
+  service.on("GET", work(guest.id), drawings());
+  await getDrawings({ gameId, room: guest.id });
+  await restoreKept(guest.id);
+  expect(service.called("POST", "/rooms/restore")[1].body).toMatchObject({ evaluation: null, drawings: { content: [] } });
 });
