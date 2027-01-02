@@ -113,13 +113,14 @@ test("a refreshed Library waits for its filtered games instead of showing every 
   let answer!: () => void;
   const held = new Promise<void>((resolve) => { answer = resolve; });
   await page.route(api("library/games"), async (route) => {
-    if (new URL(route.request().url()).searchParams.has("map")) await held;
+    if (route.request().postDataJSON().map_name) await held;
     await route.fulfill({ response: await fetchInvented(route) });
   });
-  const filtered = page.waitForRequest((request) => new URL(request.url()).searchParams.has("map"));
+  const filtered = page.waitForRequest((request) =>
+    api("library/games")(new URL(request.url())) && request.method() === "POST" && Boolean(request.postDataJSON().map_name));
   await page.goto("/library?map=Ascent");
-  await filtered;
   try {
+    await filtered;
     await expect(page.locator(".library-count")).toHaveText("Loading games…");
     await expect(cards(page)).toHaveCount(0);
   } finally {
