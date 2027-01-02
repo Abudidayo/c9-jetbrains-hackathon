@@ -8,6 +8,7 @@ import { inventedGame } from "../../api/fixtures";
 import type { components } from "../../api/schema";
 import { RoomContext } from "../../share/room";
 import { GameReview } from "../GameReview";
+import { keepNoteDraft } from "../notebar/noteDrafts";
 import { EvaluationPage } from "./EvaluationPage";
 import { useEvaluation } from "./useEvaluation";
 import { useEvaluationPlace } from "./evaluationPlace";
@@ -65,6 +66,8 @@ function savedEvaluation(blocks: EvaluationBlock[], status: EvaluationDocument["
 
 afterEach(() => {
   cleanup();
+  // An unfinished note is kept for its game while the page is open.
+  keepNoteDraft(inventedGame.id, { text: "", started: null, sent: false });
   localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -1297,6 +1300,18 @@ describe("the note bar", () => {
     await user.click(screen.getByRole("tab", { name: "Replay" }));
     expect(screen.getByRole("textbox", { name: named })).toHaveValue("Half a thought");
     expect(screen.getByRole("textbox", { name: named })).not.toHaveFocus();
+  });
+
+  it("still has an unfinished note, with its moment, when the coach leaves the game and comes back", async () => {
+    localStorage.setItem("scouter.player", JSON.stringify({ noteBar: true }));
+    const saved = savedEvaluation([]);
+    const { user } = openReview({ saved });
+    const field = await screen.findByRole("textbox", { name: /^Note at Round 1/ });
+    await user.type(field, "Half a thought");
+    const named = field.getAttribute("aria-label")!;
+    cleanup();
+    openReview({ saved });
+    expect(await screen.findByRole("textbox", { name: named })).toHaveValue("Half a thought");
   });
 
   it("says when the evaluation is locked in, and keeps what was typed", async () => {
