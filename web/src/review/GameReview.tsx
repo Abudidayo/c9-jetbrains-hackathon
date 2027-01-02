@@ -869,9 +869,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           <ViewBoundary>
             {canEdit && (
               <NoteBar gameId={detail.game.id} shown={active} open={settings.noteBar}
-                now={round ? { round_number: round.number, seconds: Math.round(seconds * 10) / 10 } : null}
+                now={round ? { round_number: round.number, seconds } : null}
                 add={evaluation.addNote} loaded={evaluation.load.state === "ready"} save={evaluation.save} retry={evaluation.flush}
-                locked={evaluation.evaluation.status === "Done"} />
+                locked={evaluation.evaluation.status === "Done"} evaluationShown={showEvaluation} />
             )}
           </ViewBoundary>
           <ViewBoundary resetKey={tab === "Stats" ? stats.view : tab} onRetry={retryView}>

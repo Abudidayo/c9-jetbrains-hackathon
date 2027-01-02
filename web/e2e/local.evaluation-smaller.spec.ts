@@ -168,3 +168,41 @@ for (const full of [false, true]) {
     expect(Math.abs(above.y + above.height - line.y)).toBeLessThan(24);
   });
 }
+
+test("the add buttons between blocks pass under the bar when the panel scrolls, so Copy link gets the click", async ({ page, context }) => {
+  const game = "ex2-open.1.ascent";
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await signIn(page);
+  const saves: unknown[] = [];
+  await page.route(`**${work(game)}`, async route => {
+    if (route.request().method() === "PUT") {
+      saves.push(route.request().postDataJSON());
+      return route.fulfill({ status: 204, headers: { ETag: '"next"' } });
+    }
+    await route.fulfill({ headers: { ETag: '"original"' }, json: {
+      schema_version: 1, updated_at: new Date().toISOString(), status: "In progress", content: {
+        title: "Long evaluation",
+        blocks: Array.from({ length: 35 }, (_, i) => ({ id: `b${i}`, kind: "text", text: `Note ${i}` })),
+      },
+    } });
+  });
+  await page.goto(`/library/games/${game}`);
+  const evaluation = await openEvaluation(page);
+  const copy = evaluation.getByRole("button", { name: "Copy link" });
+  // The gap before the sixth block, where its add buttons show on hover, is scrolled under Copy link.
+  const gap = page.locator(".evaluation-insert").nth(5);
+  const under = async () => {
+    const [button, between] = [(await copy.boundingBox())!, (await gap.boundingBox())!];
+    return between.y + between.height / 2 - (button.y + button.height / 2);
+  };
+  await page.locator(".review-evaluation-side").evaluate((element, by) => element.scrollBy(0, by), await under());
+  expect(Math.abs(await under())).toBeLessThan(4);
+
+  const button = (await copy.boundingBox())!;
+  await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+  await expect(gap).toHaveCSS("opacity", "0");
+  await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+  await expect(evaluation.getByText("Link copied")).toBeVisible();
+  await expect(page.locator(".evaluation-block")).toHaveCount(35);
+  expect(saves).toEqual([]);
+});
