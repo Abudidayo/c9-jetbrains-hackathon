@@ -2,7 +2,7 @@ import { useEffect, type CSSProperties } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import type { components } from "../../api/schema";
 import { agentDisplayName, agentPortraitUrl } from "../../map";
-import { buildDuelsGrid, watchSeconds, type Cell, type Contender, type DuelsGrid, type Fight } from "./duelsGrid";
+import { buildDuelsGrid, pairIn, watchSeconds, type Cell, type Contender, type DuelsGrid, type Fight } from "./duelsGrid";
 import { PartCamera } from "../snapshot/PartCamera";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import { TeamName } from "../TeamName";
@@ -177,13 +177,13 @@ function DuelsGridView({ grid, state, caption, watch, coachTeam, opponentTeam }:
 }) {
   const colours: TeamColours = new Map([[coachTeam.id, "coach"], [opponentTeam.id, "opponent"]]);
   const roundsLeftOut = grid.excludedRounds.length > 0;
-  const { openPair: selected, setOpenPair: setSelected, setPointedPair: point } = state;
+  const { setOpenPair: setSelected, setPointedPair: point } = state;
   // A cell pointed at when the grid goes away is not pointed at any more when the coach comes back.
   useEffect(() => () => point(undefined), [point]);
-  const highlighted = state.pointedPair ?? selected;
-  const row = grid.rows.find((player) => player.id === selected?.row);
-  const col = grid.cols.find((player) => player.id === selected?.col);
+  const { row, col } = pairIn(grid, state.openPair) ?? {};
   const open = row && col ? grid.cell(row, col) : undefined;
+  const selected = row && col && { row: row.id, col: col.id };
+  const highlighted = state.pointedPair ?? selected;
 
   return (
     <>
@@ -338,8 +338,7 @@ const CARD_FIGHTS = 4;
 
 /** One pair of players as a snapshot shows it: who, the score, and their first fights. */
 export function DuelCard({ grid, rowId, colId }: { grid: DuelsGrid; rowId: string; colId: string }) {
-  const row = grid.rows.find((player) => player.id === rowId);
-  const col = grid.cols.find((player) => player.id === colId);
+  const { row, col } = pairIn(grid, { row: rowId, col: colId }) ?? {};
   if (!row || !col) return <p className="snapshot-missing">These two players are not in this game's fights any more.</p>;
   const cell = grid.cell(row, col);
   const fights = cell.kind === "fights" ? cell.fights : [];

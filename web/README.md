@@ -60,7 +60,7 @@ installed vlr.gg logo on the cards, My team and the game review. A team not on t
 shows its initials. Cards use installed map artwork and show a placeholder when the picture is missing.
 Library lists unreadable games separately and lets the coach see why each game could not be read.
 
-The game review opens on Replay. Arrow keys move between tabs or rounds. The selected round and time
+The game review opens on Replay. Arrow keys move between tabs, or through the round's time, and `[` and `]` change the round. The selected round and time
 stay in place when switching views. The Replay map slot is in `src/review/GameReview.tsx`.
 The review reads the coach's saved team from `GET /work/my-team` and gives it the coach's teal when it plays.
 Otherwise, the first listed team uses teal. The other team keeps the opponent's red throughout the game (D-027).
@@ -79,7 +79,7 @@ same map added, `getHeatmap`. Each square's centre goes through the same project
 smooths it into heat: it never counts. One answer holds every team, player and layer, so only a new side, part of the
 round, set of rounds or set of games asks the service again, and answers already given are kept for the visit. Every
 label is built from the filters the answer drawn was counted for. When a picture is thin, and why heat is drawn only
-on the map picture, is DECISIONS D-035. With Pick rounds on, the round player shows every round and picks them for the heat.
+on the map picture, is DECISIONS D-035. With Pick rounds on, the rounds pop-up picks rounds for the heat.
 
 ## API
 

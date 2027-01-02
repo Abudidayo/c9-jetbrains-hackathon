@@ -430,16 +430,26 @@ body {
   font-size: 12px;
 }
 
-/* In the page's flow under the header, so it pushes the page down and scrolls with it, never covering a control. */
+/* Over the page, so nothing moves under the pointer when it comes or goes. It lies in the free middle of the review's
+   row of tabs, under that row where the middle is too narrow, and along the bottom where the page is one column. Clicks
+   go through it. */
 .sample-waiting-slot {
-  flex: none;
+  position: fixed;
+  z-index: 6;
+  inset: 62px 0 auto;
   display: flex;
   justify-content: center;
+  pointer-events: none;
+}
+@media (max-width: 960px) {
+  .sample-waiting-slot { top: 146px; } /* The match can have a row of its own over the tabs here. */
+}
+@media (max-width: 760px) {
+  .sample-waiting-slot { inset: auto 0 12px; }
 }
 
 .sample-waiting-notice {
   max-width: calc(100% - 2 * var(--shell-gutter));
-  margin-block-start: 8px;
   padding: 7px 14px;
   border-radius: var(--radius-box);
   background: var(--color-raised);

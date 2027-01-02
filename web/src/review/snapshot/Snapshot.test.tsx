@@ -748,6 +748,25 @@ it("draws a saved snapshot from the game as it is on each visit, never from an e
   expect(await within(screen.getByRole("region", { name: "Evaluation" })).findByText("2 - 1")).toBeVisible();
 });
 
+it("finds a saved duel's players after the coach's team has changed, and opens it in the review", async () => {
+  // Saved with Cy's team down the side. North is the coach's team now, so Ana is down the side and Cy across the top.
+  const { user } = openReview(savedWith(
+    snapshotBlock("s-duel", "Duels - Cy vs Ana", { kind: "duel", row_player_id: "cy", col_player_id: "ana", moment: null }),
+    snapshotBlock("s-fights", "Map - Ascent, Cy vs Ana fights", {
+      kind: "stats_map", stats: "duels", pair: { row_player_id: "cy", col_player_id: "ana" }, moment: null, region: null, drawings: [],
+    }),
+  ));
+  await user.click(await screen.findByRole("tab", { name: "Evaluation" }));
+  const page = screen.getByRole("region", { name: "Evaluation" });
+  expect(await within(page).findByText("1 - 1")).toBeVisible();
+  await waitFor(() => expect(page.querySelector(".map-board")).toBeInTheDocument());
+  expect(within(page).queryByText(/not in (this game's|the) fights/)).not.toBeInTheDocument();
+  for (const title of ["Duels - Cy vs Ana", "Map - Ascent, Cy vs Ana fights"]) {
+    await openFromEvaluation(user, title);
+    expect(await screen.findByRole("region", { name: /^Ana vs Cy/ })).toBeVisible();
+  }
+});
+
 it("says why a fights map snapshot could not load a round, as the other pictures do", async () => {
   const { user } = openReview(savedWith(snapshotBlock("s-fights", "Map - Ascent, Ana vs Cy fights", {
     kind: "stats_map", stats: "duels", pair: { row_player_id: "ana", col_player_id: "cy" }, moment: null, region: null,

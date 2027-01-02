@@ -38,7 +38,7 @@ three use only the invented practice game (`service/sample`), with invented fiel
 `service/tests/test_missing_inputs.py` replaces Junie's "Missing data shown as zero, empty or confirmed" category.
 It takes away one input of the invented game at a time: every field of the match feed, the ability file and the game
 index, removed, set to null or blanked, and every team, player, game or round result dropped from a full report.
-About 1,150 variants. For each one it asks every route and every Little homie counting tool, and each answer must be:
+About 1,250 variants. For each one it asks every route and every Little homie counting tool, and each answer must be:
 
 - the same as with the full game,
 - an error for that game with a sentence (404, 422 or 503, never a 500), or

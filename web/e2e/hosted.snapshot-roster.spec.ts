@@ -28,3 +28,23 @@ test("a roster snapshot keeps the Replay's ability states and gives the picture 
   const savedUltimate = roster.locator('[aria-label="Abilities of Marlo"] [data-ultimate] .review-ability-icon + b');
   await expect(savedUltimate).toHaveText(points!);
 });
+
+test("the note field is in sight when a roster snapshot opens with little room", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/library/games/showmatch.1.ascent");
+  const shutter = page.getByRole("button", { name: "Snapshot: Sentinels players", exact: true });
+  await shutter.scrollIntoViewIfNeeded();
+  await shutter.click();
+  const note = page.getByRole("dialog");
+  const field = note.getByRole("textbox", { name: "Note" });
+  await expect(field).toBeFocused();
+  const scrolled = await page.evaluate(() => window.scrollY);
+  // In sight above the buttons, which stay at the foot of the pop-up.
+  await expect.poll(async () => {
+    const box = (await field.boundingBox())!;
+    const pop = (await note.boundingBox())!;
+    const save = (await note.getByRole("button", { name: "Save to Evaluation" }).boundingBox())!;
+    return box.y >= pop.y && box.y + box.height <= save.y;
+  }).toBe(true);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+});
