@@ -11,6 +11,7 @@ import { GameReview } from "../review/GameReview";
 import { RoomContext, type Room, type RoomState } from "../share/room";
 import type { LivePerson, LiveSpot, ToPage } from "./messages";
 import { FakeSocket } from "./testing";
+import { pickRound } from "../review/roundPlayer.testing";
 
 // Invented, partial practice game with two recorded rounds.
 const detail = {
@@ -116,7 +117,7 @@ async function joined(people: LivePerson[] = [sam()]) {
   await screen.findByRole("region", { name: "Round player" });
   await waitFor(() => expect(FakeSocket.last?.sent[0]).toEqual({ type: "hello", ticket: "ticket-1" }));
   const socket = FakeSocket.last!;
-  act(() => socket.receive({ type: "welcome", you: "me", role: "edit", people }));
+  act(() => socket.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people }));
   return socket;
 }
 
@@ -162,6 +163,14 @@ it("tells two people with the same first letter apart", async () => {
   openShared();
   await joined([sam(), sam({ id: "sofia", name: "Sofia", colour: 3 }), sam({ id: "kim", name: "Kim", colour: 4 })]);
   expect(["Sam", "Sofia", "Kim"].map((name) => bubbleOf(name).textContent)).toEqual(["Sa", "So", "K"]);
+});
+
+it("counts the person looking too, so everyone sees the same letters", async () => {
+  openShared();
+  await screen.findByRole("region", { name: "Round player" });
+  await waitFor(() => expect(FakeSocket.last?.sent[0]).toEqual({ type: "hello", ticket: "ticket-1" }));
+  send(FakeSocket.last!, { type: "welcome", you: "me", name: "Pat", role: "edit", people: [sam({ name: "Priya" })] });
+  expect(within(bubbleOf("Priya")).getByText("Pr")).toBeInTheDocument();
 });
 
 it("never sends anything about little homie: not Ask being open, the question, or the cursor over it", async () => {
@@ -318,6 +327,27 @@ it("never loops when the person followed follows this page: both stay together",
   expect(new Set(spots.map(({ spot: sent }) => sent.round_number))).toEqual(new Set([12]));
 });
 
+it("ends take control where this page stays in a circle, when it picks a round itself", async () => {
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, following: "me" }) })]);
+  await user.click(bubbleOf("Sam"));
+  // "me" comes before "sam": this page stays, with the frame, and Sam's follows it.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(document.querySelector(".live-frame")).toBeInTheDocument();
+  await pickRound(user, /^Round 13\b/);
+  await waitFor(() => expect(document.querySelector(".live-frame")).toBeNull());
+  expect(bubbleOf("Sam")).toHaveAccessibleName(/^Take control: Sam/);
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ round_number: 13, following: null }));
+});
+
+it("shows the owner's list as their other window changed it", async () => {
+  const sharedWith = { id: "sam", email: "sam@example.test", name: "Sam", role: "edit" as const, joined: true };
+  openShared({ ...room, role: "owner", members: [sharedWith] });
+  const socket = await joined([]);
+  send(socket, { type: "members", members: [{ ...sharedWith, role: "view" }, { ...sharedWith, id: "lee", email: "lee@example.test", name: null, joined: false }] });
+  await waitFor(() => expect(screen.getByTestId("members")).toHaveTextContent("Sam joined, lee@example.test invited"));
+});
+
 it("ends take control with a short notice when the person leaves", async () => {
   const user = openShared();
   const socket = await joined([sam({ spot: spot({ round_number: 13 }) })]);
@@ -377,7 +407,7 @@ it("reads the saved work again when the connection is back, so nothing saved mea
     points: [{ x: 100, y: 100 }, { x: 900, y: 900 }] }];
   act(() => socket.drop());
   await waitFor(() => expect(FakeSocket.last).not.toBe(socket), { timeout: 3_000 });
-  send(FakeSocket.last!, { type: "welcome", you: "me", role: "edit", people: [sam()] });
+  send(FakeSocket.last!, { type: "welcome", you: "me", name: "Me", role: "edit", people: [sam()] });
   await waitFor(() => expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(1));
   expect(reads("drawings")).toBe(before.drawings + 1);
   await waitFor(() => expect(reads("evaluation")).toBe(before.evaluation + 1));
@@ -401,7 +431,7 @@ it("saves by itself what was drawn while the connection was down, once it is bac
 
   down = false;
   await waitFor(() => expect(FakeSocket.last).not.toBe(socket), { timeout: 3_000 });
-  send(FakeSocket.last!, { type: "welcome", you: "me", role: "edit", people: [sam()] });
+  send(FakeSocket.last!, { type: "welcome", you: "me", name: "Me", role: "edit", people: [sam()] });
   await waitFor(() => expect(savedDrawings).toHaveLength(1));
   await waitFor(() => expect(screen.queryByText(/^Drawings not saved/)).toBeNull());
 });

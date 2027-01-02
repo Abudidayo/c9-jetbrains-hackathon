@@ -8,7 +8,7 @@ the web app's types are generated from them. This page says how they are used.
 - **Share**: the button, and its pop-up. **Invite**: what it sends.
 - **Can view** and **Can edit**: the only two choices. The person who shared the game is its owner.
 - **Bubble**: a small round mark with the first letter of someone's name, in their colour. Two letters when someone else
-  in the game starts with the same one.
+  in the game, the person looking included, starts with the same one, so everyone sees the same letters.
 - **Take control**: seeing what someone else sees, by clicking their bubble.
 
 ## Who may do what
@@ -85,6 +85,10 @@ ETag is empty when the work was taken away.
 
 ## Invites
 
+- Inviting someone already on the list sends their invite again. They keep the access they have, unless the owner
+  picked one in the form.
+- The list follows what the owner changes in another tab: the service sends `members` to each of the owner's tabs when
+  it connects and after each invite, change, removal or join. Only the owner is sent it.
 - The link is `{site}/invite#{token}`. The token is after the `#`, so it never reaches a server log.
 - The token is signed, names the room, the email and the role, and lasts 14 days. Accepting needs a sign-in with that
   same email, compared in ASCII lower case; an email with other letters is refused. A removed person's token stops
@@ -100,7 +104,7 @@ ETag is empty when the work was taken away.
 1. `POST /rooms/{id}/ticket` gives a ticket that works once, for 30 seconds.
 2. The page opens the WebSocket (`url`, or `/api/live` on its own address) and sends `hello` with the ticket. Nothing
    else is accepted before that.
-3. The service answers `welcome` with everyone who is there, and passes on what changes.
+3. The service answers `welcome` with everyone who is there and the person's own name, and passes on what changes.
 
 - The page sends `spot` when something in it changes: another tab, another round, play, pause, a seek, a filter, the
   evaluation opening, the zoom. Not on every tick of the clock: `seconds`, `playing` and `speed` are enough to run on.
@@ -115,7 +119,8 @@ ETag is empty when the work was taken away.
   that grows from 5 seconds to a minute. A save the service refused for good, a 4xx other than 408, 409, 412, 425 or
   429, waits for the person.
 - Someone with the game open in two tabs is one person: the tab used last counts. When that one closes, they are where
-  the other tab is.
+  the other tab is. When they use the other one, they are where it is before anything it sends shows, and the first
+  one's cursor goes.
 - The service closes the connection after two and a half minutes with nothing from the page, as a browser lets a tab out
   of sight ping only once a minute, and refuses a page from another site.
   The hosted site on Render takes only pages from `SCOUTER_PUBLIC_URL`; off Render, and on the coach's computer, pages
@@ -145,9 +150,11 @@ ETag is empty when the work was taken away.
   round sits on the line at their moment and moves with it, right beside your own handle when you are at the same
   moment. In the list of rounds, bubbles sit on the round each person is in, and in the evaluation beside the note they
   are writing. Every one of them can be clicked to take control. A phone shows one bubble in the top bar and the rest
-  behind "+2". Beside a note two show, and the rest as a number.
+  behind "+2", where a long name is cut short, with all of it in its tip, and the round always shows. Beside a note two
+  show, and the rest as a number.
 - **Take control** puts your page where theirs is and keeps it there: tab, round, moment, play and pause, filters, zoom,
   and the evaluation closed, open or full page. A thin frame in their colour goes round the page. Pointing at their
-  bubble then shows an X, and clicking it, pressing Escape, or going somewhere else yourself ends it. Drawing, erasing,
-  writing, and opening or closing the evaluation yourself don't.
+  bubble then shows an X, and clicking it, pressing Escape, or going somewhere else yourself ends it, also for the one
+  who stays where they are when take control goes round in a circle. Drawing, erasing, writing, and opening or closing
+  the evaluation yourself don't.
 - **Colours of people** are never the teams' teal or red, or little homie's purple.

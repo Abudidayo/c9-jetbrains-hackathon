@@ -61,7 +61,7 @@ async function liveService(page: Page, people: (mine: Spot) => ReturnType<typeof
         tab: "Replay", round_number: Number(/^Round (\d+)/.exec(name ?? "")![1]), seconds: 0, playing: false, speed: 1,
         evaluation: "closed",
       };
-      socket!.send(JSON.stringify({ type: "welcome", you: "me", role, people: people(mine) }));
+      socket!.send(JSON.stringify({ type: "welcome", you: "me", name: "Alex", role, people: people(mine) }));
       await expect.poll(() => Boolean(lastSpot())).toBe(true);
     },
     send(message: Message) {

@@ -1003,8 +1003,13 @@ choices as the tab it is on, never what the panel counted: its picture is the pa
 
 `view` is null for a snapshot saved before the camera kept where it came from (the API before C9-54 had no `view`),
 or for a saved view this version can't read. The evaluation still opens: that snapshot shows its title and note with
-no picture, and saving it back keeps `view` null. A save with any other `view` is still checked. An `economy_team`
-view saved before it kept `moment` reads with `moment` null.
+no picture, and saving it back keeps `view` null. A save with any other `view` is still checked. A `utility_map`,
+`heat_map`, `heat_player`, `duel` or `economy_team` view saved by the first camera, before it kept `moment`, reads
+with `moment` null and keeps its picture and choices; saving it back writes that null.
+
+A snapshot's `drawings` hold up to 200,000 characters written as compact JSON, and 100,000 values. A snapshot saved
+before these limits is saved again as it is, so the rest of the evaluation stays editable; new drawings over either
+limit, or more added to that snapshot, are refused with 422 (D-037).
 
 A block of another kind, a missing field, an extra field or a repeated ID is refused with 422 and the saved
 evaluation is left as it was. Each text (the title, a block's `text`, a snapshot's `title` and `note`) holds up to

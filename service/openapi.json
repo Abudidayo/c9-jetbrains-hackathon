@@ -4454,6 +4454,30 @@
         "minLength": 1,
         "type": "string"
       },
+      "MembersChanged": {
+        "description": "The Share list changed: someone was invited, changed, taken out or joined. Only the owner is sent this, when\ntheir tab connects and after each change, so a list open in another of their tabs stays right.",
+        "properties": {
+          "members": {
+            "description": "Everyone in the game, as `Room.members`.",
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "type": {
+            "const": "members",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "members"
+        ],
+        "title": "MembersChanged",
+        "type": "object"
+      },
       "MyCursor": {
         "additionalProperties": false,
         "properties": {
@@ -7437,6 +7461,7 @@
             "closed": "#/components/schemas/RoomClosed",
             "cursor": "#/components/schemas/PersonCursor",
             "left": "#/components/schemas/PersonLeft",
+            "members": "#/components/schemas/MembersChanged",
             "person": "#/components/schemas/PersonHere",
             "pong": "#/components/schemas/Pong",
             "role": "#/components/schemas/RoleChanged",
@@ -7475,6 +7500,9 @@
           },
           {
             "$ref": "#/components/schemas/RoleChanged"
+          },
+          {
+            "$ref": "#/components/schemas/MembersChanged"
           },
           {
             "$ref": "#/components/schemas/RoomClosed"
@@ -8438,6 +8466,11 @@
       },
       "Welcome": {
         "properties": {
+          "name": {
+            "description": "Your own name as the others see it, so everyone's bubbles have the same letters.",
+            "title": "Name",
+            "type": "string"
+          },
           "people": {
             "description": "Everyone else who is here.",
             "items": {
@@ -8461,6 +8494,7 @@
         "required": [
           "type",
           "you",
+          "name",
           "role",
           "people"
         ],

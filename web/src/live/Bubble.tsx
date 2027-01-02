@@ -27,7 +27,7 @@ export function Bubble({ person, followed, onToggle, size = "header", tip = "bel
   const leaves = followed && (pointed || window.matchMedia?.("(hover: none)").matches);
   const room = useLiveRoom();
   const where = spotWords(person.spot);
-  const letters = lettersOf(person.name, [...room?.people.values() ?? []].map(({ name }) => name));
+  const letters = lettersOf(person.name, room?.names() ?? []);
   const label = followed ? `Stop taking control of ${person.name}` : `Take control: ${person.name}, ${where}`;
   return (
     <span ref={place} className="live-bubble-place" data-size={size} style={style}>

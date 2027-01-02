@@ -3,7 +3,7 @@ import { LiveConnection, type LiveTicket } from "./connection";
 import type { ToPage } from "./messages";
 import { FakeSocket } from "./testing";
 
-const welcome: ToPage = { type: "welcome", you: "me", role: "edit", people: [] };
+const welcome: ToPage = { type: "welcome", you: "me", name: "Me", role: "edit", people: [] };
 
 beforeEach(() => {
   FakeSocket.reset();

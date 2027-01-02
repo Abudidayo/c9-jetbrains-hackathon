@@ -29,6 +29,17 @@ export function WorkProbe() {
       <button type="button" onClick={() => shown && setRoom({
         ...shown, members: shown.members.map((member) => ({ ...member, joined: true, name: member.name ?? "Invented Guest" })),
       })}>Guest joins</button>
+      {/* What the owner's other window did, as the service tells this one. */}
+      <button type="button" onClick={() => shown && setRoom({
+        ...shown,
+        members: [
+          ...shown.members.map((member) => member.role === "owner" ? member : { ...member, role: "view" as const }),
+          { id: "m-new", email: "new@example.test", name: null, role: "edit", joined: false },
+        ],
+      })}>Other window changes the list</button>
+      <button type="button" onClick={() => shown && setRoom({
+        ...shown, members: shown.members.filter((member) => member.role === "owner"),
+      })}>Other window removes everyone</button>
     </div>
   );
 }

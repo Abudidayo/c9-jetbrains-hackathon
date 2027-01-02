@@ -7,10 +7,12 @@
 
 .evaluation-page { --gut: 36px; position: relative; flex: 1; display: flex; flex-direction: column; min-height: 100%; }
 
+/* Never shrunk by a long evaluation below it: the bar grows to fit a failed save's line and keeps the title clear. */
 .evaluation-top {
   position: sticky;
   top: 0;
   z-index: 3;
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

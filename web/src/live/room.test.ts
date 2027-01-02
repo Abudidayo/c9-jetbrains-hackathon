@@ -28,7 +28,7 @@ async function join(people: LivePerson[], you = "me") {
   }, hooks);
   room.start();
   await vi.advanceTimersByTimeAsync(0);
-  FakeSocket.last!.receive({ type: "welcome", you, role: "edit", people });
+  FakeSocket.last!.receive({ type: "welcome", you, name: "Me", role: "edit", people });
   return { room, socket: FakeSocket.last!, hooks };
 }
 
@@ -88,7 +88,7 @@ it("keeps everyone through a short drop, and lets them go after about five secon
   expect(room.people.size).toBe(1);
   // Back within the time: nobody went.
   await vi.advanceTimersByTimeAsync(1_000);
-  FakeSocket.last!.receive({ type: "welcome", you: "me", role: "edit", people: [person("sam")] });
+  FakeSocket.last!.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people: [person("sam")] });
   await vi.advanceTimersByTimeAsync(lostAfter);
   expect(room.people.size).toBe(1);
 
@@ -106,7 +106,7 @@ it("sends its spot and cursor again once it is back", async () => {
   await vi.advanceTimersByTimeAsync(1_000);
   const again = FakeSocket.last!;
   expect(again).not.toBe(socket);
-  again.receive({ type: "welcome", you: "me", role: "edit", people: [] });
+  again.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people: [] });
   expect(again.of("spot").at(-1)!.spot.round_number).toBe(7);
   expect(again.of("cursor").at(-1)!.cursor).toEqual({ over: "page", x: .5, y: .5 });
 });

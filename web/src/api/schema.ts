@@ -2470,6 +2470,23 @@ export interface components {
         };
         /** @description Stays the same in one shared game. */
         MemberId: string;
+        /**
+         * MembersChanged
+         * @description The Share list changed: someone was invited, changed, taken out or joined. Only the owner is sent this, when
+         *     their tab connects and after each change, so a list open in another of their tabs stays right.
+         */
+        MembersChanged: {
+            /**
+             * Members
+             * @description Everyone in the game, as `Room.members`.
+             */
+            members: components["schemas"]["Member"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "members";
+        };
         /** MyCursor */
         MyCursor: {
             cursor: components["schemas"]["LiveCursor"] | null;
@@ -3631,7 +3648,7 @@ export interface components {
          * ToPage
          * @description Every message the service sends.
          */
-        ToPage: components["schemas"]["Welcome"] | components["schemas"]["PersonHere"] | components["schemas"]["PersonLeft"] | components["schemas"]["PersonSpot"] | components["schemas"]["PersonCursor"] | components["schemas"]["PersonSketch"] | components["schemas"]["PersonTyping"] | components["schemas"]["WorkChanged"] | components["schemas"]["RoleChanged"] | components["schemas"]["RoomClosed"] | components["schemas"]["Pong"];
+        ToPage: components["schemas"]["Welcome"] | components["schemas"]["PersonHere"] | components["schemas"]["PersonLeft"] | components["schemas"]["PersonSpot"] | components["schemas"]["PersonCursor"] | components["schemas"]["PersonSketch"] | components["schemas"]["PersonTyping"] | components["schemas"]["WorkChanged"] | components["schemas"]["RoleChanged"] | components["schemas"]["MembersChanged"] | components["schemas"]["RoomClosed"] | components["schemas"]["Pong"];
         Token: string;
         /**
          * UltimateSpan
@@ -3986,6 +4003,11 @@ export interface components {
         ViewId: string;
         /** Welcome */
         Welcome: {
+            /**
+             * Name
+             * @description Your own name as the others see it, so everyone's bubbles have the same letters.
+             */
+            name: string;
             /**
              * People
              * @description Everyone else who is here.

@@ -242,7 +242,8 @@ class Hub:
                 oldest.finish(Close.REPLACED)
             conns.append(conn)
             people = [other.public() for other in room.people.values() if other.id != conn.member_id]
-            conn.deliver(None, text({"type": "welcome", "you": conn.member_id, "role": person.role, "people": people}))
+            you = {"you": conn.member_id, "name": person.name, "role": person.role}
+            conn.deliver(None, text({"type": "welcome", **you, "people": people}))
 
     def leave(self, conn: Connection) -> None:
         with self._lock:
@@ -285,6 +286,7 @@ class Hub:
             person = room.people.get(conn.member_id) if room else None
             if person is None:
                 return
+            switched = person.last is not None and person.last is not conn
             person.last = conn
             # The one used last is at the end, so the first is the one to close when there are too many.
             conns = room.connections[conn.member_id]
@@ -293,6 +295,13 @@ class Hub:
                 conns.append(conn)
             if kind == "spot":
                 conn.spot = value
+            if switched:
+                # The person moved to another tab or device: they are where it is, before what it says, so a pointer
+                # or a drawing from it never shows where the other one was. The other one's pointer goes with it.
+                if kind != "spot" and conn.spot is not None and conn.spot != person.spot:
+                    self._update(room, person, "spot", conn.spot)
+                if kind != "cursor" and person.cursor is not None:
+                    self._update(room, person, "cursor", None)
             if kind == "sketch":
                 self._send_others(room, person.id, ("sketch", person.id), {"type": "sketch", "drawing": value})
             else:
@@ -321,6 +330,13 @@ class Hub:
                 self._send_others(room, member_id, ("sketch", member_id), {"type": "sketch", "drawing": None})
             for other in self._others(room, member_id):
                 other.deliver(None, text({"type": "person", "person": person.public()}))
+
+    def members_changed(self, room_id: str, owner_id: str, members: list[dict]) -> None:
+        line = text({"type": "members", "members": members})
+        with self._lock:
+            room = self._rooms.get(room_id)
+            for conn in room.connections.get(owner_id, []) if room else []:
+                conn.deliver(("members",), line)
 
     def removed(self, room_id: str, member_id: str) -> None:
         with self._lock:
@@ -422,6 +438,11 @@ def install_live(
         conn = Connection(websocket, asyncio.get_running_loop(), room_id, member_id, sub)
         role, name = place
         hub.join(conn, role, name)
+        # The owner's Share list, as it may have changed while this tab was not connected.
+        if role == "owner":
+            rooms.give_members(
+                room_id, lambda members: conn.deliver(("members",), text({"type": "members", "members": members}))
+            )
         rooms.touch(room_id)
         return conn
 

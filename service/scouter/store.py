@@ -18,12 +18,14 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    TypeAdapter,
     ValidationError,
     ValidationInfo,
     ValidatorFunctionWrapHandler,
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from .models import ErrorResponse, HeatLayerKind, Side
 from .round_parts import RoundPart
@@ -46,10 +48,18 @@ STORED = {"stored": True}
 CONTENT_ITEMS = 300_000
 # A snapshot's drawings within their character limit never reach this.
 SNAPSHOT_ITEMS = 100_000
+# Read with this context, a snapshot's drawings over SNAPSHOT_ITEMS are taken in and counted again by
+# check_snapshot_drawings, which lets one saved before the limit be saved again as it is (DECISIONS D-037).
+COUNTED_LATER = {"counted_later": True}
+TOO_MANY_VALUES = "too_many_values"
 
 
 def _stored(info: ValidationInfo) -> bool:
     return bool(info.context and info.context.get("stored"))
+
+
+def _counted_later(info: ValidationInfo) -> bool:
+    return bool(info.context and info.context.get("counted_later"))
 
 
 def more_items_than(value: object, most: int) -> bool:
@@ -67,10 +77,14 @@ def more_items_than(value: object, most: int) -> bool:
     return False
 
 
-def _few_items(most: int):
+def _few_items(most: int, *, later: bool = False):
+    """Refuses more than `most` values. With `later`, a caller that reads with COUNTED_LATER counts them itself."""
+
     def check(value: object, info: ValidationInfo) -> object:
-        if not _stored(info) and more_items_than(value, most):
-            raise ValueError(f"This holds more than {most:,} values.")
+        if _stored(info) or (later and _counted_later(info)):
+            return value
+        if more_items_than(value, most):
+            raise PydanticCustomError(TOO_MANY_VALUES, "This holds more than {most} values.", {"most": f"{most:,}"})
         return value
 
     return check
@@ -156,7 +170,7 @@ def drawings_size(drawings: list[JsonValue]) -> int:
 # A drawing is kept as the web app saved it in the drawings document, which the service keeps opaque too.
 type SnapshotDrawings = Annotated[
     list[JsonValue],
-    BeforeValidator(_few_items(SNAPSHOT_ITEMS)),
+    BeforeValidator(_few_items(SNAPSHOT_ITEMS, later=True)),
     Field(
         max_length=500,
         json_schema_extra={"description": f"Up to {SNAPSHOT_DRAWINGS_LIMIT:,} characters written as compact JSON."},
@@ -220,19 +234,31 @@ class ReplayMapView(MapPart):
 MOMENT_DESCRIPTION = "The round and moment the round bar was on, or null when the game has no rounds."
 
 
-class UtilityMapView(MapPart):
+class EarlierWithoutMoment(ViewModel):
+    """A view the first camera (82066ac5) saved before it kept the round bar's moment. Read from disk, it keeps its
+    picture and opens with no moment; a new save still names it."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def earlier_without_moment(cls, data: object, info: ValidationInfo) -> object:
+        if _stored(info) and isinstance(data, dict) and "moment" not in data:
+            return data | {"moment": None}
+        return data
+
+
+class UtilityMapView(MapPart, EarlierWithoutMoment):
     kind: Literal["utility_map"]
     utility: UtilityChoice
     moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
 
 
-class HeatMapView(MapPart):
+class HeatMapView(MapPart, EarlierWithoutMoment):
     kind: Literal["heat_map"]
     heatmap: HeatChoice
     moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
 
 
-class HeatPlayerView(ViewModel):
+class HeatPlayerView(EarlierWithoutMoment):
     """One player's small map on the Heatmap tab."""
 
     kind: Literal["heat_player"]
@@ -246,7 +272,7 @@ class HeatPlayerView(ViewModel):
         return self
 
 
-class DuelView(ViewModel):
+class DuelView(EarlierWithoutMoment):
     """One cell of the Duels grid: a player of the coach's team against one of the opponents."""
 
     kind: Literal["duel"]
@@ -255,21 +281,13 @@ class DuelView(ViewModel):
     moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
 
 
-class EconomyTeamView(ViewModel):
+class EconomyTeamView(EarlierWithoutMoment):
     """What one team bought in one round, on the Economy view."""
 
     kind: Literal["economy_team"]
     team_id: ViewId
     round_number: RoundNumber
     moment: RoundMoment | None = Field(description=MOMENT_DESCRIPTION)
-
-    @model_validator(mode="before")
-    @classmethod
-    def earlier_without_moment(cls, data: object, info: ValidationInfo) -> object:
-        # Saved before an Economy snapshot kept the moment: it opens at the start of its round.
-        if _stored(info) and isinstance(data, dict) and "moment" not in data:
-            return data | {"moment": None}
-        return data
 
 
 class StatsPair(ViewModel):
@@ -381,6 +399,9 @@ type SnapshotView = Annotated[
 ]
 
 
+_SNAPSHOT_VIEW: TypeAdapter[SnapshotView] = TypeAdapter(SnapshotView)
+
+
 class SnapshotBlock(Block):
     """A part of the review the coach took with the camera, and the coach's note. It keeps where it came from, never
     what was counted there: the picture is drawn again from the match data each time it is shown (DECISIONS D-037)."""
@@ -408,9 +429,16 @@ class SnapshotBlock(Block):
         # A saved view this version can't read loses its picture, never the whole evaluation. A save is still checked.
         try:
             return handler(value)
-        except ValidationError:
+        except ValidationError as error:
             if _stored(info):
                 return None
+            # Drawings with more values than a snapshot keeps may be one saved before the limit: they are counted
+            # again with the saved evaluation at hand (check_snapshot_drawings), which refuses them unless unchanged.
+            if any(problem["type"] == TOO_MANY_VALUES for problem in error.errors()):
+                try:
+                    return _SNAPSHOT_VIEW.validate_python(value, context=COUNTED_LATER)
+                except ValidationError:
+                    pass
             raise
 
 
@@ -518,13 +546,13 @@ def _snapshot_drawings(document: EvaluationDocument) -> dict[str, list[JsonValue
 
 
 def check_snapshot_drawings(document: EvaluationDocument, saved: Callable[[], EvaluationDocument | None]) -> None:
-    """Refuses a snapshot with more drawing than one keeps. One already saved with that much, before the limit, is
-    saved again as it is, so the coach can still edit the rest of the evaluation. `saved` reads the saved evaluation,
-    and is only called when something is over."""
+    """Refuses a snapshot with more drawing than one keeps, in characters or in values. One already saved with that
+    much, before the limits, is saved again as it is, so the coach can still edit the rest of the evaluation. `saved`
+    reads the saved evaluation, and is only called when something is over."""
     over = {
         block_id: drawings
         for block_id, drawings in _snapshot_drawings(document).items()
-        if drawings_size(drawings) > SNAPSHOT_DRAWINGS_LIMIT
+        if drawings_size(drawings) > SNAPSHOT_DRAWINGS_LIMIT or more_items_than(drawings, SNAPSHOT_ITEMS)
     }
     if not over:
         return

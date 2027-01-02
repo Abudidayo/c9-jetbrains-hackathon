@@ -56,7 +56,7 @@ function usePeopleShown(room: LiveRoom): Shown[] {
 }
 
 function LettersOf({ person, room }: { person: Person; room: LiveRoom }) {
-  const letters = lettersOf(person.name, [...room.people.values()].map(({ name }) => name));
+  const letters = lettersOf(person.name, room.names());
   return <span data-two={letters.length > 1 || undefined}>{letters}</span>;
 }
 
@@ -85,7 +85,7 @@ function MorePeople({ people, room }: { people: Shown[]; room: LiveRoom }) {
                     <span className="live-bubble" aria-hidden="true" style={{ "--person": colourOf(person) } as CSSProperties}>
                       <LettersOf person={person} room={room} />
                     </span>
-                    <b>{person.name}</b>
+                    <b title={person.name}>{person.name}</b>
                     <span>{followed ? "Stop taking control" : spotWords(person.spot)}</span>
                   </button>
                 </li>
