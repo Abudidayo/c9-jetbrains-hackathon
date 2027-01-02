@@ -1120,6 +1120,17 @@ export const isSomeoneElse = (email: string) => holder !== null && holder !== em
 /** Goes up when someone else signs in on this page than before, so what shows a person's work can start again. */
 export const peopleHere = () => people;
 
+/**
+ * For work that waits for answers: the check it gets throws once someone else is signed in than as it began, so an
+ * answer that comes late keeps nothing of the person before in the tab of the next.
+ */
+export function samePersonHere() {
+  const person = people;
+  return () => {
+    if (people !== person) throw new DOMException("Someone else signed in.", "AbortError");
+  };
+}
+
 /** Told who signed in, each time the page finds out. */
 export function onPersonHere(listener: (email: string) => void) {
   hereListeners.add(listener);
@@ -1281,7 +1292,11 @@ export async function shareGame(gameId: string) {
   const pending = sharing.get(gameId);
   if (pending) return pending;
   const work = isHosted() ? workInTab(gameId) : { evaluation: null, drawings: null };
-  const start = request<"shareGame">("/rooms", postJson({ game_id: gameId, ...work })).then(requireRoom);
+  const stillHere = samePersonHere();
+  const start = request<"shareGame">("/rooms", postJson({ game_id: gameId, ...work })).then((answer) => {
+    stillHere();
+    return requireRoom(answer);
+  });
   if (!isHosted()) return start;
   sharing.set(gameId, start);
   try {
@@ -1289,7 +1304,7 @@ export async function shareGame(gameId: string) {
     keepOwnWorkIn(gameId, room.id);
     return room;
   } finally {
-    sharing.delete(gameId);
+    if (sharing.get(gameId) === start) sharing.delete(gameId);
   }
 }
 
