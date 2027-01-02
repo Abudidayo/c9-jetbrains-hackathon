@@ -1,12 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
-import { isHosted, keepWorkInRoom, listRooms, takeRoomWorkHome } from "../api/client";
+import { closeRoomWork, isHosted, keepOwnWorkIn, listRooms, openRoomWork, takeRoomWorkHome } from "../api/client";
 import { SessionContext } from "../auth/session";
 import { signInPath } from "../auth/returnPath";
 import { HeaderPeopleSlot } from "../headerSlot";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
-import { RoomContext, type Room, type RoomState } from "./room";
+import { CopyContext, RoomContext, type Room, type RoomState } from "./room";
 import { leaveWithNotice } from "./roomNotice";
 import { forgetRoom, isKept, keepRoom, keptRooms, onRoomLost, onRoomRestored, restoreKept } from "./roomStore";
 import { ShareButton } from "./ShareButton";
@@ -45,7 +45,9 @@ export function GameRoom({ gameId, children }: { gameId: string; children: React
 
   const place = useCallback((room: Room | null) => {
     current.current = room;
-    keepWorkInRoom(gameId, room?.id ?? null);
+    // The person's own work goes to their own shared game. Someone else's is a copy of its own (`copyOf`).
+    keepOwnWorkIn(gameId, room?.role === "owner" ? room.id : null);
+    if (room && room.role !== "owner") openRoomWork(room.id);
     if (room) keepRoom(room);
     setState({ ready: true, room });
   }, [gameId]);
@@ -54,7 +56,9 @@ export function GameRoom({ gameId, children }: { gameId: string; children: React
     const room = current.current;
     if (room) forgetRoom(room.id);
     current.current = null;
-    keepWorkInRoom(gameId, null);
+    keepOwnWorkIn(gameId, null);
+    // Before the review closes, so what it sends as it goes can't land anywhere else.
+    if (room && room.role !== "owner") closeRoomWork(gameId, room.id);
     leaveWithNotice(lostWords);
     navigate("/library");
   }, [gameId, navigate]);
@@ -122,21 +126,22 @@ export function GameRoom({ gameId, children }: { gameId: string; children: React
   // alone, in the tab.
   const signedOut = state.ready && state.room !== null && !coach && !checking;
   useEffect(() => {
-    if (!signedOut || current.current?.role === "owner") return;
+    const room = current.current;
+    if (!signedOut || !room || room.role === "owner") return;
     current.current = null;
-    keepWorkInRoom(gameId, null);
+    closeRoomWork(gameId, room.id);
     navigate("/library");
   }, [signedOut, gameId, navigate]);
   if (signedOut && state.room?.role === "owner") {
     takeRoomWorkHome(gameId, state.room.id);
-    keepWorkInRoom(gameId, null);
+    keepOwnWorkIn(gameId, null);
     setState({ ready: true, room: null });
   }
 
   // Nobody signed in: the game is the person's own, straight away. Its work is read where it always was, whatever an
   // earlier visit to a shared copy left.
   if (!state.ready && !coach && !checking && !named) {
-    keepWorkInRoom(gameId, null);
+    keepOwnWorkIn(gameId, null);
     setState({ ready: true, room: null });
   }
 
@@ -146,7 +151,9 @@ export function GameRoom({ gameId, children }: { gameId: string; children: React
   const placement = useMemo(() => ({ ready: state.ready, copy: copyOf(state.room), gameId }), [state.ready, state.room, gameId]);
   return (
     <RoomContext value={value}>
-      <Placement value={placement}>{children}</Placement>
+      <Placement value={placement}>
+        <CopyContext value={placement.copy === "own" ? null : placement.copy}>{children}</CopyContext>
+      </Placement>
     </RoomContext>
   );
 }

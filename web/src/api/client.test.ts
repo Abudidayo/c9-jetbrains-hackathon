@@ -15,7 +15,6 @@ import {
   getRound,
   getTeamOverview,
   inviteMember,
-  keepWorkInRoom,
   listGames,
   listLibraryGames,
   listLibraryTeams,
@@ -453,18 +452,13 @@ it("gives the same guidance after a network failure", async () => {
 // A reload would lose what isn't saved, and someone invited has no service of their own to check.
 it.each(["", "1"])("asks to keep the page open when a shared game's work can't be saved (hosted: %j)", async (hosted) => {
   vi.stubEnv("VITE_SCOUTER_HOSTED", hosted);
-  keepWorkInRoom("game-1", "room-1");
-  const save = () => saveEvaluation("game-1", {
+  const save = () => saveEvaluation({ gameId: "game-1", room: "room-1" }, {
     schema_version: 1, updated_at: "2027-01-02T10:00:00Z", status: "In progress", content: { title: "", blocks: [] },
   }, null);
-  try {
-    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    await expect(save()).rejects.toMatchObject({ message: "Could not reach Team Scouter. Keep this page open.", status: null });
-    fetchMock.mockResolvedValueOnce(new Response("Internal Server Error", { status: 500 }));
-    await expect(save()).rejects.toMatchObject({ message: "Could not reach Team Scouter. Keep this page open.", status: 500 });
-  } finally {
-    keepWorkInRoom("game-1", null);
-  }
+  fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await expect(save()).rejects.toMatchObject({ message: "Could not reach Team Scouter. Keep this page open.", status: null });
+  fetchMock.mockResolvedValueOnce(new Response("Internal Server Error", { status: 500 }));
+  await expect(save()).rejects.toMatchObject({ message: "Could not reach Team Scouter. Keep this page open.", status: 500 });
   fetchMock.mockResolvedValueOnce(new Response("Internal Server Error", { status: 500 }));
   await expect(inviteMember("room-1", "assistant@example.test", "edit")).rejects.toMatchObject({
     message: "Could not reach Team Scouter. Try again in a minute.", status: 500,
@@ -591,7 +585,7 @@ it("keeps hosted work in the current tab without using the work API or browser s
   for (const kind of ["evaluation", "drawings", "questions"] as const) {
     await expect(newTab.getGameWork(inventedGame.id, kind)).rejects.toMatchObject({ status: 404, fromService: true });
   }
-  await expect(newTab.getDrawings(inventedGame.id)).rejects.toMatchObject({ status: 404, fromService: true });
+  await expect(newTab.getDrawings(newTab.ownCopy(inventedGame.id))).rejects.toMatchObject({ status: 404, fromService: true });
   await newTab.saveMyTeam({ team_id: "another-invented-team" });
   await newTab.saveGameWork(inventedGame.id, "evaluation", { ...evaluation, status: "In progress" });
   await expect(firstTab.getMyTeam()).resolves.toEqual(team);

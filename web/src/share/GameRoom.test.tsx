@@ -171,7 +171,7 @@ it("opens a shared game again after each restart of the hosted site, not only th
   expect(await screen.findByText("read")).toBeVisible();
   for (const restarts of [1, 2]) {
     gone = true;
-    await expect(getDrawings(gameId)).resolves.toMatchObject({ document: { content: [] } });
+    await expect(getDrawings({ gameId, room: "room-1" })).resolves.toMatchObject({ document: { content: [] } });
     expect(service.called("POST", "/rooms/restore")).toHaveLength(restarts);
   }
 });

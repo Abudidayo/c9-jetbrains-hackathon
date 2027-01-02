@@ -35,7 +35,7 @@ import { suggestionsFor } from "./ask/suggestions";
 import { useQuestions, type AskAbout } from "./ask/useQuestions";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { EraseArea } from "./draw/EraseArea";
-import { DrawingTools } from "./draw/DrawingTools";
+import { DrawingTools, DrawingsDropped } from "./draw/DrawingTools";
 import { typingFields, useDrawingEditor, type DrawingEditor } from "./draw/useDrawingEditor";
 import { EvaluationPage } from "./evaluation/EvaluationPage";
 import { EvaluationPanel } from "./evaluation/EvaluationPanel";
@@ -836,6 +836,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             </div>
             <ZoomControls zoom={zoom} />
             {canEdit && <StableDrawingTools editor={editor} returnToMap={returnToMap} />}
+            {!canEdit && editor.dropped && <DrawingsDropped />}
             <ClearHomieDrawing layer={homieLayer} clear={() => { clearHomie(); returnToMap(); }} />
             {canEdit && <EraseArea editor={editor} area={eraseArea} />}
             <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => changeSide("Ask")}

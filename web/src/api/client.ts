@@ -824,13 +824,58 @@ export async function saveMyTeam(
   return teamSave;
 }
 
-// The room each shared game's work is in, while the page is in it (docs/LIVE_SHARING.md).
-const workRooms = new Map<string, string>();
+/**
+ * Which copy of a game's work a page reads and saves (docs/LIVE_SHARING.md): the person's own, with `room` null, or
+ * someone else's shared game. Work made in one copy only ever goes to that copy, whenever its save runs.
+ */
+export interface WorkCopy {
+  gameId: string;
+  room: string | null;
+}
 
-/** Reads and saves a game's evaluation and drawings in the room it is shared in, or where they were when null. */
-export function keepWorkInRoom(gameId: string, roomId: string | null) {
-  if (roomId === null) workRooms.delete(gameId);
-  else workRooms.set(gameId, roomId);
+export const ownCopy = (gameId: string): WorkCopy => ({ gameId, room: null });
+/** One name for each copy, for what a page keeps of it in memory. */
+export const copyKey = ({ gameId, room }: WorkCopy) => room === null ? `own:${gameId}` : `room:${room}`;
+
+// The person's own shared game for each game: their own work is kept there while they share it.
+const ownRooms = new Map<string, string>();
+// Someone else's shared games this page was taken out of. Their work is never read or saved again.
+const closedRooms = new Set<string>();
+const closedListeners = new Set<(copy: WorkCopy) => void>();
+export const goneWords = "Not saved: that game is no longer shared with you.";
+
+/** Keeps the person's own work on a game in their own shared game, or where it always was when null. */
+export function keepOwnWorkIn(gameId: string, roomId: string | null) {
+  if (roomId === null) ownRooms.delete(gameId);
+  else ownRooms.set(gameId, roomId);
+}
+
+/** Someone else's shared game is open: its work can be read and saved. */
+export function openRoomWork(roomId: string) {
+  closedRooms.delete(roomId);
+}
+
+/**
+ * Taken out of someone else's shared game: what this page made there and could not save yet is dropped, and nothing
+ * more is sent there, so it can't land in another copy either.
+ */
+export function closeRoomWork(gameId: string, roomId: string) {
+  closedRooms.add(roomId);
+  closedListeners.forEach((listener) => listener({ gameId, room: roomId }));
+}
+
+/** Told when a copy's work can no longer be saved. */
+export function onCopyClosed(listener: (copy: WorkCopy) => void) {
+  closedListeners.add(listener);
+  return () => { closedListeners.delete(listener); };
+}
+
+export const isCopyClosed = (copy: WorkCopy) => copy.room !== null && closedRooms.has(copy.room);
+
+/** The shared game a copy's work is in now, or null for the person's own work where it always was. */
+function roomOf(copy: WorkCopy) {
+  if (isCopyClosed(copy)) throw new ApiError(goneWords, 403);
+  return copy.room ?? ownRooms.get(copy.gameId) ?? null;
 }
 
 /** The evaluation and drawings this tab keeps on the hosted site, to start a shared game with. */
@@ -838,17 +883,14 @@ export function workInTab(gameId: string) {
   return { evaluation: tabDocuments.evaluation.get(gameId) ?? null, drawings: tabDocuments.drawings.get(gameId) ?? null };
 }
 
-/** On the hosted site a game's work is in the tab, unless the game is shared. */
-const inTab = (gameId: string) => isHosted() && !workRooms.has(gameId);
-
-function gameWorkPath(gameId: string, kind: WorkKind) {
-  const room = kind === "questions" ? undefined : workRooms.get(gameId);
-  return room ? `/rooms/${encodeURIComponent(room)}/${kind}` : `/work/games/${encodeURIComponent(gameId)}/${kind}`;
+function gameWorkPath(copy: WorkCopy, kind: WorkKind) {
+  const room = kind === "questions" ? null : roomOf(copy);
+  return room ? `/rooms/${encodeURIComponent(room)}/${kind}` : `/work/games/${encodeURIComponent(copy.gameId)}/${kind}`;
 }
 
 export async function getGameWork<Kind extends WorkKind>(gameId: string, kind: Kind, signal?: AbortSignal) {
   if (isHosted()) return readTabWork(tabDocuments[kind].get(gameId), signal);
-  return request<WorkReads[Kind]>(gameWorkPath(gameId, kind), { signal });
+  return request<WorkReads[Kind]>(gameWorkPath(ownCopy(gameId), kind), { signal });
 }
 
 export async function saveGameWork<Kind extends WorkKind>(
@@ -859,17 +901,33 @@ export async function saveGameWork<Kind extends WorkKind>(
     tabDocuments[kind].set(gameId, structuredClone(document));
     return;
   }
-  return request<"saveEvaluation" | "saveDrawings" | "saveQuestions">(gameWorkPath(gameId, kind), jsonPut(document, signal));
+  return request<"saveEvaluation" | "saveDrawings" | "saveQuestions">(
+    gameWorkPath(ownCopy(gameId), kind), jsonPut(document, signal),
+  );
+}
+
+/**
+ * Where a copy's evaluation or drawings are: in the tab, for the person's own work on the hosted site, or at the
+ * service's path. The room is read once, so a read or save and what it keeps go to the same place.
+ */
+function workPlace(copy: WorkCopy, kind: "evaluation" | "drawings") {
+  const room = roomOf(copy);
+  return {
+    inTab: isHosted() && room === null,
+    path: room ? `/rooms/${encodeURIComponent(room)}/${kind}` : `/work/games/${encodeURIComponent(copy.gameId)}/${kind}`,
+    room,
+  };
 }
 
 /** The saved evaluation and its version. The version is null on the hosted sample site, where only this tab writes. */
-export async function getEvaluation(gameId: string, signal?: AbortSignal) {
-  if (inTab(gameId)) return { document: readTabWork(tabDocuments.evaluation.get(gameId), signal), etag: null };
-  const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { signal, cache: "no-store" });
+export async function getEvaluation(copy: WorkCopy, signal?: AbortSignal) {
+  const place = workPlace(copy, "evaluation");
+  if (place.inTab) return { document: readTabWork(tabDocuments.evaluation.get(copy.gameId), signal), etag: null };
+  const response = await requestResponse(place.path, { signal, cache: "no-store" });
   const etag = response.headers.get("ETag");
   if (!etag) throw new ApiError("The saved evaluation could not be read.", response.status);
   const document: WorkDocument<"evaluation"> = await readJson(response, signal);
-  keepRoomWork(gameId, "evaluation", document);
+  keepRoomWork(place.room, "evaluation", document);
   return { document, etag };
 }
 
@@ -877,38 +935,41 @@ export async function getEvaluation(gameId: string, signal?: AbortSignal) {
  * Saves the evaluation over the version it was made from (null when nothing was saved yet) and returns the new
  * version. If it was saved from another tab since, the service answers 412 and nothing is written.
  */
-export async function saveEvaluation(gameId: string, document: WorkDocument<"evaluation">, etag: string | null) {
-  if (inTab(gameId)) {
-    await saveGameWork(gameId, "evaluation", document);
+export async function saveEvaluation(copy: WorkCopy, document: WorkDocument<"evaluation">, etag: string | null) {
+  const place = workPlace(copy, "evaluation");
+  if (place.inTab) {
+    await saveGameWork(copy.gameId, "evaluation", document);
     return null;
   }
   const options = jsonPut(document);
   const headers = new Headers(options.headers);
   if (etag === null) headers.set("If-None-Match", "*");
   else headers.set("If-Match", etag);
-  const response = await requestResponse(gameWorkPath(gameId, "evaluation"), { ...options, headers });
-  keepRoomWork(gameId, "evaluation", document);
+  const response = await requestResponse(place.path, { ...options, headers });
+  keepRoomWork(place.room, "evaluation", document);
   return response.headers.get("ETag");
 }
 
-export async function getDrawings(gameId: string, signal?: AbortSignal) {
-  if (inTab(gameId)) return { document: readTabWork(tabDocuments.drawings.get(gameId), signal), etag: null };
-  const response = await requestResponse(gameWorkPath(gameId, "drawings"), { signal, cache: "no-store" });
+export async function getDrawings(copy: WorkCopy, signal?: AbortSignal) {
+  const place = workPlace(copy, "drawings");
+  if (place.inTab) return { document: readTabWork(tabDocuments.drawings.get(copy.gameId), signal), etag: null };
+  const response = await requestResponse(place.path, { signal, cache: "no-store" });
   const etag = response.headers.get("ETag");
   if (!etag) throw new ApiError("The saved drawings for this game could not be read.", response.status);
   const document: WorkDocument<"drawings"> = await readJson(response, signal);
-  keepRoomWork(gameId, "drawings", document);
+  keepRoomWork(place.room, "drawings", document);
   return { document, etag };
 }
 
-export function saveDrawings(gameId: string, document: WorkDocument<"drawings">, etag: string | null) {
-  if (inTab(gameId)) return saveGameWork(gameId, "drawings", document);
+export async function saveDrawings(copy: WorkCopy, document: WorkDocument<"drawings">, etag: string | null) {
+  const place = workPlace(copy, "drawings");
+  if (place.inTab) return saveGameWork(copy.gameId, "drawings", document);
   const options = jsonPut(document);
   const headers = new Headers(options.headers);
   if (etag === null) headers.set("If-None-Match", "*");
   else headers.set("If-Match", etag);
-  const saved = request<"saveDrawings">(gameWorkPath(gameId, "drawings"), { ...options, headers });
-  return workRooms.has(gameId) ? saved.then(() => keepRoomWork(gameId, "drawings", document)) : saved;
+  await request<"saveDrawings">(place.path, { ...options, headers });
+  keepRoomWork(place.room, "drawings", document);
 }
 
 type AuthBody<Operation extends "signIn" | "createAccount" | "forgotPassword"> =
@@ -1028,8 +1089,7 @@ async function recoverRoom<T>(match: RegExpExecArray, watch: RoomWatch, options:
 // with after a restart. Kept in memory only, as the tab's own work is.
 const roomWork = new Map<string, RoomWork>();
 
-function keepRoomWork<Kind extends "evaluation" | "drawings">(gameId: string, kind: Kind, document: WorkDocument<Kind>) {
-  const roomId = workRooms.get(gameId);
+function keepRoomWork<Kind extends "evaluation" | "drawings">(roomId: string | null, kind: Kind, document: WorkDocument<Kind>) {
   if (!roomId || !isHosted()) return;
   const kept = roomWork.get(roomId) ?? { evaluation: null, drawings: null };
   roomWork.set(roomId, { ...kept, [kind]: structuredClone(document) });
