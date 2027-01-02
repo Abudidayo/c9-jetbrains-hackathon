@@ -2693,6 +2693,11 @@ export interface components {
             id: components["schemas"]["MemberId"];
             spot: components["schemas"]["LiveSpot"];
             /**
+             * Spot Age
+             * @description Milliseconds since the service received this spot: more than none when the person went back to another tab, whose spot came earlier. Missing from an older service.
+             */
+            spot_age?: number | null;
+            /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */

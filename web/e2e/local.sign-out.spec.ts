@@ -50,8 +50,12 @@ test("a tab shows who signed in last in another one, also once it is signed out"
   await other.goto("/sign-in");
   await signInWith(first, page);
   await expect(page.getByRole("banner")).toContainText("Practice Newcomer");
+  // A signed-out tab is signed in along with it.
+  await expect(other.getByRole("banner")).toContainText("Practice Newcomer");
   await goTo(page, "ex2-haven.1.haven");
 
+  await signOut(other);
+  await expect(page).toHaveURL(/sign-in/);
   await signInWith(sharer, other);
   await expect(other.getByRole("banner")).toContainText("Practice Owner");
   await expect(page.getByRole("banner")).toContainText("Practice Owner");
@@ -62,6 +66,14 @@ test("a tab shows who signed in last in another one, also once it is signed out"
   await expect(other).toHaveURL(/sign-in/);
   await signInWith(first, other);
   await expect(page.getByRole("banner")).toContainText("Practice Newcomer");
+  await goTo(page, "ex2-haven.1.haven");
+
+  // The same person signing in again takes the other tab along too, back to where it was.
+  await signOut(other);
+  await expect(page).toHaveURL(/sign-in/);
+  await signInWith(first, other);
+  await expect(page.getByRole("banner")).toContainText("Practice Newcomer");
+  await expect(page).toHaveURL(/ex2-haven\.1\.haven/);
 });
 
 test("what was typed and drawn right before signing out is saved", async ({ page }) => {

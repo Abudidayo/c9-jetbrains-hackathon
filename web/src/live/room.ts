@@ -400,7 +400,8 @@ export class LiveRoom {
       case "spot": {
         const person = this.people.get(message.id);
         if (!person) return;
-        this.people.set(message.id, { ...person, spot: message.spot, spotAt: now });
+        // Back on another of their tabs, the spot can be older than now. An older service sends no age.
+        this.people.set(message.id, { ...person, spot: message.spot, spotAt: now - (message.spot_age ?? 0) });
         this.emit("people", "cursor", "sketch");
         return;
       }

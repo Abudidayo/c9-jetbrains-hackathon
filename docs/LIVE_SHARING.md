@@ -116,7 +116,9 @@ Once they are taken out of it, its card goes.
 - The page sends `spot` when something in it changes: another tab, another round, play, pause, a seek, a filter, the
   evaluation opening, the zoom. Not on every tick of the clock: `seconds`, `playing` and `speed` are enough to run on.
   In `welcome` and `person`, each person has `spot_age`, the milliseconds since the service received their spot, or null
-  without one. A page joining during play runs the clock from then. Without the field it runs from receipt as before.
+  without one, and so does `spot`, where it is more than none when the person went back to another tab. A page joining
+  during play, or following someone back to another tab, runs the clock from then. Without the field it runs from
+  receipt as before.
   A spot sent again, after a drop or when take control starts or ends, has its clock run on to now.
 - Over a block of the evaluation or a row of the panel, `cursor` has `item`: which one, and where in it from 0 to 1,
   so it lands on the same one in a window laid out otherwise. A row is named with its place in the list and a few
@@ -138,7 +140,9 @@ Once they are taken out of it, its card goes.
   429, waits for the person.
 - Someone with the game open in two tabs is one person: the tab used last counts. When that one closes, they are where
   the other tab is. When they use the other one, they are where it is before anything it sends shows, and the first
-  one's cursor goes.
+  one's cursor goes. A `cursor`, `typing` or `sketch` of null is no use of a tab, as a page sends it by itself when the
+  pointer leaves or a line is left alone: it takes away only what that same tab showed. What a tab showed goes when it
+  closes.
 - The service closes the connection after two and a half minutes with nothing from the page, as a browser lets a tab out
   of sight ping only once a minute, and refuses a page from another site.
   The hosted site on Render takes only pages from `SCOUTER_PUBLIC_URL`; off Render, and on the coach's computer, pages
@@ -169,7 +173,8 @@ Once they are taken out of it, its card goes.
   what isn't saved. What was in the tab when someone else signed in is never added, as it can be theirs. An answer that
   comes once someone else has signed in keeps nothing in the tab.
 - **Two tabs share one sign-in.** When someone signs in in one tab, a tab that still has someone else's work asks the
-  service again who is here, also when it is signed out. A question waiting there for a sign-in is not taken along.
+  service again who is here, and so does a signed-out tab, also when the same person signs in again. A question
+  waiting there for a sign-in is not taken along.
 
 ## On screen
 

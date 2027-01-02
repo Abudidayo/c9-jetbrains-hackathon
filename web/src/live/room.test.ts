@@ -175,6 +175,15 @@ it("dates a playing spot from its age on arrival and on a change of role", async
   expect(room.people.get("sam")!.spotAt).toBe(start);
 });
 
+it("dates a spot from its age, as when the person goes back to a tab whose spot came earlier", async () => {
+  const { room, socket } = await join([person("sam"), person("lee")]);
+  socket.receive({ type: "spot", id: "sam", spot: spot({ playing: true }), spot_age: 6_000 });
+  expect(room.people.get("sam")!.spotAt).toBe(performance.now() - 6_000);
+  // An older service sends no age: the spot is new.
+  socket.receive({ type: "spot", id: "lee", spot: spot({ playing: true }) });
+  expect(room.people.get("lee")!.spotAt).toBe(performance.now());
+});
+
 it("sends its place as it is now, not as it was when it last moved, after a drop and on take control", async () => {
   const { room, socket } = await join([person("sam")]);
   room.setSpot(spot({ seconds: 10, playing: true, speed: 2 }));

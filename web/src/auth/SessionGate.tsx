@@ -24,6 +24,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const location = useLocation();
   const onSignIn = useMatch(signInPath);
   useSignInElsewhere(coach, () => {
+    // Signed in again from another tab: a later sign-out there keeps this tab's address, as the button here wasn't used.
+    setSignedOutHere(false);
     rememberCoach(null);
     setCoach(undefined);
     setAsks((count) => count + 1);

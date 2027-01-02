@@ -64,8 +64,9 @@ test("signing out closes both tabs and keeps the other tab's unsaved evaluation"
   await other.getByRole("tab", { name: "Evaluation" }).click();
   await expect(title).toHaveValue(draft);
 
-  await submitSignIn(page);
+  // Signed in again in the other tab, this one is too, at My team as its own button signed it out.
   await expect(page).toHaveURL("/my-team");
+  await expect(page.getByRole("banner").getByRole("button", { name: "Sign out" })).toBeVisible();
 });
 
 test("choosing Sign out after the session has already ended starts the next sign-in at My team", async ({ page }) => {
