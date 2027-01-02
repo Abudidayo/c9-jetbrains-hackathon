@@ -115,6 +115,8 @@ export function cursorScreen(cursor: LiveCursor, places: CursorPlaces) {
     const box = panel?.getBoundingClientRect();
     if (!panel || !box?.width) return null;
     const element = cursor.item && elementOf(cursor.item.key, panel);
+    // A block this page doesn't have, as one just removed here: the pixels down the panel would land on another one.
+    if (cursor.item?.key.startsWith("block:") && !element) return null;
     const over = element?.getBoundingClientRect();
     const point = cursor.item && over
       ? { x: over.left + cursor.item.x * over.width, y: over.top + cursor.item.y * over.height }

@@ -159,9 +159,15 @@ export function keepUnsaved(copy: WorkCopy, evaluation: Evaluation, saved: Saved
 const nothingYet: Evaluation = { title: "", blocks: [], status: "Not started" };
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-/** `mine` on top of `theirs`, which was saved since this page last read or saved it. */
-function mergeSaved(mine: Evaluation, { evaluation, unanswered }: Saved, theirs: Evaluation, statusChosen: boolean) {
-  return mergeEvaluations(mine, evaluation, theirs, statusChosen, unanswered);
+/**
+ * `mine` on top of `theirs`, which was saved since this page last read or saved it. A block put back with Undo that
+ * both have starts from the block as it was removed (`restored`), so what someone else wrote in it meanwhile stays.
+ */
+function mergeSaved(
+  mine: Evaluation, { evaluation, unanswered }: Saved, theirs: Evaluation, statusChosen: boolean,
+  restored: ReadonlyMap<string, EvaluationBlock>,
+) {
+  return mergeEvaluations(mine, evaluation, theirs, statusChosen, unanswered, restored);
 }
 
 export function fromDocument(document: { content: { title: string; blocks: EvaluationBlock[] }; status: EvaluationStatus }) {
@@ -251,6 +257,8 @@ export function useEvaluation(gameId: string, active: boolean) {
   // The reading again on its way, and whether someone else saved since it started.
   const refreshing = useRef<Promise<void> | null>(null);
   const savedSince = useRef(false);
+  // Blocks put back with Undo, as they were removed.
+  const restored = useRef(new Map<string, EvaluationBlock>());
 
   useEffect(() => {
     if (!active || loaded.current) return;
@@ -371,7 +379,7 @@ export function useEvaluation(gameId: string, active: boolean) {
               const read = await getEvaluation(copy);
               const theirs = fromDocument(read.document);
               const { evaluation: next, held } =
-                mergeSaved(latest.current, saved.current, theirs, statusChosen.current);
+                mergeSaved(latest.current, saved.current, theirs, statusChosen.current, restored.current);
               saved.current = { evaluation: theirs, etag: read.etag };
               latest.current = next;
               setEvaluation(next);
@@ -507,7 +515,7 @@ export function useEvaluation(gameId: string, active: boolean) {
             try {
               const read = await getEvaluation(copy);
               const theirs = fromDocument(read.document);
-              const merged = mergeSaved(latest.current, saved.current, theirs, statusChosen.current);
+              const merged = mergeSaved(latest.current, saved.current, theirs, statusChosen.current, restored.current);
               source = merged.evaluation;
               // A plain Save doesn't grant permission to unlock a version another tab locked.
               if (theirs.status === "Done" && !unlock) source = { ...source, status: "Done" };
@@ -588,6 +596,7 @@ export function useEvaluation(gameId: string, active: boolean) {
   const restore = useCallback(({ block, index, after }: RemovedBlock) => change(current => {
     if (current.status === "Done" || current.blocks.length >= blockLimit
       || current.blocks.some(item => item.id === block.id)) return current;
+    restored.current.set(block.id, block);
     const blocks = current.blocks.slice();
     const previous = after === null ? -1 : blocks.findIndex(item => item.id === after);
     blocks.splice(after === null ? 0 : previous < 0 ? Math.min(index, blocks.length) : previous + 1, 0, block);
@@ -620,6 +629,23 @@ export function useEvaluation(gameId: string, active: boolean) {
     return "added";
   }, [change, load.state]);
 
+  /** What is on the page on top of an evaluation saved elsewhere since, saved when it differs. */
+  const takeIn = useCallback((theirs: Evaluation, etag: string | null) => {
+    const { evaluation: next, held } =
+      mergeSaved(latest.current, saved.current, theirs, statusChosen.current, restored.current);
+    saved.current = { evaluation: theirs, etag };
+    statusSettled.current = true;
+    if (!same(next, latest.current)) {
+      latest.current = next;
+      setEvaluation(next);
+    }
+    if (held) return hold();
+    if (same(next, theirs)) return;
+    dirty.current = true;
+    changedUnsaved(key);
+    if (timer.current === undefined && !running.current) flush();
+  }, [flush, key, hold]);
+
   const readAgain = useCallback(async () => {
     while (running.current) await running.current;
     const before = saved.current.etag;
@@ -641,20 +667,8 @@ export function useEvaluation(gameId: string, active: boolean) {
       setEvaluation(theirs);
       return;
     }
-    const { evaluation: next, held } =
-      mergeSaved(latest.current, saved.current, theirs, statusChosen.current);
-    saved.current = { evaluation: theirs, etag: read.etag };
-    statusSettled.current = true;
-    if (!same(next, latest.current)) {
-      latest.current = next;
-      setEvaluation(next);
-    }
-    if (held) return hold();
-    if (same(next, theirs)) return;
-    dirty.current = true;
-    changedUnsaved(key);
-    if (timer.current === undefined && !running.current) flush();
-  }, [flush, copy, key, hold]);
+    takeIn(theirs, read.etag);
+  }, [copy, key, takeIn]);
 
   /**
    * Reads the saved evaluation again, as when someone else saved it, and merges it in block by block. What is being
@@ -703,18 +717,29 @@ export function useEvaluation(gameId: string, active: boolean) {
     timer.current = undefined;
     dirty.current = false;
     allSaved(key);
-    let theirs = saved.current.evaluation ?? nothingYet;
+    let read = null;
     try {
-      const read = await getEvaluation(copy);
-      theirs = fromDocument(read.document);
-      saved.current = { evaluation: theirs, etag: read.etag };
+      read = await getEvaluation(copy);
     } catch {
       // Out of reach or nothing saved yet: the version this page last read or saved is the saved one.
     }
+    if (editable.current) {
+      // Can edit again meanwhile: nothing on the page gives way, and it is saved on top of the saved evaluation.
+      if (read) takeIn(fromDocument(read.document), read.etag);
+      else {
+        dirty.current = true;
+        changedUnsaved(key);
+      }
+      if (!dirty.current && !unsaved.has(key)) setSave({ state: "idle", message: null });
+      else if (timer.current === undefined && !running.current) flush();
+      return;
+    }
+    const theirs = read ? fromDocument(read.document) : saved.current.evaluation ?? nothingYet;
+    if (read) saved.current = { evaluation: theirs, etag: read.etag };
     latest.current = theirs;
     setEvaluation(theirs);
     setSave({ state: "dropped", message: droppedWords });
-  }, [flush, copy, key]);
+  }, [flush, copy, key, takeIn]);
 
   useEffect(() => {
     const could = editable.current;

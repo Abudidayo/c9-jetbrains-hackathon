@@ -68,7 +68,7 @@ function savedEvaluation(blocks: EvaluationBlock[], status: EvaluationDocument["
 afterEach(() => {
   cleanup();
   // An unfinished note is kept for its game while the page is open.
-  keepNoteDraft(ownCopy(inventedGame.id), { text: "", started: null, sent: false });
+  keepNoteDraft(ownCopy(inventedGame.id), { text: "", started: null, sent: [] });
   localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -152,6 +152,29 @@ const blockTexts = () => screen.queryAllByRole("group", { name: /block \d+ of \d
   .map(block => (block.querySelector("[data-block-text]") as HTMLTextAreaElement).value);
 
 const lastSave = (service: { saves: EvaluationDocument[] }) => service.saves.at(-1);
+
+/**
+ * Lays the blocks out one under the other, each as tall as `heights` gives it (60 pixels by default), from 100 pixels
+ * down the window, moved up by what has been `scrolled`. The list is as tall as the window's other parts.
+ */
+function layOut(page: HTMLElement, { heights = {}, rest = 180, scrolled = () => 0 }: {
+  heights?: Record<string, number>; rest?: number; scrolled?: () => number;
+} = {}) {
+  const ids = () => Array.from(page.querySelectorAll<HTMLElement>("[data-id]"), element => element.dataset.id!);
+  const heightOf = (id: string) => heights[id] ?? 60;
+  const topOf = (id: string) => ids().slice(0, ids().indexOf(id)).reduce((sum, other) => sum + heightOf(other), 0);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const id = this.dataset.id;
+    return id && ids().includes(id) ? new DOMRect(0, 100 + topOf(id) - scrolled(), 640, heightOf(id))
+      : new DOMRect(0, 100 - scrolled(), 640, rest);
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+    return this.dataset.id ? topOf(this.dataset.id) : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.dataset.id ? heightOf(this.dataset.id) : rest;
+  });
+}
 
 it("opens from its tab in the column beside the map, leaving the map as it was, and stays open on Esc", async () => {
   const { user, page } = await openEvaluation();
@@ -328,12 +351,7 @@ it("reorders by dragging a block by its handle", async () => {
   const blocks = everyKind.slice(0, 2).concat({ id: "b-third", kind: "text", text: "Invented third." });
   const { page, service } = await openEvaluation({ saved: savedEvaluation(blocks) });
   await within(page).findByRole("group", { name: "Heading, block 1 of 3" });
-  // Each block is 60 pixels tall, one under the other from 100 pixels down.
-  const order = () => Array.from(page.querySelectorAll<HTMLElement>("[data-id]"), element => element.dataset.id);
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    const index = this.dataset.id ? order().indexOf(this.dataset.id) : -1;
-    return index < 0 ? new DOMRect(0, 100, 640, 180) : new DOMRect(0, 100 + index * 60, 640, 60);
-  });
+  layOut(page);
 
   const grip = within(within(page).getByRole("group", { name: "Heading, block 1 of 3" }))
     .getByRole("button", { name: "Drag to reorder" });
@@ -358,6 +376,29 @@ it("reorders by dragging a block by its handle", async () => {
   fireEvent.pointerUp(document, { clientY: 140 });
   expect(blockTexts()).toEqual(["Invented body text.", "Invented third.", "Invented heading"]);
   expect(service.saves).toHaveLength(saves);
+});
+
+it("keeps the held block under the pointer and the line where it lands when a block above grows during a drag", async () => {
+  const blocks = everyKind.slice(0, 2).concat({ id: "b-third", kind: "text", text: "Invented third." });
+  const { page } = await openEvaluation({ saved: savedEvaluation(blocks) });
+  await within(page).findByRole("group", { name: "Text, block 3 of 3" });
+  const heights: Record<string, number> = {};
+  layOut(page, { heights });
+  const grip = within(within(page).getByRole("group", { name: "Text, block 3 of 3" }))
+    .getByRole("button", { name: "Drag to reorder" });
+  fireEvent.pointerDown(grip, { button: 0, clientY: 250 });
+  fireEvent.pointerMove(document, { clientY: 190 });
+  const line = page.querySelector(".evaluation-drop") as HTMLElement;
+  expect(line.style.top).toBe(`${60 + 8}px`);
+  // Someone else's words make the heading 60 pixels taller while the block is held.
+  heights["b-heading"] = 120;
+  fireEvent.pointerMove(document, { clientY: 192 });
+  const held = page.querySelector<HTMLElement>(".is-dragging")!;
+  // Picked up 120 pixels down the list, it is held 58 pixels higher, over the grown heading.
+  expect(held.style.transform).toBe(`translateY(${120 - 58 - 180}px)`);
+  expect(line.style.top).toBe(`${120 + 8}px`);
+  fireEvent.pointerUp(document, { clientY: 192 });
+  expect(blockTexts()).toEqual(["Invented heading", "Invented third.", "Invented body text."]);
 });
 
 it("removes a block with Undo, by mouse and by keyboard", async () => {
@@ -864,11 +905,7 @@ it("cancels a drag with Esc, and when the page closes during one", async () => {
   const blocks = everyKind.slice(0, 2).concat({ id: "b-third", kind: "text", text: "Invented third." });
   const { user, page, service } = await openEvaluation({ saved: savedEvaluation(blocks) });
   await within(page).findByRole("group", { name: "Heading, block 1 of 3" });
-  const order = () => Array.from(page.querySelectorAll<HTMLElement>("[data-id]"), element => element.dataset.id);
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    const index = this.dataset.id ? order().indexOf(this.dataset.id) : -1;
-    return index < 0 ? new DOMRect(0, 100, 640, 180) : new DOMRect(0, 100 + index * 60, 640, 60);
-  });
+  layOut(page);
   const grip = () => within(within(page).getByRole("group", { name: "Heading, block 1 of 3" }))
     .getByRole("button", { name: "Drag to reorder" });
   const line = page.querySelector(".evaluation-drop") as HTMLElement;
@@ -1300,12 +1337,7 @@ describe("a block held while the other person changes the evaluation", () => {
   /** Holds "Invented two." over the third block, as if dragged there by its handle. */
   async function holdSecond(service: { saved?: EvaluationDocument }, page: HTMLElement) {
     await within(page).findByRole("group", { name: "Text, block 2 of 4" });
-    // Each block is 60 pixels tall, one under the other from 100 pixels down.
-    const order = () => Array.from(page.querySelectorAll<HTMLElement>("[data-id]"), element => element.dataset.id);
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      const index = this.dataset.id ? order().indexOf(this.dataset.id) : -1;
-      return index < 0 ? new DOMRect(0, 100, 640, 240) : new DOMRect(0, 100 + index * 60, 640, 60);
-    });
+    layOut(page, { rest: 240 });
     const grip = within(within(page).getByRole("group", { name: "Text, block 2 of 4" }))
       .getByRole("button", { name: "Drag to reorder" });
     fireEvent.pointerDown(grip, { button: 0, clientY: 190 });
@@ -1383,13 +1415,8 @@ it("drops a dragged block where the line shows after the page scrolls during the
   const blocks = everyKind.slice(0, 2).concat({ id: "b-third", kind: "text", text: "Invented third." });
   const { page } = await openEvaluation({ saved: savedEvaluation(blocks) });
   await within(page).findByRole("group", { name: "Heading, block 1 of 3" });
-  // Each block is 60 pixels tall, one under the other from 100 pixels down, moved up by what has been scrolled.
   let scrolled = 0;
-  const order = () => Array.from(page.querySelectorAll<HTMLElement>("[data-id]"), element => element.dataset.id);
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    const index = this.dataset.id ? order().indexOf(this.dataset.id) : -1;
-    return index < 0 ? new DOMRect(0, 100 - scrolled, 640, 180) : new DOMRect(0, 100 + index * 60 - scrolled, 640, 60);
-  });
+  layOut(page, { scrolled: () => scrolled });
 
   const grip = within(within(page).getByRole("group", { name: "Heading, block 1 of 3" }))
     .getByRole("button", { name: "Drag to reorder" });
@@ -1643,6 +1670,8 @@ describe("someone who can only view", () => {
     // Going back to a moment and a snapshot's view is still there.
     expect(within(page).getByRole("button", { name: "Round 1, 0:42" })).toBeVisible();
     expect(within(page).getByRole("button", { name: "Full page" })).toBeVisible();
+    // Nothing about saving, also for a screen reader.
+    expect(within(page).getByRole("status")).toBeEmptyDOMElement();
     // No note bar.
     expect(screen.queryByRole("button", { name: "Write while you watch" })).not.toBeInTheDocument();
     expect(document.querySelector(".note-bar")).not.toBeVisible();

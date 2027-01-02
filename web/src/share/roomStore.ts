@@ -72,6 +72,7 @@ export const isKept = (roomId: string) => roomId in readKept();
 const restoring = new Map<string, Promise<Room | null>>();
 const restoredListeners = new Set<(room: Room) => void>();
 const lostListeners = new Set<(roomId: string) => void>();
+const refusedListeners = new Set<(roomId: string) => void>();
 
 /**
  * Opens a shared game again after the hosted site restarted, with its grant and this tab's work in it. Calls that find
@@ -116,9 +117,16 @@ export function onRoomLost(listener: (roomId: string) => void) {
   return () => { lostListeners.delete(listener); };
 }
 
+/** Told when the service refused a save in a shared game: the person's access may have changed meanwhile. */
+export function onRoomRefused(listener: (roomId: string) => void) {
+  refusedListeners.add(listener);
+  return () => { refusedListeners.delete(listener); };
+}
+
 watchRooms({
   restore: async (roomId) => (await restoreKept(roomId)) !== null,
   lost: (roomId) => lostListeners.forEach((listener) => listener(roomId)),
+  refused: (roomId) => refusedListeners.forEach((listener) => listener(roomId)),
 });
 
 /** For tests: forgets the restores tried in this page. */

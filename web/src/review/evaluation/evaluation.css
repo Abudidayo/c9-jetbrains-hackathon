@@ -148,7 +148,7 @@
 .evaluation-message { display: grid; justify-items: start; gap: 6px; margin: 16px var(--gut) 0; font-size: 14px; }
 .evaluation-message b { font-size: 15px; }
 .evaluation-message .evaluation-button { margin-top: 4px; }
-.evaluation-scroll > .loading-placeholder { margin: 16px var(--gut) 0; }
+.evaluation-scroll > .loading-placeholder { width: auto; margin: 16px var(--gut) 0; }
 
 /* A block: its drag handle on the left and Remove on the right, both shown on hover or focus. */
 .evaluation-blocks { position: relative; }
