@@ -12,8 +12,8 @@ export function Bubble({ person, followed, onToggle, size = "header", tip = "bel
   person: Person;
   followed: boolean;
   onToggle: () => void;
-  size?: "header" | "timeline" | "round";
-  tip?: "below" | "above";
+  size?: "header" | "timeline" | "round" | "block";
+  tip?: "below" | "above" | "left";
   style?: CSSProperties;
   buttonRef?: Ref<HTMLButtonElement>;
   tabIndex?: number;

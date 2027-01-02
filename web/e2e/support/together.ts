@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { evaluationPage, evaluationPanel, openEvaluation, turnOnNoteBar } from "./evaluation";
 import { drawingTools, expectRound, openRounds, pickRound, roundLoaded } from "./roundPlayer";
 import { coach } from "./session";
 
@@ -21,6 +22,10 @@ async function signInWith({ email, password }: typeof assistant, page: Page) {
 
 const bubble = (page: Page, name: string) =>
   page.getByRole("group", { name: "People here" }).getByRole("button", { name: new RegExp(name) });
+/** The same person's bubble on the round player, and the page's own handle there. */
+const onPlayer = (page: Page, name: string) =>
+  page.getByRole("group", { name: "People in this round" }).getByRole("button", { name: new RegExp(name) });
+const notes = (page: Page) => evaluationPage(page).locator(".evaluation-block textarea");
 const drawn = (page: Page) => page.locator(".review-map .coach-drawings > g:not(.draw-aim)");
 
 /** Draws an arrow on the map, from and to parts of it. */
@@ -88,6 +93,12 @@ export function workTogetherTest(gameId: string, { hosted }: { hosted: boolean }
     await drawArrow(owner, [.4, .4], [.55, .55]);
     await expect(drawn(guest)).toHaveCount(before + 1);
     await expect(guest.locator(".live-cursor")).toBeVisible();
+    // Each is on the other's round player, beside the page's own handle and never under it.
+    for (const [page, name] of [[owner, "Practice Assistant"], [guest, "Practice Owner"]] as const) {
+      await expect(onPlayer(page, name)).toBeVisible();
+      const [them, handle] = [(await onPlayer(page, name).boundingBox())!, (await page.locator(".round-player-handle").boundingBox())!];
+      expect(them.x >= handle.x + handle.width || them.x + them.width <= handle.x, "a bubble under the handle").toBe(true);
+    }
     await shot("1-same-round");
 
     // On another round each works alone: the guest's drawing stays on round 2.
@@ -120,14 +131,46 @@ export function workTogetherTest(gameId: string, { hosted }: { hosted: boolean }
     await bubble(owner, "Practice Assistant").click();
     await expect(owner.locator(".live-frame")).toHaveCount(0);
 
+    // One evaluation for both. While the owner follows, it opens, fills the page and closes as the guest's does.
+    await bubble(owner, "Practice Assistant").click();
+    const theirs = await openEvaluation(guest);
+    await expect(evaluationPanel(owner)).toHaveAttribute("data-place", "open");
+    await theirs.getByRole("button", { name: "Text", exact: true }).click();
+    await guest.keyboard.type("They smoke mid first");
+    await expect(notes(owner)).toHaveValue("They smoke mid first");
+    await expect(evaluationPage(owner).getByRole("button", { name: /Practice Assistant/ })).toBeVisible();
+    await evaluationPage(owner).getByRole("button", { name: "Text", exact: true }).click();
+    await owner.keyboard.type("Hold the push until the smoke fades");
+    await expect(notes(guest)).toHaveCount(2);
+    await expect(notes(guest).nth(1)).toHaveValue("Hold the push until the smoke fades");
+    await expect(owner.locator(".live-frame")).toBeVisible();
+    await shot("4-evaluation");
+    await theirs.getByRole("button", { name: "Full page" }).click();
+    await expect(evaluationPanel(owner)).toHaveAttribute("data-place", "full");
+    await shot("5-full-page");
+    await theirs.getByRole("button", { name: "Full page" }).click();
+    await expect(evaluationPanel(owner)).toHaveAttribute("data-place", "open");
+    await guest.getByRole("tab", { name: "Replay" }).click();
+    await expect(evaluationPanel(owner)).toHaveCount(0);
+    // A note written while watching reaches the other's evaluation too.
+    await (await turnOnNoteBar(guest)).fill("Their lurk goes mid");
+    await guest.keyboard.press("Enter");
+    await openEvaluation(owner);
+    await expect(notes(owner)).toHaveCount(3);
+    await expect(notes(owner).nth(2)).toHaveValue("Their lurk goes mid");
+    await expect(owner.locator(".live-frame")).toBeVisible();
+    await bubble(owner, "Practice Assistant").click();
+    await expect(owner.locator(".live-frame")).toHaveCount(0);
+
     // Can view takes the guest's tools away at once. The drawings stay.
     await owner.getByRole("banner").getByRole("button", { name: "Share" }).click();
     await expect(pop.getByRole("listitem")).toContainText("Practice Assistant");
     await expect(pop.getByRole("listitem")).not.toContainText("Invited");
     await pop.getByRole("combobox", { name: "Access for Practice Assistant" }).selectOption("view");
     await expect(drawingTools(guest)).toHaveCount(0);
+    await expect(guest.getByRole("textbox", { name: /^Note at Round/ })).toHaveCount(0);
     await expect(drawn(guest)).toHaveCount(before + 2);
-    await shot("4-can-view");
+    await shot("6-can-view");
 
     // A reload brings the guest back into the same game, with its drawings.
     await guest.reload();

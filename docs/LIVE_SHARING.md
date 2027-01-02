@@ -82,9 +82,11 @@ sends `work` with the new ETag to everyone in the room, and a page that doesn't 
 - **Who sees whose cursor.** Only people at the same place: the same tab, and on the Replay the same round. A cursor over
   the evaluation shows to those who have it open.
 - **Bubbles** are at the right of the top bar, beside Share. On the round player, the bubble of someone in the same round
-  sits over the timeline at their moment and moves with it. In the list of rounds, bubbles sit on the round each person
-  is in. Every one of them can be clicked to take control.
+  sits on the line at their moment and moves with it, right beside your own handle when you are at the same moment. In
+  the list of rounds, bubbles sit on the round each person is in, and in the evaluation beside the note they are writing.
+  Every one of them can be clicked to take control. A phone shows one bubble in the top bar and the rest behind "+2".
 - **Take control** puts your page where theirs is and keeps it there: tab, round, moment, play and pause, filters, zoom,
-  and the evaluation open or not. A thin frame in their colour goes round the page. Pointing at their bubble then shows
-  an X, and clicking it, pressing Escape, or going somewhere else yourself ends it. Drawing, erasing and writing don't.
+  and the evaluation closed, open or full page. A thin frame in their colour goes round the page. Pointing at their
+  bubble then shows an X, and clicking it, pressing Escape, or going somewhere else yourself ends it. Drawing, erasing,
+  writing, and opening or closing the evaluation yourself don't.
 - **Colours of people** are never the teams' teal or red, or little homie's purple.

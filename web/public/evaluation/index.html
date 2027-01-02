@@ -22,6 +22,15 @@ h1 { font-size:clamp(28px,5vw,40px); margin:36px 0 }
 h2 { margin:32px 0 8px; font-size:22px }
 p { margin:12px 0; color:#b9b6b0 }
 footer { border-top:1px solid #232427; padding-top:16px; margin-top:48px }
+/* On paper the dark background is left out, so the light words would come out pale: print dark words on white. */
+@media print {
+  body { background:#fff; color:#111 }
+  main { max-width:none; padding:0 }
+  h1,h2,b { color:#111 }
+  p { color:#222 }
+  header,footer { color:#555; border-color:#ccc }
+  h1,h2 { break-after:avoid }
+}
 </style>
 </head>
 <body>

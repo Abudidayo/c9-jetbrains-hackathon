@@ -535,6 +535,15 @@ body {
     display: none;
   }
 
+  /* The top bar is full on a phone: the people in the open game and Share are on the line with its score below. */
+  .app-header-people {
+    position: absolute;
+    top: 100%;
+    right: 12px;
+    gap: 8px;
+    height: 37px;
+  }
+
   /* A phone has no room for the name; a screen reader still says who is signed in. */
   .app-coach {
     position: absolute;

@@ -31,6 +31,7 @@ const glyphs = {
   gear: <><path d={gearPath()} {...stroke} /><circle cx="8" cy="8" r="2" {...stroke} /></>,
   skull: <path fill="currentColor" fillRule="evenodd" d="M8 1.6c-3.4 0-6 2.5-6 5.8 0 2 .9 3.4 2.4 4.2v1.8c0 .5.4.9.9.9h5.4c.5 0 .9-.4.9-.9v-1.8c1.5-.8 2.4-2.2 2.4-4.2 0-3.3-2.6-5.8-6-5.8zM4.4 7.7a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0zM8.6 7.7a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0zM7.2 10.6 8 9.4l.8 1.2z" />,
   check: <path d="m4 8.4 2.6 2.6L12 5.4" {...stroke} strokeWidth={1.8} />,
+  note: <><path d="M2.5 13.5h11" {...stroke} /><path d="M4.4 11.2 10.9 4.7l1.6 1.6L6 12.8H4.4z" {...stroke} /></>,
 };
 
 function gearPath() {
@@ -244,7 +245,7 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
           ))}
         </div>
       )}
-      <TimelinePeople roundNumber={playback.round?.number} duration={duration} width={width} shown={enabled} />
+      <TimelinePeople roundNumber={playback.round?.number} duration={duration} width={width} mine={width * progress / 100} shown={enabled} />
       {named.length > 0 && (
         <div className="round-player-words" aria-hidden="true">
           {named.map(({ mark, x }, index) => (
@@ -291,7 +292,9 @@ function ControlButton({ label, keys, shortcut, className, pressed, disabled, di
  * the time and the gear for the settings. Off the Replay the timeline, playing and the time change nothing, so they
  * are left out and keep their room. With the Heatmap's Pick rounds on, the rounds pop-up picks rounds for the heat.
  */
-export function RoundPlayer({ detail, colours, playback, settings, tab, showResult, pick, askedToPick, economy, selectRoundNumber, settingsMenu }: {
+export function RoundPlayer({
+  detail, colours, playback, settings, tab, showResult, pick, askedToPick, economy, selectRoundNumber, settingsMenu, noteBar,
+}: {
   detail: GameDetail; colours: TeamColours; playback: RoundPlayback; settings: PlayerSettings;
   tab: string; showResult: boolean; economy: ApiResult<Economy>; selectRoundNumber: (number: number) => void;
   /** The Heatmap's Pick rounds: the rounds pop-up picks rounds for the heat. It opens each time `askedToPick` counts up. */
@@ -299,6 +302,8 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
   askedToPick: number;
   /** The settings pop-up's contents. */
   settingsMenu: ReactNode;
+  /** Turns the note bar over the player on and off, on the Replay. Without it there is no note bar. */
+  noteBar?: { on: boolean; toggle: () => void };
 }) {
   const active = tab === "Replay";
   const { rounds } = detail;
@@ -413,6 +418,8 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
               </span>
             </span>
           )}
+          {noteBar && active && button({ label: "Write while you watch", className: "round-player-note-toggle",
+            pressed: noteBar.on, onClick: noteBar.toggle, children: <Glyph name="note" size={18} /> })}
           {button({ label: "Settings", className: "round-player-gear", buttonRef: gear, dialogOpen: open === "settings",
             onClick: () => setOpen(open === "settings" ? null : "settings"), children: <Glyph name="gear" size={18} /> })}
         </div>

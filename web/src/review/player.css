@@ -297,6 +297,8 @@
   .round-player-of { display: inline; }
   .round-player-controls { flex-wrap: wrap; align-content: center; height: auto; min-height: 52px; }
   .round-player-rounds, .round-player-play, .round-player-end { flex: none; }
+  /* No room beside the gear on a phone: the note bar is turned on from Settings. */
+  .round-player-note-toggle { display: none; }
 }
 @container (max-width: 350px) {
   /* Keep a full button and clock on narrow screens. The round button's spoken label still has the count. */

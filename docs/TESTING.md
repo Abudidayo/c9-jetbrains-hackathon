@@ -123,7 +123,8 @@ each failed test (`npx playwright show-trace <trace.zip>`); CI keeps it as the `
 
 Replaces Junie's "Layout overflow, clipping or overlap at some screen sizes" category. `web/e2e/hosted.screens.spec.ts`
 and `web/e2e/local.screens.spec.ts` open every screen: sign in, My team, Library, Add a game, the review's Replay,
-Utility, Stats (Duels and Economy), Heatmap, Ask open and Evaluations, and the snapshot and share dialogs. Each is
+Utility, Stats (Duels and Economy), Heatmap, Ask open and Evaluations, the snapshot dialog, the note bar, the
+evaluation's full page and its "Link copied" notice. Each is
 read at 320, 390, 768, 1024, 1280 and 1640 px, and again with long team and map names and with a full 24-round game
 (both made from the sample inside the test, `web/e2e/support/longNames.ts` and `fullGame.ts`). `web/e2e/support/inspect.ts`
 fails on:

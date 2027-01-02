@@ -159,7 +159,7 @@ it("never sends anything about little homie: not Ask being open, the question, o
   await user.type(field, question);
   // Over Ask the cursor is nothing at all.
   fireEvent.pointerMove(document.querySelector(".review-map")!, { clientX: 300, clientY: 300 });
-  await waitFor(() => expect(socket.of("cursor").at(-1)?.cursor).not.toBeNull());
+  await waitFor(() => expect(socket.of("cursor").at(-1)?.cursor).toBeTruthy());
   fireEvent.pointerMove(field, { clientX: 900, clientY: 300 });
   await waitFor(() => expect(socket.of("cursor").at(-1)?.cursor).toBeNull());
   // While the pencil highlights, nothing goes out either, wherever the pointer is.
@@ -242,6 +242,43 @@ it("ends take control when the page goes somewhere itself, but not when it draws
   send(socket, { type: "spot", id: "sam", spot: spot({ round_number: 12, tab: "Replay" }) });
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(screen.getByRole("tab", { name: "Heatmap" })).toHaveAttribute("aria-selected", "true");
+});
+
+it("opens, fills and closes the evaluation with the person followed, and lets you open your own meanwhile", async () => {
+  const user = openShared();
+  const socket = await joined([sam()]);
+  const panel = () => document.querySelector(".review-evaluation-side");
+  await user.click(bubbleOf("Sam"));
+  expect(panel()).toBeNull();
+  // Yours, to write in while you follow: take control goes on, and their next move doesn't close it.
+  await user.click(screen.getByRole("tab", { name: "Evaluation" }));
+  expect(panel()).toBeInTheDocument();
+  expect(document.querySelector(".live-frame")).toBeInTheDocument();
+  send(socket, { type: "spot", id: "sam", spot: spot({ seconds: 40 }) });
+  await waitFor(() => expect(screen.getByRole("slider", { name: "Time in round" })).toHaveValue("40"));
+  expect(panel()).toBeInTheDocument();
+  // Theirs changes, and this page's goes with it.
+  send(socket, { type: "spot", id: "sam", spot: spot({ seconds: 40, evaluation: "full" }) });
+  await waitFor(() => expect(panel()).toHaveAttribute("data-place", "full"));
+  send(socket, { type: "spot", id: "sam", spot: spot({ seconds: 40 }) });
+  await waitFor(() => expect(panel()).toBeNull());
+  expect(document.querySelector(".live-frame")).toBeInTheDocument();
+});
+
+it("says which note of the evaluation someone is writing, and tells the others which one this page is in", async () => {
+  const user = openShared();
+  const socket = await joined([sam()]);
+  await user.click(screen.getByRole("tab", { name: "Evaluation" }));
+  await user.click(await within(screen.getByRole("region", { name: "Evaluation" })).findByRole("button", { name: "Text" }));
+  const note = await screen.findByPlaceholderText("Write something");
+  const id = note.closest<HTMLElement>(".evaluation-block")!.dataset.id!;
+  await waitFor(() => expect(socket.of("typing").at(-1)?.block).toBe(id));
+  const block = () => within(document.querySelector<HTMLElement>(".evaluation-block")!);
+  expect(block().queryByRole("button", { name: /Sam/ })).toBeNull();
+  send(socket, { type: "typing", id: "sam", block: id });
+  expect(block().getByRole("button", { name: "Take control: Sam, Round 12" })).toBeInTheDocument();
+  send(socket, { type: "typing", id: "sam", block: null });
+  expect(block().queryByRole("button", { name: /Sam/ })).toBeNull();
 });
 
 it("never loops when the person followed follows this page: both stay together", async () => {

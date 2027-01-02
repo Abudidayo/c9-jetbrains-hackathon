@@ -70,7 +70,7 @@ async function liveService(page: Page, people: (mine: Spot) => ReturnType<typeof
   };
 }
 
-async function openShared(page: Page, role: "edit" | "view" = "edit", width = 1440, height = 900) {
+async function openShared(page: Page, role: "owner" | "edit" | "view" = "edit", width = 1440, height = 900) {
   await page.setViewportSize({ width, height });
   await page.addInitScript(() => window.localStorage.setItem("scouter:signed-in", "1"));
   await page.route("**/api/auth/session", (route) => route.fulfill({ json: { name: "Practice Coach", email: coach.email } }));
@@ -357,14 +357,25 @@ for (const [width, height] of [[1440, 900], [1920, 1080], [390, 844]]) {
     const names = ["Sam", "Lee", "Kit", "Ray", "Noor", "Ada"];
     const live = await liveService(page, (mine) => names.map((name, index) =>
       person(name.toLowerCase(), name, index, { ...mine, seconds: 8 + index * 9, tab: index === 3 ? "Utility" : mine.tab })));
-    await openShared(page, "edit", width, height);
+    // The owner's top bar has Share as well, so it is the fullest.
+    await openShared(page, "owner", width, height);
     await live.welcome();
     const group = bubbles(page);
-    await expect(group.getByRole("button", { name: "2 more" })).toBeVisible();
+    // Four show, and one on a phone.
+    const more = group.getByRole("button", { name: width < 500 ? "5 more" : "2 more" });
+    await expect(more).toBeVisible();
     const box = (await group.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    // Nothing in the top bar or on the score's line is under them.
+    const people = (await page.locator(".app-header-people").boundingBox())!;
+    for (const part of [".app-nav", ".app-mark", ".review-scoreline", ".app-sign-out"]) {
+      const other = (await page.locator(part).first().boundingBox())!;
+      const apart = people.x >= other.x + other.width || people.x + people.width <= other.x
+        || people.y >= other.y + other.height || people.y + people.height <= other.y;
+      expect(apart, `the people cover ${part}`).toBe(true);
+    }
     const area = (await board(page).boundingBox())!;
     live.send({ type: "cursor", id: "sam", cursor: { over: "page", x: .5, y: .5 } });
     const spot = await gamePointUnder(page, live, area.x + area.width * .3, area.y + area.height * .4);
@@ -372,7 +383,7 @@ for (const [width, height] of [[1440, 900], [1920, 1080], [390, 844]]) {
     live.send({ type: "cursor", id: "lee", cursor: { over: "map", ...spot } });
     await tipOf(page, "lee");
     if (shots) await page.screenshot({ path: `${shots}/live-${width}x${height}.png` });
-    await group.getByRole("button", { name: "2 more" }).click();
+    await more.click();
     await expect(page.getByRole("dialog", { name: "More people" })).toBeVisible();
     if (shots) await page.screenshot({ path: `${shots}/live-more-${width}x${height}.png` });
     await page.keyboard.press("Escape");

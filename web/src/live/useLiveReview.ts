@@ -149,13 +149,16 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   // Take control: what was applied last, and the page as it was on the render before, to tell the person's own moves
   // from the ones take control made.
   const applied = useRef<Applied | null>(null);
-  const before = useRef<{ spot: LiveSpot; leaderAt: number | null; askOpen: boolean } | null>(null);
+  const before = useRef<{ spot: LiveSpot; leaderAt: number | null } | null>(null);
   const lastJump = useRef(0);
+  // How the person followed has the evaluation, as last put here. Opening or closing your own doesn't end take control,
+  // so you can add to it while you follow, and it only moves again when theirs does.
+  const evaluationSeen = useRef<{ id: string; mode: Evaluation } | null>(null);
   const lastInput = useRef(-Infinity);
   const applyingZoom = useRef(false);
 
   /** Puts the review where `spot` is. Only what differs is set, so nothing moves for nothing. */
-  const apply = useEffectEvent((spot: LiveSpot, at: number) => {
+  const apply = useEffectEvent((id: string, spot: LiveSpot, at: number) => {
     const page = now.current;
     const { apply: set } = page;
     if (spot.tab !== page.tab) set.tab(spot.tab);
@@ -173,7 +176,12 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
     if (spot.utility && spot.tab === "Utility" && !same(spot.utility, page.utility)) set.utility(spot.utility);
     if (spot.heatmap && spot.tab === "Heatmap" && !same(spot.heatmap, page.heatmap)) set.heatmap(spot.heatmap);
     if (spot.stats && spot.tab === "Stats" && !same(spot.stats, page.stats)) set.stats(spot.stats);
-    if (!page.askOpen && spot.evaluation !== page.evaluation) set.evaluation(spot.evaluation);
+    const seen = evaluationSeen.current;
+    // Ask is private and covers the evaluation, so theirs waits until yours is closed.
+    if ((seen?.id !== id || seen.mode !== spot.evaluation) && (!page.askOpen || spot.evaluation === "closed")) {
+      evaluationSeen.current = { id, mode: spot.evaluation };
+      if (spot.evaluation !== page.evaluation) set.evaluation(spot.evaluation);
+    }
     const mine = liveZoomOf(page.zoom.get(), page.projection);
     if (!sameZoom(mine, spot.zoom ?? null, page.projection)) {
       applyingZoom.current = true;
@@ -189,12 +197,13 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
     const leader = live?.leader();
     if (!leader?.spot) {
       applied.current = null;
+      evaluationSeen.current = null;
       now.current.apply.nudge(1);
       return;
     }
     if (applied.current?.id === leader.id && applied.current.at === leader.spotAt) return;
     applied.current = { id: leader.id, at: leader.spotAt };
-    apply(leader.spot, leader.spotAt);
+    apply(leader.id, leader.spot, leader.spotAt);
   });
 
   useEffect(() => {
@@ -202,6 +211,7 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
     const stopPeople = live.subscribe("people", follow);
     const stopFollow = live.subscribe("follow", () => {
       applied.current = null;
+      evaluationSeen.current = null;
       follow();
       sendSpot();
     });
@@ -276,7 +286,7 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
 
     const leader = live.leader();
     const previous = before.current;
-    before.current = { spot, leaderAt: leader?.spotAt ?? null, askOpen: page.askOpen };
+    before.current = { spot, leaderAt: leader?.spotAt ?? null };
     if (!leader?.spot) {
       page.apply.nudge(1);
       return;
@@ -291,10 +301,8 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
       const duration = page.roundNumber === theirs.round_number ? page.duration : null;
       const drift = Math.abs(spot.seconds - momentNow(theirs, leader.spotAt, clock, duration));
       const driftBefore = Math.abs(previous.spot.seconds - momentNow(theirs, leader.spotAt, clock, duration));
-      // Ask covers the evaluation, and opening it is private, so the evaluation counts only with Ask closed throughout.
-      const evaluationShown = !page.askOpen && !previous.askOpen;
       if (moved((s) => s.tab) || moved((s) => s.round_number) || moved((s) => s.playing)
-        || moved((s) => playerSpeed(s.speed)) || (evaluationShown && moved((s) => s.evaluation))
+        || moved((s) => playerSpeed(s.speed))
         || (sameTab && moved((s) => s.utility)) || (sameTab && moved((s) => s.heatmap)) || (sameTab && moved((s) => s.stats))
         || (spot.tab === "Replay" && drift > 1 && driftBefore <= 1 && clock - lastJump.current > 300)) {
         live.stopControl();

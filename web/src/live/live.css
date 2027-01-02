@@ -22,9 +22,13 @@
 .live-bubble:focus-visible { outline: var(--focus-ring); outline-offset: 3px; }
 .live-bubble[data-followed] { box-shadow: 0 0 0 2px var(--color-header), 0 0 0 4px var(--person); }
 .live-bubble svg { display: block; }
+/* The letter turns into an X as the pointer comes on. A press that began on the letter would lose its click with it. */
+.live-bubble > * { pointer-events: none; }
 .live-bubble-place[data-size="timeline"] .live-bubble { --size: 16px; font-size: 10px; box-shadow: 0 0 0 1.5px var(--color-canvas); }
+.live-bubble-place[data-size="block"] .live-bubble { --size: 20px; font-size: 11px; box-shadow: none; }
 .live-bubble-place[data-size="round"] .live-bubble { --size: 16px; font-size: 10px; box-shadow: 0 0 0 2px var(--color-control); }
 .live-bubble-place[data-size="timeline"] .live-bubble[data-followed] { box-shadow: 0 0 0 1.5px var(--color-canvas), 0 0 0 2.5px var(--person); }
+.live-bubble-place[data-size="block"] .live-bubble[data-followed] { box-shadow: 0 0 0 1.5px var(--color-canvas), 0 0 0 2.5px var(--person); }
 .live-bubble-place[data-size="round"] .live-bubble[data-followed] { box-shadow: 0 0 0 2px var(--color-canvas), 0 0 0 3px var(--person); }
 
 /* The name and place, right beside the bubble pointed at. */
@@ -48,6 +52,7 @@
 .live-tip b { color: var(--color-ink); font-weight: 600; }
 .live-tip[data-side="below"] { top: calc(100% + 8px); }
 .live-tip[data-side="above"] { bottom: calc(100% + 8px); }
+.live-tip[data-side="left"] { top: 50%; right: calc(100% + 8px); left: auto; transform: translateY(-50%); }
 
 /* In the top bar, before Share. */
 .live-people { order: -1; display: flex; align-items: center; gap: 6px; }
@@ -86,9 +91,8 @@
 .live-more-row b { color: var(--color-ink); font-weight: 600; }
 .live-more-row .live-bubble { --size: 22px; font-size: 11px; box-shadow: none; cursor: inherit; }
 
-/* On the timeline: under the line, clear of the kills above it. Only the bubbles take the pointer. */
 /* On the round player: on the line at each person's moment, like a second handle. It stays clear of the kills above
-   the line and the words under it, under your own handle and the spike. */
+   the line, the words under it and your own handle. Only the bubbles take the pointer. */
 .live-timeline { position: absolute; inset: 0; pointer-events: none; }
 .live-timeline-person {
   position: absolute;
@@ -100,6 +104,9 @@
   will-change: transform;
 }
 .live-timeline-person:has(.live-tip) { z-index: 7; }
+
+/* Beside the block of the evaluation someone is writing in. */
+.live-block-people { display: flex; flex-direction: column; gap: 3px; animation: live-fade .16s ease-out both; }
 
 /* In the list of rounds: at the round's top right corner. The chip's own styles don't reach them. */
 .review-half-rounds .review-round .live-round-people {
@@ -179,6 +186,6 @@
 .live-notice:not([data-shown]) { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .live-person, .live-person[data-leaving], .live-frame { animation: none; }
+  .live-person, .live-person[data-leaving], .live-frame, .live-block-people { animation: none; }
   .live-bubble, .live-cursor { transition: none; }
 }

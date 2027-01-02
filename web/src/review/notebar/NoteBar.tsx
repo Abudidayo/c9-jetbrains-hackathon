@@ -1,0 +1,111 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { textLimit } from "../../api/limits";
+import { clockLabel } from "../roundClock";
+import type { NoteAdd, RoundMoment } from "../evaluation/useEvaluation";
+import "./notebar.css";
+
+const notAdded: Record<Exclude<NoteAdd, "added">, string> = {
+  locked: "Not added: the evaluation is locked in",
+  full: "Not added: the evaluation is full",
+  unread: "Not added: the evaluation didn't open",
+  loading: "Not added yet: the evaluation is still opening",
+  view_only: "Not added: you can only view this game",
+};
+
+// How long the quiet sign that a note went in stays.
+const addedTime = 1600;
+
+const momentWords = (moment: RoundMoment) => `Round ${moment.round_number}, ${clockLabel(moment.seconds)}`;
+
+/**
+ * Write while you watch (D-069): a one-line field over the round player. Enter puts the note at the end of the
+ * evaluation with the round and moment on the player when the coach started typing it. The round keeps playing, and
+ * keys typed here never reach the review's shortcuts. Esc leaves the field and keeps what was typed.
+ */
+export function NoteBar({ open, now, add }: {
+  open: boolean;
+  /** The round and moment on the player now. */
+  now: RoundMoment | null;
+  add: (text: string, moment: RoundMoment | null) => NoteAdd;
+}) {
+  const field = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState("");
+  // The moment the coach started typing this note.
+  const [started, setStarted] = useState<RoundMoment | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [added, setAdded] = useState(0);
+  const problemId = useId();
+
+  // Turned on from the player, the field takes the cursor. Turned on already when the review opens, it waits.
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) field.current?.focus({ preventScroll: true });
+    wasOpen.current = open;
+  }, [open]);
+
+  useEffect(() => {
+    if (!added) return;
+    const timer = setTimeout(() => setAdded(0), addedTime);
+    return () => clearTimeout(timer);
+  }, [added]);
+
+  function submit() {
+    const note = text.trim();
+    if (!note) return;
+    const result = add(note, started ?? now);
+    if (result !== "added") {
+      setProblem(notAdded[result]);
+      return;
+    }
+    setText("");
+    setStarted(null);
+    setProblem(null);
+    setAdded(count => count + 1);
+  }
+
+  const moment = started ?? now;
+  return (
+    <div className="note-bar" data-open={open || undefined} inert={!open}>
+      <div className="note-bar-inner">
+        <label className="note-bar-field" data-invalid={problem ? true : undefined}>
+          {moment && <span className="note-bar-moment" aria-hidden="true">{momentWords(moment)}</span>}
+          <input ref={field} type="text" value={text} maxLength={textLimit} placeholder="Write a note"
+            aria-label={moment ? `Note at ${momentWords(moment)}` : "Note"} autoComplete="off" enterKeyHint="done"
+            aria-invalid={problem ? true : undefined} aria-describedby={problem ? problemId : undefined}
+            onChange={event => {
+              const next = event.target.value;
+              setText(next);
+              setProblem(null);
+              if (!next) setStarted(null);
+              else if (!text) setStarted(now);
+            }}
+            onKeyDown={event => {
+              // The review's keys (Space, the arrows, the drawing tools) stay out of the note.
+              event.stopPropagation();
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Enter") {
+                event.preventDefault();
+                submit();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                document.getElementById("review-panel")?.focus({ preventScroll: true });
+              }
+            }}
+            onKeyUp={event => event.stopPropagation()} />
+          <span className="note-bar-added" role="status">
+            {added > 0 && (
+              <span key={added}>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path d="m3.5 8.4 2.8 2.8L12.5 5" fill="none" stroke="currentColor" strokeWidth="1.8"
+                    strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                Added
+              </span>
+            )}
+          </span>
+        </label>
+        {problem && <p id={problemId} className="note-bar-problem form-error" role="alert">{problem}</p>}
+      </div>
+    </div>
+  );
+}

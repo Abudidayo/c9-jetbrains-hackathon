@@ -10,9 +10,13 @@ export interface PlayerSettings {
   skipBuy: boolean;
   /** The next round plays on its own once a round ends. */
   autoNext: boolean;
+  /** The note bar over the player, to write while you watch. Turned on and off from the player itself. */
+  noteBar: boolean;
 }
 
-export const defaultPlayerSettings: PlayerSettings = { kills: true, abilities: true, skipBuy: true, autoNext: true };
+export const defaultPlayerSettings: PlayerSettings = {
+  kills: true, abilities: true, skipBuy: true, autoNext: true, noteBar: false,
+};
 
 const STORAGE_KEY = "scouter.player";
 

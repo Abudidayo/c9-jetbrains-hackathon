@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { HeaderPeopleSlot } from "../headerSlot";
 import { Popover } from "../review/Popover";
@@ -8,8 +8,19 @@ import { useLiveTopic } from "./LiveContext";
 import type { LiveRoom, Person } from "./room";
 import { spotWords } from "./spot";
 
-/** Four bubbles show; the rest are behind "+2". */
+/** Four bubbles show, and one on a phone, where the top bar is short; the rest are behind "+2". */
 const shownAtMost = 4;
+const shownOnPhone = 1;
+const phone = "(max-width: 42rem)";
+
+function onWidth(changed: () => void) {
+  const query = window.matchMedia?.(phone);
+  query?.addEventListener?.("change", changed);
+  return () => query?.removeEventListener?.("change", changed);
+}
+const useBubbleCount = () =>
+  useSyncExternalStore(onWidth, () => window.matchMedia?.(phone)?.matches) ? shownOnPhone : shownAtMost;
+
 const leaveMs = 160;
 
 type Shown = Person & { leaving?: boolean };
@@ -44,7 +55,7 @@ function usePeopleShown(room: LiveRoom): Shown[] {
   return shown;
 }
 
-/** The rest of the people, after the first four: a list to take control from. */
+/** The rest of the people, after the first ones: a list to take control from. */
 function MorePeople({ people, room }: { people: Shown[]; room: LiveRoom }) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -98,8 +109,9 @@ export function LivePeople({ room }: { room: LiveRoom }) {
     const timer = setTimeout(() => room.clearNotice(), 4_000);
     return () => clearTimeout(timer);
   }, [notice, room]);
-  const first = people.slice(0, shownAtMost);
-  const rest = people.slice(shownAtMost).filter((person) => !person.leaving);
+  const count = useBubbleCount();
+  const first = people.slice(0, count);
+  const rest = people.slice(count).filter((person) => !person.leaving);
   const bubbles = people.length > 0 && (
     <div className="live-people" role="group" aria-label="People here">
       {first.map((person) => (

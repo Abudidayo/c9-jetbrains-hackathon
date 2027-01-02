@@ -199,9 +199,14 @@
 @media (max-width: 42rem) {
   .share-button {
     justify-content: center;
-    width: 32px;
+    width: 30px;
+    height: 28px;
     padding: 0;
   }
+
+  /* Room for it at the end of the line with the score, and for the bubbles once someone is there. */
+  body:has(.app-header-people > *) .review-match-bar { padding-right: 54px; }
+  body:has(.app-header-people .live-people) .review-match-bar { padding-right: 132px; }
 
   .share-button-word {
     position: absolute;
