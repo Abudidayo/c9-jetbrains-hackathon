@@ -141,6 +141,8 @@ it("puts the bubble on the game's own card on the coach's own service", async ()
   const card = await screen.findByRole("link", { name: /shared by Invented Owner/ });
   expect(card).toHaveAttribute("href", `/library/games/${local.id}`);
   expect(screen.getAllByRole("link")).toHaveLength(2);
+  // The bubble comes onto the cards already there: the list isn't asked for again, which would put new cards in place.
+  expect(service.called("POST", "/library/games")).toHaveLength(1);
 });
 
 it("forgets what it read again for one person once they sign out", async () => {
@@ -164,8 +166,38 @@ it("forgets what it read again for one person once they sign out", async () => {
   await card();
   await act(async () => { vi.advanceTimersByTime(readAgainEvery); });
   await waitFor(async () => expect(await card()).toHaveTextContent("Locked in"));
+  service.on("GET", "/rooms", () => Response.json({ detail: "Sign in." }, { status: 401 }));
   rerender(page(null));
   await waitFor(async () => expect(await card()).not.toHaveTextContent("Locked in"));
+});
+
+it("shows nothing of the last person's list while the next one's loads", async () => {
+  vi.stubEnv("VITE_SCOUTER_HOSTED", "1");
+  const service = standIn();
+  service.on("POST", "/library/games", hostedLibrary([own, shared]));
+  service.on("GET", "/rooms", [theirs]);
+  service.on("GET", "/rooms/room-theirs/evaluation", nothingSaved);
+  const page = (who: typeof coach | null) => (
+    <MemoryRouter initialEntries={["/library"]}>
+      <SessionContext.Provider value={{ coach: who, setCoach: () => {} }}>
+        <LibraryPage sampleDataLoaded canAddGames={false} />
+      </SessionContext.Provider>
+    </MemoryRouter>
+  );
+  const { rerender } = render(page(coach));
+  await screen.findByRole("link", { name: /shared by Invented Owner/ });
+  service.on("GET", "/rooms", []);
+  // As the page does when someone else signs in.
+  window.sessionStorage.clear();
+  rerender(page({ ...coach, email: "next@example.com" }));
+  expect(screen.queryByRole("link", { name: /Haven|Bind/ })).not.toBeInTheDocument();
+  expect(await screen.findByText("2 games")).toBeVisible();
+  // What anyone may see stays on screen while the person signing in gets their own.
+  rerender(page(null));
+  await screen.findByText("2 games");
+  rerender(page(coach));
+  expect(screen.getAllByRole("link", { name: /Haven|Bind/ })).toHaveLength(2);
+  await screen.findByText("2 games");
 });
 
 it("asks for no shared games while nobody is signed in", async () => {

@@ -288,6 +288,8 @@ it.each([
   "2 May", "2 may", "May 2", "may 2", "May 2nd", "2nd of may", "may 2, 2026", "Played 2 may on Ascent",
   "on may 2 they lost", "The 2 may game", "Lost on 2 may again", "2 May was rough", "Round 2 May 2", "may 2-may 5",
   "scrim 2 may and 4 may", "lost may 2 in Paris", "They may rush, as on 2 May",
+  "Lost may 2 again", "lost may 2 badly", "Scrim may 2 went badly", "scrim 2 may went badly", "lost 2 may cheaply",
+  "Bootcamp may 2-june 5", "Lost 2 may play too slow", "On 2 may not good", "Game may 2 stack notes, 2 May",
 ])("still knows the match day in %j", note => {
   expect(namesMatch(note, inMay)).toBe(true);
 });

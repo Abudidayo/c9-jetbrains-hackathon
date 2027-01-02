@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type ComponentProps } from "react";
 import { PageTitle } from "../PageTitle";
 import { usePageTop } from "../usePageTop";
 import { Link, useLocation, useNavigationType } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ViewBoundary } from "../ViewBoundary";
 import { isHosted, LIBRARY_PAGE_SIZE, listLibraryGames, type LibraryQuery } from "../api/client";
+import { SessionContext } from "../auth/session";
 import { GameCard } from "./GameCard";
 import { GameCardPages, GameListError } from "./MoreOnScroll";
 import { FilterChoices, GameFilterPanel, GameOrderChoices, TeamDisclosure } from "./TeamGames";
@@ -27,7 +28,7 @@ interface GamePageProps {
 const clearFilters = { team: undefined, map: undefined, evaluation: undefined, order: undefined };
 type LibrarySearch = Omit<LibraryQuery, "offset" | "limit">;
 type LibraryList = Awaited<ReturnType<typeof listLibraryGames>>;
-type LibraryAnswer = { query: LibrarySearch; team?: string; list: LibraryList };
+type LibraryAnswer = { query: LibrarySearch; team?: string; list: LibraryList; person: string | null };
 const statuses = ["Not started", "In progress", "Done"] as const;
 const evaluations = [["", "All"], ...statuses.map((status) => [status, evaluationStatusWords(status)] as const)] as const;
 
@@ -80,6 +81,7 @@ function GameList({ source, canAddGames }: {
   const [searched, setSearched] = useState(initialSearch);
   const searchInput = useRef<HTMLInputElement>(null);
   const savedTeam = useTeamChoice();
+  const person = useContext(SessionContext)?.coach?.email ?? null;
   const { shared, games: sharedGames, statuses: roomStatuses, loadingRooms, together } = useLibraryRooms();
   // Someone else can change a game's evaluation while the Library is open, so its cards read them again.
   const readAgain = useReadAgain(together);
@@ -90,7 +92,8 @@ function GameList({ source, canAddGames }: {
   // Each answer shown starts its cards again from its first page.
   const [answers, setAnswers] = useState(0);
   const [unfiltered, setUnfiltered] = useState(false);
-  const library = answer?.list;
+  // The last person's games are in their answer, so it never shows once someone else is here.
+  const library = answer && (answer.person === null || answer.person === person) ? answer.list : undefined;
   const teams = library?.teams ?? [];
   const labels = labelsOf(teams);
   const chosenKey = teamKeyInAddress(address, teams);
@@ -108,8 +111,8 @@ function GameList({ source, canAddGames }: {
       shared: sharedGames.length ? sharedGames : undefined,
     };
     const list = await listLibraryGames({ ...query, offset: 0, limit: LIBRARY_PAGE_SIZE }, signal, roomStatuses);
-    return { query, team: chosenKey, list };
-  }, [source, searched, chosenKey, map, evaluation, order, sharedGames, roomStatuses, loadingRooms]);
+    return { query, team: chosenKey, list, person };
+  }, [source, searched, chosenKey, map, evaluation, order, sharedGames, roomStatuses, loadingRooms, person]);
   const { data, loading, error, retry } = useRetryableApi(load);
 
   useEffect(() => {

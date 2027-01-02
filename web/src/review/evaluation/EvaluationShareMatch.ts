@@ -82,16 +82,17 @@ const dayForms: { form: RegExp; read: (parts: string[]) => [string, number, stri
   },
 ];
 
-// "Round 2 may be a force buy" and "they may 2-stack B" name no day. Only where the words on both sides read that way:
-// anything a date could still be ("2 may", "on may 2 they lost") stays one.
-const leadsToDate = "on|of|from|since|until|till|by|before|after|the|this|last|played";
-const followsDate = "and|or|to|in|at|on|vs|against|we|they|it|when|where|the|with|for|as|was|is|game|match|series|map|may";
-const between = String.raw`(?<=\p{L} )(?<!(?<!\p{L})(?:${leadsToDate}) )`;
-const wordNext = String.raw`(?!(?:${followsDate})(?!\p{L}))\p{Ll}`;
+// "Round 2 may be a force buy" and "they may 2-stack B" name no day. Only where the words round it can be nothing else:
+// a date that stays in a link gives the match away, and a note too many left out does not.
+const leadsToDate = "on|of|from|since|until|till|by|before|after|the|this|last|lost|won|drew|beat|played|scrim|vs|against"
+  .split("|").map(word => `[${word[0].toUpperCase()}${word[0]}]${word.slice(1)}`).join("|");
+const subject = String.raw`(?<=\p{L} )(?<!(?<!\p{L})(?:${leadsToDate}) )`;
+const afterMay = "be|not|have|also|still|even|never|need|want|try|go|come|get|do|take|use|rush|push|stack|lurk|rotate"
+  + "|peek|force|save|buy|play|hold";
 const notMay: [RegExp, string][] = [
-  [new RegExp(String.raw`(?<![\p{L}\p{N}])[Mm]ay (\d{1,2}-${wordNext})`, "gu"), "might $1"],
-  [new RegExp(String.raw`${between}may (\d{1,2} ${wordNext})`, "gu"), "might $1"],
-  [new RegExp(String.raw`${between}(\d{1,2}) may (${wordNext})`, "gu"), "$1 might $2"],
+  [/(?<![\p{L}\p{N}])[Mm]ay (\d{1,2}-(?:stack|man|men|player|people)(?!\p{L}))/gu, "might $1"],
+  [new RegExp(String.raw`${subject}may (\d{1,2} (?:stack|man)(?!\p{L}))`, "gu"), "might $1"],
+  [new RegExp(String.raw`${subject}(\d{1,2}) may (${afterMay})(?!\p{L})`, "gu"), "$1 might $2"],
 ];
 const withoutVerbMay = (text: string) => notMay.reduce((kept, [form, might]) => kept.replace(form, might), plain(text));
 

@@ -9,6 +9,8 @@ import type { components } from "../api/schema";
 import { forgetRoom, keepRoom, keptRooms, onRoomLost } from "./roomStore";
 
 type SharedGame = components["schemas"]["SharedGame"];
+// The same list each time, as a new one makes the Library load its games again.
+const noGames: SharedGame[] = [];
 
 /**
  * The coach's shared games. On the hosted site an invited game is one more Library card, listed with its shared copy's
@@ -45,7 +47,10 @@ export function useLibraryRooms() {
   }, [coach]);
   const { data, loading } = useApi(load);
   const shared = useMemo(() => (data?.shared ?? []).filter(({ id }) => !gone.has(id)), [data, gone]);
-  const games = useMemo(() => (data?.games ?? []).filter(({ room }) => !gone.has(room)), [data, gone]);
+  const games = useMemo(() => {
+    const left = data?.games?.filter(({ room }) => !gone.has(room));
+    return left?.length ? left : noGames;
+  }, [data, gone]);
   return {
     shared, games, statuses: data?.statuses, loadingRooms: Boolean(coach && isHosted() && loading),
     /** Whether the coach shares a game or was invited to one, so someone else can change an evaluation shown. */
