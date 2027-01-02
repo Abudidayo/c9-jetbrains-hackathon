@@ -130,8 +130,14 @@ export function UtilityChoice({ coachTeam, opponentTeam, state, view, onFilter }
   const { stats: result, shown: stats, side, part } = state;
   const ready = !result.error && stats && view;
   let body;
-  if (result.error) body = <p role="alert">{result.error.message}</p>;
-  else if (!stats || !view) body = <LoadingPlaceholder label="Loading ability uses..." variant="rows" />;
+  if (result.error) {
+    body = (
+      <>
+        <p className="form-error" role="alert">{result.error.message}</p>
+        {state.retry && <button className="button-quiet" type="button" onClick={state.retry}>Try again</button>}
+      </>
+    );
+  } else if (!stats || !view) body = <LoadingPlaceholder label="Loading ability uses..." variant="rows" />;
   else {
     // While the next answer loads, the last one stays, dimmed, and says which filters its numbers are for.
     const { side: shownSide, part: shownPart } = stats.filters;
