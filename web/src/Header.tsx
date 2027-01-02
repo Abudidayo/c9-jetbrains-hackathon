@@ -8,6 +8,8 @@ import { Icon } from "./games/Icon";
 interface HeaderProps {
   /** A page can show its own details here, after the logo (the game review shows the match). */
   contextSlot?: Ref<HTMLDivElement>;
+  /** Where the open game puts the people in it and its Share button. */
+  peopleSlot?: Ref<HTMLDivElement>;
   sampleDataLoaded: boolean;
   hosted: boolean;
 }
@@ -22,7 +24,7 @@ export function AppMark() {
   );
 }
 
-export function Header({ contextSlot, sampleDataLoaded, hosted }: HeaderProps) {
+export function Header({ contextSlot, peopleSlot, sampleDataLoaded, hosted }: HeaderProps) {
   const libraryPage = useMatch("/library");
 
   // The hosted sample site has no sign-in, so it has no session (DECISIONS D-030).
@@ -68,6 +70,7 @@ export function Header({ contextSlot, sampleDataLoaded, hosted }: HeaderProps) {
       </nav>
 
       <div className="app-account">
+        <div className="app-header-people" ref={peopleSlot} />
         {(sampleDataLoaded || hosted) && <About hosted={hosted} />}
         {coach && (
           <>

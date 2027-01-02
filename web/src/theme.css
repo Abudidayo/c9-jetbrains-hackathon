@@ -324,6 +324,14 @@ body {
   outline-offset: -6px;
 }
 
+.app-header-people {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.app-header-people:empty { display: none; }
+
 .app-account {
   display: flex;
   align-items: center;

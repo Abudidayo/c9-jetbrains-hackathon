@@ -5,7 +5,7 @@ import { LibraryPage } from "./games/GamePages";
 import { MyTeamPage } from "./games/MyTeamPage";
 import { SessionGate } from "./auth/SessionGate";
 import { Header } from "./Header";
-import { HeaderSlot } from "./headerSlot";
+import { HeaderPeopleSlot, HeaderSlot } from "./headerSlot";
 import { hostedStartPath } from "./hostedStart";
 import { SampleWaitingNotice } from "./SampleWaitingNotice";
 import { GameReview } from "./review/GameReview";
@@ -17,16 +17,19 @@ interface AppProps {
 
 function AppShell({ sampleDataLoaded = false, hosted = false }: AppProps) {
   const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
+  const [peopleSlot, setPeopleSlot] = useState<HTMLDivElement | null>(null);
 
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
       {/* The game review puts its match in the header slot; other pages leave it empty. */}
-      <Header contextSlot={setHeaderSlot} sampleDataLoaded={sampleDataLoaded} hosted={hosted} />
+      <Header contextSlot={setHeaderSlot} peopleSlot={setPeopleSlot} sampleDataLoaded={sampleDataLoaded} hosted={hosted} />
       {hosted && <SampleWaitingNotice />}
       <main id="main-content" tabIndex={-1} className="app-main px-gutter pt-section pb-gutter">
         <HeaderSlot value={headerSlot}>
-          <Outlet />
+          <HeaderPeopleSlot value={peopleSlot}>
+            <Outlet />
+          </HeaderPeopleSlot>
         </HeaderSlot>
       </main>
     </div>
