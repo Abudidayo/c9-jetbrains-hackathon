@@ -1,13 +1,15 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getEvaluation, getSession, personLeft, saveGameWork, signedInEvent, takeRoomWorkHome } from "../api/client";
+import {
+  getEvaluation, getGameWork, getSession, ownCopy, personLeft, saveEvaluation, saveGameWork, shareGame, signedInEvent, takeRoomWorkHome,
+} from "../api/client";
 import type { Drawing } from "../review/draw/drawings";
 import type { Evaluation } from "../review/evaluation/useEvaluation";
 import { coach, drawings, gameId, member, room, standIn } from "./data.testing";
 import { resetRestores } from "./roomStore";
 import { openGame } from "./share.testing";
-import { addedDrawings, addedEvaluation } from "./tabWork";
+import { addedDrawings, addedEvaluation, addTabWork } from "./tabWork";
 
 beforeEach(() => {
   resetRestores();
@@ -196,6 +198,59 @@ it("leaves out what was written before someone else signed in, as it can be thei
   openGame();
   expect(await screen.findByText("read")).toBeVisible();
   expect(service.calls.filter((call) => call.method === "PUT")).toEqual([]);
+});
+
+/** Signs in as `person`, as the page finds out. */
+function signsIn(service: ReturnType<typeof standIn>, person: typeof coach) {
+  service.on("GET", "/auth/session", person);
+  return getSession();
+}
+
+/** An answer that waits until it is let go. */
+function late(answered: () => Response) {
+  let letGo = () => {};
+  const gate = new Promise<void>((resolve) => { letGo = resolve; });
+  return { handler: () => gate.then(answered), letGo };
+}
+
+it.each([
+  ["read of the evaluation", "GET", "/rooms/room-1/evaluation", answer(savedDocument("Shared", [text("theirs")]), '"1"')],
+  ["save of the evaluation", "PUT", "/rooms/room-1/evaluation", answer(null, '"2"')],
+  ["refused save of the evaluation", "PUT", "/rooms/room-1/evaluation",
+    () => Response.json({ detail: "This is too big." }, { status: 413 })],
+  ["read of the drawings", "GET", "/rooms/room-1/drawings", drawings()],
+  ["save of the drawings", "PUT", "/rooms/room-1/drawings", answer(null, '"2"')],
+])("keeps nothing of the owner for who signs in before the %s is answered", async (name, method, path, answered) => {
+  await signsIn(standIn(), coach);
+  const service = await wroteBeforeSigningIn(`late ${name}`);
+  const { handler, letGo } = late(answered);
+  service.on(method, path, handler);
+  const added = addTabWork(gameId, "room-1").then(() => "added", (error: Error) => error.name);
+  await waitFor(() => expect(service.called(method, path)).toHaveLength(1));
+
+  await signsIn(service, { name: "Next Person", email: `next ${name}@example.test` });
+  const sent = service.calls.length;
+  letGo();
+  expect(await added).toBe("AbortError");
+  await expect(getGameWork(gameId, "evaluation")).rejects.toMatchObject({ status: 404 });
+  await expect(getGameWork(gameId, "drawings")).rejects.toMatchObject({ status: 404 });
+  // And what the next person writes stays theirs, in the tab.
+  await saveEvaluation(ownCopy(gameId), savedDocument("Next", []), null);
+  expect(service.calls).toHaveLength(sent);
+});
+
+it("shares nothing for who signs in before the owner's share is answered", async () => {
+  await signsIn(standIn(), coach);
+  const service = await wroteBeforeSigningIn("late share");
+  const { handler, letGo } = late(() => Response.json(room()));
+  service.on("POST", "/rooms", handler);
+  const shared = shareGame(gameId).then(() => "shared", (error: Error) => error.name);
+  await signsIn(service, { name: "Next Person", email: "next to share@example.test" });
+  const sent = service.calls.length;
+  letGo();
+  expect(await shared).toBe("AbortError");
+  await saveEvaluation(ownCopy(gameId), savedDocument("Next", []), null);
+  expect(service.calls).toHaveLength(sent);
 });
 
 it("never puts the work of someone invited into the game they were invited to", async () => {
