@@ -85,6 +85,29 @@ it("undoes and redoes only the place on screen, so Undo never changes another ro
   await waitFor(() => expect(store.saved().map((drawing) => drawing.place ?? "none").sort()).toEqual(["Replay:5", "none"]));
 });
 
+it("undoes only what was done at the place, never marks from before places erased at another place", async () => {
+  const store = savedDrawings([line("old-1"), line("old-2")]);
+  const { result } = renderHook(() => useDrawingEditor("invented-undo-here", true));
+  await waitFor(() => expect(result.current.enabled).toBe(true));
+  act(() => result.current.setPlace("Replay:4"));
+  act(() => result.current.commit([...result.current.drawings, line("arrow")]));
+  act(() => result.current.setPlace("Replay:5"));
+  act(() => result.current.clear());
+  expect(result.current.drawings).toEqual([]);
+  act(() => result.current.setPlace("Replay:4"));
+  act(() => result.current.undo());
+  // The arrow goes. The marks cleared on round 5 stay cleared, here and everywhere.
+  expect(result.current.drawings).toEqual([]);
+  await waitFor(() => expect(store.saved()).toEqual([]));
+  // Nothing more to undo here. Round 5's Undo brings back its marks.
+  act(() => result.current.undo());
+  expect(result.current.canUndo).toBe(false);
+  act(() => result.current.setPlace("Replay:5"));
+  act(() => result.current.undo());
+  expect(result.current.drawings.map((drawing) => drawing.id)).toEqual(["old-1", "old-2"]);
+  await waitFor(() => expect(store.saved().map((drawing) => drawing.id)).toEqual(["old-1", "old-2"]));
+});
+
 it("saves nothing and draws nothing for someone who can only view", async () => {
   const store = savedDrawings([line("r", "Replay:1")]);
   const { result, rerender } = renderHook(({ canEdit }) => useDrawingEditor("invented-view-only", true, canEdit),

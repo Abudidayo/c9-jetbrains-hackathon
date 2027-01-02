@@ -1,23 +1,34 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
-import { ApiError, getDrawings, isNothingSaved, saveDrawings } from "../../api/client";
+import {
+  ApiError, copyKey, getDrawings, isCopyClosed, isNothingSaved, onCopyClosed, saveDrawings, type WorkCopy,
+} from "../../api/client";
 import { useApi } from "../../api/useApi";
 import type { GamePoint } from "../../map/types";
+import { useWorkCopy } from "../../share/room";
 import {
   describeDrawing, drawingVersion, drawTools, isMarker, mergeDrawings, readDrawings, sameDrawings, sameDrawingsInAnyOrder, shownAt,
-  withPlaceShown, withUnansweredSaves,
+  withChange, withPlaceShown, withUnansweredSaves,
 } from "./drawings";
 import type { Colour, Drawing, DrawTool, Size, Tool, UnansweredSave } from "./drawings";
 
-/** Undo and Redo of one place. Each step is the whole list, so other tabs' changes can be merged into it. */
-type Steps = { past: Drawing[][]; future: Drawing[][] };
+/**
+ * One change made at a place: the whole list before and after it. Undo and Redo make only that change again, so
+ * they never touch what another place changed since. Both lists take other tabs' changes.
+ */
+type Step = { before: Drawing[]; after: Drawing[] };
+/** Undo and Redo of one place. */
+type Steps = { past: Step[]; future: Step[] };
 /** The drawings, and the steps of each place: Undo on round 3 never changes round 5 out of sight (D-068). */
 type History = { present: Drawing[]; steps: Record<string, Steps> };
-type DrawingState = { synced: Drawing[]; latest: Drawing[]; revision: number; unanswered: UnansweredSave[] };
+/** What this page knows of one copy's drawings (`copyKey`). Its saves only ever go to `copy`. */
+type DrawingState = { copy: WorkCopy; synced: Drawing[]; latest: Drawing[]; revision: number; unanswered: UnansweredSave[] };
 /** The drawing being carried, and whether it is over the erase area. */
 export type Carry = { id: string; over: boolean } | null;
 type Rebase = (base: Drawing[], theirs: Drawing[]) => void;
 
+// Everything below is kept for each copy of a game's work, by `copyKey`, never by the game alone: the person's own
+// work and a shared game's are other copies of the same game.
 const drawingStates = new Map<string, DrawingState>();
 const pendingSaves = new Map<string, Promise<void>>();
 // The error and latest drawings outlive Replay so the coach can retry after reopening a game.
@@ -27,6 +38,8 @@ const refusedSaves = new Set<string>();
 // The next try of a save that failed for now, and how long it waits, longer after each failure.
 const retries = new Map<string, { timer: ReturnType<typeof setTimeout>; wait: number }>();
 const failureListeners = new Set<() => void>();
+// First reads on their way, and whether someone else saved meanwhile: the read is then made again once it is in.
+const firstReads = new Map<string, { gameId: string; again: boolean }>();
 const rebaseListeners = new Map<string, Set<Rebase>>();
 const refreshListeners = new Map<string, Set<() => Promise<void>>>();
 const noSteps: Steps = { past: [], future: [] };
@@ -39,9 +52,9 @@ const longestRetry = 60_000;
 // Answers that say the same save will be refused again. A sign-in that ended needs the coach first.
 const statusesThatLast = (status: number) => status >= 400 && status < 500 && ![408, 409, 412, 425, 429].includes(status);
 
-async function readSaved(gameId: string, signal?: AbortSignal) {
+async function readSaved(copy: WorkCopy, signal?: AbortSignal) {
   try {
-    const { document, etag } = await getDrawings(gameId, signal);
+    const { document, etag } = await getDrawings(copy, signal);
     return { drawings: readDrawings(document), etag };
   } catch (error) {
     // Only the service's answer that nothing is saved means no drawings yet. Any other 404 must not open an
@@ -51,31 +64,53 @@ async function readSaved(gameId: string, signal?: AbortSignal) {
   }
 }
 
-async function loadDrawings(gameId: string, signal: AbortSignal) {
-  // A review reopened while its previous save is finishing must read after that save.
-  while (pendingSaves.has(gameId)) {
-    await pendingSaves.get(gameId);
-    signal.throwIfAborted();
+async function waitForSaves(key: string, signal?: AbortSignal) {
+  while (pendingSaves.has(key)) {
+    await pendingSaves.get(key);
+    signal?.throwIfAborted();
   }
-  signal.throwIfAborted();
-  const state = drawingStates.get(gameId);
-  if (state && failedSaves.has(gameId)) return state.latest;
-  const { drawings: saved } = await readSaved(gameId, signal);
-  signal.throwIfAborted();
-  drawingStates.set(gameId, { synced: saved, latest: saved, revision: 0, unanswered: [] });
-  return saved;
 }
 
-function rebase(gameId: string, state: DrawingState, base: Drawing[], theirs: Drawing[]) {
+/**
+ * Reads a copy's drawings. Changes that could not be saved are offered again, unless the person can only view now:
+ * then they give way to the saved drawings, and `dropped` says so.
+ */
+async function loadDrawings(copy: WorkCopy, canEdit: boolean, signal: AbortSignal) {
+  const key = copyKey(copy);
+  // A review reopened while its previous save is finishing must read after that save.
+  await waitForSaves(key, signal);
+  signal.throwIfAborted();
+  const state = drawingStates.get(key);
+  const unsent = Boolean(state && failedSaves.has(key));
+  if (state && unsent && canEdit) return { drawings: state.latest, dropped: false };
+  const read = { gameId: copy.gameId, again: false };
+  firstReads.set(key, read);
+  let saved: Drawing[];
+  try {
+    do {
+      read.again = false;
+      ({ drawings: saved } = await readSaved(copy, signal));
+      signal.throwIfAborted();
+    } while (read.again);
+  } finally {
+    if (firstReads.get(key) === read) firstReads.delete(key);
+  }
+  if (unsent) setFailedSave(key);
+  drawingStates.set(key, { copy, synced: saved, latest: saved, revision: 0, unanswered: [] });
+  return { drawings: saved, dropped: unsent };
+}
+
+function rebase(key: string, state: DrawingState, base: Drawing[], theirs: Drawing[]) {
   state.latest = mergeDrawings(base, state.latest, theirs);
-  rebaseListeners.get(gameId)?.forEach(listener => listener(base, theirs));
+  rebaseListeners.get(key)?.forEach(listener => listener(base, theirs));
 }
 
 // The caller holds the tab lock through the read and write. The service checks for saves from other browsers.
-async function saveOver(gameId: string, state: DrawingState) {
+async function saveOver(key: string, state: DrawingState) {
+  const { copy } = state;
   let mine = state.latest;
   for (let attempt = 0; attempt < saveAttempts; attempt++) {
-    const { drawings: theirs, etag } = await readSaved(gameId).catch((cause: unknown) => {
+    const { drawings: theirs, etag } = await readSaved(copy).catch((cause: unknown) => {
       // Without the saved copy this save could replace drawings it never saw, so nothing is written.
       // A service that can't be reached, or a sign-in that ended, keeps its own message.
       if (cause instanceof ApiError && (cause.status === null || cause.status === 401 || cause.status === 502)) throw cause;
@@ -88,11 +123,11 @@ async function saveOver(gameId: string, state: DrawingState) {
     // so a change the read already showed, such as an erase another browser then undid, is not made again.
     state.synced = theirs;
     state.unanswered = [];
-    if (content !== mine) rebase(gameId, state, base, theirs);
+    if (content !== mine) rebase(key, state, base, theirs);
     mine = content;
     const document = { schema_version: drawingVersion, updated_at: new Date().toISOString(), content };
     try {
-      await saveDrawings(gameId, document, etag);
+      await saveDrawings(copy, document, etag);
     } catch (error) {
       // The service refused the write because another browser saved after the read, so nothing was written.
       if (error instanceof ApiError && error.status === 412 && error.fromService) continue;
@@ -101,7 +136,7 @@ async function saveOver(gameId: string, state: DrawingState) {
       // proxy after losing the connection, the save may have been written, so the saved drawings are read
       // again to find out. If they can't be read now, the next save checks them for this save's changes.
       if (!(error instanceof ApiError) || error.fromService) throw error;
-      const after = await readSaved(gameId).catch(() => null);
+      const after = await readSaved(copy).catch(() => null);
       if (!after) {
         state.unanswered.push({ theirs, content });
         throw error;
@@ -111,7 +146,7 @@ async function saveOver(gameId: string, state: DrawingState) {
       // browser erasing a drawing this save added. The save failed only if what it sent isn't there.
       const written = withUnansweredSaves(theirs, [{ theirs, content }], after.drawings);
       state.synced = after.drawings;
-      if (!sameDrawingsInAnyOrder(written, after.drawings)) rebase(gameId, state, written, after.drawings);
+      if (!sameDrawingsInAnyOrder(written, after.drawings)) rebase(key, state, written, after.drawings);
       if (!sameDrawingsInAnyOrder(written, content)) throw error;
       return;
     }
@@ -145,7 +180,7 @@ function refusedForGood(error: unknown) {
 }
 
 function retryAll() {
-  for (const gameId of failedSaves.keys()) retryFailedSave(gameId);
+  for (const key of failedSaves.keys()) retryFailedSave(key);
 }
 
 /**
@@ -153,23 +188,23 @@ function retryAll() {
  * change from elsewhere, back on the tab, and after a wait that grows to a minute. One the service refused for good
  * waits for the coach.
  */
-function setFailedSave(gameId: string, message?: string, lasting = false) {
-  const retry = retries.get(gameId);
+function setFailedSave(key: string, message?: string, lasting = false) {
+  const retry = retries.get(key);
   clearTimeout(retry?.timer);
   if (message) {
-    failedSaves.set(gameId, message);
+    failedSaves.set(key, message);
     if (lasting) {
-      refusedSaves.add(gameId);
-      retries.delete(gameId);
+      refusedSaves.add(key);
+      retries.delete(key);
     } else {
-      refusedSaves.delete(gameId);
+      refusedSaves.delete(key);
       const wait = retry ? Math.min(retry.wait * 2, longestRetry) : firstRetry;
-      retries.set(gameId, { wait, timer: setTimeout(() => retryFailedSave(gameId), wait) });
+      retries.set(key, { wait, timer: setTimeout(() => retryFailedSave(key), wait) });
     }
   } else {
-    refusedSaves.delete(gameId);
-    retries.delete(gameId);
-    if (!failedSaves.delete(gameId)) return;
+    refusedSaves.delete(key);
+    retries.delete(key);
+    if (!failedSaves.delete(key)) return;
   }
   if (retries.size) window.addEventListener("online", retryAll);
   else window.removeEventListener("online", retryAll);
@@ -177,41 +212,58 @@ function setFailedSave(gameId: string, message?: string, lasting = false) {
   failureListeners.forEach(listener => listener());
 }
 
-async function flushSaves(gameId: string, state: DrawingState) {
+/** Forgets what this page made in a copy and could not save yet: it is never sent, there or anywhere else. */
+function forgetCopy(key: string) {
+  setFailedSave(key);
+  drawingStates.delete(key);
+  guardLeaving();
+}
+
+// Taken out of someone else's shared game: what could not be saved there is dropped.
+onCopyClosed((copy) => forgetCopy(copyKey(copy)));
+
+// The tabs' lock on one copy's drawings. The person's own keeps the name it always had, so tabs opened before still share it.
+const lockName = ({ gameId, room }: WorkCopy) => `team-scouter-drawings:${room === null ? gameId : `room:${room}`}`;
+
+async function flushSaves(key: string, state: DrawingState) {
   let revision: number;
   do {
     revision = state.revision;
     function save() {
       revision = state.revision;
-      return saveOver(gameId, state);
+      return saveOver(key, state);
     }
     try {
-      if (navigator.locks) await navigator.locks.request(`team-scouter-drawings:${gameId}`, save);
+      if (navigator.locks) await navigator.locks.request(lockName(state.copy), save);
       else await save();
-      if (state.revision === revision) setFailedSave(gameId);
+      if (state.revision === revision) setFailedSave(key);
     } catch (error) {
+      if (isCopyClosed(state.copy)) {
+        forgetCopy(key);
+        break;
+      }
       if (state.revision === revision) {
-        setFailedSave(gameId, error instanceof Error ? error.message : "Could not reach the local match service.",
+        setFailedSave(key, error instanceof Error ? error.message : "Could not reach the local match service.",
           refusedForGood(error));
       }
     }
     // Edits made during the save can all go in the next full document.
   } while (state.revision !== revision);
-  pendingSaves.delete(gameId);
+  pendingSaves.delete(key);
   guardLeaving();
 }
 
-function startSaving(gameId: string, state: DrawingState) {
-  if (!pendingSaves.has(gameId)) pendingSaves.set(gameId, Promise.resolve().then(() => flushSaves(gameId, state)));
+function startSaving(key: string, state: DrawingState) {
+  if (!pendingSaves.has(key)) pendingSaves.set(key, Promise.resolve().then(() => flushSaves(key, state)));
 }
 
-function queueSave(gameId: string, drawings: Drawing[]) {
-  const state = drawingStates.get(gameId);
+function queueSave(key: string, drawings: Drawing[]) {
+  const state = drawingStates.get(key);
   if (!state) return;
   state.latest = drawings;
   state.revision++;
-  startSaving(gameId, state);
-  setFailedSave(gameId);
+  startSaving(key, state);
+  setFailedSave(key);
   guardLeaving();
 }
 
@@ -219,26 +271,48 @@ function queueSave(gameId: string, drawings: Drawing[]) {
  * Tries a save that failed for now again, with the latest drawings, and says whether it did. The message stays until
  * the save goes in. A save already under way reads the saved drawings itself.
  */
-function retryFailedSave(gameId: string) {
-  const state = drawingStates.get(gameId);
-  if (!state || !failedSaves.has(gameId) || refusedSaves.has(gameId)) return false;
-  clearTimeout(retries.get(gameId)?.timer);
-  startSaving(gameId, state);
+function retryFailedSave(key: string) {
+  const state = drawingStates.get(key);
+  if (!state || !failedSaves.has(key) || refusedSaves.has(key)) return false;
+  clearTimeout(retries.get(key)?.timer);
+  startSaving(key, state);
   return true;
 }
 
+/**
+ * Changed to Can view: what was drawn before is sent if the service still takes it. What it doesn't, or what could
+ * not be sent, gives way to the saved drawings and is never sent later. Returns those drawings, or null when nothing
+ * was dropped.
+ */
+async function viewOnly(key: string) {
+  await waitForSaves(key);
+  if (!failedSaves.has(key)) return null;
+  if (retryFailedSave(key)) await waitForSaves(key);
+  const state = drawingStates.get(key);
+  if (!state || !failedSaves.has(key)) return null;
+  setFailedSave(key);
+  const saved = await readSaved(state.copy).then(({ drawings }) => drawings, () => state.synced);
+  Object.assign(state, { synced: saved, latest: saved, unanswered: [] });
+  return saved;
+}
+
 /** Reads the saved drawings again now and merges them in, as on focus: someone else in a shared game saved them. */
-async function refreshDrawings(gameId: string) {
-  await Promise.all([...refreshListeners.get(gameId) ?? []].map(refresh => refresh()));
+async function refreshDrawings(key: string) {
+  await Promise.all([...refreshListeners.get(key) ?? []].map(refresh => refresh()));
 }
 
 /**
  * Reads the saved drawings again and merges them in: someone else in a shared game saved them, or the connection is
- * back. A save of this page's that failed for now goes out instead, and merges them in as it saves.
+ * back. A save of this page's that failed for now goes out instead, and merges them in as it saves. Each copy of the
+ * game this page has catches up with its own saved drawings.
  */
 export async function catchUpDrawings(gameId: string) {
-  if (!retryFailedSave(gameId)) await refreshDrawings(gameId);
-  await pendingSaves.get(gameId);
+  for (const read of firstReads.values()) if (read.gameId === gameId) read.again = true;
+  const keys = [...drawingStates].filter(([, state]) => state.copy.gameId === gameId).map(([key]) => key);
+  await Promise.all(keys.map(async (key) => {
+    if (!retryFailedSave(key)) await refreshDrawings(key);
+    await pendingSaves.get(key);
+  }));
 }
 
 export const undoShortcut = "Control+Z Meta+Z";
@@ -252,14 +326,22 @@ export const typingFields =
  * drawn and nothing is saved. `setPlace` says where the review is; the map shows and edits the drawings of that place.
  */
 export function useDrawingEditor(gameId: string, available: boolean, canEdit = true) {
+  // The copy these drawings are made in. Every save of them goes there, or nowhere.
+  const copy = useWorkCopy(gameId);
+  const copyId = copyKey(copy);
+  const editable = useRef(canEdit);
+  // Drawings that could not be saved gave way to the saved ones, as the person can only view now.
+  const [dropped, setDropped] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const load = useCallback((signal: AbortSignal) => {
+  const load = useCallback(async (signal: AbortSignal) => {
     void attempt; // Give useApi a new request identity on retry.
-    return loadDrawings(gameId, signal);
-  }, [gameId, attempt]);
+    const { drawings, dropped: unsent } = await loadDrawings(copy, editable.current, signal);
+    if (unsent) setDropped(true);
+    return drawings;
+  }, [copy, attempt]);
   const { data, error, loading } = useApi(load);
   const [history, setHistory] = useState<History>();
-  const saveError = useSyncExternalStore(watchFailures, () => failedSaves.get(gameId)) ?? null;
+  const saveError = useSyncExternalStore(watchFailures, () => failedSaves.get(copyId)) ?? null;
   const [tool, setTool] = useState<Tool>("Move");
   const [colour, setColour] = useState<Colour>("White");
   const [size, setSize] = useState<Size>("Medium");
@@ -279,39 +361,40 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
 
   // Bring in other tabs' changes on focus or save without losing this tab's Undo and Redo steps.
   useEffect(() => {
-    const state = drawingStates.get(gameId);
+    const state = drawingStates.get(copyId);
     if (data == null || !state) return;
     let reload: AbortController | undefined;
     const refresh = async () => {
-      if (document.visibilityState === "hidden" || pendingSaves.has(gameId) || failedSaves.has(gameId)) return;
+      if (document.visibilityState === "hidden" || pendingSaves.has(copyId) || failedSaves.has(copyId)) return;
       reload?.abort();
       const controller = new AbortController();
       reload = controller;
       const revision = state.revision;
-      await readSaved(gameId, controller.signal).then(({ drawings: saved }) => {
+      await readSaved(state.copy, controller.signal).then(({ drawings: saved }) => {
         if (controller.signal.aborted || state.revision !== revision || sameDrawings(state.synced, saved)) return;
         const base = state.synced;
         state.synced = saved;
-        rebase(gameId, state, base, saved);
+        rebase(copyId, state, base, saved);
       }, () => {}); // A failed reload keeps the drawings on screen; a later save reports any problem.
     };
     // Every Undo and Redo step takes the other tab's changes, so none brings back a drawing it erased.
     const applyRebase: Rebase = (base, theirs) => {
       const merge = (snapshot: Drawing[]) => mergeDrawings(base, snapshot, theirs);
+      const mergeStep = ({ before, after }: Step) => ({ before: merge(before), after: merge(after) });
       setHistory(shown => ({
         present: merge(shown?.present ?? data),
         steps: Object.fromEntries(Object.entries(shown?.steps ?? {}).map(([at, { past, future }]) =>
-          [at, { past: past.map(merge), future: future.map(merge) }])),
+          [at, { past: past.map(mergeStep), future: future.map(mergeStep) }])),
       }));
     };
-    const listeners = rebaseListeners.get(gameId) ?? new Set<Rebase>();
+    const listeners = rebaseListeners.get(copyId) ?? new Set<Rebase>();
     listeners.add(applyRebase);
-    rebaseListeners.set(gameId, listeners);
-    const refreshers = refreshListeners.get(gameId) ?? new Set<() => Promise<void>>();
+    rebaseListeners.set(copyId, listeners);
+    const refreshers = refreshListeners.get(copyId) ?? new Set<() => Promise<void>>();
     refreshers.add(refresh);
-    refreshListeners.set(gameId, refreshers);
+    refreshListeners.set(copyId, refreshers);
     const onFocus = () => {
-      if (document.visibilityState === "visible" && !retryFailedSave(gameId)) void refresh();
+      if (document.visibilityState === "visible" && !retryFailedSave(copyId)) void refresh();
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
@@ -319,17 +402,36 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
       listeners.delete(applyRebase);
-      if (!listeners.size) rebaseListeners.delete(gameId);
+      if (!listeners.size) rebaseListeners.delete(copyId);
       refreshers.delete(refresh);
-      if (!refreshers.size) refreshListeners.delete(gameId);
+      if (!refreshers.size) refreshListeners.delete(copyId);
       reload?.abort();
     };
-  }, [gameId, data]);
+  }, [copyId, data]);
+
+  // Given Can view, what could not be saved gives way to the saved drawings, with a short line that says so. The
+  // steps go with it, so nothing refused is sent once editing is back.
+  useEffect(() => {
+    const could = editable.current;
+    editable.current = canEdit;
+    if (canEdit) {
+      if (!could) setDropped(false);
+      return;
+    }
+    if (!could) return;
+    // Put right even when editing is back meanwhile, so the page never keeps what it will not send.
+    void viewOnly(copyId).then((saved) => {
+      if (!saved) return;
+      setHistory({ present: saved, steps: {} });
+      setDropped(!editable.current);
+    });
+  }, [canEdit, copyId]);
 
   function update(next: History) {
     setErasedNote("");
+    setDropped(false);
     setHistory(next);
-    queueSave(gameId, next.present);
+    queueSave(copyId, next.present);
   }
 
   // A gesture that began before another tab's change arrived puts its own change on top of what the
@@ -338,28 +440,30 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
   function commit(drawings: Drawing[], from = shown) {
     if (!enabled || drawings === from) return;
     const next = from === shown ? drawings : mergeDrawings(from, drawings, shown);
+    const present = withPlaceShown(all, next, place);
     update({
-      present: withPlaceShown(all, next, place),
-      steps: { ...current.steps, [key]: { past: [...steps.past, all].slice(-historyLimit), future: [] } },
+      present,
+      steps: { ...current.steps, [key]: { past: [...steps.past, { before: all, after: present }].slice(-historyLimit), future: [] } },
     });
   }
 
-  // Undo and Redo bring back this place's drawings as they were, and leave the other places' as they are now.
+  // Undo and Redo take back or make again only what the step changed here, and leave everything else as it is now,
+  // also a drawing from before places that another place changed since.
   function undo() {
-    const previous = steps.past.at(-1);
-    if (!enabled || !previous) return;
+    const step = steps.past.at(-1);
+    if (!enabled || !step) return;
     update({
-      present: withPlaceShown(all, previous, place, false),
-      steps: { ...current.steps, [key]: { past: steps.past.slice(0, -1), future: [all, ...steps.future] } },
+      present: withChange(all, step.after, step.before),
+      steps: { ...current.steps, [key]: { past: steps.past.slice(0, -1), future: [step, ...steps.future] } },
     });
   }
 
   function redo() {
-    const [next, ...future] = steps.future;
-    if (!enabled || !next) return;
+    const [step, ...future] = steps.future;
+    if (!enabled || !step) return;
     update({
-      present: withPlaceShown(all, next, place, false),
-      steps: { ...current.steps, [key]: { past: [...steps.past, all], future } },
+      present: withChange(all, step.before, step.after),
+      steps: { ...current.steps, [key]: { past: [...steps.past, step], future } },
     });
   }
 
@@ -415,7 +519,9 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
     canUndo: steps.past.length > 0,
     clear: () => { if (shown.length) commit([]); },
     loading, error, retryLoad: () => setAttempt(value => value + 1),
-    saveError, retrySave: () => { if (canEdit) queueSave(gameId, all); },
+    saveError, retrySave: () => { if (canEdit) queueSave(copyId, all); },
+    // Shown to someone who can only view now, whose last drawings could not be saved (`viewOnly`).
+    dropped: dropped && !canEdit,
   };
 }
 

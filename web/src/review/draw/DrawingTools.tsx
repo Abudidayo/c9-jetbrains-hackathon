@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
+import { droppedWords } from "../evaluation/useEvaluation";
 import { Popover } from "../Popover";
 import { colours, drawTools, isMarker, markerLabelLimit, markerTools, sizes, textLimit } from "./drawings";
 import type { Colour, DrawTool, MarkerTool, Size } from "./drawings";
@@ -176,6 +177,15 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
           </div>
         </Popover>
       )}
+    </div>
+  );
+}
+
+/** Where the tools were, for someone who can only view now and whose last drawings could not be saved. */
+export function DrawingsDropped() {
+  return (
+    <div className="draw-editor">
+      <div className="draw-box"><p className="form-error" role="alert">{droppedWords}</p></div>
     </div>
   );
 }

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ApiError, evaluationSavesSettled, getEvaluation, isNothingSaved, saveEvaluation, trackEvaluationSave,
+  ApiError, copyKey, evaluationSavesSettled, getEvaluation, goneWords, isCopyClosed, isNothingSaved, onCopyClosed,
+  saveEvaluation, trackEvaluationSave,
 } from "../../api/client";
 import { blockLimit, textLimit } from "../../api/limits";
 import type { components } from "../../api/schema";
-import { useRoom } from "../../share/room";
+import { useRoom, useWorkCopy } from "../../share/room";
 import { mergeEvaluations } from "./mergeEvaluation";
 
 export type EvaluationBlock = components["schemas"]["EvaluationBlock"];
@@ -96,13 +97,14 @@ interface Kept {
 }
 
 /**
- * Changes that could not be saved, kept in this tab's memory until they are. A save can fail after the coach has
- * left the review, so the next time the evaluation opens it offers them again instead of the older saved one.
+ * Changes that could not be saved, kept in this tab's memory until they are, for each copy of a game's work
+ * (`copyKey`). A save can fail after the coach has left the review, so the next time the same copy opens it offers
+ * them again instead of the older saved one. Another copy of the game never sees them.
  */
 const unsaved = new Map<string, Kept>();
 
 /**
- * Games with a change that is not saved yet: waiting for the typing pause, on its way, waiting behind another save
+ * Copies with a change that is not saved yet: waiting for the typing pause, on its way, waiting behind another save
  * or failed. While there is one, wherever the coach is in the app, the browser asks before the page closes.
  */
 const unconfirmed = new Set<string>();
@@ -118,16 +120,19 @@ export function useConfirmLeave(unsavedText: boolean) {
   }, [unsavedText]);
 }
 
-function changedUnsaved(gameId: string) {
-  unconfirmed.add(gameId);
+function changedUnsaved(key: string) {
+  unconfirmed.add(key);
   window.addEventListener("beforeunload", confirmLeave);
 }
 
-function allSaved(gameId: string) {
-  unsaved.delete(gameId);
-  unconfirmed.delete(gameId);
+function allSaved(key: string) {
+  unsaved.delete(key);
+  unconfirmed.delete(key);
   if (!unconfirmed.size) window.removeEventListener("beforeunload", confirmLeave);
 }
+
+// Taken out of someone else's shared game: what could not be saved there is dropped.
+onCopyClosed((copy) => allSaved(copyKey(copy)));
 
 const nothingYet: Evaluation = { title: "", blocks: [], status: "Not started" };
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -174,6 +179,9 @@ type Load = { state: "loading" } | { state: "ready" } | { state: "failed"; messa
 export function useEvaluation(gameId: string, active: boolean) {
   // Someone invited with Can view reads the evaluation and never saves it (docs/LIVE_SHARING.md).
   const { canEdit } = useRoom();
+  // The copy this evaluation is made in. Every save of it goes there, or nowhere.
+  const copy = useWorkCopy(gameId);
+  const key = copyKey(copy);
   const editable = useRef(canEdit);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -191,6 +199,8 @@ export function useEvaluation(gameId: string, active: boolean) {
   const running = useRef<Promise<void> | null>(null);
   // True while what was typed just before the coach could only view is sent, if the service still takes it.
   const lastChance = useRef(false);
+  // Someone else saved while the first read was on its way, so that read may be older than their save.
+  const caughtUpLate = useRef(false);
 
   useEffect(() => {
     if (!active || loaded.current) return;
@@ -201,10 +211,10 @@ export function useEvaluation(gameId: string, active: boolean) {
       // A review reopened while its last save is on its way reads after that save.
       await evaluationSavesSettled();
       if (signal.aborted) return;
-      let kept = unsaved.get(gameId);
+      let kept = unsaved.get(key);
       // Someone who can only view now never sends what they could not save before.
       if (kept && !editable.current) {
-        allSaved(gameId);
+        allSaved(key);
         kept = undefined;
         setSave({ state: "dropped", message: droppedWords });
       }
@@ -217,20 +227,25 @@ export function useEvaluation(gameId: string, active: boolean) {
         dirty.current = kept.state !== "held";
         setSave({ state: kept.state, message: kept.message });
       } else {
+        // Null when nothing is saved yet.
+        const readSaved = () => getEvaluation(copy, signal).catch((error: unknown) => {
+          if (isNothingSaved(error)) return null;
+          throw error;
+        });
         try {
-          const read = await getEvaluation(gameId, signal);
-          next = fromDocument(read.document);
-          saved.current = { evaluation: next, etag: read.etag };
-          statusSettled.current = true;
+          let read;
+          do {
+            caughtUpLate.current = false;
+            read = await readSaved();
+          } while (caughtUpLate.current && !signal.aborted);
+          next = read ? fromDocument(read.document) : nothingYet;
+          saved.current = { evaluation: read && next, etag: read?.etag ?? null };
+          if (read) statusSettled.current = true;
         } catch (error) {
           if (signal.aborted) return;
-          if (!isNothingSaved(error)) {
-            // Never start from an empty page when a saved evaluation could not be read: a save would replace it.
-            setLoad({ state: "failed", message: plainMessage(error, "The saved evaluation could not be read.") });
-            return;
-          }
-          next = nothingYet;
-          saved.current = { evaluation: null, etag: null };
+          // Never start from an empty page when a saved evaluation could not be read: a save would replace it.
+          setLoad({ state: "failed", message: plainMessage(error, "The saved evaluation could not be read.") });
+          return;
         }
       }
       if (signal.aborted) return;
@@ -240,7 +255,7 @@ export function useEvaluation(gameId: string, active: boolean) {
       setLoad({ state: "ready" });
     })();
     return () => controller.abort();
-  }, [active, attempt, gameId]);
+  }, [active, attempt, copy, key]);
 
   /**
    * Locked in elsewhere while this page had changes: they stay on the page and in this tab, and nothing is sent until
@@ -250,10 +265,22 @@ export function useEvaluation(gameId: string, active: boolean) {
     clearTimeout(timer.current);
     timer.current = undefined;
     dirty.current = false;
-    unsaved.set(gameId, { evaluation: latest.current, saved: saved.current, state: "held", message: heldWords });
-    changedUnsaved(gameId);
+    unsaved.set(key, { evaluation: latest.current, saved: saved.current, state: "held", message: heldWords });
+    changedUnsaved(key);
     setSave({ state: "held", message: heldWords });
-  }, [gameId]);
+  }, [key]);
+
+  /**
+   * Taken out of the shared game this evaluation is in: what could not be saved there is dropped, never saved
+   * anywhere else.
+   */
+  const gone = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    dirty.current = false;
+    allSaved(key);
+    setSave({ state: "dropped", message: goneWords });
+  }, [key]);
 
   const flush = useCallback(() => {
     clearTimeout(timer.current);
@@ -265,7 +292,7 @@ export function useEvaluation(gameId: string, active: boolean) {
         // The service would refuse a text or a block count over the limit, so nothing is sent until it fits.
         const over = overLimit(draft);
         if (over) {
-          unsaved.set(gameId, { evaluation: draft, saved: saved.current, state: "refused", message: over });
+          unsaved.set(key, { evaluation: draft, saved: saved.current, state: "refused", message: over });
           setSave({ state: "refused", message: over });
           return;
         }
@@ -274,7 +301,7 @@ export function useEvaluation(gameId: string, active: boolean) {
         const { title, blocks, status } = draft;
         setSave({ state: "saving", message: null });
         try {
-          const etag = await saveEvaluation(gameId, {
+          const etag = await saveEvaluation(copy, {
             schema_version: schemaVersion,
             updated_at: new Date().toISOString(),
             content: { title, blocks },
@@ -287,7 +314,7 @@ export function useEvaluation(gameId: string, active: boolean) {
           if (error instanceof ApiError && error.status === changedElsewhere) {
             // Saved from another tab since this one read it: keep what that tab saved where this one changed nothing.
             try {
-              const read = await getEvaluation(gameId);
+              const read = await getEvaluation(copy);
               const theirs = fromDocument(read.document);
               const { evaluation: next, held } =
                 mergeEvaluations(latest.current, saved.current.evaluation, theirs, statusChosen.current);
@@ -300,21 +327,22 @@ export function useEvaluation(gameId: string, active: boolean) {
               error = readError;
             }
           }
+          if (isCopyClosed(copy)) return gone();
           // The same document would be refused again, so it is not offered as is.
           const refused = error instanceof ApiError && error.status === 422;
           const state = refused ? "refused" : "failed";
           const message = refused ? refusedVersion : plainMessage(error, notSaved);
-          unsaved.set(gameId, { evaluation: latest.current, saved: saved.current, state, message });
+          unsaved.set(key, { evaluation: latest.current, saved: saved.current, state, message });
           setSave({ state, message });
           return;
         }
       }
-      allSaved(gameId);
+      allSaved(key);
       setSave({ state: "saved", message: null });
     })().finally(() => { running.current = null; });
     running.current = run;
     trackEvaluationSave(run);
-  }, [gameId, hold]);
+  }, [copy, key, gone, hold]);
 
   const change = useCallback((update: (current: Evaluation) => Evaluation, delay = 0) => {
     if (!editable.current) return;
@@ -324,7 +352,7 @@ export function useEvaluation(gameId: string, active: boolean) {
     latest.current = next;
     setEvaluation(next);
     dirty.current = true;
-    changedUnsaved(gameId);
+    changedUnsaved(key);
     clearTimeout(timer.current);
     timer.current = undefined;
     if (running.current) return; // The save on its way sends this change after it.
@@ -332,7 +360,7 @@ export function useEvaluation(gameId: string, active: boolean) {
     setSave(over ? { state: "refused", message: over } : { state: "waiting", message: null });
     if (delay) timer.current = setTimeout(flush, delay);
     else flush();
-  }, [flush, gameId]);
+  }, [flush, key]);
 
   // Leaving the review sends what is waiting for the typing pause, so nothing typed is lost.
   useEffect(() => () => {
@@ -392,7 +420,7 @@ export function useEvaluation(gameId: string, active: boolean) {
     const notAdded = (result: SnapshotSave) => {
       outcome = result;
       // The evaluation is as it was. Changes that could not be saved before are still waiting.
-      const kept = unsaved.get(gameId);
+      const kept = unsaved.get(key);
       setSave(kept ? { state: kept.state, message: kept.message } : { state: "idle", message: null });
     };
     const run = (async () => {
@@ -402,7 +430,7 @@ export function useEvaluation(gameId: string, active: boolean) {
       let sent = false;
       while (!sent) {
         try {
-          etag = await saveEvaluation(gameId, {
+          etag = await saveEvaluation(copy, {
             schema_version: schemaVersion,
             updated_at: new Date().toISOString(),
             content: { title: draft.title, blocks: draft.blocks },
@@ -415,7 +443,7 @@ export function useEvaluation(gameId: string, active: boolean) {
             // Saved from another tab since this one read it: take that tab's version, keep this tab's changes on top
             // of it and send the snapshot again with them.
             try {
-              const read = await getEvaluation(gameId);
+              const read = await getEvaluation(copy);
               const theirs = fromDocument(read.document);
               const merged = mergeEvaluations(latest.current, saved.current.evaluation, theirs, statusChosen.current);
               source = merged.evaluation;
@@ -437,6 +465,10 @@ export function useEvaluation(gameId: string, active: boolean) {
               error = readError;
             }
           }
+          if (isCopyClosed(copy)) {
+            notAdded({ saved: false, reason: "refused" });
+            return gone();
+          }
           return notAdded(error instanceof ApiError && error.status === 422
             ? { saved: false, reason: "refused" }
             : { saved: false, reason: "failed", words: plainMessage(error, "") || null });
@@ -453,7 +485,7 @@ export function useEvaluation(gameId: string, active: boolean) {
       setEvaluation(next);
       if (current === source) {
         dirty.current = false;
-        allSaved(gameId);
+        allSaved(key);
         setSave({ state: "saved", message: null });
       } else {
         dirty.current = true;
@@ -464,7 +496,7 @@ export function useEvaluation(gameId: string, active: boolean) {
     await run;
     if (dirty.current && latest.current !== source) flush();
     return outcome;
-  }, [flush, gameId, hold]);
+  }, [flush, copy, key, gone, hold]);
 
   const moveTo = useCallback((from: number, to: number) => change(current => {
     if (from === to || from < 0 || to < 0 || from >= current.blocks.length || to >= current.blocks.length) return current;
@@ -518,12 +550,16 @@ export function useEvaluation(gameId: string, active: boolean) {
    * typed stays, and a lock from elsewhere holds this page's changes as a save would.
    */
   const refresh = useCallback(async () => {
-    if (!loaded.current) return;
+    // The first read is still on its way: it is made again once it is in.
+    if (!loaded.current) {
+      caughtUpLate.current = true;
+      return;
+    }
     while (running.current) await running.current;
     const before = saved.current.etag;
     let read;
     try {
-      read = await getEvaluation(gameId);
+      read = await getEvaluation(copy);
     } catch {
       // Nothing saved yet, or out of reach: the next save reads it again anyway.
       return;
@@ -533,7 +569,7 @@ export function useEvaluation(gameId: string, active: boolean) {
     const theirs = fromDocument(read.document);
     if (!editable.current) {
       // What could not be saved is put right once the coach can only view (`viewOnly`).
-      if (dirty.current || unsaved.has(gameId)) return;
+      if (dirty.current || unsaved.has(key)) return;
       saved.current = { evaluation: theirs, etag: read.etag };
       latest.current = theirs;
       setEvaluation(theirs);
@@ -550,9 +586,9 @@ export function useEvaluation(gameId: string, active: boolean) {
     if (held) return hold();
     if (same(next, theirs)) return;
     dirty.current = true;
-    changedUnsaved(gameId);
+    changedUnsaved(key);
     if (timer.current === undefined && !running.current) flush();
-  }, [flush, gameId, hold]);
+  }, [flush, copy, key, hold]);
 
   /**
    * Changed to Can view: what was typed before is sent if the service still takes it. What it doesn't, or what could
@@ -563,21 +599,21 @@ export function useEvaluation(gameId: string, active: boolean) {
       while (running.current) await running.current;
     };
     await settled();
-    if (timer.current !== undefined || (dirty.current && !unsaved.has(gameId))
-      || unsaved.get(gameId)?.state === "failed") {
+    if (timer.current !== undefined || (dirty.current && !unsaved.has(key))
+      || unsaved.get(key)?.state === "failed") {
       lastChance.current = true;
       flush();
       lastChance.current = false;
       await settled();
     }
-    if (editable.current || (!dirty.current && !unsaved.has(gameId))) return;
+    if (editable.current || (!dirty.current && !unsaved.has(key))) return;
     clearTimeout(timer.current);
     timer.current = undefined;
     dirty.current = false;
-    allSaved(gameId);
+    allSaved(key);
     let theirs = saved.current.evaluation ?? nothingYet;
     try {
-      const read = await getEvaluation(gameId);
+      const read = await getEvaluation(copy);
       theirs = fromDocument(read.document);
       saved.current = { evaluation: theirs, etag: read.etag };
     } catch {
@@ -586,7 +622,7 @@ export function useEvaluation(gameId: string, active: boolean) {
     latest.current = theirs;
     setEvaluation(theirs);
     setSave({ state: "dropped", message: droppedWords });
-  }, [flush, gameId]);
+  }, [flush, copy, key]);
 
   useEffect(() => {
     const could = editable.current;
@@ -598,13 +634,13 @@ export function useEvaluation(gameId: string, active: boolean) {
   /** As `refresh`, when the service can be reached again: a save that failed meanwhile goes out by itself. */
   const catchUp = useCallback(async () => {
     await refresh();
-    if (unsaved.get(gameId)?.state === "failed") flush();
-  }, [flush, gameId, refresh]);
+    if (unsaved.get(key)?.state === "failed") flush();
+  }, [flush, key, refresh]);
 
   // Back to this tab, the evaluation is read again: another tab may have saved it meanwhile.
   useEffect(() => {
     const visible = () => {
-      if (document.visibilityState === "visible") void refresh();
+      if (document.visibilityState === "visible" && loaded.current) void refresh();
     };
     document.addEventListener("visibilitychange", visible);
     return () => document.removeEventListener("visibilitychange", visible);

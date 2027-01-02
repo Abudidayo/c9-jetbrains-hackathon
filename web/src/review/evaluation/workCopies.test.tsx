@@ -1,0 +1,127 @@
+import "@testing-library/jest-dom/vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { closeRoomWork, openRoomWork } from "../../api/client";
+import { CopyContext, RoomContext } from "../../share/room";
+import { refusedAsViewer, unreachable, workService } from "../workService.testing";
+import { useEvaluation } from "./useEvaluation";
+
+// Invented games and shared games. Each check uses its own, as the page keeps unsaved work in memory.
+const evaluation = (text: string) => ({
+  schema_version: 1, updated_at: "2030-01-01T00:00:00Z", status: "In progress",
+  content: { title: "", blocks: [{ id: "note", kind: "text", text }] },
+});
+const own = (game: string) => `/api/work/games/${game}/evaluation`;
+const shared = (room: string) => `/api/rooms/${room}/evaluation`;
+const textOf = (document: unknown) => (document as ReturnType<typeof evaluation>).content.blocks.map(({ text }) => text);
+
+function open(game: string, room: string | null, canEdit = true) {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <RoomContext value={{ room: null, canEdit, setRoom: () => {} }}>
+      <CopyContext value={room}>{children}</CopyContext>
+    </RoomContext>
+  );
+  return renderHook(() => useEvaluation(game, true), { wrapper });
+}
+
+async function ready(hook: ReturnType<typeof open>) {
+  await waitFor(() => expect(hook.result.current.load.state).toBe("ready"));
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it("drops what was typed in a shared game when the person is taken out, and never saves it to their own", async () => {
+  const service = workService({ [own("g-161")]: evaluation("Keep my own plan"), [shared("r-161")]: evaluation("Shared plan") });
+  const page = open("g-161", "r-161");
+  await ready(page);
+  act(() => page.result.current.setText("note", "Shared plan - wait until 20s"));
+  // Taken out within the typing pause: the review closes and sends what was waiting.
+  closeRoomWork("g-161", "r-161");
+  page.unmount();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(service.puts).toEqual([]);
+
+  const mine = open("g-161", null);
+  await ready(mine);
+  expect(textOf({ content: mine.result.current.evaluation })).toEqual(["Keep my own plan"]);
+  openRoomWork("r-161");
+});
+
+it("keeps nothing of a save refused on its way after the person was taken out, for any copy", async () => {
+  const service = workService({ [own("g-way")]: evaluation("Mine"), [shared("r-way")]: evaluation("Theirs") });
+  const page = open("g-way", "r-way");
+  await ready(page);
+  const release = service.hold("PUT", shared("r-way"), refusedAsViewer);
+  act(() => page.result.current.setStatus("Done"));
+  await waitFor(() => expect(page.result.current.save.state).toBe("saving"));
+  closeRoomWork("g-way", "r-way");
+  release();
+  await waitFor(() => expect(page.result.current.save.state).toBe("dropped"));
+  page.unmount();
+
+  // Asked in again later, the shared game opens as it is saved, not with what was refused.
+  openRoomWork("r-way");
+  const again = open("g-way", "r-way");
+  await ready(again);
+  expect(again.result.current.evaluation.status).toBe("In progress");
+  expect(service.puts.map(({ path }) => path)).toEqual([shared("r-way")]);
+});
+
+it("never opens or sends the person's unsaved own work in the shared copy of the same game", async () => {
+  const service = workService({ [own("g-back")]: evaluation("Mine"), [shared("r-back")]: evaluation("Theirs") });
+  const mine = open("g-back", null);
+  await ready(mine);
+  service.answer("PUT", own("g-back"), unreachable);
+  act(() => mine.result.current.setStatus("Done"));
+  await waitFor(() => expect(mine.result.current.save.state).toBe("failed"));
+  mine.unmount();
+
+  const page = open("g-back", "r-back");
+  await ready(page);
+  expect(page.result.current.evaluation.status).toBe("In progress");
+  expect(page.result.current.save.state).toBe("idle");
+  await act(() => page.result.current.catchUp());
+  page.unmount();
+  expect(service.puts.map(({ path }) => path)).toEqual([own("g-back")]);
+
+  // Back on their own, what could not be saved is offered again.
+  const back = open("g-back", null);
+  await ready(back);
+  expect(back.result.current.evaluation.status).toBe("Done");
+  expect(back.result.current.save.state).toBe("failed");
+});
+
+it("reads again once its first read is in, when someone else saved while it was on its way", async () => {
+  const service = workService({ [shared("r-first")]: evaluation("") });
+  const release = service.hold("GET", shared("r-first"));
+  const page = open("g-first", "r-first");
+  await waitFor(() => expect(service.asked).toEqual([`GET ${shared("r-first")}`]));
+  // The first read left before this save, and the page hears of the save before its answer comes.
+  service.put(shared("r-first"), evaluation("First note"));
+  act(() => { void page.result.current.refresh(); });
+  release();
+  await waitFor(() => expect(textOf({ content: page.result.current.evaluation })).toEqual(["First note"]));
+});
+
+it("reads again after a first read that found nothing saved, when someone else then saved", async () => {
+  const service = workService();
+  const release = service.hold("GET", shared("r-empty"));
+  const page = open("g-empty", "r-empty");
+  await waitFor(() => expect(service.asked).toEqual([`GET ${shared("r-empty")}`]));
+  service.put(shared("r-empty"), evaluation("First note"));
+  act(() => { void page.result.current.refresh(); });
+  release();
+  await waitFor(() => expect(textOf({ content: page.result.current.evaluation })).toEqual(["First note"]));
+});
+
+it("reads only once when nobody asked to catch up meanwhile", async () => {
+  const service = workService({ [own("g-once")]: evaluation("Mine") });
+  const page = open("g-once", null);
+  await ready(page);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(service.gets).toEqual([own("g-once")]);
+});

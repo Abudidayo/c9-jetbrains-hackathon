@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { getDrawings } from "../api/client";
 import { gameId, room } from "./data.testing";
-import { useRoom } from "./room";
+import { useRoom, useWorkCopy } from "./room";
 import { useLeaveNotice } from "./roomNotice";
 import { useReviewSpot } from "./reviewSpot";
 
@@ -14,10 +14,11 @@ export function WorkProbe() {
   const [read, setRead] = useState("reading");
   const [typed, setTyped] = useState("");
   const { room: shown, canEdit, setRoom } = useRoom();
+  const copy = useWorkCopy(gameId);
   useReviewSpot(gameId, 7, 42.25);
   useEffect(() => {
-    getDrawings(gameId).then(() => setRead("read"), (error: Error) => setRead(error.message));
-  }, []);
+    getDrawings(copy).then(() => setRead("read"), (error: Error) => setRead(error.message));
+  }, [copy]);
   return (
     <div>
       <p>mount {mount}</p>

@@ -136,6 +136,16 @@ ETag is empty when the work was taken away.
 
 - **Places.** A drawing belongs to where it was drawn: `place` is `Replay:7` for round 7 on the Replay, and `Utility`,
   `Heatmap` or `Stats` for the other tabs. A drawing from before has no `place` and shows everywhere, as it did.
+- **Undo** at a place takes back only what was done there, also for a drawing from before places: Clear on round 5
+  stays cleared when round 4's Undo runs.
+- **Copies of the work.** Someone's own work on a game and each shared game of it are separate copies, even on the
+  hosted site where the owner's own work moves into their shared game. The web app keeps what it could not save yet for
+  each copy, and sends it only to the copy it was made in, whenever the save runs: after the typing pause, on a retry,
+  or on a later visit.
+- **Taken out** of someone else's game, what the page could not save there yet is dropped, and nothing more is sent
+  there.
+- **Changed to Can view**, what was written or drawn just before is sent if the service still takes it. Otherwise the
+  saved evaluation or drawings come back with "Not saved: you can only view now.", and it is never sent later.
 - **A drawing someone is carrying** shows where they carry it, and is erased there. It then drops from their hand, and
   letting go brings nothing back. Nobody else can pick it up meanwhile.
 - **Who sees whose cursor.** Only people at the same place: the same tab, and on the Replay the same round. A cursor
