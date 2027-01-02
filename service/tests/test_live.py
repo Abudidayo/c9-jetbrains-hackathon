@@ -114,7 +114,8 @@ def test_people_see_each_other(site):
 
     editor.send_json({"type": "spot", "spot": SPOT})
     spot = next_of(owner, "spot")
-    assert spot == {"type": "spot", "id": came["id"], "spot": {**SPOT, **spot["spot"]}}
+    assert spot == {"type": "spot", "id": came["id"], "spot": {**SPOT, **spot["spot"]}, "spot_age": spot["spot_age"]}
+    assert 0 <= spot["spot_age"] < 1000
     editor.send_json({"type": "cursor", "cursor": CURSOR})
     assert next_of(owner, "cursor") == {"type": "cursor", "id": came["id"], "cursor": CURSOR}
     # Over a block of the evaluation, where in it, and the older page's pixels for a page from before that.
@@ -392,6 +393,76 @@ def test_the_person_is_where_their_other_tab_is_once_the_last_used_one_closes(si
     assert next_of(owner, "spot")["spot"]["round_number"] == 9
     second.close()
     assert next_of(owner, "spot")["spot"]["round_number"] == 3
+
+
+def test_the_tab_gone_back_to_says_how_old_its_spot_is(site, monkeypatch):
+    """Playing on the first screen, then a round on the second, which closes: a page following them runs the first
+    screen's clock on from when it was sent, not from now, so it isn't left seconds behind."""
+    _, coach, assistant, _ = site
+    room, _ = join(coach, assistant, ASSISTANT)
+    now = 100
+    monkeypatch.setattr(live, "time", SimpleNamespace(monotonic=lambda: now))
+    owner = connect(coach, room["id"])
+    owner.receive_json()
+    first, second = connect(assistant, room["id"]), connect(assistant, room["id"])
+    first.send_json({"type": "spot", "spot": SPOT})
+    assert next_of(owner, "spot")["spot_age"] == 0
+    now += 5
+    second.send_json({"type": "spot", "spot": {**SPOT, "round_number": 9}})
+    assert next_of(owner, "spot")["spot_age"] == 0
+    now += 2
+    second.close()
+    back = next_of(owner, "spot")
+    assert back["spot"]["round_number"] == 3 and back["spot_age"] == 7000
+    now += 1
+    second = connect(assistant, room["id"])
+    second.send_json({"type": "spot", "spot": {**SPOT, "round_number": 9}})
+    next_of(owner, "spot")
+    # Moving the pointer on the first screen again: back where it is, with the same age.
+    first.send_json({"type": "cursor", "cursor": CURSOR})
+    back = next_of(owner, "spot")
+    assert back["spot"]["round_number"] == 3 and back["spot_age"] == 8000
+
+
+def test_taking_something_away_is_no_use_of_a_tab(site):
+    """A line left idle on the first screen, or the pointer leaving it, takes away only what that screen showed and
+    never brings the person back to it."""
+    _, coach, assistant, _ = site
+    room, _ = join(coach, assistant, ASSISTANT)
+    owner = connect(coach, room["id"])
+    owner.receive_json()
+    first, second = connect(assistant, room["id"]), connect(assistant, room["id"])
+    first.send_json({"type": "spot", "spot": SPOT})
+    first.send_json({"type": "typing", "block": "b1"})
+    first.send_json({"type": "sketch", "drawing": {"id": "d1"}})
+    person = next_of(owner, "sketch")["id"]
+    second.send_json({"type": "spot", "spot": {**SPOT, "round_number": 9}})
+    assert next_of(owner, "spot")["spot"]["round_number"] == 9
+    second.send_json({"type": "cursor", "cursor": CURSOR})
+    assert owner.receive_json()["cursor"] == CURSOR
+
+    first.send_json({"type": "typing", "block": None})
+    first.send_json({"type": "cursor", "cursor": None})
+    first.send_json({"type": "sketch", "drawing": None})
+    # Its own line and drawing go; the second screen's pointer stays, and the person stays on round 9.
+    assert owner.receive_json() == {"type": "typing", "id": person, "block": None}
+    assert owner.receive_json() == {"type": "sketch", "id": person, "drawing": None}
+    second.send_json({"type": "typing", "block": "b2"})
+    assert owner.receive_json() == {"type": "typing", "id": person, "block": "b2"}
+    # The first screen can't take away the line the second one writes in.
+    first.send_json({"type": "typing", "block": None})
+    second.send_json({"type": "ping"})
+    next_of(second, "pong")
+    second.send_json({"type": "cursor", "cursor": {**CURSOR, "x": 1}})
+    assert owner.receive_json()["cursor"] == {**CURSOR, "x": 1}
+
+    # What a tab that closes showed goes with it, also when it was not the one used last.
+    first.send_json({"type": "typing", "block": "b3"})
+    assert next_of(owner, "spot")["spot"]["round_number"] == 3
+    second.send_json({"type": "cursor", "cursor": CURSOR})
+    assert next_of(owner, "spot")["spot"]["round_number"] == 9
+    first.close()
+    assert next_of(owner, "typing") == {"type": "typing", "id": person, "block": None}
 
 
 def test_the_person_is_where_the_device_they_use_now_is(site):

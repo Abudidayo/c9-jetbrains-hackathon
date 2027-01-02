@@ -4968,6 +4968,19 @@
           "spot": {
             "$ref": "#/components/schemas/LiveSpot"
           },
+          "spot_age": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds since the service received this spot: more than none when the person went back to another tab, whose spot came earlier. Missing from an older service.",
+            "title": "Spot Age"
+          },
           "type": {
             "const": "spot",
             "title": "Type",

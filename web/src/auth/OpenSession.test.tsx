@@ -99,11 +99,30 @@ it.each(["signed out", "signed in"])("asks who is here when someone else signs i
   if (state === "signed out") await act(() => signOut());
   const elsewhere = new BroadcastChannel("scouter:signed-in");
   const asked = () => service.calls.filter(({ path }) => path === "/auth/session").length;
-  // The person themselves coming back in another tab changes nothing here.
-  elsewhere.postMessage(first.email);
+  // The person themselves signing in again in another tab changes nothing while this one is signed in.
+  if (state === "signed in") elsewhere.postMessage(first.email);
   elsewhere.postMessage(second.email);
   expect(await screen.findByText("signed in as Second")).toBeVisible();
   expect(asked()).toBe(1);
+  elsewhere.close();
+});
+
+it("signs in again when the same person signs in again in another tab", async () => {
+  const service = standIn();
+  service.on("POST", "/auth/sign-in", coach);
+  service.on("POST", "/auth/sign-out", null);
+  service.on("GET", "/auth/session", coach);
+  function SignOut() {
+    const session = useContext(SessionContext);
+    return <button onClick={() => void signOut().then(() => session?.setCoach(null))}>Sign out</button>;
+  }
+  render(<OpenSession><Who /><SignOut /></OpenSession>);
+  await act(() => signIn({ email: coach.email, password: "invented password" }));
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(await screen.findByText("signed out")).toBeVisible();
+  const elsewhere = new BroadcastChannel("scouter:signed-in");
+  elsewhere.postMessage(coach.email);
+  expect(await screen.findByText(`signed in as ${coach.name}`)).toBeVisible();
   elsewhere.close();
 });
 

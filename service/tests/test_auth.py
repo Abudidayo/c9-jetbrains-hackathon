@@ -43,16 +43,27 @@ def test_hosted_sample_site_reads_need_no_sign_in(tmp_path):
     assert not (tmp_path / "secret.key").exists()
 
 
-def test_hosted_sample_site_without_auth0_has_no_sign_in(tmp_path):
-    class Unset:
-        configured = False
-
-    hosted = TestClient(create_app(store_dir=tmp_path, hosted=True, auth0=Unset()), base_url=HOST)
+def test_hosted_sample_site_without_auth0_has_no_sign_in(tmp_path, monkeypatch):
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "scouter-api.example.test")
+    hosted = TestClient(create_app(store_dir=tmp_path, hosted=True, auth0=Auth0("", "", "")), base_url=HOST)
     assert hosted.get("/games").status_code == 200
     assert hosted.post("/auth/sign-in", json=DETAILS).status_code == 404
     assert hosted.get("/rooms").json() == {"detail": SIGN_IN_REQUIRED}
     schema = hosted.get("/openapi.json").json()
     assert all(not path.startswith("/auth/") for path in schema["paths"])
+
+
+def test_sample_site_on_your_own_computer_says_sign_in_is_not_set_up(tmp_path):
+    """Started as the README says, without the Auth0 settings: the same words as the coach's own app."""
+    hosted = TestClient(create_app(store_dir=tmp_path, hosted=True, auth0=Auth0("", "", "")), base_url=HOST)
+    assert hosted.get("/games").status_code == 200
+    assert hosted.get("/auth/session").status_code == 401
+    account = {**DETAILS, "team": "Practice"}
+    tries = (("sign-in", DETAILS), ("create-account", account), ("forgot-password", {"email": EMAIL}))
+    for path, body in tries:
+        answer = hosted.post(f"/auth/{path}", json=body)
+        assert (answer.status_code, answer.json()) == (503, {"detail": NOT_CONFIGURED}), path
+    assert hosted.get("/rooms").json() == {"detail": SIGN_IN_REQUIRED}
 
 
 def test_every_route_is_gated_by_default(tmp_path):

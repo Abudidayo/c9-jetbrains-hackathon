@@ -260,6 +260,11 @@ class PersonSpot(BaseModel):
     type: Literal["spot"]
     id: MemberId
     spot: LiveSpot
+    spot_age: Annotated[int, Field(ge=0)] | None = Field(
+        default=None,
+        description="Milliseconds since the service received this spot: more than none when the person went back to "
+        "another tab, whose spot came earlier. Missing from an older service.",
+    )
 
 
 class PersonCursor(BaseModel):
