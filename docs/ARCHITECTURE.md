@@ -54,6 +54,8 @@ Saved work             the coach's own drawings, evaluations and chosen team, on
   open game's record and the coach's view. It gets the rounds ready, lets the model run counts and name the rows
   that answer, then writes the sentences from those rows and checks them (D-054). Until the real model is connected,
   the tests run it with scripted replies on invented games.
+- `harness/kept.py` keeps what the counts read out of a game beside that read of it, so the next count or question
+  doesn't go through every recorded position again. A replaced game file is read, and counted, again.
 - A question about what a team usually does, or about another team, reads that team's games in the library: this game,
   then the same map, then other maps when asked. `harness/whose.py` reads whose side and buys the question
   means, `harness/reach.py` picks the games, and `harness/wide.py` writes each row the model picks once for this game

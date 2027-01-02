@@ -10,12 +10,12 @@ from math import ceil
 
 from ..abilities import ability_name
 from ..agents import known_agent, name_key
-from ..heatmap import LEAD_SECONDS, GameHeat, collect_heat_evidence
+from ..heatmap import LEAD_SECONDS, GameHeat
 from ..models import RoundRef, Side, Spike
 from ..places import MapPlace, places_for_map
 from ..round_parts import RoundPart, round_part
 from ..teams import map_key, nonblank_text
-from ..utility import PLANT_ACTION, GameEvidence, collect_utility_evidence, recorded_side
+from ..utility import PLANT_ACTION, GameEvidence, recorded_side
 from .ability_count import AbilityRow
 from .count import HEAT_PART_LABELS, HEAT_ROUND_REASONS, CountTools, heat_area, mention
 from .find import (
@@ -29,6 +29,7 @@ from .find import (
     spike_was_planted,
     unsure_end,
 )
+from .kept import heat_evidence, utility_evidence
 from .results import CountResult, CountRow, ExcludedGame, GameSet, RoundSet, Sample
 
 # A team starts the same play a little earlier or later each round. The three below are starting values, not yet checked
@@ -125,8 +126,8 @@ class SimilarTools:
     def _evidence(self, game_id: str) -> tuple[GameEvidence, GameHeat]:
         if game_id not in self._games:
             (detail, rounds), _ = self.find.read(game_id)
-            uses = collect_utility_evidence(detail, rounds, check_time=self.find.check_time)
-            self._games[game_id] = uses, collect_heat_evidence(detail, rounds)
+            uses = utility_evidence(detail, rounds, rounds.keys(), self.find.check_time)
+            self._games[game_id] = uses, heat_evidence(detail, rounds)
             self.find.check_time()
         return self._games[game_id]
 

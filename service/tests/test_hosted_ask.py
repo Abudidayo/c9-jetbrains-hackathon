@@ -11,8 +11,9 @@ from fastapi.testclient import TestClient
 from test_ask_route import BODY, CASE, GAME, GIVE_UP, ROUTE, RouteModel
 
 from scouter.app import create_app
-from scouter.ask_turns import NOT_A_JUDGE, STILL_ANSWERING, JudgeTurns
+from scouter.ask_turns import KEPT_ANSWERS, NOT_A_JUDGE, STILL_ANSWERING, JudgeTurns, KeptAnswers
 from scouter.auth import SIGN_IN_REQUIRED
+from scouter.harness.answer import Answer
 from scouter.harness.openai_model import NOT_SET_UP, OpenAIModel
 from scouter.store import CoachStore
 
@@ -213,6 +214,74 @@ def test_daily_limit_for_each_login(judging, monkeypatch):
     assert other.post(ROUTE, json=BODY).status_code == 200
     now = datetime(2027, 1, 1, tzinfo=UTC)
     assert judge.post(ROUTE, json=BODY).status_code == 200
+
+
+def solved():
+    return [*CASE["expected_calls"], *({"tool": "write_answer", "arguments": draft} for draft in CASE["drafts"])]
+
+
+def test_a_question_asked_again_doesnt_ask_the_model_again(judging, monkeypatch):
+    monkeypatch.setenv("SCOUTER_ASK_DAILY_LIMIT", "1")
+    model = RouteModel(solved())
+    app = site(model)
+    judge = browser(app, JUDGE)
+    first = judge.post(ROUTE, json=BODY)
+    assert first.json()["status"] == "answered"
+    # Every judge gets it, and it doesn't count towards the day's limit.
+    for client in (judge, judge, browser(app, OTHER_JUDGE)):
+        again = client.post(ROUTE, json=BODY)
+        assert (again.status_code, again.json()) == (200, first.json())
+    assert model.entries == 1
+    assert judge.post(ROUTE, json=BODY | {"question": "Something else?"}).status_code == 429
+    # It is still only for the judges.
+    assert browser(app).post(ROUTE, json=BODY).status_code == 401
+    assert browser(app, "someone.else@example.test").post(ROUTE, json=BODY).status_code == 403
+
+
+def test_another_size_of_screen_is_the_same_question(judging):
+    model = RouteModel(solved())
+    judge = browser(site(model), JUDGE)
+    wider = BODY["view"] | {"region": {"x_min": -9000, "y_min": -9000, "x_max": 0, "y_max": 0}}
+    assert judge.post(ROUTE, json=BODY).json() == judge.post(ROUTE, json=BODY | {"view": wider}).json()
+    assert model.entries == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"team_id": "sentinels"},
+        {"highlighted": ["A Site"]},
+        {"view": None},
+        {"view": BODY["view"] | {"seconds": 10}},
+        {"view": BODY["view"] | {"region": None}},
+        {"look": "this_game"},
+    ],
+)
+def test_a_question_about_something_else_is_asked(judging, change):
+    model = RouteModel([*solved(), *[GIVE_UP] * 3])
+    judge = browser(site(model), JUDGE)
+    assert judge.post(ROUTE, json=BODY).status_code == 200
+    assert judge.post(ROUTE, json=BODY | change).status_code == 200
+    assert model.entries == 2
+
+
+def test_a_question_without_an_answer_is_asked_again(judging):
+    model = RouteModel([GIVE_UP, GIVE_UP, *solved()])
+    judge = browser(site(model), JUDGE)
+    assert [judge.post(ROUTE, json=BODY).json()["status"] for _ in range(2)] == ["no_answer", "answered"]
+    assert model.entries == 2
+
+
+def test_only_whole_answers_are_kept():
+    answers = KeptAnswers()
+    whole = Answer(status="answered")
+    for poor in (Answer(status="answered", left_out=True), Answer(status="ran_out"), Answer(status="no_answer")):
+        answers.keep("question", poor)
+        assert answers.find("question") is None
+    for number in range(KEPT_ANSWERS + 1):
+        answers.keep(number, whole)
+    assert answers.find(0) is None
+    assert answers.find(1) is whole
 
 
 def test_sessions_are_in_memory_and_end_with_the_service(judging):

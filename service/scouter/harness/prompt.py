@@ -63,6 +63,13 @@ class Asked(BaseModel):
         default_factory=list, max_length=50, description="The ids of other games the coach removed from the answer."
     )
 
+    def for_keeping(self) -> str:
+        """All of it that can change the answer. How far the map is zoomed can't, only that it isn't shown whole."""
+        sent = self.model_dump(mode="json")
+        if sent["view"] and "region" in sent["view"]:
+            sent["view"]["region"] = sent["view"]["region"] is not None
+        return json.dumps(sent)
+
     def for_the_model(self) -> str:
         return self.model_dump_json(include={"question", "highlighted"})
 

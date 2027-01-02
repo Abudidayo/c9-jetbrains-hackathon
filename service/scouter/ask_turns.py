@@ -2,7 +2,8 @@
 
 import logging
 import os
-from collections.abc import Iterator
+from collections import OrderedDict
+from collections.abc import Hashable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from threading import Lock
@@ -11,12 +12,14 @@ from typing import Self
 from fastapi import HTTPException
 
 from .auth import email_key
+from .harness.answer import Answer
 
 STILL_ANSWERING = "Little homie is still answering the last question."
 STILL_BUSY = "Little homie is still busy with the last thing you asked."
 # Someone else on the same machine is asking. It says nothing of who, or what.
 BUSY_ELSEWHERE = "Little homie is busy right now. Try again in a moment."
 NOT_A_JUDGE = "This login can't ask little homie. Sign in with the login you were given for judging."
+KEPT_ANSWERS = 200
 DAILY_LIMIT = 200  # All the judges share one login (DECISIONS D-060).
 logger = logging.getLogger("uvicorn.error")
 
@@ -118,3 +121,28 @@ def _daily_limit(setting: str) -> int:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+class KeptAnswers:
+    """The hosted sample site's answers, so a question asked again there, such as a suggested one, doesn't wait for the
+    model again or count towards the day's limit. Its games never change while it runs. Only whole answers are kept: one
+    that failed or had a part left out may do better next time. They go when the service stops."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self._answers: OrderedDict[Hashable, Answer] = OrderedDict()
+
+    def find(self, question: Hashable) -> Answer | None:
+        with self._lock:
+            if (answer := self._answers.get(question)) is not None:
+                self._answers.move_to_end(question)
+            return answer
+
+    def keep(self, question: Hashable, answer: Answer) -> None:
+        if answer.status != "answered" or answer.left_out:
+            return
+        with self._lock:
+            self._answers[question] = answer
+            self._answers.move_to_end(question)
+            while len(self._answers) > KEPT_ANSWERS:
+                self._answers.popitem(last=False)
