@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { components } from "../api/schema";
-import { dropTime, indexRound } from "./frame";
+import { indexRound } from "./frame";
 import { RUN_SPEED, TRAIL_SECONDS, TRAIL_SPOTS } from "./movement";
 
 type Player = components["schemas"]["PlayerSample"];
@@ -54,45 +54,46 @@ it("never moves a player faster than a run when a run gets there in time", () =>
   expect(frameAt(micros(.5)).motion?.get("wren")).toMatchObject({ uncertain: false, speed: RUN_SPEED });
 });
 
-// The match data reports every player when the barriers drop, and Replay keeps no sample of one who hadn't moved.
-const withDrop = (barriers_drop: number | null, ...players: Player[]) =>
-  indexRound({ game_id: "invented-test", round_number: 1, players, events: [], missing: {}, alive: [], star_uses: [] },
-    dropTime({ started_at: at(0), clock: { barriers_drop } }));
+// The times the feed gave Wren the same place again. Her samples hold only what changed.
+const staying = (still: number[], ...players: Player[]) =>
+  indexRound({ game_id: "invented-test", round_number: 1, players, events: [], missing: {}, alive: [], star_uses: [],
+    still: still.map(seconds => ({ player_id: "wren", at: at(seconds), there: true, missing: {} })) });
 
-it("keeps a player where they were recorded until the barriers drop, then moves them on", () => {
-  for (const frameAt of [withDrop(30, sample(0, 0, 0), sample(34, 1000, 0)),
-    withDrop(30, sample(0, 0, 0), sample(30, 0, 0, { abilities: [] }), sample(34, 1000, 0))]) {
-    for (const seconds of [0, 15, 29.9, 30]) {
+it("keeps a player in place until the last time they were recorded there, then moves them on", () => {
+  // Also when something else about them changed meanwhile, or at the same time.
+  for (const more of [[], [sample(20, 0, 0, { abilities: [] })], [sample(34, 0, 0, { abilities: [] })]]) {
+    const frameAt = staying([20, 34], sample(0, 0, 0), ...more, sample(38, 1000, 0));
+    for (const seconds of [0, 10, 20, 33.9, 34]) {
       expect(place(frameAt(micros(seconds)))).toEqual({ x: 0, y: 0 });
       expect(frameAt(micros(seconds)).motion?.get("wren")).toMatchObject({ speed: 0, heading: null, uncertain: false });
     }
-    expect(place(frameAt(micros(32))).x).toBeCloseTo(500, 6);
-    expect(place(frameAt(micros(34)))).toEqual({ x: 1000, y: 0 });
+    expect(place(frameAt(micros(36))).x).toBeCloseTo(500, 6);
+    expect(place(frameAt(micros(38)))).toEqual({ x: 1000, y: 0 });
   }
 });
 
-it("moves a player between the places recorded before the barriers drop", () => {
-  const frameAt = withDrop(30, sample(0, 0, 0), sample(10, 400, 0), sample(34, 1400, 0));
-  expect(place(frameAt(micros(5))).x).toBeCloseTo(200, 6);
-  for (const seconds of [10, 20, 30]) expect(place(frameAt(micros(seconds)))).toEqual({ x: 400, y: 0 });
-  expect(place(frameAt(micros(32))).x).toBeCloseTo(900, 6);
-  // A new place recorded as the barriers drop is reached then, as any other.
-  const moved = withDrop(30, sample(0, 0, 0), sample(30, 600, 0), sample(34, 600, 800));
-  expect(place(moved(micros(15))).x).toBeCloseTo(300, 6);
-  expect(place(moved(micros(30)))).toEqual({ x: 600, y: 0 });
+it("takes the same place in a later sample as carried on, not as a player standing still", () => {
+  const frameAt = round(sample(0, 0, 0), sample(34, 0, 0, { abilities: [] }), sample(40, 1000, 0));
+  expect(place(frameAt(micros(20))).x).toBeCloseTo(500, 6);
 });
 
-it("guesses no barrier drop, and leaves the recorded places and their times as they are", () => {
-  for (const frameAt of [withDrop(null, sample(0, 0, 0), sample(40, 1000, 0)), round(sample(0, 0, 0), sample(40, 1000, 0))]) {
-    expect(place(frameAt(micros(20))).x).toBeCloseTo(500, 6);
-  }
-  const frame = withDrop(30, sample(0, 0, 0), sample(34, 1000, 0))(micros(32), "recorded");
-  expect(place(frame)).toEqual({ x: 0, y: 0 });
-  expect(frame.motion?.get("wren")?.since).toBeCloseTo(32, 6);
-  // A player who is dead, or whose place isn't known, when the barriers drop isn't held anywhere.
-  const dead = withDrop(30, sample(0, 0, 0), sample(20, 0, 0, { alive: false }), sample(34, 1000, 0));
-  expect(dead(micros(32)).motion?.get("wren")?.speed).toBe(0);
-  expect(withDrop(30, sample(32, 0, 0), sample(34, 200, 0))(micros(33)).players[0].position?.x).toBeCloseTo(100, 6);
+it("doesn't keep a player in place for an event that didn't record where they were", () => {
+  const frameAt = indexRound({ game_id: "invented-test", round_number: 1, players: [sample(0, 0, 0), sample(40, 1000, 0)],
+    events: [], missing: {}, alive: [], star_uses: [], still: [{ player_id: "wren", at: at(34), there: null,
+      missing: { there: "Not recorded." } }] });
+  expect(place(frameAt(micros(20))).x).toBeCloseTo(500, 6);
+});
+
+it("counts Recorded spots from the last time a player was recorded there, with one trail place for a long stay", () => {
+  const stay = Array.from({ length: 12 }, (_, index) => 2 + index / 10);
+  const frameAt = staying(stay, sample(0, 0, 0), sample(.5, 300, 0), sample(1, 600, 0), sample(1.5, 900, 0),
+    sample(4, 1200, 0), sample(5, 1500, 0));
+  const motion = (seconds: number) => frameAt(micros(seconds), "recorded").motion!.get("wren")!;
+  expect(motion(1.9).since).toBeCloseTo(.4, 6);
+  expect(motion(3.5).since).toBeCloseTo(.4, 6);
+  for (const seconds of [1.9, 3.5]) expect(motion(seconds).trail.map(spot => spot.position.x)).toEqual([0, 300, 600]);
+  expect(motion(5).trail.map(spot => spot.position.x)).toEqual([300, 600, 900, 1200]);
+  expect(motion(5).trail.map(spot => spot.age)).toEqual([4, 3.5, 1, 0].map(age => expect.closeTo(age, 6)));
 });
 
 it("marks a way too long for a run as unknown, and still reaches the next place on time", () => {

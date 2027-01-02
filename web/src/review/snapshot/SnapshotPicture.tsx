@@ -7,7 +7,7 @@ import type { components } from "../../api/schema";
 import { timestampMicros } from "../../api/timestamps";
 import { getMapByName, mapImageUrl, MapView } from "../../map";
 import { AppearanceContext } from "../../map/appearance";
-import { dropTime, emptyFrame, indexRound } from "../../map/frame";
+import { emptyFrame, indexRound } from "../../map/frame";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { indexAbilityStates } from "../abilityTimers";
@@ -112,8 +112,7 @@ function ReplayPicture({ view, game }: { view: Extract<SnapshotView, { kind: "re
   const start = round?.started_at ? timestampMicros(round.started_at) : NaN;
   const request = usePictureData(game.cache, roundKey(gameId, round?.number ?? ""),
     (signal) => round ? getRound(gameId, round.number, signal) : noLoad());
-  const drop = dropTime(round);
-  const frameAt = useMemo(() => request.data ? indexRound(request.data, drop) : null, [request.data, drop]);
+  const frameAt = useMemo(() => request.data ? indexRound(request.data) : null, [request.data]);
   const frame = frameAt && Number.isFinite(start) ? frameAt(start + Math.round(seconds * 1_000_000)) : emptyFrame;
   const drawings = readSnapshotDrawings(view);
   if (!round) return <Missing>Round {view.round_number} not recorded</Missing>;

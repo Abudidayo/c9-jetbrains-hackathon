@@ -27,6 +27,7 @@ from .models import (
     RoundTeam,
     Side,
     Spike,
+    StillThere,
     Timeline,
 )
 from .places import places_for_map, plant_site
@@ -78,6 +79,12 @@ def own_position(value) -> Position | None:
         return position(as_object(value))
     except ValidationError:
         return None
+
+
+def event_place(event, role) -> Position | None:
+    """Where the event's own record of its actor or target puts them."""
+    state = event_object(event, role, "state")
+    return own_position(state.get("position")) or own_position(as_object(state.get("game")).get("position"))
 
 
 def state_team_id(state):
@@ -200,10 +207,8 @@ def reported_event(event, at, supplement, time_recorded):
     kind = event["type"]
     actor, target = event_object(event, "actor"), event_object(event, "target")
     if kind == "player-used-ability":
-        state = event_object(event, "actor", "state")
         sample = supplement.get(text_id(event), CastSample())
-        in_game = as_object(state.get("game"))
-        point = sample.point or own_position(state.get("position")) or own_position(in_game.get("position"))
+        point = sample.point or event_place(event, "actor")
         return Cast(
             at=at,
             time_recorded=time_recorded,
@@ -226,10 +231,8 @@ def reported_event(event, at, supplement, time_recorded):
             weapon_unknown=weapon_unknown,
         )
     if is_spike_action(event):
-        state = event_object(event, "actor", "state") if actor.get("type") == "player" else {}
-        point = own_position(state.get("position")) or own_position(as_object(state.get("game")).get("position"))
         return Spike(
-            actor_position=point,
+            actor_position=event_place(event, "actor") if actor.get("type") == "player" else None,
             at=at,
             time_recorded=time_recorded,
             action=kind,
@@ -644,6 +647,8 @@ class ReplayFrame:
     # Whether the feed recorded a readable time for the event, as on its action.
     time_recorded: bool = True
     reversed_action: bool = False
+    # The players the event finds in the place they were already in, and, with None, those it should place but doesn't.
+    still: dict[str, bool | None] = field(default_factory=dict)
 
     def undone(self, player_id) -> dict[str, int | None] | None:
         """The player's charge changes that an undo takes back. None while this action stands."""
@@ -888,9 +893,18 @@ class RoundData:
             ):
                 edits_by_player[affected].append(Edit("health", None, None, "remove", owner="action"))
         placed = set()  # The players whose place this event's report or changes give.
+        found = set()  # The players it says were in a place at this time.
+        places = {player_id: state.get("position") for player_id, state in self.states.items()}
+        # The players the event should place: those it is about, and everyone as the barriers drop. A report can also
+        # carry an earlier place on for any other player.
+        about = dict.fromkeys(places) if kind == "round-ended-freezetime" else {}
+        for role, entity in (("actor", actor), ("target", target)):
+            about[text_id(entity)] = about.get(text_id(entity)) or event_place(event, role)
         for team_id, player_id, post, delta, full_player in patches:
             if post.get("position") or delta.get("position"):
                 placed.add(player_id)
+                if delta.get("position") or player_id in about:
+                    found.add(player_id)
             old = self.states.get(player_id, {})
             if player_id == affected:
                 # Compare observations against the event so one that agrees with it adds no second change.
@@ -980,10 +994,25 @@ class RoundData:
                 action.actor_position = own_position(self.states.get(action.player_id, {}).get("position"))
         if isinstance(action, Spike) and action.action.lower() == "player-completed-plantbomb":
             action.site, action.site_status = plant_site(places_for_map(self.map_name), action.actor_position)
+        still = {}
+        for player_id, place in places.items():
+            if place and player_id in found:
+                if place == self.states[player_id].get("position"):
+                    still[player_id] = True
+            elif place and player_id in about:
+                if about[player_id] in (None, own_position(place)):
+                    still[player_id] = True if about[player_id] else None
         frame = None
-        if players or action:
+        if players or action or still:
             frame = ReplayFrame(
-                moment, self.previous_event_at, players, action, own_changes, measured, recorded_at is not None
+                moment,
+                self.previous_event_at,
+                players,
+                action,
+                own_changes,
+                measured,
+                recorded_at is not None,
+                still=still,
             )
             self.frames.append(frame)
             for update in players:
@@ -1068,15 +1097,24 @@ class RoundData:
     def timeline(self, game_id, *, every_player=False):
         samples = []
         actions = []
-        for frame_samples, action in self.replay(every_player=every_player):
+        still: dict[tuple[datetime, str], bool | None] = {}
+        last: dict[str, PlayerSample] = {}
+        for frame, (frame_samples, action) in zip(self.frames, self.replay(every_player=every_player), strict=True):
             samples += frame_samples
             if action:
                 actions.append(action)
+            last |= {sample.player_id: sample for sample in frame_samples}
+            # Where Replay gave the event this time, nobody was recorded anywhere at it.
+            if frame.previous_event_at != frame.at:
+                for player_id, there in frame.still.items():
+                    if player_id in last and last[player_id].alive:
+                        still[frame.at, player_id] = still.get((frame.at, player_id)) or there
         return Timeline(
             roster=self.roster,
             game_id=game_id,
             round_number=self.number,
             players=sorted(samples, key=lambda p: p.at) or None,
+            still=[StillThere(at=at, player_id=pid, there=there) for (at, pid), there in sorted(still.items())],
             events=sorted(actions, key=lambda e: e.at) if self.started_at else None,
         )
 

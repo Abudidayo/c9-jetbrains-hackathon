@@ -288,6 +288,14 @@ class PlayerSample(Observation):
     _time_recorded: bool = PrivateAttr(True)
 
 
+class StillThere(Observation):
+    """An event that should say where a living player is, and had not seen them leave the place they were in."""
+
+    at: datetime
+    player_id: str
+    there: Literal[True] | None = Field(description="This event did not record where the player was.")
+
+
 class Cast(Observation):
     kind: Literal["cast"] = "cast"
     at: datetime
@@ -507,6 +515,8 @@ class Timeline(Observation):
     game_id: str
     round_number: int
     players: list[PlayerSample] | None = Field(description="No timed player observations were recorded for this round.")
+    # `players` holds only changes, so on its own it can't say how long a player stayed in a place.
+    still: list[StillThere] = Field(default_factory=list)
     events: list[RoundEvent] | None = Field(description="The round event stream was unavailable.")
     # Filled in for the Replay only (`scouter.ability_timers`). The counts don't read it.
     abilities: AbilityStates = Field(default_factory=AbilityStates)

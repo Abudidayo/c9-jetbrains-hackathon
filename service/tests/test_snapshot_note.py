@@ -267,9 +267,18 @@ def test_replay_box_finds_a_player_on_the_way_between_two_recorded_places():
 
 
 def test_replay_box_finds_a_player_whose_place_was_recorded_again_on_the_way():
-    # The feed repeats Kite's place, such as when only their weapon changes, while the map already moves them on.
-    note, _ = write(replay_box(10, 93.2, -1326, -2876, 700), [GIVE_UP])
+    # The feed repeats Kite's place until 1:30, and by 1:35 the map has them most of the way to the next.
+    note, _ = write(replay_box(10, 95.6, -1322, -2600, 300), [GIVE_UP])
     assert "Cloud9" in note.text
+
+
+def test_replay_box_finds_a_player_where_they_stayed_and_not_on_the_way_they_take_later():
+    # Kite got to a place at 0:38, throws from it at 1:27 and 1:29, and leaves it after that.
+    for seconds in (70, 88.5):
+        note, _ = write(replay_box(10, seconds, -1270, -940, 200), [GIVE_UP])
+        assert "Cloud9" in note.text
+    note, _ = write(replay_box(10, 88.5, -1320, -2670, 300), [GIVE_UP])
+    assert note.text is None
 
 
 def test_replay_box_never_says_a_team_it_shows_was_never_there():

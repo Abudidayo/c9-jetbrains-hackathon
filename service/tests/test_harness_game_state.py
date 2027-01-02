@@ -39,11 +39,12 @@ def test_mid_round_context_keeps_only_events_through_the_selected_time(game_and_
     assert "Game state at round 7, 1:13:\n0:57 left in the round" in text
     assert "Score before the round: Cloud9 3, Sentinels 3." in text
     assert "Sentinels: defense, Full buy." in text
-    assert "Pell (Sentinels, Jett): dead, last recorded at A Tree (26.0s earlier), Vandal, abilities left:" in text
+    # Pell got to A Tree 26 seconds earlier, and used an ability from that same place one second earlier.
+    assert "Pell (Sentinels, Jett): dead, last recorded at A Tree (1.0s earlier), Vandal, abilities left:" in text
     assert "Spike carrier: Orrin." in text
     events = text.split("So far this round:\n")[1]
     assert "0:48 Juno used Turret. Where the player stood: B Site." in events
-    assert "1:12 Quill killed Pell (with Vandal). Pell last recorded at A Tree" in events
+    assert "1:12 Quill killed Pell (with Vandal). Pell last recorded at A Tree (0.5s before the kill)." in events
     assert "Paint Shells." not in events
     assert "1:14" not in events
     assert events.count(" killed ") == 1
