@@ -290,12 +290,13 @@ class _Question:
         }
         # Each team in the coach's words, never by its id. Two teams with one name are told apart by whose they are.
         spoken = [plain_text(name or "") for name in teams.values()]
+        self.whose = {
+            team_id: f" ({'our' if team_id == runner.coach_team_id else 'the other'} team)"
+            for team_id, name in teams.items()
+            if name and spoken.count(plain_text(name)) > 1
+        }
         self.team_words = {
-            team_id: self.nameless[team_id].lower()
-            if not name
-            else f"{name} ({'our' if team_id == runner.coach_team_id else 'the other'} team)"
-            if spoken.count(plain_text(name)) > 1
-            else name
+            team_id: f"{name}{self.whose.get(team_id, '')}" if name else self.nameless[team_id].lower()
             for team_id, name in teams.items()
         }
         self.places: list[str] = []
@@ -482,7 +483,8 @@ class _Question:
 
     def _for_the_coach(self, text: str, team_id: str | None) -> str:
         """The text without a team's id, which the records add to a name two teams share and use when there is none."""
-        text = text.replace(f" (id {team_id})", "")
+        for known in self.team_words:
+            text = text.replace(f" (id {known})", self.whose.get(known, ""))
         if team_id in self.nameless and re.match(rf"{re.escape(team_id)}(?!\w)", text):
             text = self.nameless[team_id] + text.removeprefix(team_id)
         return text
@@ -493,7 +495,7 @@ class _Question:
         by_team = row.names[0] == getattr(row, "team_id", None)
         ticks = jump_to_round(row)
         return AnswerClaim(
-            text=self._for_the_coach(item.claim.text, row.team_id) if by_team else item.claim.text,
+            text=self._for_the_coach(item.claim.text, row.team_id if by_team else None),
             rounds=item.claim.rounds,
             tool=result.tool,
             opens_in=result.opens_in,

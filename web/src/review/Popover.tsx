@@ -40,21 +40,29 @@ export function Popover({ anchor, close, label, align = "end", side = "up", clas
       const own = box.current?.getBoundingClientRect();
       if (!button || !own) return;
       const room = { width: window.innerWidth, height: window.innerHeight };
+      // All of it, with what is scrolled out of sight.
+      const full = Math.max(own.height, box.current?.scrollHeight ?? own.height);
+      let maxHeight = room.height - EDGE * 2;
       let left: number;
       let top: number;
       if (side === "right") {
         left = button.right + GAP;
-        top = Math.min(button.top, room.height - own.height - EDGE);
+        top = button.top;
       } else {
         left = align === "end" ? button.right - own.width : button.left;
-        const above = button.top - own.height - GAP;
-        const below = button.bottom + GAP;
-        top = side === "up" ? (above >= EDGE ? above : below) : (below + own.height <= room.height - EDGE ? below : above);
+        // On the side asked for if all of it fits there, or else on the other. Where neither has the room it takes the
+        // larger one and scrolls, so it never covers its own button.
+        const above = button.top - GAP - EDGE;
+        const below = room.height - EDGE - button.bottom - GAP;
+        const [asked, other] = side === "up" ? [above, below] : [below, above];
+        const goesAsAsked = full <= asked || (full > other && asked >= other);
+        maxHeight = Math.max(0, Math.min(maxHeight, goesAsAsked ? asked : other));
+        top = (side === "up") === goesAsAsked ? button.top - GAP - Math.min(full, maxHeight) : button.bottom + GAP;
       }
       setPlace({
         left: Math.max(EDGE, Math.min(room.width - own.width - EDGE, left)),
-        top: Math.max(EDGE, Math.min(room.height - own.height - EDGE, top)),
-        maxHeight: room.height - EDGE * 2,
+        top: Math.max(EDGE, Math.min(room.height - Math.min(full, maxHeight) - EDGE, top)),
+        maxHeight,
       });
     };
     fit();
