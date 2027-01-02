@@ -1030,7 +1030,22 @@ export function forgotPassword(details: AuthBody<"forgotPassword">) {
   return request<"forgotPassword">("/auth/forgot-password", postJson(details));
 }
 
+// What sends the last changes of each open editor.
+const lastSaves = new Set<() => unknown>();
+// How long signing out waits for them: a service that doesn't answer can't keep someone signed in.
+const lastSaveTime = 3000;
+
+/** Called before someone signs out, while their work can still be saved. Gives back what ends it. */
+export function beforeSignOut(save: () => unknown) {
+  lastSaves.add(save);
+  return () => { lastSaves.delete(save); };
+}
+
 export async function signOut() {
+  await Promise.race([
+    Promise.allSettled([...lastSaves].map((save) => save())).then(evaluationSavesSettled),
+    new Promise((resolve) => setTimeout(resolve, lastSaveTime)),
+  ]);
   try {
     await request<"signOut">("/auth/sign-out", { method: "POST" });
   } catch (error) {

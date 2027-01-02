@@ -139,6 +139,9 @@ during a save of its own, it reads once more after it, as the answer on its way 
   their own list of questions, and when little homie is busy with someone else's question they are only told it is busy.
   Signing out takes the conversation out of the tab, so the next person there doesn't find it. So does someone else
   signing in after a session ended.
+- **Signing out** first sends what was typed or drawn last, and waits up to three seconds for it. After that nothing of
+  that person is sent any more from this page, and a note they were still writing is gone. The hosted site keeps a
+  person's own work on a sample game in the tab, as before.
 
 ## On screen
 

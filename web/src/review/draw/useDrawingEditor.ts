@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
 import {
-  ApiError, copyKey, getDrawings, isCopyClosed, isNothingSaved, onCopyClosed, saveDrawings, type WorkCopy,
+  ApiError, beforeSignOut, copyKey, getDrawings, isCopyClosed, isNothingSaved, onCopyClosed, saveDrawings, type WorkCopy,
 } from "../../api/client";
 import { useApi } from "../../api/useApi";
 import type { GamePoint } from "../../map/types";
@@ -221,6 +221,7 @@ function forgetCopy(key: string) {
 
 // Taken out of someone else's shared game: what could not be saved there is dropped.
 onCopyClosed((copy) => forgetCopy(copyKey(copy)));
+beforeSignOut(() => Promise.allSettled(pendingSaves.values()));
 
 // The tabs' lock on one copy's drawings. The person's own keeps the name it always had, so tabs opened before still share it.
 const lockName = ({ gameId, room }: WorkCopy) => `team-scouter-drawings:${room === null ? gameId : `room:${room}`}`;

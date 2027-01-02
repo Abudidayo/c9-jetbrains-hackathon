@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { CopyContext } from "../../share/room";
 import { NoteBar } from "./NoteBar";
-import { ownCopy } from "../../api/client";
+import { ownCopy, personLeft } from "../../api/client";
 import { keepNoteDraft } from "./noteDrafts";
 import type { EvaluationEditor, NoteAdd, RoundMoment } from "../evaluation/useEvaluation";
 
@@ -194,4 +194,19 @@ it("keeps each copy's unfinished note and starting moment apart", async () => {
   open("another-room", 40);
   await user.type(screen.getByRole("textbox"), "{Enter}");
   expect(add).toHaveBeenLastCalledWith("Shared", at(20));
+});
+
+it.each([["their own game", null], ["someone else's game", "left-room"]])("forgets a note in %s when the person leaves", async (_, room) => {
+  const user = userEvent.setup();
+  const open = () => render(
+    <CopyContext value={room}>
+      <NoteBar gameId="left-game" shown open now={at(10)} add={() => "added"} {...saving} />
+    </CopyContext>,
+  );
+  const page = open();
+  await user.type(screen.getByRole("textbox"), "Private");
+  page.unmount();
+  personLeft();
+  open();
+  expect(screen.getByRole("textbox")).toHaveValue("");
 });

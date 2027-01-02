@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { closeRoomWork, evaluationSavesSettled, getDrawings, openRoomWork, personLeft, saveDrawings } from "../../api/client";
+import { closeRoomWork, evaluationSavesSettled, getDrawings, openRoomWork, personLeft, saveDrawings, signOut } from "../../api/client";
 import { CopyContext, RoomContext, useWorkCopy } from "../../share/room";
 import { refusedAsViewer, unreachable, workService } from "../workService.testing";
 import { useEvaluation } from "./useEvaluation";
@@ -208,5 +208,72 @@ it.each(["refresh", "retry", "another writer"])("keeps corrections after a lost 
   const expected = scenario === "another writer" ? "Hold B Watch mid" : "Hold B";
   expect(textOf(service.saved(path))).toEqual([expected]);
   expect(textOf({ content: page.result.current.evaluation })).toEqual([expected]);
+  page.unmount();
+});
+
+it("replaces the words of any save whose answer was lost, not only the last one", async () => {
+  const path = own("g-lost-twice");
+  const service = workService({ [path]: evaluation("Initial") });
+  const page = open("g-lost-twice", null);
+  await ready(page);
+  const send = async (text: string) => {
+    act(() => {
+      page.result.current.setText("note", text);
+      page.result.current.flush();
+    });
+    await waitFor(() => expect(page.result.current.save.state).toBe("failed"));
+  };
+  // The first save is written and its answer lost. The second never arrives.
+  service.answer("PUT", path, (body) => {
+    service.put(path, body);
+    return new Response(null, { status: 502 });
+  });
+  await send("Rush A");
+  act(() => page.result.current.setText("note", "Hold B"));
+  service.answer("PUT", path, () => new Response(null, { status: 502 }));
+  await send("Hold B");
+
+  service.answer("PUT", path, () => Response.json({ detail: "Changed" }, { status: 412 }));
+  act(() => {
+    page.result.current.setText("note", "Hold B now");
+    page.result.current.flush();
+  });
+  await waitFor(() => expect(page.result.current.save.state).toBe("saved"));
+  expect(textOf(service.saved(path))).toEqual(["Hold B now"]);
+  page.unmount();
+});
+
+const signOutPath = "/api/auth/sign-out";
+
+it("sends what was typed last before someone signs out", async () => {
+  const path = own("g-sign-out");
+  const service = workService({ [path]: evaluation("Initial") });
+  const page = open("g-sign-out", null);
+  await ready(page);
+  act(() => page.result.current.setText("note", "Typed last"));
+  service.answer("POST", signOutPath, () => new Response(null, { status: 204 }));
+  await act(() => signOut());
+  expect(service.asked.slice(-2)).toEqual([`PUT ${path}`, `POST ${signOutPath}`]);
+  expect(textOf(service.saved(path))).toEqual(["Typed last"]);
+  page.unmount();
+});
+
+it("signs out all the same when the last save gets no answer", async () => {
+  const path = own("g-silent");
+  const service = workService({ [path]: evaluation("Initial") });
+  const page = open("g-silent", null);
+  await ready(page);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const release = service.hold("PUT", path);
+  act(() => page.result.current.setText("note", "Typed last"));
+  service.answer("POST", signOutPath, () => new Response(null, { status: 204 }));
+  const leaving = signOut();
+  await vi.advanceTimersByTimeAsync(2900);
+  expect(service.asked).not.toContain(`POST ${signOutPath}`);
+  await vi.advanceTimersByTimeAsync(200);
+  await leaving;
+  expect(service.asked.at(-1)).toBe(`POST ${signOutPath}`);
+  vi.useRealTimers();
+  release();
   page.unmount();
 });
