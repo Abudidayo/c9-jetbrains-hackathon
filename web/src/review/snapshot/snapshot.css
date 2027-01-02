@@ -312,10 +312,13 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   padding: 10px 0 16px;
   background: var(--color-raised);
 }
-/* On a phone its three buttons fit on one line. */
+/* On a phone its three buttons fit on one line, with room to spare where letters are drawn a little wider (Android). */
 @media (max-width: 480px) {
-  .snapshot-note-foot { gap: 6px; padding-bottom: 12px; }
-  .snapshot-note-foot .snapshot-button { padding-inline: 8px; }
+  .snapshot-note-foot { gap: 5px; padding-bottom: 12px; }
+  .snapshot-note-foot .snapshot-button { padding-inline: 6px; }
+}
+@media (max-width: 384px) {
+  .snapshot-note-foot .snapshot-button { font-size: 12px; }
 }
 /* Little room beside the pick: the picture is left out, as the pick shows through beside the note. */
 .snapshot-note[data-cramped] .snapshot-preview { display: none; }
