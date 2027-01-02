@@ -49,7 +49,8 @@ const hasScore = (text: string, [a, b]: [number, number]) =>
  * score. One check for the public title and the notes, so the match stays on this machine (D-042).
  */
 export function namesMatch(text: string, match: SharedMatch) {
-  const words = comparable(text);
+  // A day with its time, as in "2030-01-01T18:00:00Z", still names the day.
+  const words = comparable(text).replace(/(\d{4}-\d{2}-\d{2})t(?=\d)/g, "$1 ");
   if (!words) return false;
   const title = comparable(match.title);
   return (Boolean(title) && words.includes(title))

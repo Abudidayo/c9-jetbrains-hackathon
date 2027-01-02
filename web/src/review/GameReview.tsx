@@ -23,7 +23,7 @@ import { LivePeople } from "../live/People";
 import { placeOf } from "../live/spot";
 import { BlockPeople } from "../live/TimelinePeople";
 import { useLiveReview } from "../live/useLiveReview";
-import { useRoom } from "../share/room";
+import { useRoom, useWorkCopy } from "../share/room";
 import { MapZoomContext } from "../map/zoom";
 import { useMapFloor } from "../map/useMapFloor";
 import { AskPanel } from "./ask/AskPanel";
@@ -64,6 +64,7 @@ import { RoundRoster } from "./RoundRoster";
 import { heatChoiceOf, heatWords, snapshotOf, utilityChoiceOf, type MapNow } from "./snapshot/describe";
 import { SnapshotCamera, SnapshotToast } from "./snapshot/SnapshotCamera";
 import { SnapshotNote } from "./snapshot/SnapshotNote";
+import { keepSnapshotNote, keptSnapshotNote } from "./snapshot/keptNote";
 import { SnapshotPicker } from "./snapshot/SnapshotPicker";
 import { SnapshotClock } from "./snapshot/SnapshotClock";
 import { SnapshotPicture, type PictureGame } from "./snapshot/SnapshotPicture";
@@ -86,7 +87,7 @@ import { UtilityPanel } from "./utility/UtilityPanel";
 import { useUtilityState } from "./utility/useUtilityState";
 import "./review.css";
 import { InRoom } from "../share/GameRoom";
-import { useReviewSpot } from "../share/reviewSpot";
+import { reviewAddress, useReviewSpot } from "../share/reviewSpot";
 
 type GameDetail = components["schemas"]["GameDetail"];
 type ReviewProps = { detail: GameDetail; team: ReturnType<typeof useCoachTeam> };
@@ -111,9 +112,17 @@ const matchDate = new Intl.DateTimeFormat("en-GB", {
 
 // The match, as "North vs South - Ascent, 1 Jan 2030". It stands in place of an evaluation's title until the coach
 // writes one, and is never saved as theirs (D-036).
-function matchTitle({ game }: GameDetail) {
+function matchTeams({ game }: GameDetail) {
   const [first, second] = game.teams;
-  const teams = `${first?.name || "Unknown team"} vs ${second?.name || "Unknown team"}`;
+  return `${first?.name || "Unknown team"} vs ${second?.name || "Unknown team"}`;
+}
+
+/** The game's name in the browser's tab, history and bookmarks: its two teams and its map. */
+const pageName = (detail: GameDetail) => [matchTeams(detail), detail.game.map].filter(Boolean).join(" - ");
+
+function matchTitle(detail: GameDetail) {
+  const { game } = detail;
+  const teams = matchTeams(detail);
   const date = game.started_at ? matchDate.format(apiDate(game.started_at)) : null;
   const where = [game.map, date].filter(Boolean).join(", ");
   return where ? `${teams} - ${where}` : teams;
@@ -129,7 +138,9 @@ type SnapshotStep =
   | { step: "picking"; problem: string | null }
   | {
     step: "note"; taken: Taken; pick: () => Rect; prefer: "left" | "right"; from: HTMLElement | null;
-    saving: boolean; failure: string | null;
+    saving: boolean; failure: string | null; target: PartTarget; at: Rect;
+    /** The note as the coach left it on going Back, open again on coming back. */
+    kept?: { note: string; written: string[] };
   };
 
 /**
@@ -156,6 +167,8 @@ function notSavedWords(result: Exclude<SnapshotSave, { saved: true }>) {
       return `Not saved: a text is over ${characterCount} characters`;
     case "full":
       return `Not saved: the evaluation is full (${blockLimit} blocks)`;
+    case "too_big":
+      return "Not saved: the evaluation is too big. Remove something from it.";
     case "too_much_drawing":
       return "Not saved: too much drawing. Drag a smaller box.";
   }
@@ -256,7 +269,18 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   ), [editor, markedRegion, floor, homieLayer, detail.game.map]);
   // What the right-hand panel shows over the view's own panel: the evaluation or little homie, or nothing.
   const [side, setSide] = useState<ReviewSide | null>(visit.ask || waitsToAsk(detail.game.id) ? "Ask" : null);
-  const [snapshot, setSnapshot] = useState<SnapshotStep>({ step: "idle" });
+  const copy = useWorkCopy(detail.game.id);
+  const [snapshot, setSnapshot] = useState<SnapshotStep>(() => {
+    const kept = keptSnapshotNote(copy);
+    return kept ? {
+      step: "note", taken: kept.taken, pick: pickedNow(kept.target, kept.at, null, () => mapArea.current),
+      prefer: kept.prefer, from: null, saving: false, failure: null, target: kept.target, at: kept.at, kept,
+    } : { step: "idle" };
+  });
+  // A note that closes is no longer kept. One open when the coach leaves the review stays for their return.
+  useEffect(() => {
+    if (snapshot.step !== "note") keepSnapshotNote(copy, null);
+  }, [copy, snapshot.step]);
   // The camera's step as last drawn, so a note that is saving is never closed.
   const snapshotNow = useRef(snapshot);
   useLayoutEffect(() => {
@@ -524,7 +548,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     }
     setSnapshot({
       step: "note", taken, pick: pickedNow(target, at, part, () => mapArea.current),
-      prefer: target.part === "map" ? "right" : "left", from, saving: false, failure: null,
+      prefer: target.part === "map" ? "right" : "left", from, saving: false, failure: null, target, at,
     });
   }
 
@@ -611,7 +635,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   function openAnswerRound(roundNumber: number, at: number | null, otherGameId?: string) {
     if (otherGameId !== undefined) {
       // This game keeps its round, time and Ask in the history, so the browser's Back lands there as the link does.
-      const to = round ? roundAddress(detail.game.id, round.number, seconds) : location.pathname;
+      // The rest of its address stays, such as the shared game it is.
+      const to = reviewAddress(detail.game.id, location.pathname, location.search);
       const here: Visit = { ...visit, ask: true, highlight };
       void navigate(to, { replace: true, state: here });
       void navigate(roundAddress(otherGameId, roundNumber, at), {
@@ -665,6 +690,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     );
     // The note can't be closed while it is saving, so it is still open.
     if (result.saved) {
+      // Also when the coach left the review while it was on its way.
+      keepSnapshotNote(copy, null);
       // The evaluation shows it straight away when it is the panel on screen.
       if (side !== "Evaluation") setSavedCount((count) => count + 1);
       setSnapshot({ step: "idle" });
@@ -744,7 +771,9 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       takeSnapshot(target, element?.getBoundingClientRect() ?? onScreen(reviewBody.current), element, from);
     },
   };
-  const publicMatch = useMemo(() => sharedMatch(detail.game, matchTitle(detail), blueTeamId), [detail, blueTeamId]);
+  // Only a team that is really the coach's: with none, both names stay out of a public link (D-042).
+  const publicMatch = useMemo(() => sharedMatch(detail.game, matchTitle(detail), team.homeTeamId),
+    [detail, team.homeTeamId]);
   const pictureGame: PictureGame = useMemo(() => ({ detail, coachTeamId: blueTeamId, colours, cache: pictureCache }),
     [detail, blueTeamId, colours, pictureCache]);
   const cameraButton = (
@@ -763,7 +792,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const heatChoice = useMemo(() => heatChoiceOf(heat), [heat]);
   const live = useLiveReview({
     gameId: detail.game.id, rounds: detail.rounds, tab, roundIndex: index, roundNumber: round?.number ?? null, seconds,
-    duration, playing: playback.playing, speed: playback.speed, evaluation: evaluationPlace.place,
+    duration, playing: playback.playing, running: playback.running, speed: playback.speed, evaluation: evaluationPlace.place,
     askOpen: side === "Ask", utility: tab === "Utility" ? utilityChoice : null, heatmap: tab === "Heatmap" ? heatChoice : null,
     stats: tab === "Stats" ? {
       view: stats.view, pair: stats.openPair ? { row_player_id: stats.openPair.row, col_player_id: stats.openPair.col } : null,
@@ -850,7 +879,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             {canEdit && (
               <NoteBar gameId={detail.game.id} shown={active} open={settings.noteBar}
                 now={round ? { round_number: round.number, seconds: Math.round(seconds * 10) / 10 } : null}
-                add={evaluation.addNote} loaded={evaluation.load.state === "ready"} save={evaluation.save} retry={evaluation.flush} />
+                add={evaluation.addNote} loaded={evaluation.load.state === "ready"} save={evaluation.save} retry={evaluation.flush}
+                locked={evaluation.evaluation.status === "Done"} />
             )}
           </ViewBoundary>
           <ViewBoundary resetKey={tab === "Stats" ? stats.view : tab} onRetry={retryView}>
@@ -946,7 +976,10 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           save={saveSnapshot} cancel={() => stopSnapshot(snapshot.from)}
           write={coachTeam && !isHosted()
             ? (signal) => writeSnapshotNote(detail.game.id, { team_id: coachTeam.id, view: snapshot.taken.view }, signal)
-            : undefined} />
+            : undefined}
+          kept={snapshot.kept} onNote={(note, written) => keepSnapshotNote(copy, {
+            taken: snapshot.taken, target: snapshot.target, at: snapshot.at, prefer: snapshot.prefer, note, written,
+          })} />
       )}
       {savedCount > 0 && snapshot.step === "idle" && side !== "Evaluation" && (
         <SnapshotToast key={savedCount} beside={evaluationButton} open={() => { setSavedCount(0); openEvaluation(); }}
@@ -996,7 +1029,7 @@ function GameReviewPage() {
   }
   return (
     <>
-      <PageTitle>Game review</PageTitle>
+      <PageTitle>{data ? pageName(data) : "Game review"}</PageTitle>
       {!error && (loading || team.loading) && <LoadingPlaceholder label="Loading game..." variant="review" />}
       {error && (error instanceof ApiError && error.status === 404
         ? <p role="alert" className="form-notice form-error">{error.message}</p>

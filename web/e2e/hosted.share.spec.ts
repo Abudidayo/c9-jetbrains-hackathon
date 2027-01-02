@@ -88,7 +88,7 @@ test("the owner invites, changes and removes people from the keyboard", async ({
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/invite#invented-token-/);
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(service.called("POST", "/rooms")[0].body).toMatchObject({ game_id: sharedGame });
-  expect(service.called("POST", "/rooms/room-e2e/members")[0].body).toEqual({ email: "analyst@example.test", role: "edit" });
+  expect(service.called("POST", "/rooms/room-e2e/members")[0].body).toEqual({ email: "analyst@example.test", role: "edit", keep: true });
 
   // Tab goes through the choice, then the person's choice, their link and Remove.
   await page.keyboard.press("Tab");
@@ -122,6 +122,40 @@ test("the owner invites, changes and removes people from the keyboard", async ({
   expect(service.called("DELETE", "/rooms/room-e2e/members/m-1")).toHaveLength(1);
 });
 
+for (const [width, height] of [[1280, 600], [375, 667]]) {
+  test(`with many people invited, what happened to an invite stays in sight at ${width}x${height}`, async ({ page }) => {
+    const people = Array.from({ length: 19 }, (_, index) =>
+      ({ id: `p-${index}`, email: `staff${index}@example.test`, name: null, role: "edit" as const, joined: false }));
+    await standInSharing(page, { sent: false, rooms: [room({ members: [...room().members, ...people] })] });
+    await page.setViewportSize({ width, height });
+    await page.goto(game);
+    await roundLoaded(page);
+    await page.getByRole("banner").getByRole("button", { name: "Share" }).click();
+    await signInHere(page);
+    const pop = page.getByRole("dialog", { name: "Share" });
+    const field = pop.getByRole("textbox", { name: "Invite by email" });
+    await expect(field).toBeFocused();
+    await page.keyboard.type("new@example.test");
+    await page.keyboard.press("Enter");
+    const notice = pop.getByRole("status");
+    await expect(notice).toHaveText("Invite link copied. It opens on this computer only");
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await shots(page, `many-people-${width}`);
+    // The list scrolls to its end, and the last person is whole there.
+    const last = pop.getByRole("button", { name: "Remove new@example.test" });
+    await last.focus();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(field).toBeInViewport({ ratio: 1 });
+    expect(await pop.evaluate((node) => [node.scrollWidth - node.clientWidth, node.scrollHeight - node.clientHeight])).toEqual([0, 0]);
+    // In a browser that gives no clipboard, the link to copy by hand is in sight too.
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("Invented refusal")); });
+    await pop.getByRole("button", { name: "Copy invite link for new@example.test" }).click();
+    await expect(pop.getByRole("textbox", { name: "Invite link" })).toBeInViewport({ ratio: 1 });
+    await expect(field).toBeInViewport({ ratio: 1 });
+  });
+}
+
 for (const [width, height] of [[1440, 900], [375, 667]]) {
   test(`a long address fits the Share pop-up at ${width}x${height}`, async ({ page }) => {
     await standInSharing(page, { sent: false, site: "https://scouter.example.test" });
@@ -142,6 +176,26 @@ for (const [width, height] of [[1440, 900], [375, 667]]) {
     expect(await pop.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
     const [box, remove] = [(await pop.boundingBox())!, (await row.getByRole("button", { name: `Remove ${email}` }).boundingBox())!];
     expect(remove.x + remove.width).toBeLessThanOrEqual(box.x + box.width);
+    // All of it can be read: another address can start the same.
+    expect(await row.getByText(email, { exact: true }).evaluate((name) =>
+      [name.scrollWidth - name.clientWidth, getComputedStyle(name).textOverflow])).toEqual([0, "clip"]);
+  });
+}
+
+for (const [width, height] of [[1280, 600], [390, 844]]) {
+  test(`a long name fits the invite page at ${width}x${height}`, async ({ page }) => {
+    await standInSharing(page, {
+      invite: { email: coach.email, owner: "AlexandriaNorthwestThunderboltsAcademy", role: "edit", joined: false },
+    });
+    await page.setViewportSize({ width, height });
+    await page.goto("/invite#invented-token");
+    const heading = page.getByRole("heading", { name: /^AlexandriaNorthwestThunderboltsAcademy invited you/ });
+    await expect(heading).toBeVisible();
+    expect(await heading.evaluate((words) => [words.scrollWidth - words.clientWidth, document.documentElement.scrollWidth - innerWidth]))
+      .toEqual([0, 0]);
+    const field = (await page.getByLabel("Email").boundingBox())!;
+    expect(field.x).toBeGreaterThanOrEqual(0);
+    expect(field.x + field.width).toBeLessThanOrEqual(width);
   });
 }
 
@@ -224,14 +278,64 @@ test("a game someone shared is first in the Library, with their bubble, and open
   const shared = cards.first();
   await expect(shared).toHaveAccessibleName(/shared by Invented Owner/);
   await expect(cards.filter({ hasText: /shared by/ })).toHaveCount(1);
-  await shared.locator(".share-owner").hover();
+  await shared.locator(".share-owner-bubble").hover();
   const name = shared.locator(".share-owner-name");
   await expect(name).toBeVisible();
   await expect(name).toHaveText("Invented Owner");
   // It is part of the card, which opens the game.
-  await expect(shared.locator(".share-owner")).toHaveCSS("cursor", "pointer");
+  await expect(shared.locator(".share-owner-bubble")).toHaveCSS("cursor", "pointer");
   await shots(page, "hosted-7-library");
   await shared.click();
   await expect(page).toHaveURL(`${game}?room=room-theirs`);
   await roundLoaded(page);
+});
+
+test("a long owner's name stays inside the card in the Library", async ({ page }) => {
+  const owner = "AlexandriaNorthwestThunderboltsDevelopmentAcademyAssistantCoachForPractice";
+  await standInSharing(page, { rooms: [room({ id: "room-theirs", role: "view", owner, members: [] })] });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(game);
+  await roundLoaded(page);
+  await page.getByRole("banner").getByRole("button", { name: "Share" }).click();
+  await signInHere(page);
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const card = page.getByRole("list", { name: "Games" }).getByRole("link").first();
+    await card.locator(".share-owner-bubble").hover();
+    const name = card.locator(".share-owner-name");
+    await expect(name).toBeVisible();
+    const [inner, outer] = [(await name.boundingBox())!, (await card.boundingBox())!];
+    expect(inner.x, `left at ${width}`).toBeGreaterThanOrEqual(outer.x);
+    expect(inner.y, `top at ${width}`).toBeGreaterThanOrEqual(outer.y);
+    expect(await name.evaluate((words) => words.scrollWidth - words.clientWidth)).toBe(0);
+  }
+});
+
+test("what a shared game's card says stands clear of its owner's bubble", async ({ page }) => {
+  await standInSharing(page, { rooms: [room({ id: "room-theirs", role: "view", owner: "Jo", members: [] })] });
+  await page.route("**/api/rooms/room-theirs/evaluation", (route) => route.fulfill({ json: { status: "In progress" } }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(game);
+  await roundLoaded(page);
+  await page.getByRole("banner").getByRole("button", { name: "Share" }).click();
+  await signInHere(page);
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  const card = page.getByRole("list", { name: "Games" }).getByRole("link").first();
+  const label = card.locator(".game-evaluation");
+  const bubble = card.locator(".share-owner-bubble");
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.mouse.move(0, 0);
+    await expect(label).toHaveText(/Drafting/);
+    const [words, mark] = [(await label.boundingBox())!, (await bubble.boundingBox())!];
+    expect(words.x + words.width, `label's end at ${width}`).toBeLessThan(mark.x);
+    // The name takes the label's place, and a short one leaves none of it behind.
+    await expect(card.locator(".game-tags")).toHaveCSS("opacity", "1");
+    await bubble.hover();
+    await expect(card.locator(".share-owner-name")).toBeVisible();
+    await expect(card.locator(".game-tags")).toHaveCSS("opacity", "0");
+  }
 });

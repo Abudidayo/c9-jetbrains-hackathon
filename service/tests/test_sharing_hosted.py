@@ -29,9 +29,16 @@ from sharing_helpers import (
 )
 
 from scouter.ask_turns import JudgeTurns
-from scouter.auth import COOKIE, RESERVED_EMAIL, TOO_MANY_ACCOUNTS, same_email
+from scouter.auth import (
+    COOKIE,
+    RESERVED_EMAIL,
+    TOO_MANY_ACCOUNTS,
+    TOO_MANY_RESETS,
+    TOO_MANY_RESETS_TODAY,
+    same_email,
+)
 from scouter.auth0 import Identity
-from scouter.limits import BodyLimit
+from scouter.limits import BodyLimit, Window
 from scouter.rooms import GRANT_GONE, VIEW_ONLY, HostedLimits, HostedRooms, Listeners
 from scouter.signing import Signer
 from scouter.store import CONTENT_ITEMS, WorkDocument
@@ -360,6 +367,25 @@ def test_sign_up_on_the_hosted_site_is_limited():
     assert (refused.status_code, refused.json()) == (429, {"detail": TOO_MANY_ACCOUNTS})
     assert len(provider.created) == 10
     assert client.post("/auth/forgot-password", json={"email": COACH}).status_code == 200
+
+
+def test_password_resets_say_how_long_to_wait(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr("scouter.auth.Window", lambda *limit: Window(*limit, clock=lambda: now[0]))
+    client = browser(hosted_app(auth0=People()))
+
+    def resets(count: int):
+        answers = [client.post("/auth/forgot-password", json={"email": COACH}) for _ in range(count)]
+        return [(answer.status_code, answer.json().get("detail")) for answer in answers]
+
+    for start in (0, 601, 1202):
+        now[0] = start
+        assert resets(10) == [(200, None)] * 10
+    assert resets(1) == [(429, TOO_MANY_RESETS)]
+    now[0] = 1803
+    assert resets(1) == [(429, TOO_MANY_RESETS_TODAY)]
+    now[0] = 86_401
+    assert resets(1) == [(200, None)]
 
 
 ON_RENDER = "https://scouter-api.example.test"

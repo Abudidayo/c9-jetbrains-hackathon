@@ -1,15 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
-import { closeRoomWork, isHosted, keepOwnWorkIn, listRooms, openRoomWork, takeRoomWorkHome } from "../api/client";
+import { ApiError, closeRoomWork, isHosted, keepOwnWorkIn, listRooms, openRoomWork, takeRoomWorkHome } from "../api/client";
 import { SessionContext } from "../auth/session";
 import { signInPath } from "../auth/returnPath";
+import { GameListError } from "../games/MoreOnScroll";
 import { HeaderPeopleSlot } from "../headerSlot";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { CopyContext, RoomContext, type Room, type RoomState } from "./room";
 import { leaveWithNotice } from "./roomNotice";
 import { forgetRoom, isKept, keepRoom, keptRooms, onRoomLost, onRoomRestored, restoreKept } from "./roomStore";
 import { ShareButton } from "./ShareButton";
+import { addTabWork } from "./tabWork";
 
 /** Whether the room is known yet, and which copy of the game's work the review shows. */
 const Placement = createContext<{ ready: boolean; copy: string; gameId: string }>({ ready: true, copy: "own", gameId: "" });
@@ -27,6 +29,22 @@ function pickRoom(rooms: Room[], gameId: string) {
   return rooms.find((room) => room.game_id === gameId && (!isHosted() || room.role === "owner")) ?? null;
 }
 
+// On the hosted site a game shared before a restart is missing from the list until this tab opens it again.
+const kept = (id: string | undefined) => (id && isHosted() && isKept(id) ? restoreKept(id) : Promise.resolve(null));
+
+/**
+ * The person's own share of the game, if they have one. What they wrote and drew in the tab outside it, as while signed
+ * out, goes into it before the review shows it.
+ */
+async function findOwnRoom(gameId: string, signal: AbortSignal) {
+  const rooms = await listRooms(signal);
+  if (signal.aborted) return null;
+  rooms.forEach(keepRoom);
+  const room = pickRoom(rooms, gameId) ?? await kept(pickRoom(keptRooms(), gameId)?.id);
+  if (!signal.aborted && room?.role === "owner" && isHosted()) await addTabWork(gameId, room.id);
+  return room;
+}
+
 /**
  * Puts the open game in its shared room, if it has one, before its evaluation and drawings are first read. With
  * nobody signed in, as on the hosted site at first, the game is the person's alone and nothing is asked.
@@ -42,6 +60,9 @@ export function GameRoom({ gameId, children }: { gameId: string; children: React
   const [from] = useState(() => `${location.pathname}${location.search}`);
   const [state, setState] = useState<{ ready: boolean; room: Room | null }>({ ready: false, room: null });
   const current = useRef<Room | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  // Whether the person here was asked for their shared games since they signed in.
+  const looked = useRef(false);
 
   const place = useCallback((room: Room | null) => {
     current.current = room;
@@ -64,7 +85,7 @@ export function GameRoom({ gameId, children }: { gameId: string; children: React
   }, [gameId, navigate]);
 
   useEffect(() => {
-    if (state.ready || checking) return;
+    if (state.ready || checking || problem) return;
     if (!coach) {
       // Only the hosted site gets here signed out: a shared game needs signing in first.
       if (named) navigate(signInPath, { replace: true, state: { returnTo: from } });
@@ -72,39 +93,48 @@ export function GameRoom({ gameId, children }: { gameId: string; children: React
     }
     const controller = new AbortController();
     (async () => {
-      let rooms: Room[] | null = null;
-      try {
-        rooms = await listRooms(controller.signal);
-      } catch {
-        if (controller.signal.aborted) return;
-      }
-      if (controller.signal.aborted) return;
-      if (rooms === null) {
-        // Without the list, the game opens as the person's own, unless the address asked for someone else's.
-        if (named) leave();
-        else place(null);
-        return;
-      }
-      rooms.forEach(keepRoom);
-      // On the hosted site a game shared before a restart is missing from the list until this tab opens it again.
-      const kept = (id: string | undefined) => (id && isHosted() && isKept(id) ? restoreKept(id) : Promise.resolve(null));
       let room: Room | null;
       if (named) {
+        const rooms = await listRooms(controller.signal);
+        if (controller.signal.aborted) return;
+        rooms.forEach(keepRoom);
         room = rooms.find(({ id }) => id === named) ?? await kept(named);
         if (controller.signal.aborted) return;
         if (!room || room.game_id !== gameId) return leave();
-      } else {
-        room = pickRoom(rooms, gameId) ?? await kept(pickRoom(keptRooms(), gameId)?.id);
-        if (controller.signal.aborted) return;
-      }
+        if (room.role === "owner" && isHosted()) await addTabWork(gameId, room.id);
+      } else room = await findOwnRoom(gameId, controller.signal);
+      if (controller.signal.aborted) return;
+      looked.current = true;
       place(room);
-    })();
+    })().catch((cause: unknown) => {
+      if (controller.signal.aborted) return;
+      // Unnamed local games use the same saved work with or without a room. On the hosted site someone whose session
+      // ended goes on alone, as anyone signed out does.
+      if (!named && (!isHosted() || (cause instanceof ApiError && cause.status === 401))) return place(null);
+      // A failed lookup says nothing about whether the person is still in the game.
+      setProblem(cause instanceof Error ? cause.message : "Could not open the shared game.");
+    });
     return () => controller.abort();
-  }, [state.ready, checking, coach, named, from, gameId, navigate, place, leave]);
+  }, [state.ready, problem, checking, coach, named, from, gameId, navigate, place, leave]);
 
   useEffect(() => {
     current.current = state.room;
   }, [state.room]);
+
+  // Signed in on the open game, as at little homie's own sign-in: it goes on in the person's shared game of it, if they
+  // have one, and the review stays as it is, as when they share it here. When this fails, Share finds it.
+  const alone = state.ready && state.room === null;
+  useEffect(() => {
+    if (!coach) looked.current = false;
+    if (!alone || !coach || checking || looked.current || !isHosted()) return;
+    const controller = new AbortController();
+    findOwnRoom(gameId, controller.signal).then((room) => {
+      if (controller.signal.aborted || current.current) return;
+      looked.current = true;
+      if (room) place(room);
+    }, () => undefined);
+    return () => controller.abort();
+  }, [alone, coach, checking, gameId, place]);
   useEffect(() => onRoomLost((roomId) => {
     if (current.current?.id === roomId) leave();
   }), [leave]);
@@ -149,6 +179,7 @@ export function GameRoom({ gameId, children }: { gameId: string; children: React
     room: state.room, canEdit: state.room ? state.room.role !== "view" : true, setRoom,
   }), [state.room, setRoom]);
   const placement = useMemo(() => ({ ready: state.ready, copy: copyOf(state.room), gameId }), [state.ready, state.room, gameId]);
+  if (problem) return <GameListError message={problem} onRetry={() => setProblem(null)} />;
   return (
     <RoomContext value={value}>
       <Placement value={placement}>

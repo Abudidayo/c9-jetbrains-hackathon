@@ -35,7 +35,7 @@ data.
   - **Replay** - the map, the round playing out, and tools to draw and mark on it.
   - **Utility** - where and when each ability is used. By ability only.
   - **Stats** - Duels and Economy.
-  - **Heatmap** - where players spend their time.
+  - **Heatmap** - where players were, and where the kills and deaths happened.
   - **Evaluations** - the coach's write-up: headings, text and camera snapshots, with a status shown on the game's
     card.
 - **Little homie** - the assistant on the game review. It answers questions, points at rounds, draws on the map and
@@ -46,7 +46,7 @@ No screen for combos, lineups or first kills. Little homie can answer about abil
 
 ## Positioning
 
-Every answer and number comes from the match data and links back to the rounds behind it. Little homie shows how many
+Every answer and number comes from the match data, and every answer links back to the rounds behind it. Little homie shows how many
 rounds it looked at, says when the data cannot answer, and offers options instead of predictions.
 
 ## Operating Context

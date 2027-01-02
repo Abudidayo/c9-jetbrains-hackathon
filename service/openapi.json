@@ -3636,6 +3636,12 @@
             "title": "Email",
             "type": "string"
           },
+          "keep": {
+            "default": false,
+            "description": "True when someone already on the list keeps the access they have.",
+            "title": "Keep",
+            "type": "boolean"
+          },
           "role": {
             "$ref": "#/components/schemas/GivenRole"
           },
@@ -4067,6 +4073,19 @@
               }
             ]
           },
+          "spot_age": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Milliseconds since the service received their spot, so a page joining during play runs the clock from then. Null without a spot.",
+            "title": "Spot Age"
+          },
           "typing": {
             "anyOf": [
               {
@@ -4086,6 +4105,7 @@
           "role",
           "colour",
           "spot",
+          "spot_age",
           "cursor",
           "typing"
         ],

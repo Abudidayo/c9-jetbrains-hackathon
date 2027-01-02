@@ -26,6 +26,7 @@ from .ability_count import (
     UNKNOWN_PLAYER,
     AbilityCount,
     AbilityScope,
+    duel_labels,
     has_recorded_ability,
     recorded_abilities,
     recorded_names,
@@ -1382,6 +1383,7 @@ class CountTools:
             # Only a game in which the two played on opposing teams can leave a round out for the pair. The rounds of
             # the other games are outside the pair's count, and the checker turns down a round any row left out.
             pair_games = {game.scope.game_id for game in games if pair.player_ids in game.pairs}
+            labels = duel_labels(players, pair_games or game_ids)
             left_out = []
             for ref in sample.rounds:
                 self.find.check_time()
@@ -1399,9 +1401,7 @@ class CountTools:
             fighters, playing = [], []
             for player_id in pair.player_ids:
                 local = [player for player in players_by_id[player_id] if player.game_id in game_ids]
-                # A game with no roster, as when none of its rounds could be read, has the player's name from the
-                # round set's other games.
-                fighters.append(recorded_names([*local, *players_by_id[player_id]]).get(player_id, UNKNOWN_PLAYER))
+                fighters.append(labels.get(player_id, UNKNOWN_PLAYER))
                 playing.extend(local)
             rows.append(
                 DuelRow(

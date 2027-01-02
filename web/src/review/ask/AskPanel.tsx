@@ -5,6 +5,7 @@ import type { FormEvent, RefObject, UIEvent } from "react";
 import { LittleHomieFace } from "../evaluation/LittleHomieFace";
 import type { Mark } from "../homie/HomieMarks";
 import type { SnapshotView } from "../snapshot/snapshotView";
+import { askDraft, keepAskDraft } from "./askDrafts";
 import { AskSignIn } from "./AskSignIn";
 import { aboutEconomy, highlightedSite, onMap, readHighlight, sameHighlight, type Highlight } from "./highlight";
 import { HomieAnswer } from "./HomieAnswer";
@@ -71,7 +72,8 @@ export function AskPanel({ open, economy, work, field: input, highlight, clearHi
   showOnMap?: (marks: Mark[]) => void;
 }) {
   const { questions, loading, error, unreadable, startOver, canAsk, asking, latest, saveError } = work;
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => askDraft(gameId));
+  useEffect(() => keepAskDraft(gameId, draft), [gameId, draft]);
   const typing = draft.trim() !== "";
   useEffect(() => onTyping(typing), [onTyping, typing]);
   const scroll = useRef<HTMLDivElement>(null);

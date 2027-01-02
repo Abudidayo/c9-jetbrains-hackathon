@@ -289,7 +289,10 @@ test("a shared evaluation prints dark words on white paper", async ({ page }) =>
   await expect(page.getByRole("heading", { name: "Retake drills" })).toBeVisible();
   const colours = () => page.evaluate(() => ["h1", "h2", "p"].map(tag => getComputedStyle(document.querySelector(tag)!).color));
   expect(await colours()).toEqual(["rgb(236, 232, 225)", "rgb(236, 232, 225)", "rgb(185, 182, 176)"]);
+  // The page's scrollbar is dark too, which shows where one takes room, as on Windows.
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
   await page.emulateMedia({ media: "print" });
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "normal");
   expect(await colours()).toEqual(["rgb(17, 17, 17)", "rgb(17, 17, 17)", "rgb(34, 34, 34)"]);
 });
 

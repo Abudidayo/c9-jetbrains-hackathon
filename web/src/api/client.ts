@@ -37,6 +37,12 @@ const sampleRetryBudget = 120_000;
 const sampleNoticeDelay = 3_000;
 const sampleRetryStatuses = new Set([502, 503, 504]);
 const askLost = "The connection was lost before little homie answered. Try again in a minute.";
+// Each names what was being done, as someone signing out isn't signing in.
+const accountUnavailable: Record<string, string> = {
+  "/auth/sign-out": "Could not sign out. Try again in a minute.",
+  "/auth/create-account": "Could not create the account. Try again in a minute.",
+  "/auth/forgot-password": "Could not send the reset link. Try again in a minute.",
+};
 const isAsk = (path: string) => path.endsWith("/ask");
 const roomCall = /^\/rooms\/([^/?]+)\/([^/?]+)/;
 /**
@@ -46,10 +52,10 @@ const roomCall = /^\/rooms\/([^/?]+)\/([^/?]+)/;
 function unavailableFor(path: string, hosted: boolean) {
   const shared = roomCall.exec(path)?.[2];
   if (shared === "evaluation" || shared === "drawings") return "Could not reach Team Scouter. Keep this page open.";
-  if (path.startsWith("/rooms")) return "Could not reach Team Scouter. Try again in a minute.";
+  if (path.startsWith("/rooms") || path.startsWith("/invites")) return "Could not reach Team Scouter. Try again in a minute.";
   if (!hosted) return serviceUnavailable;
   return isAsk(path) ? "Little homie can't be reached right now. Try again in a minute."
-    : path.startsWith("/auth/") ? "Could not sign in. Try again in a minute." : sampleUnavailable;
+    : path.startsWith("/auth/") ? accountUnavailable[path] ?? "Could not sign in. Try again in a minute." : sampleUnavailable;
 }
 
 let waitingRequests = 0;
@@ -78,6 +84,8 @@ export class ApiError extends Error {
     // A plain answer from something in between, such as the development server's proxy after losing the
     // connection, or from the service's server after an unexpected failure, does not show what was done.
     readonly fromService = false,
+    // What was sent is more than the service keeps: it would be refused again until something is taken out.
+    readonly tooBig = false,
   ) {
     super(message);
     this.name = "ApiError";
@@ -240,7 +248,9 @@ async function fetchResponse(path: string, options: RequestInit, hosted: boolean
         : "Some information was missing or invalid. Check the details and try again.";
     }
     const fromService = typeof error === "object" && error !== null && "detail" in error;
-    throw new ApiError(message, response.status, fromService);
+    const tooBig = fromService && (response.status === 413
+      || (Array.isArray(detail) && detail.some((issue) => issue?.type === "too_many_values")));
+    throw new ApiError(message, response.status, fromService, tooBig);
   }
 
   return response;
@@ -395,13 +405,22 @@ function isLibraryGames(list: unknown) {
     && isCount(list.unreadable_games);
 }
 
-export async function listLibraryGames(query: LibraryQuery, signal?: AbortSignal) {
+export async function listLibraryGames(query: LibraryQuery, signal?: AbortSignal, shared?: EvaluationStatuses) {
   // The cards show each game's status, so the listing waits for an evaluation save still on its way.
   await evaluationSavesSettled();
   signal?.throwIfAborted();
   const statuses = isHosted() ? tabEvaluationStatuses() : undefined;
+  // The service uses these for both the card and the evaluation filter, before paging.
+  if (statuses && shared) {
+    for (const [game, status] of Object.entries(shared)) {
+      if (status !== null) statuses[game] = status;
+    }
+  }
   const list = await request<"listLibraryGames">("/library/games", postJson({ ...query, statuses } satisfies LibraryQueryBody, signal));
   if (!isLibraryGames(list)) throw new ApiError(unreadableResponse, 200);
+  for (const entry of list.games) {
+    if (shared?.[entry.game.id] === null) entry.status = null;
+  }
   return list;
 }
 
@@ -1077,8 +1096,21 @@ export function personLeft(signedIn = false) {
 let holder: string | null = null;
 let people = 0;
 const hereListeners = new Set<(email: string) => void>();
+
+type TabWork = ReturnType<typeof workInTab>;
+/**
+ * The person's own work on a game as the tab last gave it to their shared game, or took it back from there. Without a
+ * `roomId` none of it is to be added to any shared game.
+ */
+type Given = TabWork & { roomId: string | null };
+// On the hosted site, for each game. What the tab has beyond it was made outside the shared game, signed out or before
+// signing in, and is added to it when the person is back in it.
+const given = new Map<string, Given>();
+const sameWork = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 // On the hosted site, what each person who was here left in the tab, for when they are back.
-const leftInTab = new Map<string, { evaluation: Map<string, WorkDocument<"evaluation">>; drawings: Map<string, WorkDocument<"drawings">> }>();
+const leftInTab = new Map<string, {
+  evaluation: Map<string, WorkDocument<"evaluation">>; drawings: Map<string, WorkDocument<"drawings">>; given: Map<string, Given>;
+}>();
 
 const emailKey = (email: string) => email.trim().toLowerCase();
 
@@ -1109,12 +1141,20 @@ function startFresh(before: string, now: string) {
   sharing.clear();
   roomWork.clear();
   const { evaluation, drawings } = tabDocuments;
-  leftInTab.set(before, { evaluation: new Map(evaluation), drawings: new Map(drawings) });
+  // Whoever comes next may have written in the tab before they signed in. So what the tab holds now stays in it for the
+  // person before them, and is never added to that person's shared game, where others would read it.
+  const held = new Set([...evaluation.keys(), ...drawings.keys()]);
+  leftInTab.set(before, {
+    evaluation: new Map(evaluation), drawings: new Map(drawings),
+    given: new Map([...held].map((gameId): [string, Given] => [gameId, { roomId: null, ...workInTab(gameId) }])),
+  });
   evaluation.clear();
   drawings.clear();
+  given.clear();
   const theirs = leftInTab.get(now);
   theirs?.evaluation.forEach((document, gameId) => evaluation.set(gameId, document));
   theirs?.drawings.forEach((document, gameId) => drawings.set(gameId, document));
+  theirs?.given.forEach((work, gameId) => given.set(gameId, work));
 }
 
 function personHere({ email }: Coach, signedInHere: boolean) {
@@ -1257,9 +1297,15 @@ export async function restoreRoom(body: operations["restoreRoom"]["requestBody"]
   return requireRoom(await request<"restoreRoom">("/rooms/restore", postJson(body)));
 }
 
-/** Invites someone, or sends their invite again. Without `send` the link comes back and no email goes out. */
-export async function inviteMember(roomId: string, email: string, role: components["schemas"]["GivenRole"], send = true) {
-  const invite = await request<"inviteMember">(`${roomPath(roomId)}/members`, postJson(send ? { email, role } : { email, role, send }));
+/**
+ * Invites someone, or sends their invite again. With `keep`, someone already on the list stays with the access they
+ * have. Without `send` the link comes back and no email goes out.
+ */
+export async function inviteMember(roomId: string, email: string, role: components["schemas"]["GivenRole"],
+  { keep = false, send = true }: { keep?: boolean; send?: boolean } = {}) {
+  const invite = await request<"inviteMember">(`${roomPath(roomId)}/members`, postJson({
+    email, role, ...(keep && { keep }), ...(!send && { send }),
+  }));
   if (!isRecord(invite) || !isMember(invite.member) || !nonemptyText(invite.link) || typeof invite.sent !== "boolean") {
     throw new ApiError(unreadableResponse, 200);
   }
@@ -1308,4 +1354,32 @@ export function takeRoomWorkHome(gameId: string, roomId: string) {
   const kept = roomWork.get(roomId);
   if (kept?.evaluation) tabDocuments.evaluation.set(gameId, structuredClone(kept.evaluation));
   if (kept?.drawings) tabDocuments.drawings.set(gameId, structuredClone(kept.drawings));
+  given.set(gameId, { roomId, ...structuredClone(workInTab(gameId)) });
+}
+
+/**
+ * What the tab has of the person's own work on a game that their shared game may not have, with what the tab last
+ * gave to it or took from it (`base`, null when it never did). Null for each kind that has nothing new.
+ */
+export function tabWorkFor(gameId: string, roomId: string) {
+  const tab = workInTab(gameId);
+  const last = given.get(gameId);
+  const base = last && (last.roomId === roomId || last.roomId === null) ? last : null;
+  const since = <Kind extends keyof TabWork>(kind: Kind) => {
+    const mine = tab[kind];
+    return mine && !sameWork(mine, base?.[kind] ?? null) ? { tab: mine, base: base?.[kind] ?? null } : null;
+  };
+  return { evaluation: since("evaluation"), drawings: since("drawings") };
+}
+
+/**
+ * The tab's own work of one kind, or both, is in the person's shared game now, as `work` has it: none of it is new there
+ * any more. The other kind stays new until it is there too.
+ */
+export function tabWorkGiven(gameId: string, roomId: string, work: Partial<TabWork>) {
+  if (work.evaluation) tabDocuments.evaluation.set(gameId, structuredClone(work.evaluation));
+  if (work.drawings) tabDocuments.drawings.set(gameId, structuredClone(work.drawings));
+  const last = given.get(gameId);
+  const before = last && (last.roomId === roomId || last.roomId === null) ? last : { evaluation: null, drawings: null };
+  given.set(gameId, { ...before, roomId, ...structuredClone(work) });
 }

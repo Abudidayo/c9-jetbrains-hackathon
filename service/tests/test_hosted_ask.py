@@ -193,6 +193,13 @@ def test_one_question_at_a_time_for_each_login(judging):
     assert same_login.post(ROUTE, json=BODY).status_code == 200
 
 
+def test_a_limit_of_one_question_reads_right(judging, monkeypatch):
+    monkeypatch.setenv("SCOUTER_ASK_DAILY_LIMIT", "1")
+    judge = browser(site(RouteModel([GIVE_UP] * 4)), JUDGE)
+    assert judge.post(ROUTE, json=BODY).status_code == 200
+    assert judge.post(ROUTE, json=BODY).json()["detail"].startswith("You have reached today's limit of 1 question. ")
+
+
 def test_daily_limit_for_each_login(judging, monkeypatch):
     now = datetime(2026, 12, 31, 23, 59, tzinfo=UTC)
     monkeypatch.setattr("scouter.ask_turns._now", lambda: now)

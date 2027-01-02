@@ -140,6 +140,19 @@ it("says plainly when the invite has expired or was taken back, with a way home"
   expect(screen.getByText("Home")).toBeVisible();
 });
 
+it("tries a failed invite again without a reload, which would lose it", async () => {
+  const service = standIn();
+  let up = false;
+  service.on("GET", "/auth/session", coach);
+  service.on("POST", "/invites/open", () => up ? Response.json(invite) : new Response("Internal Server Error", { status: 500 }));
+  const user = openInvite();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach Team Scouter. Try again in a minute.");
+  up = true;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("button", { name: "Join" })).toBeVisible();
+  expect(service.called("POST", "/invites/open")).toHaveLength(2);
+});
+
 it("says the same for a link without a token, and asks nothing about it", async () => {
   const service = standIn();
   service.on("GET", "/auth/session", coach);

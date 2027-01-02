@@ -24,15 +24,26 @@ export function CopyLink({ evaluation, match = noMatch }: { evaluation: Evaluati
   const button = useRef<HTMLButtonElement>(null);
   const words = useRef<HTMLDivElement>(null);
 
-  // By the button, and moved over where it would stick out of the evaluation.
+  // By the button, and moved over where it would stick out of the evaluation, also when the window changes size.
   useLayoutEffect(() => {
     const element = words.current;
-    const page = element?.closest(".evaluation-page")?.getBoundingClientRect();
-    if (!element || !page || !notice) return;
-    element.style.translate = "";
-    const { left, right } = element.getBoundingClientRect();
-    const over = Math.max(0, page.left + edge - left) || Math.min(0, page.right - edge - right);
-    if (over) element.style.translate = `${over}px`;
+    const pageElement = element?.closest(".evaluation-page");
+    if (!element || !pageElement || !notice) return;
+    const place = () => {
+      const page = pageElement.getBoundingClientRect();
+      element.style.translate = "";
+      const { left, right } = element.getBoundingClientRect();
+      const over = Math.max(0, page.left + edge - left) || Math.min(0, page.right - edge - right);
+      if (over) element.style.translate = `${over}px`;
+    };
+    place();
+    const resized = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(place);
+    resized?.observe(pageElement);
+    window.addEventListener("resize", place);
+    return () => {
+      resized?.disconnect();
+      window.removeEventListener("resize", place);
+    };
   }, [notice, count]);
 
   useEffect(() => {

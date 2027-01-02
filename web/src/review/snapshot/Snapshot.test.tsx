@@ -9,7 +9,8 @@ import type { components } from "../../api/schema";
 import { useMapImage } from "../../map/useMapImage";
 import { GameReview } from "../GameReview";
 import { expectRound, pickRound, roundButton } from "../roundPlayer.testing";
-import { ApiError } from "../../api/client";
+import { ApiError, ownCopy } from "../../api/client";
+import { keepSnapshotNote } from "./keptNote";
 import { LITTLE_HOMIE_LATER, SnapshotNote } from "./SnapshotNote";
 import { MAP_LABEL, PICK_HINT } from "./SnapshotPicker";
 
@@ -179,6 +180,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // A note left open is kept for its game while the page is open.
+  keepSnapshotNote(ownCopy(gameId), null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -377,6 +380,20 @@ it("takes a box of the Replay's map by dragging, and saves it with a note to the
   expect(view.region!.y_max).toBeGreaterThan(view.region!.y_min);
 });
 
+it("ends a drag let go over the hint, taking its box, so the next click takes nothing", async () => {
+  const { user } = openReview();
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  const board = document.querySelector(".review-map .map-board")!;
+  const hint = screen.getByText(PICK_HINT);
+  fireEvent.pointerDown(board, pointer(300, 500));
+  fireEvent.pointerMove(document, pointer(600, 700));
+  fireEvent.pointerUp(hint, pointer(600, 700));
+  fireEvent.click(hint, pointer(600, 700));
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText(/^Map - .+, round 12$/)).toBeVisible();
+  expect(document.querySelector(".snapshot-box")).not.toBeInTheDocument();
+});
+
 it("takes the whole map with a click on it, with no Whole map button", async () => {
   const { service, user } = openReview();
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
@@ -436,6 +453,29 @@ it("cancels with Escape while picking and while writing the note, and gives the 
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.queryByText(/Esc to cancel/)).not.toBeInTheDocument();
   expect(service.saves).toEqual([]);
+});
+
+it("keeps a note being written when the coach goes Back, and opens it again on coming back to the game", async () => {
+  const first = openReview();
+  await first.user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await first.user.keyboard("{Enter}");
+  await first.user.type(within(await waitFor(note)).getByRole("textbox", { name: "Note" }), "Rush A");
+  // Back, as to the Library.
+  cleanup();
+
+  const { service, user } = openReview();
+  const dialog = await waitFor(note);
+  expect(within(dialog).getByText("Map - Whole map, round 12")).toBeVisible();
+  expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue("Rush A");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  await waitFor(() => expect(savedSnapshots(service)).toEqual([expect.objectContaining({ note: "Rush A" })]));
+  cleanup();
+
+  // Saved, or cancelled, it is not kept.
+  openReview();
+  await screen.findByRole("button", { name: "Take a snapshot" });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("takes a team's column in Economy with its camera, and puts the note beside it", async () => {
@@ -649,6 +689,17 @@ it("says Saved to Evaluation only once the save worked, and keeps the note and i
   expect(await screen.findByText("Saved to Evaluation")).toBeVisible();
   expect(screen.queryByRole("dialog", { name: /^Map - / })).not.toBeInTheDocument();
   expect(savedSnapshots(service).map((block) => block.note)).toEqual(["Invented note."]);
+});
+
+it("says the evaluation is too big when the service has no room for the snapshot", async () => {
+  const { service, user } = openReview();
+  service.answer.push(() => Response.json({ detail: "This is too big to keep on the sample site. Remove some drawings or snapshots." }, { status: 413 }));
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  expect(await within(note()).findByRole("alert")).toHaveTextContent(
+    "Not saved: the evaluation is too big. Remove something from it.");
 });
 
 it("leaves a snapshot the service refuses out of the evaluation, so later saves still work", async () => {
@@ -1282,6 +1333,20 @@ it("says a snapshot with more drawing than one can keep is too big, before it is
   const points = Array.from({ length: 12_000 }, (_, index) => ({ x: index, y: -index }));
   const drawings = { schema_version: 2, updated_at: "2030-01-02T12:00:00Z", content: [{ id: "pen", kind: "Pen", colour: "Red", size: "Thin", points }] };
   service.drawings = drawings;
+  await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));
+  await user.click(saveButton());
+  expect(await within(note()).findByRole("alert")).toHaveTextContent(
+    /^Not saved: too much drawing\./);
+  expect(service.saves).toEqual([]);
+});
+
+it("says the same of a snapshot with more drawings than one can keep, however small they are", async () => {
+  const { service, user } = openReview();
+  const points = [{ x: 0, y: 0 }, { x: 9, y: 9 }];
+  const content = Array.from({ length: 501 }, (_, index) => ({ id: `pen-${index}`, kind: "Pen", colour: "Red", size: "Thin", points }));
+  service.drawings = { schema_version: 2, updated_at: "2030-01-02T12:00:00Z", content };
   await user.click(await screen.findByRole("button", { name: "Take a snapshot" }));
   await user.keyboard("{Enter}");
   await waitFor(() => expect(saveButton()).not.toHaveAttribute("aria-disabled"));

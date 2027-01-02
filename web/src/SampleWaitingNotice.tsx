@@ -7,7 +7,7 @@ export function SampleWaitingNotice() {
     <div className="sample-waiting-slot" role="status">
       {waiting > 0 && (
         <p className="sample-waiting-notice">
-          Getting the sample game ready. This can take up to a minute.
+          Getting the sample game ready. This can take a minute or two.
         </p>
       )}
     </div>

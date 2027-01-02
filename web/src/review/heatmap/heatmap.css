@@ -109,6 +109,7 @@
   gap: 8px;
   padding: 6px 24px 14px;
 }
+.heat-foot[data-waiting] > * { visibility: hidden; }
 /* A note that wraps in a narrower window splits into even lines, never one word on a line of its own. */
 .heat-foot p { margin: 0; font-size: 12.5px; line-height: 1.35; text-align: center; text-wrap: balance; }
 .heat-foot p + p:not(.heat-note) { margin-top: -4px; }

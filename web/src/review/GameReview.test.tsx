@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { createMemoryRouter, type InitialEntry, MemoryRouter, Route, RouterProvider, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
+import { personLeft } from "../api/client";
 import { inventedGame } from "../api/fixtures";
 import type { components } from "../api/schema";
 import { getMapByName } from "../map";
@@ -45,6 +46,8 @@ afterEach(() => {
   cleanup();
   // The coach's look is remembered in the browser. Each test starts from the default.
   localStorage.clear();
+  // A question still being typed to little homie stays in the page for the same person. The next test is someone else.
+  personLeft();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -1937,6 +1940,26 @@ it("offers the prototype's rail: the tools and a marker, then the colour, the li
   expect(tools.getByRole("button", { name: "Erase" })).toHaveFocus();
 });
 
+it("ends a pen line where it was when the map changes size under it, with no line drawn across", async () => {
+  const { choose, layer, surface, bounds, work } = await openEditor();
+  await choose("Pen");
+  const pointer = ([clientX, clientY]: [number, number]) => ({ pointerId: 1, button: 0, clientX, clientY });
+  fireEvent.pointerDown(surface, pointer([100, 100]));
+  fireEvent.pointerMove(surface, pointer([115, 110]));
+  fireEvent.pointerMove(surface, pointer([130, 120]));
+  // The person followed zooms in, or the tablet is turned: the same spot on screen is another spot on the map.
+  bounds.mockReturnValue(new DOMRect(-300, -300, 1000, 1000));
+  fireEvent.pointerMove(surface, pointer([136, 124]));
+  fireEvent.pointerMove(surface, pointer([150, 130]));
+  fireEvent.pointerUp(surface, pointer([150, 130]));
+  const points = layer.querySelector('polyline[data-drawing="Pen"]')!.getAttribute("points")!.split(" ")
+    .map(point => point.split(",").map(Number));
+  const steps = points.slice(1).map(([x, y], index) => Math.hypot(x - points[index][0], y - points[index][1]));
+  expect(points).toHaveLength(3);
+  expect(Math.max(...steps)).toBeLessThan(60);
+  await waitFor(() => expect(lastSave(work)?.content).toMatchObject([{ kind: "Pen", points: Array(3).fill(expect.any(Object)) }]));
+});
+
 it.each([
   ["Pen", "polyline", 3], ["Arrow", "polyline", 2],
 ])("draws %s using the mouse, selected size and color", async (tool, element, pointCount) => {
@@ -3165,6 +3188,23 @@ it("uses shortcuts inside Replay and lets the coach type them as map text", asyn
   expect(tools.getByRole("button", { name: "Pen" })).toHaveAttribute("aria-pressed", "true");
 });
 
+it("keeps a marker's label when the same marker is picked again, and gives another marker its own name", async () => {
+  const { choose, surface, layer, user } = await openEditor();
+  await user.click(screen.getByRole("button", { name: "Marker" }));
+  const label = within(screen.getByRole("dialog", { name: "Markers" })).getByRole("textbox", { name: "Marker label" });
+  await user.clear(label);
+  await user.type(label, "Keep flank");
+  await user.click(within(screen.getByRole("group", { name: "Markers" })).getByRole("button", { name: "Flag" }));
+  drag(surface, [80, 150]);
+  await user.click(screen.getByRole("button", { name: "Marker" }));
+  expect(within(screen.getByRole("dialog", { name: "Markers" })).getByRole("textbox", { name: "Marker label" })).toHaveValue("Keep flank");
+  await user.click(within(screen.getByRole("group", { name: "Markers" })).getByRole("button", { name: "Flag" }));
+  drag(surface, [200, 150]);
+  await choose("Star");
+  drag(surface, [320, 150]);
+  expect([...layer.querySelectorAll(".draw-map-label")].map(plate => plate.textContent)).toEqual(["Keep flank", "Keep flank", "Star"]);
+});
+
 it("drops all six marker types and leaves a readable label clear of its marker after a resize", async () => {
   const resize = observeResize();
   const { choose, surface, layer, user, work } = await openEditor();
@@ -4198,4 +4238,24 @@ it("opens another game at a round behind an answer, and comes back to where the 
   await screen.findByRole("link", backToFirst);
   await act(() => router.navigate(-1));
   await expectFirstGame();
+});
+
+it("keeps the shared game in the way back from another game's round", async () => {
+  const { router, user } = openGames(`${reviewOf(detail.game.id)}?room=invented-room`);
+  await waitFor(() => expectRound(12));
+  const { panel, field } = await openAsk(user);
+  await waitFor(() => expect(field).not.toHaveAttribute("readonly"));
+  await user.type(field, "How many rounds did North win?{Enter}");
+  await user.click(await within(panel).findByRole("link", { name: "Round 13: yes, in another game" }));
+
+  await user.click(await screen.findByRole("link", { name: "Back to North vs South - Ascent, 1 Jan 2030" }));
+  await screen.findByRole("complementary", { name: askName });
+  expect(router.state.location.pathname).toBe(reviewOf(detail.game.id));
+  expect(new URLSearchParams(router.state.location.search).get("room")).toBe("invented-room");
+  expectRound(12);
+});
+
+it("names the game's two teams and map in the browser's tab", async () => {
+  openGames(reviewOf(earlier.game.id));
+  await waitFor(() => expect(document.title).toBe("North vs South - Bind | Team Scouter"));
 });

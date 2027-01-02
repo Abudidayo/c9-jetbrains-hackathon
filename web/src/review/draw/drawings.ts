@@ -145,12 +145,15 @@ export function mergeDrawings(base: Drawing[], mine: Drawing[], theirs: Drawing[
 /**
  * `present` with the change from `from` to `to` made on it: the drawings that change between the two take their copy in
  * `to`, or go where `to` has none, and every other drawing stays as it is now. Undo and Redo use it, so a step changes
- * only what it changed, never a drawing another place changed since (D-068).
+ * only what it changed, never a drawing another place changed since (D-068). A drawing the step left that is gone now
+ * was erased since, as a drawing from before places can be at another place, so it stays gone.
  */
 export function withChange(present: Drawing[], from: Drawing[], to: Drawing[]): Drawing[] {
   const before = new Map(from.map(drawing => [drawing.id, drawing]));
   const after = new Map(to.map(drawing => [drawing.id, drawing]));
-  const changed = new Set([...before.keys(), ...after.keys()].filter(id => !sameCopy(before.get(id), after.get(id))));
+  const now = new Set(present.map(drawing => drawing.id));
+  const changed = new Set([...before.keys(), ...after.keys()].filter(id => !sameCopy(before.get(id), after.get(id))
+    && (!before.has(id) || now.has(id))));
   if (!changed.size) return present;
   const result = present.filter(drawing => !changed.has(drawing.id));
   // A drawing put back goes after the one it followed in `to`, so it is drawn in the same order as before.

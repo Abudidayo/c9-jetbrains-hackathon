@@ -242,6 +242,42 @@ test("the marks of uses grow gently on a zoomed Utility map, as the faces do", a
   expect((await mark.boundingBox())!.width / before).toBeCloseTo(Math.sqrt(1.5 ** 3), 1);
 });
 
+/** Opens the Utility map of the full match at 1280 by 720, and the list of the first mark that stacks several uses. */
+async function openUses(page: Page) {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openMap(page, fullGame);
+  await page.getByRole("tab", { name: "Utility", exact: true }).click();
+  await page.locator(".review-map .utility-mark[aria-expanded]").first().click();
+  const list = page.locator(".utility-uses");
+  await expect(list.getByRole("button").first()).toBeFocused();
+  return list;
+}
+
+test("the wheel over a mark's list of uses scrolls the list to its last use, and leaves the map as it is", async ({ page }) => {
+  const list = await openUses(page);
+  const [height, shown] = await list.evaluate((node) => [node.scrollHeight, node.clientHeight]);
+  expect(height).toBeGreaterThan(shown);
+  const before = await viewBox(page);
+  await list.hover();
+  await page.mouse.wheel(0, 300);
+  await expect.poll(() => list.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(1);
+  expect(await viewBox(page)).toEqual(before);
+});
+
+test("Tab never scrolls the zoomed map away from its controls, with a list of uses zoomed out of sight", async ({ page }) => {
+  const list = await openUses(page);
+  await page.mouse.move(140, 310);
+  for (let notch = 0; notch < 4; notch += 1) await page.mouse.wheel(0, -480);
+  await settled(page);
+  const map = (await page.locator(".review-map").boundingBox())!;
+  expect((await list.boundingBox())!.x).toBeGreaterThan(map.x + map.width);
+  await page.keyboard.press("Tab");
+  expect(await page.locator(".review-map").evaluate((node) => [node.scrollLeft, node.scrollTop])).toEqual([0, 0]);
+  // The focus goes on to a control in sight, never to a use that can't be seen.
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest(".utility-uses")))).toBe(false);
+  for (const name of ["Zoom in", "Move"]) await expect(page.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+});
+
 test("with a drawing tool, the middle button moves the map and a drag draws", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openMap(page);

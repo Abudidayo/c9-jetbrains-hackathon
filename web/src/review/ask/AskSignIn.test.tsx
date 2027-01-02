@@ -47,6 +47,15 @@ it("says why signing in failed, keeps the email and waits for the password again
   expect(signedIn).not.toHaveBeenCalled();
 });
 
+it("marks the email, not the password, when the email is what was refused", async () => {
+  const { user } = open(() => Response.json({ detail: "Enter a valid email address." }, { status: 422 }));
+  await user.keyboard(`${judge.email}{Tab}${judge.password}{Enter}`);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Enter a valid email address.");
+  expect(screen.getByLabelText("Email")).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByLabelText("Email")).toHaveFocus();
+  expect(screen.getByLabelText("Password")).not.toHaveAttribute("aria-invalid");
+});
+
 it("says why the login that asked can't, until another one is tried", async () => {
   const { user } = open(() => new Promise(() => {}), "This login can't ask little homie.");
   expect(screen.getByRole("alert")).toHaveTextContent("This login can't ask little homie.");

@@ -87,7 +87,7 @@ during a save of its own, it reads once more after it, as the answer on its way 
 ## Invites
 
 - Inviting someone already on the list sends their invite again. They keep the access they have, unless the owner
-  picked one in the form.
+  picked one in the form. The service decides this (`keep`), as another tab's list can be older than the last change.
 - The list follows what the owner changes in another tab: the service sends `members` to each of the owner's tabs when
   it connects and after each invite, change, removal or join. Only the owner is sent it.
 - The link is `{site}/invite#{token}`. The token is after the `#`, so it never reaches a server log.
@@ -109,6 +109,9 @@ during a save of its own, it reads once more after it, as the answer on its way 
 
 - The page sends `spot` when something in it changes: another tab, another round, play, pause, a seek, a filter, the
   evaluation opening, the zoom. Not on every tick of the clock: `seconds`, `playing` and `speed` are enough to run on.
+  In `welcome` and `person`, each person has `spot_age`, the milliseconds since the service received their spot, or null
+  without one. A page joining during play runs the clock from then. Without the field it runs from receipt as before.
+  A spot sent again, after a drop or when take control starts or ends, has its clock run on to now.
 - `cursor` goes out at most 20 times a second, `sketch` at most 15, and `ping` every 25 seconds. The service drops a
   connection that sends far more, or a message over 64 KB (`sketch`: 200 KB).
 - A page that loses the connection tries again after 1, 2, 4, 8 and then every 15 seconds, with a new ticket. On every
@@ -116,8 +119,8 @@ during a save of its own, it reads once more after it, as the answer on its way 
   a restart that kept someone else's copy. What it could not save meanwhile goes out then too. When the browser says the
   internet is back, it tries at once.
 - The connection can stay up while the page's requests fail. So a save that failed is tried again also when someone
-  else's save arrives, when the browser says the internet is back, and back on the tab; the drawings also after a wait
-  that grows from 5 seconds to a minute. A save the service refused for good, a 4xx other than 408, 409, 412, 425 or
+  else's save arrives, when the browser says the internet is back, back on the tab, and after a wait that grows from 5
+  seconds to a minute. A save the service refused for good, a 4xx other than 408, 409, 412, 425 or
   429, waits for the person.
 - Someone with the game open in two tabs is one person: the tab used last counts. When that one closes, they are where
   the other tab is. When they use the other one, they are where it is before anything it sends shows, and the first
@@ -145,6 +148,11 @@ during a save of its own, it reads once more after it, as the answer on its way 
   ended. Nothing of the person before them is shown or sent, and what that person hadn't saved is dropped. On the
   hosted site a person's own work on a sample game is put away in the tab until they are back. Work made before anyone
   signed in goes to the first who does.
+- **Back in their own shared game** on the hosted site, what the owner wrote and drew in the tab while signed out is
+  added to it before the game opens (`web/src/share/tabWork.ts`), and also when they sign in on the open game, at Share
+  or at little homie. Nothing in the shared game is taken out or written over, and a title both changed stays the shared
+  game's, with the other as a heading. When it is locked in, or the two together are too much, the game opens and says
+  what isn't saved. What was in the tab when someone else signed in is never added, as it can be theirs.
 - **Two tabs share one sign-in.** When someone signs in in one tab, a tab that still has someone else's work asks the
   service again who is here, also when it is signed out. A question waiting there for a sign-in is not taken along.
 
@@ -177,5 +185,6 @@ during a save of its own, it reads once more after it, as the answer on its way 
   and the evaluation closed, open or full page. A thin frame in their colour goes round the page. Pointing at their
   bubble then shows an X, and clicking it, pressing Escape, or going somewhere else yourself ends it, also for the one
   who stays where they are when take control goes round in a circle. Drawing, erasing, writing, and opening or closing
-  the evaluation yourself don't.
+  the evaluation yourself don't. When the other person refreshes their page or drops out for a moment, it goes on once
+  they are back. After five seconds it ends, and says they left.
 - **Colours of people** are never the teams' teal or red, or little homie's purple.

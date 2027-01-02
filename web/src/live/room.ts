@@ -2,7 +2,7 @@ import type { components } from "../api/schema";
 import { isDrawing, type Drawing } from "../review/draw/drawings";
 import { LiveConnection, type LiveDeps } from "./connection";
 import type { FromPage, LiveCursor, LivePerson, LiveSpot, ToPage } from "./messages";
-import type { Place } from "./spot";
+import { momentNow, type Place } from "./spot";
 
 type Role = components["schemas"]["Role"];
 type WorkKind = components["schemas"]["WorkKind"];
@@ -16,7 +16,7 @@ export interface Sketch {
 }
 
 /** Someone else in the game, with when their spot and cursor last came, by this page's clock. */
-export interface Person extends LivePerson {
+export interface Person extends Omit<LivePerson, "spot_age"> {
   spotAt: number;
   cursorAt: number;
   sketch: Sketch | null;
@@ -70,8 +70,11 @@ export class LiveRoom {
   private readonly versions = new Map<Topic, number>();
   private readonly connection: LiveConnection;
   private lostTimer: ReturnType<typeof setTimeout> | null = null;
+  private awayTimer: ReturnType<typeof setTimeout> | null = null;
   private landingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private spot: LiveSpot | null = null;
+  /** When `spot` was set, by this page's clock. */
+  private spotAt = 0;
   private cursor: LiveCursor | null = null;
   private stopped = false;
 
@@ -96,6 +99,8 @@ export class LiveRoom {
     this.connection.stop();
     if (this.lostTimer) clearTimeout(this.lostTimer);
     this.lostTimer = null;
+    if (this.awayTimer) clearTimeout(this.awayTimer);
+    this.awayTimer = null;
     this.landingTimers.forEach(clearTimeout);
     this.landingTimers.clear();
   }
@@ -131,7 +136,16 @@ export class LiveRoom {
   setSpot(spot: LiveSpot) {
     const next = { ...spot, following: this.following };
     this.spot = next;
+    this.spotAt = performance.now();
     this.connection.send({ type: "spot", spot: next });
+  }
+
+  /**
+   * Sends this page's spot again, with its clock run on to now: the page sends no spot while it only plays on, so the
+   * last one can be seconds behind, and pages following this one would jump back to it.
+   */
+  private sendSpotAgain() {
+    if (this.spot) this.setSpot({ ...this.spot, seconds: momentNow(this.spot, this.spotAt, performance.now()) });
   }
 
   get mySpot() {
@@ -168,7 +182,7 @@ export class LiveRoom {
     if (!this.people.has(id) || id === this.you) return;
     this.following = id;
     this.notice = null;
-    if (this.spot) this.setSpot(this.spot);
+    this.sendSpotAgain();
     this.emit("follow", "people");
   }
 
@@ -177,8 +191,20 @@ export class LiveRoom {
     if (this.following === null) return;
     this.following = null;
     this.notice = notice;
-    if (this.spot) this.setSpot(this.spot);
+    this.sendSpotAgain();
     this.emit("follow", "people");
+  }
+
+  /**
+   * The person followed is gone from the game. After a refresh, or a short drop of theirs, they are back in a moment
+   * and following goes on by itself, so it ends only once they stay away.
+   */
+  private waitForReturn({ id, name }: Person) {
+    if (this.awayTimer) clearTimeout(this.awayTimer);
+    this.awayTimer = setTimeout(() => {
+      this.awayTimer = null;
+      if (this.following === id && !this.people.has(id)) this.stopControl(`${name} left`);
+    }, lostAfter);
   }
 
   /** Drawings let go of are saved by now: the saved drawings were just read again. */
@@ -237,6 +263,11 @@ export class LiveRoom {
     }
     // A short drop hides nobody. After a while without the connection the others go.
     if (this.lostTimer || this.stopped) return;
+    // We may miss the release while offline. Only another stroke can keep the preview live.
+    for (const person of this.people.values()) {
+      if (person.sketch?.live) this.receiveSketch(person, null, performance.now());
+    }
+    this.emit("sketch");
     this.lostTimer = setTimeout(() => {
       this.lostTimer = null;
       if (this.connected) return;
@@ -248,9 +279,11 @@ export class LiveRoom {
 
   private upsert(person: LivePerson, now: number) {
     const before = this.people.get(person.id);
+    // Only the service dates a spot, never the other page. An older service sends no age: the spot is new.
+    const { spot_age: age, ...here } = person;
     this.people.set(person.id, {
-      ...person,
-      spotAt: now,
+      ...here,
+      spotAt: now - (age ?? 0),
       cursorAt: person.cursor ? now : before?.cursorAt ?? 0,
       sketch: before?.sketch ?? null,
     });
@@ -260,18 +293,18 @@ export class LiveRoom {
     const now = performance.now();
     switch (message.type) {
       case "welcome": {
-        const roleChanged = this.role !== null && this.role !== message.role;
         this.you = message.you;
         this.yourName = message.name;
         this.role = message.role;
         const here = new Set(message.people.map((person) => person.id));
+        const followed = this.following === null ? undefined : this.people.get(this.following);
         for (const id of this.people.keys()) if (!here.has(id)) this.people.delete(id);
         for (const person of message.people) if (person.id !== message.you) this.upsert(person, now);
-        if (this.following && !this.people.has(this.following)) this.following = null;
+        if (followed && !here.has(followed.id)) this.waitForReturn(followed);
         // What this page had before the connection dropped goes out again.
-        if (this.spot) this.connection.send({ type: "spot", spot: this.spot });
+        this.sendSpotAgain();
         if (this.cursor) this.connection.send({ type: "cursor", cursor: this.cursor });
-        if (roleChanged) this.hooks.role?.(message.role);
+        this.hooks.role?.(message.role);
         this.emit("people", "cursor", "sketch", "follow", "typing");
         this.hooks.arrived?.();
         return;
@@ -285,11 +318,7 @@ export class LiveRoom {
         const person = this.people.get(message.id);
         if (!person) return;
         this.people.delete(message.id);
-        if (this.following === message.id) {
-          this.following = null;
-          this.notice = `${person.name} left`;
-          this.emit("follow");
-        }
+        if (this.following === message.id) this.waitForReturn(person);
         this.emit("people", "cursor", "sketch", "typing");
         return;
       }

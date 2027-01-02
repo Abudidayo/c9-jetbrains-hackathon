@@ -1,3 +1,5 @@
+import { ApiError } from "../api/client";
+
 export type SignInField = "team" | "name" | "email" | "password";
 
 interface SignInDetails {
@@ -14,6 +16,28 @@ const fieldNames: Record<SignInField, string> = {
 };
 
 /**
+ * What is wrong with an email address, or null. The rule is the service's own (`EMAIL_PATTERN` in
+ * service/scouter/auth.py), which takes no letters with accents or from other alphabets, so the one in the way is named.
+ */
+export function emailFault(email: string) {
+  if (/^[!-?A-~]+@[!-?A-~]+\.[!-?A-~]+$/.test(email)) return null;
+  const odd = Array.from(email).find((letter) => letter > "~");
+  return odd ? `An email address here can't have "${odd}" in it.` : "Check the email address.";
+}
+
+/** The fields the service's answer is about. A wrong sign-in can't say which of the two was wrong. */
+export function refusedFields(cause: unknown): SignInField[] {
+  if (!(cause instanceof ApiError)) return [];
+  if (cause.status === 401) return ["email", "password"];
+  if (cause.status !== 400 && cause.status !== 422) return [];
+  const text = cause.message.toLowerCase();
+  if (text.includes("password") && !text.includes("resetting")) return ["password"];
+  if (text.includes("team")) return ["team"];
+  if (text.includes("a name")) return ["name"];
+  return ["email"];
+}
+
+/**
  * What is wrong with the details before they are sent, in the page's own red words rather than the browser's grey
  * bubble, and the fields to mark. Null when they can be sent.
  */
@@ -28,8 +52,8 @@ export function signInFaults({ email, password, team, name }: SignInDetails): { 
     const last = names.pop();
     return { text: `Type your ${names.length ? `${names.join(", ")} and ${last}` : last}.`, fields: empty };
   }
-  // The browser's own rule for an email field, roughly: something on both sides of one @, and no spaces.
-  if (!/^[^\s@]+@[^\s@]+$/.test(email.trim())) return { text: "Check the email address.", fields: ["email"] };
+  const fault = emailFault(email.trim());
+  if (fault) return { text: fault, fields: ["email"] };
   if ((team ?? name) !== undefined && password.length < 8) return { text: "The password needs 8 or more characters.", fields: ["password"] };
   return null;
 }

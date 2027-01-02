@@ -440,7 +440,7 @@ export function RoundPlayer({
           keepWith=".round-buy-card">
           {/* Picking leaves the pop-up open, so several rounds can be picked. */}
           <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber}
-            showResult={showResult} pick={pick} economy={economy} />
+            showResult={showResult} pick={pick} economy={economy} button={roundButton} />
           <div className="round-player-pop-foot">
             {showResult ? <RoundKey detail={detail} colours={colours} /> : <span />}
             <span className="round-player-pick-actions">
@@ -466,7 +466,7 @@ export function RoundPlayer({
           }}>
             {/* Each round says how it ended to a screen reader where the result may be seen. */}
             <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber}
-              showResult={showResult} economy={economy} />
+              showResult={showResult} economy={economy} button={roundButton} />
           </div>
           {showResult && <RoundKey detail={detail} colours={colours} />}
         </Popover>

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError, beforeSignOut, copyKey, evaluationSavesSettled, getEvaluation, goneWords, isCopyClosed, isNothingSaved, onCopyClosed,
-  saveEvaluation, trackEvaluationSave,
+  saveEvaluation, trackEvaluationSave, type WorkCopy,
 } from "../../api/client";
-import { blockLimit, textLimit } from "../../api/limits";
+import { blockLimit, snapshotDrawingCount, textLimit } from "../../api/limits";
 import type { components } from "../../api/schema";
 import { useRoom, useWorkCopy } from "../../share/room";
 import { mergeEvaluations } from "./mergeEvaluation";
@@ -36,7 +36,7 @@ export interface Evaluation {
 export type SnapshotSave =
   | { saved: true }
   | { saved: false; reason: "failed"; words: string | null }
-  | { saved: false; reason: "locked" | "refused" | "too_long" | "full" | "too_much_drawing" };
+  | { saved: false; reason: "locked" | "refused" | "too_long" | "full" | "too_big" | "too_much_drawing" };
 
 /** A removed block and where it stood, so Undo can put it back. */
 export interface RemovedBlock {
@@ -55,7 +55,8 @@ export const snapshotDrawingsLimit = 200_000;
 
 /** Whether a snapshot holds more drawing than one keeps. A snapshot saved before the limit still opens. */
 export const tooMuchDrawing = (view: SnapshotView | null) =>
-  Boolean(view && "drawings" in view && JSON.stringify(view.drawings).length > snapshotDrawingsLimit);
+  Boolean(view && "drawings" in view && (view.drawings.length > snapshotDrawingCount
+    || JSON.stringify(view.drawings).length > snapshotDrawingsLimit));
 
 /** How many characters a text has, counted as the service counts them. */
 export const characters = (text: string) => Array.from(text).length;
@@ -67,7 +68,7 @@ function texts({ title, blocks }: Evaluation) {
 const tooLong = (evaluation: Evaluation) => texts(evaluation).some(text => characters(text) > textLimit);
 
 /** What stops an evaluation from being saved as it is, in the coach's words. An earlier save can be over a limit. */
-function overLimit(evaluation: Evaluation) {
+export function overLimit(evaluation: Evaluation) {
   if (tooLong(evaluation)) return shorten;
   const over = evaluation.blocks.length - blockLimit;
   return over > 0 ? tooManyBlocks(over) : null;
@@ -136,6 +137,17 @@ function allSaved(key: string) {
 // Taken out of someone else's shared game, or someone else signed in: what could not be saved is dropped.
 onCopyClosed((copy) => allSaved(copyKey(copy)));
 
+/**
+ * Changes to a copy made outside the review that its saved evaluation (`saved`) does not take: the next time the copy
+ * opens they are offered, with why they were refused, or held until the coach unlocks it there.
+ */
+export function keepUnsaved(copy: WorkCopy, evaluation: Evaluation, saved: Saved, refused: string | null) {
+  const key = copyKey(copy);
+  unsaved.set(key, refused ? { evaluation, saved, state: "refused", message: refused }
+    : { evaluation, saved, state: "held", message: heldWords });
+  changedUnsaved(key);
+}
+
 const nothingYet: Evaluation = { title: "", blocks: [], status: "Not started" };
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
@@ -144,16 +156,24 @@ function mergeSaved(mine: Evaluation, { evaluation, unanswered }: Saved, theirs:
   return mergeEvaluations(mine, evaluation, theirs, statusChosen, unanswered);
 }
 
-function fromDocument(document: { content: { title: string; blocks: EvaluationBlock[] }; status: EvaluationStatus }) {
+export function fromDocument(document: { content: { title: string; blocks: EvaluationBlock[] }; status: EvaluationStatus }) {
   return { title: document.content.title, blocks: document.content.blocks, status: document.status };
 }
 
 // Typing is saved once the coach pauses. Adding, moving, removing and the status are saved straight away.
 const typingPause = 500;
 const schemaVersion = 1;
+// A save that failed for now is tried again after a wait that grows to a minute, as drawings are.
+const firstRetry = 5_000;
+const longestRetry = 60_000;
+
+// Each snapshot's block ID, by the view the camera took: saving the same view again, also after going Back and coming
+// back to its note, is a try again of that snapshot, so a save that went in though its answer was lost is replaced, not
+// added to.
+const snapshotIds = new WeakMap<SnapshotView, string>();
 
 let fallbackId = 0;
-function newBlockId() {
+export function newBlockId() {
   return globalThis.crypto?.randomUUID?.() ?? `block-${Date.now()}-${++fallbackId}`;
 }
 
@@ -171,9 +191,16 @@ function editedText(block: EvaluationBlock, text: string): EvaluationBlock {
 const notSaved = "Your evaluation could not be saved.";
 const shorten = "A text is too long. Shorten the one marked below.";
 const changedElsewhere = 412;
+const tooBig = "The evaluation is too big. Shorten or remove something.";
 const refusedVersion = "The local match service would not take this version. Your next change is tried again.";
 export const heldWords = "Locked in elsewhere. Your changes are not saved.";
 export const droppedWords = "Not saved: you can only view now.";
+
+/** Why the service would refuse the same document again, in the coach's words. Null when trying again may save it. */
+export function refusedWords(error: unknown) {
+  if (!(error instanceof ApiError)) return null;
+  return error.tooBig ? tooBig : error.status === 422 ? refusedVersion : null;
+}
 
 type Load = { state: "loading" } | { state: "ready" } | { state: "failed"; message: string };
 
@@ -342,10 +369,9 @@ export function useEvaluation(gameId: string, active: boolean) {
             }
           }
           if (isCopyClosed(copy)) return gone();
-          // The same document would be refused again, so it is not offered as is.
-          const refused = error instanceof ApiError && error.status === 422;
+          const refused = refusedWords(error);
           const state = refused ? "refused" : "failed";
-          const message = refused ? refusedVersion : plainMessage(error, notSaved);
+          const message = refused ?? plainMessage(error, notSaved);
           unsaved.set(key, { evaluation: latest.current, saved: saved.current, state, message });
           setSave({ state, message });
           return;
@@ -415,14 +441,18 @@ export function useEvaluation(gameId: string, active: boolean) {
   ): Promise<SnapshotSave> => {
     if (!editable.current) return { saved: false, reason: "refused" };
     if (tooMuchDrawing(snapshot.view)) return { saved: false, reason: "too_much_drawing" };
-    const block: EvaluationBlock = { id: newBlockId(), kind: "snapshot", note_by_little_homie: false, ...snapshot };
+    const id = snapshotIds.get(snapshot.view) ?? newBlockId();
+    snapshotIds.set(snapshot.view, id);
+    const block: EvaluationBlock = { id, kind: "snapshot", note_by_little_homie: false, ...snapshot };
+    // On the end, in place of an earlier try of it that the service took.
+    const withBlock = (blocks: EvaluationBlock[]) => [...blocks.filter(item => item.id !== id), block];
     // What is waiting for the typing pause goes first, then one save after another.
     if (timer.current !== undefined) flush();
     while (running.current) await running.current;
     const withSnapshot = (current: Evaluation): Evaluation => {
       const status = unlock || (!statusSettled.current && current.status === "Not started")
         ? "In progress" : current.status;
-      return { ...current, status, blocks: [...current.blocks, block] };
+      return { ...current, status, blocks: withBlock(current.blocks) };
     };
     // The evaluation this snapshot is added to, and that with the snapshot on its end.
     let source = latest.current;
@@ -483,6 +513,7 @@ export function useEvaluation(gameId: string, active: boolean) {
             notAdded({ saved: false, reason: "refused" });
             return gone();
           }
+          if (error instanceof ApiError && error.tooBig) return notAdded({ saved: false, reason: "too_big" });
           return notAdded(error instanceof ApiError && error.status === 422
             ? { saved: false, reason: "refused" }
             : { saved: false, reason: "failed", words: plainMessage(error, "") || null });
@@ -490,11 +521,13 @@ export function useEvaluation(gameId: string, active: boolean) {
       }
       statusSettled.current = true;
       if (unlock) statusChosen.current = true;
+      // Saved: the same view saved again would be another snapshot.
+      snapshotIds.delete(snapshot.view);
       saved.current = { evaluation: draft, etag };
       // Anything changed while the snapshot was on its way is kept, with the snapshot added after it.
       const current = latest.current;
       const status = current.status === source.status ? draft.status : current.status;
-      const next = current === source ? draft : { ...current, blocks: [...current.blocks, block], status };
+      const next = current === source ? draft : { ...current, blocks: withBlock(current.blocks), status };
       latest.current = next;
       setEvaluation(next);
       if (current === source) {
@@ -680,6 +713,29 @@ export function useEvaluation(gameId: string, active: boolean) {
     document.addEventListener("visibilitychange", visible);
     return () => document.removeEventListener("visibilitychange", visible);
   }, [refresh]);
+
+  // A save that failed for now goes out again by itself, as drawings do: when the browser says the internet is back,
+  // and after a wait that grows to a minute. One the service refused waits for the coach's next change.
+  const failed = save.state === "failed";
+  const retryWait = useRef(firstRetry);
+  useEffect(() => {
+    if (save.state === "saved") retryWait.current = firstRetry;
+  }, [save.state]);
+  useEffect(() => {
+    if (!failed) return;
+    const again = () => {
+      if (unsaved.get(key)?.state === "failed") flush();
+    };
+    const timer = setTimeout(() => {
+      retryWait.current = Math.min(retryWait.current * 2, longestRetry);
+      again();
+    }, retryWait.current);
+    window.addEventListener("online", again);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", again);
+    };
+  }, [failed, flush, key]);
 
   /** The version of the saved evaluation this page has, as its ETag. Null before anything is saved. */
   const etag = useCallback(() => saved.current.etag, []);
