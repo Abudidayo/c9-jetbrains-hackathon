@@ -1,5 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEventHandler, type RefObject } from "react";
-import { createPortal } from "react-dom";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEventHandler } from "react";
 import type { components } from "../api/schema";
 import type { ApiResult } from "../api/useApi";
 import { abilityInfo, abilityKeyOrder } from "../map/abilities";
@@ -8,7 +7,7 @@ import { agentPortraitUrl, gunPictureUrl } from "../map/mapImages";
 import { playerName } from "../map/playerDisplay";
 import { TeamLogo } from "../teams/TeamLogo";
 import { roundBuys } from "./roundBuys";
-import { visibleViewport } from "./snapshot/snapshotView";
+import { TipBox } from "./ReviewTip";
 import { formatValue, kindGlow, kindNames, sideName, type TeamBuy } from "./stats/economy";
 import type { TeamColours } from "./useCoachTeam";
 import { AbilityIcon } from "./utility/AbilityIcon";
@@ -184,45 +183,6 @@ function FaceToFace({ columns, round, colours }: { columns: TeamColumn[]; round:
 
 type LoadoutTip = { anchor: HTMLElement; detail?: string; touch: boolean };
 
-function BuyTip({ tip, card, cardPlace }: { tip: LoadoutTip; card: RefObject<HTMLDivElement | null>; cardPlace: CSSProperties }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [style, setStyle] = useState<CSSProperties>({ visibility: "hidden" });
-  useLayoutEffect(() => {
-    const parent = card.current;
-    if (!parent) return;
-    const fit = () => {
-      const element = box.current;
-      if (!element) return;
-      const viewport = visibleViewport();
-      const row = tip.anchor.getBoundingClientRect();
-      const cardBox = parent.getBoundingClientRect();
-      element.style.maxWidth = `${Math.min(280, Math.max(0, viewport.right - viewport.left - 2 * GAP))}px`;
-      const { width, height } = element.getBoundingClientRect();
-      const left = Math.max(viewport.left + GAP, Math.min(row.left + (row.width - width) / 2, viewport.right - width - GAP));
-      const above = row.top - height - GAP;
-      const top = above >= viewport.top + GAP ? above
-        : Math.max(viewport.top + GAP, Math.min(row.bottom + GAP, viewport.bottom - height - GAP));
-      const outside = row.bottom <= cardBox.top || row.top >= cardBox.bottom;
-      setStyle({ top, left, maxWidth: element.style.maxWidth, visibility: outside ? "hidden" : undefined });
-    };
-    fit();
-    const viewport = window.visualViewport;
-    viewport?.addEventListener("resize", fit);
-    viewport?.addEventListener("scroll", fit);
-    parent.addEventListener("scroll", fit);
-    return () => {
-      viewport?.removeEventListener("resize", fit);
-      viewport?.removeEventListener("scroll", fit);
-      parent.removeEventListener("scroll", fit);
-    };
-  }, [tip, card, cardPlace]);
-  return createPortal(
-    <div ref={box} className="round-buy-tip popup-surface" style={style} aria-hidden="true">
-      {tip.anchor.dataset.buyTip}{tip.detail && <div>{tip.detail}</div>}
-    </div>, document.body,
-  );
-}
-
 /**
  * What both teams took into a round at barrier drop, shown over a round's chip while it is hovered or focused, or after
  * a tap on a touch screen (D-057). It reads the economy answer the review already holds, so hovering one round after
@@ -316,7 +276,9 @@ export function RoundBuyCard({ id, anchor, economy, teams, colours, onPointerEnt
             : data.missing.buys ?? "No buys were recorded for this game."}
         </p>
       </>}
-      {tip && <BuyTip tip={tip} card={card} cardPlace={place} />}
+      {tip && <TipBox anchor={tip.anchor} card={card} cardPlace={place}>
+        {tip.anchor.dataset.buyTip}{tip.detail && <div>{tip.detail}</div>}
+      </TipBox>}
     </div>
   );
 }
