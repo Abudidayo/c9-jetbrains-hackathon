@@ -41,6 +41,8 @@ export function Header({ contextSlot, peopleSlot, sampleDataLoaded, hosted }: He
       session?.setCoach(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not sign out. Try again.");
+    } finally {
+      // The hosted site keeps its top bar, and someone can sign in again under it.
       setLeaving(false);
     }
   }

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { evaluationPanel, evaluationPage, openEvaluation, scrollsSideways, turnOnNoteBar } from "./support/evaluation";
 import { openSettings, roundLoaded } from "./support/roundPlayer";
 
@@ -59,6 +59,19 @@ for (const [width, height] of [[1440, 900], [1920, 1080]]) {
   });
 }
 
+/** Holds the panel's next movement halfway, as a slow machine can be past it before a check looks. */
+const holdNextMove = (panel: Locator) => panel.evaluate((element) => {
+  const move = element.animate.bind(element);
+  element.animate = (...steps) => {
+    delete (element as Partial<Element>).animate;
+    const moving = move(...steps);
+    moving.pause();
+    moving.currentTime = Number(moving.effect!.getTiming().duration) / 2;
+    return moving;
+  };
+});
+const letGo = (panel: Locator) => panel.evaluate((element) => element.getAnimations().forEach((moving) => moving.play()));
+
 test("full page grows and shrinks in one movement, and Esc brings it back with the focus kept", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openReview(page);
@@ -70,9 +83,9 @@ test("full page grows and shrinks in one movement, and Esc brings it back with t
   const panel = evaluationPanel(page);
   const full = evaluation.getByRole("button", { name: "Full page" });
 
+  await holdNextMove(panel);
   await full.click();
   await expect(panel).toHaveAttribute("data-place", "full");
-  await page.waitForTimeout(110);
   // Part way: clipped between the column and the whole review, with the page on its way to the middle.
   const during = await panel.evaluate(element => ({
     animations: element.getAnimations().length, clip: getComputedStyle(element).clipPath,
@@ -81,6 +94,7 @@ test("full page grows and shrinks in one movement, and Esc brings it back with t
   const left = Number(/inset\(\S+ \S+ \S+ ([\d.]+)px\)/.exec(during.clip)?.[1] ?? -1);
   expect(left).toBeGreaterThanOrEqual(0);
   expect(left).toBeLessThan(column.x - body.x);
+  await letGo(panel);
   await expect.poll(() => panel.evaluate(element => element.getAnimations().length)).toBe(0);
   expect(await panel.boundingBox()).toEqual(body);
   const reading = await box(page, ".review-evaluation-side .evaluation-page");
@@ -90,8 +104,10 @@ test("full page grows and shrinks in one movement, and Esc brings it back with t
   // The map stays as it was, under the page.
   expect(await box(page, ".review-map .map-board")).toEqual(map);
 
+  await holdNextMove(panel);
   await page.keyboard.press("Escape");
   await expect(panel).toHaveAttribute("data-place", "shrinking");
+  await letGo(panel);
   await expect(panel).toHaveAttribute("data-place", "open");
   expect(await panel.boundingBox()).toEqual({ ...column, x: column.x + 1, width: column.width - 1 });
   await expect(full).toBeFocused();

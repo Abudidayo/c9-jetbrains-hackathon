@@ -133,7 +133,7 @@ function allSaved(key: string) {
   if (!unconfirmed.size) window.removeEventListener("beforeunload", confirmLeave);
 }
 
-// Taken out of someone else's shared game: what could not be saved there is dropped.
+// Taken out of someone else's shared game, or someone else signed in: what could not be saved is dropped.
 onCopyClosed((copy) => allSaved(copyKey(copy)));
 
 const nothingYet: Evaluation = { title: "", blocks: [], status: "Not started" };

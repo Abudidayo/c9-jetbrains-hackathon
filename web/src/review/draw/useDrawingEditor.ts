@@ -219,7 +219,7 @@ function forgetCopy(key: string) {
   guardLeaving();
 }
 
-// Taken out of someone else's shared game: what could not be saved there is dropped.
+// Taken out of someone else's shared game, or someone else signed in: what could not be saved is dropped.
 onCopyClosed((copy) => forgetCopy(copyKey(copy)));
 beforeSignOut(() => {
   retryAll();

@@ -1,4 +1,4 @@
-import { ApiError, isHosted, restoreRoom, roomWorkInTab, watchRooms } from "../api/client";
+import { ApiError, isHosted, onPersonHere, restoreRoom, roomWorkInTab, watchRooms } from "../api/client";
 import type { components } from "../api/schema";
 import type { Room } from "./room";
 
@@ -7,6 +7,8 @@ type Member = components["schemas"]["Member"];
 type Kept = { grant: string; gameId: string; owner: string; role: Room["role"]; members: Member[] };
 
 const storageKey = "scouter:rooms";
+// Whose shared games those are. The tab keeps them over a reload, and someone else can sign in after it.
+const personKey = "scouter:rooms-of";
 
 function readKept(): Record<string, Kept> {
   try {
@@ -24,6 +26,17 @@ function writeKept(kept: Record<string, Kept>) {
     // Without storage a restart of the hosted site closes the shared game; the owner can share it again.
   }
 }
+
+onPersonHere((email) => {
+  if (!isHosted()) return;
+  try {
+    const before = window.sessionStorage.getItem(personKey);
+    if (before !== null && before !== email) window.sessionStorage.removeItem(storageKey);
+    window.sessionStorage.setItem(personKey, email);
+  } catch {
+    // Without storage there is nothing kept either.
+  }
+});
 
 /**
  * Keeps a shared game's grant in this tab, and for its owner the people in it, on the hosted site. The coach's own

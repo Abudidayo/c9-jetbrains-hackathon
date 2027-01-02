@@ -87,7 +87,7 @@ export function ShareButton({ gameId }: { gameId: string }) {
 
   return (
     <>
-      <button ref={button} type="button" className="share-button" aria-haspopup="dialog" aria-expanded={open}
+      <button ref={button} type="button" className="share-button" aria-haspopup="dialog" aria-expanded={open && coach !== null}
         onClick={click}>
         <ShareIcon />
         <span className="share-button-word">Share</span>

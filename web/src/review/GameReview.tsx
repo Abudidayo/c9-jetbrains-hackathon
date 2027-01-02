@@ -32,6 +32,7 @@ import { aboutEconomy, highlightedPlaces, highlightedSite, highlightOf, type Hig
 import { HighlightBox } from "./ask/HighlightBox";
 import { HighlightComposer } from "./ask/HighlightComposer";
 import { suggestionsFor } from "./ask/suggestions";
+import { waitsToAsk } from "./ask/useAnswers";
 import { useQuestions, type AskAbout } from "./ask/useQuestions";
 import { CoachDrawings } from "./draw/CoachDrawings";
 import { EraseArea } from "./draw/EraseArea";
@@ -254,7 +255,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     </>
   ), [editor, markedRegion, floor, homieLayer, detail.game.map]);
   // What the right-hand panel shows over the view's own panel: the evaluation or little homie, or nothing.
-  const [side, setSide] = useState<ReviewSide | null>(visit.ask ? "Ask" : null);
+  const [side, setSide] = useState<ReviewSide | null>(visit.ask || waitsToAsk(detail.game.id) ? "Ask" : null);
   const [snapshot, setSnapshot] = useState<SnapshotStep>({ step: "idle" });
   // The camera's step as last drawn, so a note that is saving is never closed.
   const snapshotNow = useRef(snapshot);

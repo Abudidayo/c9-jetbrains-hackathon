@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { roundLoaded } from "./support/roundPlayer";
 import { coach as judge } from "./support/session";
 import { sweep } from "./support/sweep";
-import { assistant, signInWith } from "./support/together";
+import { assistant, signInWith, signOutHere } from "./support/together";
 
 /** Someone else who may ask, so the two checks can run side by side: each person gets one answer at a time. */
 const analyst = { email: "analyst@example.test", password: judge.password };
@@ -62,8 +62,7 @@ test("the next person in the same tab doesn't see what was asked before them", a
   const answer = panel.getByText("Juno won 5 of 6 fights against Kite over 22 rounds.");
   await expect(answer).toBeVisible();
 
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await signOutHere(page);
   await expect(panel.getByText(question)).toHaveCount(0);
   await expect(answer).toHaveCount(0);
 

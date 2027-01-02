@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { closeRoomWork, evaluationSavesSettled, getDrawings, openRoomWork, personLeft, saveDrawings, signOut } from "../../api/client";
+import { closeRoomWork, evaluationSavesSettled, getDrawings, getSession, openRoomWork, saveDrawings, signOut } from "../../api/client";
 import { CopyContext, RoomContext, useWorkCopy } from "../../share/room";
 import { refusedAsViewer, unreachable, workService } from "../workService.testing";
 import { useEvaluation } from "./useEvaluation";
@@ -146,9 +146,16 @@ it("reads only once when nobody asked to catch up meanwhile", async () => {
   expect(service.gets).toEqual([own("g-once")]);
 });
 
-it("stops queued evaluation edits when the local user leaves during a save", async () => {
+/** Someone is signed in on this page, as the next check of the session finds. */
+async function here(service: ReturnType<typeof workService>, name: string) {
+  service.answer("GET", "/api/auth/session", () => Response.json({ email: `${name}@example.test`, name }));
+  await getSession();
+}
+
+it("stops queued evaluation edits once someone else is signed in", async () => {
   const path = own("g-person");
   const service = workService({ [path]: evaluation("Initial") });
+  await here(service, "first");
   const page = open("g-person", null);
   await ready(page);
   const release = service.answerLate(path);
@@ -156,22 +163,23 @@ it("stops queued evaluation edits when the local user leaves during a save", asy
   await waitFor(() => expect(service.puts).toHaveLength(1));
   act(() => page.result.current.setTitle("Private correction"));
   page.unmount();
-  personLeft();
+  await here(service, "second");
   release();
   await evaluationSavesSettled();
   expect(service.puts).toHaveLength(1);
 });
 
-it("stops a local drawing save that was still reading when the person left", async () => {
+it("stops a drawing save that was still reading when someone else signed in", async () => {
   const path = "/api/work/games/g-drawing/drawings";
   const document = { schema_version: 1, updated_at: "2030-01-01T00:00:00Z", content: [] };
   const service = workService({ [path]: document });
+  await here(service, "first");
   const page = renderHook(() => useWorkCopy("g-drawing"));
   const copy = page.result.current;
   const release = service.hold("GET", path);
   const reading = getDrawings(copy);
   page.unmount();
-  personLeft();
+  await here(service, "second");
   release();
   const { etag } = await reading;
   await expect(saveDrawings(copy, document, etag)).rejects.toThrow();
@@ -298,4 +306,32 @@ it("signs out all the same when the last save gets no answer", async () => {
   vi.useRealTimers();
   release();
   page.unmount();
+});
+
+it("keeps what could not be saved for the same person, and never shows it to someone else", async () => {
+  const path = own("g-back-again");
+  const service = workService({ [path]: evaluation("Initial") });
+  await here(service, "first");
+  const page = open("g-back-again", null);
+  await ready(page);
+  service.answer("PUT", path, unreachable);
+  act(() => {
+    page.result.current.setText("note", "Not saved yet");
+    page.result.current.flush();
+  });
+  await waitFor(() => expect(page.result.current.save.state).toBe("failed"));
+  page.unmount();
+
+  await here(service, "first");
+  const again = open("g-back-again", null);
+  await ready(again);
+  expect(textOf({ content: again.result.current.evaluation })).toEqual(["Not saved yet"]);
+  again.unmount();
+
+  await here(service, "second");
+  const other = open("g-back-again", null);
+  await ready(other);
+  expect(textOf({ content: other.result.current.evaluation })).toEqual(["Initial"]);
+  expect(other.result.current.save.state).toBe("idle");
+  other.unmount();
 });

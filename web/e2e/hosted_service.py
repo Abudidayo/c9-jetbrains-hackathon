@@ -6,15 +6,17 @@ stand-ins in `local_service.py` take the place of Auth0 and OpenAI. Nothing is s
 
 import os
 
-from local_service import ANALYST_EMAIL, EMAIL, OUTSIDE_SETTINGS, StandInAuth0, StandInModel, serve
+from local_service import ANALYST_EMAIL, EMAIL, OUTSIDE_SETTINGS, SCOUT_EMAIL, StandInAuth0, StandInModel, serve
 
 from scouter.app import create_app
 
 
 def main():
-    # The route needs both settings. The key is never used: the stand-in model answers. Only the coach and
-    # the analyst ask, as only the judges do on the real site; the assistant signs in to work on a game together.
-    os.environ.update(OPENAI_API_KEY="invented-openai-key", SCOUTER_ASK_EMAILS=f"{EMAIL},{ANALYST_EMAIL}")
+    # The route needs both settings. The key is never used: the stand-in model answers. Only the coach,
+    # the analyst and the scout ask, as only the judges do on the real site; the assistant signs in to work on a game
+    # together.
+    asks = ",".join((EMAIL, ANALYST_EMAIL, SCOUT_EMAIL))
+    os.environ.update(OPENAI_API_KEY="invented-openai-key", SCOUTER_ASK_EMAILS=asks)
     os.environ.pop("SCOUTER_ASK_DAILY_LIMIT", None)
     # Without mail settings no email is sent, and the invite's link is given back instead.
     for name in OUTSIDE_SETTINGS:

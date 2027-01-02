@@ -139,9 +139,14 @@ during a save of its own, it reads once more after it, as the answer on its way 
   their own list of questions, and when little homie is busy with someone else's question they are only told it is busy.
   Signing out takes the conversation out of the tab, so the next person there doesn't find it. So does someone else
   signing in after a session ended.
-- **Signing out** first sends what was typed or drawn last, and waits up to three seconds for it. After that nothing of
-  that person is sent any more from this page, and a note they were still writing is gone. The hosted site keeps a
-  person's own work on a sample game in the tab, as before.
+- **Signing out** first sends what was typed or drawn last, and waits up to three seconds for it. What can't be saved
+  stays in the page for the same person, also a note they were still writing.
+- **Someone else signing in** on a page that stays open starts fresh, also when it happens inside Ask after a session
+  ended. Nothing of the person before them is shown or sent, and what that person hadn't saved is dropped. On the
+  hosted site a person's own work on a sample game is put away in the tab until they are back. Work made before anyone
+  signed in goes to the first who does.
+- **Two tabs share one sign-in.** When someone signs in in one tab, a tab that shows someone else asks the service again
+  who is here.
 
 ## On screen
 

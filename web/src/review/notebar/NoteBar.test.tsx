@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { CopyContext } from "../../share/room";
 import { NoteBar } from "./NoteBar";
-import { ownCopy, personLeft } from "../../api/client";
+import { getSession, ownCopy } from "../../api/client";
 import { keepNoteDraft } from "./noteDrafts";
 import type { EvaluationEditor, NoteAdd, RoundMoment } from "../evaluation/useEvaluation";
 
@@ -12,6 +12,7 @@ afterEach(() => {
   cleanup();
   for (let game = 1; game <= games; game += 1) keepNoteDraft(ownCopy(`game-${game}`), { text: "", started: null, sent: false });
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const at = (seconds: number): RoundMoment => ({ round_number: 7, seconds });
@@ -196,17 +197,26 @@ it("keeps each copy's unfinished note and starting moment apart", async () => {
   expect(add).toHaveBeenLastCalledWith("Shared", at(20));
 });
 
-it.each([["their own game", null], ["someone else's game", "left-room"]])("forgets a note in %s when the person leaves", async (_, room) => {
+it.each([["their own game", null], ["someone else's game", "left-room"]])("keeps a note in %s for the same person only", async (_, room) => {
   const user = userEvent.setup();
+  const here = async (email: string) => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ email, name: email })));
+    await getSession();
+  };
   const open = () => render(
     <CopyContext value={room}>
       <NoteBar gameId="left-game" shown open now={at(10)} add={() => "added"} {...saving} />
     </CopyContext>,
   );
+  await here("first@example.test");
   const page = open();
   await user.type(screen.getByRole("textbox"), "Private");
   page.unmount();
-  personLeft();
+  await here("first@example.test");
+  const again = open();
+  expect(screen.getByRole("textbox")).toHaveValue("Private");
+  again.unmount();
+  await here("second@example.test");
   open();
   expect(screen.getByRole("textbox")).toHaveValue("");
 });

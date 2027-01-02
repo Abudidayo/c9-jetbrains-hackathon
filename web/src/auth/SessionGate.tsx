@@ -5,6 +5,7 @@ import { LoadingPlaceholder } from "../LoadingPlaceholder";
 import { ApiError, getSession, personLeft, signedOutEvent } from "../api/client";
 import { SessionContext, remembered, rememberCoach, type Coach } from "./session";
 import { returnPath, signInPath } from "./returnPath";
+import { useSignInElsewhere } from "./signInElsewhere";
 import { SignInPage } from "./SignInPage";
 
 // How long to wait before asking the local service about the session again after it could not be reached.
@@ -21,6 +22,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const known = coach !== undefined;
   const location = useLocation();
   const onSignIn = useMatch(signInPath);
+  useSignInElsewhere(coach, () => {
+    rememberCoach(null);
+    setCoach(undefined);
+  });
 
   useEffect(() => {
     const clear = () => {

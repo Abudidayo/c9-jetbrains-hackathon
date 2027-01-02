@@ -20,6 +20,13 @@ export async function signInWith({ email, password }: typeof assistant, page: Pa
   await page.keyboard.press("Enter");
 }
 
+/** Signs out on a page that stays open, as the hosted site's do. The button says "Signing out..." until it is done. */
+export async function signOutHere(page: Page) {
+  const button = page.getByRole("banner").getByRole("button", { name: /^Sign(ing)? out/ });
+  await button.click();
+  await expect(button).toHaveCount(0);
+}
+
 export const bubble = (page: Page, name: string) =>
   page.getByRole("group", { name: "People here" }).getByRole("button", { name: new RegExp(name) });
 /** The same person's bubble on the round player, and the page's own handle there. */
