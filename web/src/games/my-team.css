@@ -834,8 +834,6 @@ button[aria-pressed="true"] > .my-team-option-count {
 
 .my-team-error {
   margin-bottom: 12px;
-  color: var(--color-ink);
-  font-weight: 500;
 }
 
 /* ---------- placeholders while the page loads ---------- */

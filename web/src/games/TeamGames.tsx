@@ -223,11 +223,12 @@ export function GameFilterPanel({
   );
 }
 
-export function TeamGames({ overview, labels, source, canAddGames }: {
+export function TeamGames({ overview, labels, source, canAddGames, readyToRestore }: {
   overview: TeamOverview;
   labels: Map<string, TeamLabel>;
   source: TeamGameQuery["source"];
   canAddGames: boolean;
+  readyToRestore: boolean;
 }) {
   const { address, update } = useGameListAddress();
   const opponentTeam = teamInAddress(address.get("opponent"), overview.opponents, labels);
@@ -350,6 +351,8 @@ export function TeamGames({ overview, labels, source, canAddGames }: {
           pageSize={TEAM_PAGE_SIZE}
           className="my-team-game-grid"
           filtered={filtered}
+          query={JSON.stringify([teamId, source, opponent, map, result, order])}
+          readyToRestore={readyToRestore}
           card={({ game, outcome }) => (
             <GameCard
               game={game}
