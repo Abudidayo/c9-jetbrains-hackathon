@@ -610,6 +610,19 @@ it("drops a drawing being carried once someone else erased it, and letting go br
   expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(0);
 });
 
+it("releases the shared pen stroke when a second finger starts a pinch", async () => {
+  openShared();
+  const socket = await joined();
+  const { surface } = await drawingArea("Pen");
+  drag(surface, [100, 100], [130, 140], { letGo: false });
+  await waitFor(() => expect(socket.of("sketch").at(-1)?.drawing).toMatchObject({ kind: "Pen" }));
+  fireEvent.touchStart(surface, { touches: [{ identifier: 1 }, { identifier: 2 }] });
+  fireEvent.pointerUp(surface, { pointerId: 1, button: 0, clientX: 130, clientY: 140 });
+  expect(document.querySelector('[data-drawing="Pen"]')).toBeNull();
+  await waitFor(() => expect(socket.of("sketch").at(-1)?.drawing).toBeNull());
+  expect(puts()).toBe(0);
+});
+
 it("sends this page's drawing while it is made, with its place", async () => {
   openShared();
   const socket = await joined([sam()]);

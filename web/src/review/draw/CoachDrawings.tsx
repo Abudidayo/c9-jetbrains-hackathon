@@ -172,6 +172,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     gesture.current = null;
     setPreview(undefined);
     setCarry(null);
+    sketch(null);
   });
 
   // The drawing being moved or aimed was erased elsewhere: it is gone from under the pointer, and letting go does nothing.
@@ -180,7 +181,6 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     if ((active?.kind === "edit" || active?.kind === "aim")
       && !editor.hasDrawing(active.before[active.index].id)) {
       clearGesture();
-      sketch(null);
     }
   });
 
