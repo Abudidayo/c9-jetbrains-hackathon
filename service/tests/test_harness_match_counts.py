@@ -10,8 +10,10 @@ from test_harness_count import find_rounds
 from test_harness_find import GAME_ID, variant_runner
 from test_harness_spike import drill
 from test_harness_weapon import kill
+from test_service import starter as starter
+from test_service import write_feed
 
-from scouter.catalog import sample_catalog
+from scouter.catalog import catalog, sample_catalog
 from scouter.harness.asked_count import match_question
 from scouter.harness.checker import check_draft
 from scouter.harness.draft import Claim, Draft
@@ -637,3 +639,60 @@ def test_other_counts_do_not_answer_how_many_rounds_were_won(tool, args):
     answer = ask(model, question="How many rounds did we win?")
     assert not answer.claims
     assert "Use rounds_won." in model.turns[-1].messages[-1]["content"]
+
+
+def teammates(starter, *, name="Reed", agent="Omen", substitute=False, nameless=False):
+    """Fern gets the only kill. A second teammate plays both rounds without a kill."""
+    root, feed = starter
+    for i in (2, 3, 8, 9):
+        players = feed[i]["events"][0]["seriesState"]["games"][0]["teams"][1]["players"]
+        players.append(dict(players[0], id="reed", name=name, character={"name": agent}))
+        if substitute and i < 8:
+            players[0].update(id="starter", name="Starter")
+        if nameless:
+            del players[0]["name"]
+    write_feed(root, feed)
+    return CatalogGameSource(catalog(root))
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+@pytest.mark.parametrize("nameless", [False, True])
+def test_ranking_includes_unnamed_and_incomplete_teammates(starter, timeout, nameless):
+    source = teammates(starter, substitute=not nameless, nameless=nameless)
+    wrong = "C1.2" if nameless else "C1.1"
+    choices = [ModelTimeout()] if timeout else [call("write_answer", rows=[wrong])] * 3
+    model = ScriptedModel([call("kill_totals", round_set="R3", kind="kills"), *choices])
+    answer = ask(model, question="Who got the most kills on their team?", source=source, game=GAME_ID)
+    if nameless:
+        assert len(answer.claims) == 1 and answer.claims[0].text.startswith("The Sage player got 1 kill")
+    else:
+        assert not answer.claims
+        assert any("the player was not recorded" in note for note in answer.notes)
+
+
+@pytest.mark.parametrize("agent", ["Omen", "Sage"])
+@pytest.mark.parametrize("filtered", [False, True])
+def test_teammates_who_share_a_name_must_be_told_apart(starter, agent, filtered):
+    source = teammates(starter, name="Fern", agent=agent)
+    filters = {"player": "reed"} if filtered else {}
+    choices = ["C1.1"] if filtered else ["C1.1", "C1.2"]
+    model = ScriptedModel(
+        [
+            call("kill_totals", round_set="R3", kind="kills", **filters),
+            *[call("write_answer", rows=choices)] * 3,
+        ]
+    )
+    answer = ask(model, question="How many kills did Fern get?", source=source, game=GAME_ID)
+    if agent == "Sage":
+        assert not answer.claims
+    else:
+        assert [claim.text.split(" over")[0] for claim in answer.claims] == (
+            ["Fern (Omen) got 0 kills"] if filtered else ["Fern (Sage) got 1 kill", "Fern (Omen) got 0 kills"]
+        )
+
+
+def test_ranking_does_not_skip_a_leader_without_a_unique_name_or_agent(starter):
+    source = teammates(starter, nameless=True, agent="Sage")
+    model = ScriptedModel([call("kill_totals", round_set="R3", kind="kills"), ModelTimeout()])
+    answer = ask(model, question="Who got the most kills on their team?", source=source, game=GAME_ID)
+    assert not answer.claims and any("which player" in note for note in answer.notes)
