@@ -179,16 +179,16 @@ cards' evaluation states again every 5 seconds the page is in sight, and when th
 - **A drawing someone is carrying** shows where they carry it, and is erased there. It then drops from their hand, and
   letting go brings nothing back. Nobody else can pick it up meanwhile.
 - **Who sees whose cursor.** Only people at the same place: the same tab, and on the Replay the same round. A cursor
-  over the evaluation shows to those who have it open. Over the tabs and other controls the arrow shows without the
-  name, which would cover them. At the window's right or bottom edge the name goes to the left of the arrow or above
-  it.
+  over the evaluation shows to those who have it open. Over the tabs, the round player and other controls the arrow
+  shows without the name, which would cover them. At the window's right or bottom edge the name goes to the left of the
+  arrow or above it.
 - **Bubbles** are at the right of the top bar, beside Share. On the round player, the bubble of someone in the same
   round sits on the line at their moment and moves with it, right beside your own handle when you are at the same
   moment. In the list of rounds, bubbles sit on the round each person is in, and in the evaluation beside the note they
   are writing. Every one of them can be clicked to take control. Someone arriving is said to a screen reader, not
-  those already there as the game opens, nor someone back from a refresh. A phone shows one bubble in the top bar and the rest
-  behind "+2", where a long name is cut short, with all of it in its tip, and the round always shows. Beside a note two
-  show, and the rest as a number.
+  those already there as the game opens, nor someone back from a refresh. A phone shows one bubble in the top bar and
+  the rest behind "+2", where a long name is cut short, with all of it in its tip, and the round always shows. Beside a
+  note two show, and the rest as a number.
 - **Take control** puts your page where theirs is and keeps it there: tab, round, moment, play and pause, filters, zoom,
   and the evaluation closed, open or full page. The filters are the ones asked for, also while their picture is still
   counted. When the evaluation closes, a phone brings the map back into view. A thin frame in their colour goes round the page. Pointing at their

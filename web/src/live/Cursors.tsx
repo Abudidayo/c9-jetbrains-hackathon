@@ -89,9 +89,8 @@ export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPl
         drawn.set(person.id, at);
         node.style.transform = `translate(${at.x}px, ${at.y}px)`;
         delete node.dataset.hidden;
-        // Over the tabs and other controls the name would cover them, so only the arrow shows.
-        if (person.cursor!.over === "page") node.dataset.bare = "";
-        else delete node.dataset.bare;
+        // Over the tabs, the round player and other controls the name would cover them, so only the arrow shows.
+        flag(node, "bare", person.cursor!.over === "page" || person.cursor!.over === "player");
         // At the window's right or bottom edge the name goes to the left of the arrow, or above it, to be read whole.
         let name = names.get(person.id);
         if (name?.name !== person.name) {

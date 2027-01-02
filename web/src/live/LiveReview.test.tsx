@@ -258,21 +258,32 @@ it("moves the others' cursors without drawing the review again", async () => {
 it("puts the name beside a cursor on the side that has room, at the window's right and bottom edges", async () => {
   openShared();
   const socket = await joined([sam({ spot: spot() })]);
-  const player = document.querySelector<HTMLElement>(".round-player")!;
-  player.getBoundingClientRect = () => new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+  const panel = document.querySelector<HTMLElement>(".review-view-panel:not([hidden])")!;
+  panel.getBoundingClientRect = () => new DOMRect(0, 0, window.innerWidth, window.innerHeight);
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(80);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(17);
   const cursor = document.querySelector<HTMLElement>('.live-cursor[data-person="sam"]')!;
-  send(socket, { type: "cursor", id: "sam", cursor: { over: "player", x: .5, y: .5 } });
+  send(socket, { type: "cursor", id: "sam", cursor: { over: "panel", x: .5, y: window.innerHeight / 2 } });
   await waitFor(() => expect(cursor).not.toHaveAttribute("data-hidden"));
+  expect(cursor).not.toHaveAttribute("data-bare");
   expect(cursor).not.toHaveAttribute("data-left");
   expect(cursor).not.toHaveAttribute("data-up");
-  send(socket, { type: "cursor", id: "sam", cursor: { over: "player", x: .99, y: .99 } });
+  send(socket, { type: "cursor", id: "sam", cursor: { over: "panel", x: .99, y: window.innerHeight * .99 } });
   // Once it has glided there.
   await waitFor(() => {
     expect(cursor).toHaveAttribute("data-left");
     expect(cursor).toHaveAttribute("data-up");
   });
+});
+
+it("shows only the arrow over the round player, whose buttons the name would cover", async () => {
+  openShared();
+  const socket = await joined([sam({ spot: spot() })]);
+  document.querySelector<HTMLElement>(".round-player")!.getBoundingClientRect = () => new DOMRect(0, 500, 900, 100);
+  send(socket, { type: "cursor", id: "sam", cursor: { over: "player", x: .5, y: .5 } });
+  const cursor = document.querySelector<HTMLElement>('.live-cursor[data-person="sam"]')!;
+  await waitFor(() => expect(cursor).not.toHaveAttribute("data-hidden"));
+  expect(cursor).toHaveAttribute("data-bare");
 });
 
 it("shows a cursor only to people at the same place", async () => {
