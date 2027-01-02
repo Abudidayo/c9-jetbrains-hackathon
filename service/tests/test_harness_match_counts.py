@@ -490,6 +490,40 @@ def test_a_total_counted_twice_is_shown_once_with_the_players_own_team(rows, aga
     ]
 
 
+@pytest.mark.parametrize("rows", [["C1.1"], ["C2.1"], ["C2.1", "C3.1"], ["C1.1", "C2.1", "C3.1"]])
+def test_a_players_own_count_before_the_ranking_keeps_the_tie(rows):
+    model = ScriptedModel(
+        [
+            call("kill_totals", round_set="R6", kind="kills", player="Quill"),
+            call("kill_totals", round_set="R6", kind="kills"),
+            call("kill_totals", round_set="R3", kind="kills"),
+            call("write_answer", rows=rows),
+        ]
+    )
+    answer = ask(model, question="Who got the most kills?")
+    assert [fact.text.split()[0] for fact in answer.claims] == ["Quill", "Juno"]
+
+
+@pytest.mark.parametrize(
+    "sets,rows",
+    [
+        ([("R9", "Sentinels"), ("R10", "Sentinels")], ["C1.1", "C2.1"]),
+        ([("R9", "Sentinels"), ("R10", "Sentinels"), ("R7", None), ("R8", None)], ["C3.1", "C4.1"]),
+        ([("R9", "Sentinels"), ("R10", "Sentinels"), ("R7", None), ("R8", None)], ["C1.1", "C2.1", "C3.1", "C4.1"]),
+        ([("R7", None), ("R8", None), ("R9", "Sentinels"), ("R10", "Sentinels")], ["C1.1", "C2.1", "C3.1", "C4.1"]),
+    ],
+)
+def test_pistol_totals_name_the_players_own_team(sets, rows):
+    counts = [
+        call("kill_totals", round_set=name, kind="kills", **({"team": team} if team else {})) for name, team in sets
+    ]
+    model = ScriptedModel([*counts, *[call("write_answer", rows=rows)] * 2])
+    answer = ask(model, question="Who on their team got the most kills on pistol rounds?")
+    # Juno got 4 on defense and 1 on attack.
+    shown = [(fact.text.split()[2], fact.counted_over) for fact in answer.claims]
+    assert sorted(shown) == [("1", "Sentinels on attack, pistol rounds"), ("4", "Sentinels on defense, pistol rounds")]
+
+
 def test_ties_over_the_claim_limit_get_a_note(full_match):
     _, (detail, data) = full_match
     source = CatalogGameSource(sample_catalog(), lambda _: (detail, {n: with_kills(info) for n, info in data.items()}))
