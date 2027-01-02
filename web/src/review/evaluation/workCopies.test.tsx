@@ -180,3 +180,33 @@ it("stops a local drawing save that was still reading when the person left", asy
   await saveDrawings(next.result.current, document, etag);
   expect(service.puts).toHaveLength(1);
 });
+
+it.each(["refresh", "retry", "another writer"])("keeps corrections after a lost save reply - %s", async scenario => {
+  const room = `lost-${scenario.replace(" ", "-")}`;
+  const path = shared(room);
+  const service = workService({ [path]: evaluation("Initial") });
+  const page = open("g-lost", room);
+  await ready(page);
+  const release = service.hold("PUT", path, body => {
+    service.put(path, scenario === "another writer" ? evaluation("Watch mid") : body);
+    return new Response(null, { status: 502 });
+  });
+  act(() => {
+    page.result.current.setText("note", "Rush A");
+    page.result.current.flush();
+    page.result.current.setText("note", "Hold B");
+  });
+  release();
+  await waitFor(() => expect(page.result.current.save.state).toBe("failed"));
+  if (scenario === "retry") {
+    service.answer("PUT", path, () => Response.json({ detail: "Changed" }, { status: 412 }));
+    act(() => page.result.current.flush());
+  } else {
+    await act(() => page.result.current.catchUp());
+  }
+  await waitFor(() => expect(page.result.current.save.state).toBe("saved"));
+  const expected = scenario === "another writer" ? "Hold B Watch mid" : "Hold B";
+  expect(textOf(service.saved(path))).toEqual([expected]);
+  expect(textOf({ content: page.result.current.evaluation })).toEqual([expected]);
+  page.unmount();
+});
