@@ -429,7 +429,7 @@ export function AddGamePage() {
             : <p role="status">Loading teams…</p>)}
           {step.kind === "pick" && showImport && (
             <>
-              <form className="add-game-pick" onSubmit={findGames}>
+              <form className="add-game-pick" onSubmit={findGames} noValidate>
                 <label htmlFor="game-path">Game file or folder</label>
                 <div className="add-game-path-row">
                   <input

@@ -214,3 +214,58 @@ test("the long Other teams name keeps its arrow inside the phone switch", async 
   const home = button(page, "Cloud9").locator(".my-team-button-words");
   expect(await home.evaluate((el) => el.scrollWidth)).toBe(await home.evaluate((el) => el.clientWidth));
 });
+
+test("Escape returns focus to each finder trigger", async ({ page }) => {
+  await page.goto("/library/add");
+  await expect(cards(page).first()).toBeVisible();
+  for (const choice of ["team", "map", "year"]) {
+    const trigger = button(page, new RegExp(`^Choose ${choice},`));
+    await trigger.click();
+    const option = page.locator(".finder-options button").first();
+    await option.focus();
+    await option.press("Escape");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(trigger).toBeFocused();
+  }
+});
+
+test("empty and space-only import paths receive the same red error", async ({ page }) => {
+  await page.goto("/library/add");
+  await button(page, "Import a file or folder").click();
+  const field = page.getByLabel("Game file or folder");
+  for (const path of ["", "   "]) {
+    await field.fill(path);
+    await button(page, "Find games").click();
+    const error = page.locator("#game-path-error");
+    await expect(error).toHaveText("Enter the full path to a game file or folder.");
+    await expect(error).toHaveCSS("color", "rgb(255, 107, 107)");
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveCSS("box-shadow", "rgb(255, 107, 107) 0px 0px 0px 1px inset");
+  }
+});
+
+test("finder search shows no matches and leaves room for its focus ring", async ({ page }) => {
+  await page.route(api("teams"), async (route) => {
+    const response = await fetchInvented(route);
+    const json = await response.json();
+    json.teams.push(...Array.from({ length: 13 }, (_, i) => ({
+      id: `invented-finder-${i}`, name: `Invented Team ${i}`, missing: {},
+    })));
+    await route.fulfill({ response, json });
+  });
+  await page.goto("/library/add");
+  await button(page, /^Choose team,/).click();
+  const search = page.getByRole("searchbox", { name: "Search teams" });
+  await search.fill("zzzzzz");
+  await expect(page.getByText("No teams match", { exact: true })).toBeVisible();
+  const room = await search.evaluate((el) => {
+    const { outlineWidth, outlineOffset } = getComputedStyle(el);
+    const container = el.closest(".finder-options")!;
+    return {
+      required: parseFloat(outlineWidth) + parseFloat(outlineOffset),
+      available: el.getBoundingClientRect().left - container.getBoundingClientRect().left,
+    };
+  });
+  expect(room.required).toBeGreaterThan(0);
+  expect(room.available).toBeGreaterThanOrEqual(room.required);
+});
