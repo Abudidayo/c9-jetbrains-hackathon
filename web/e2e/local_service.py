@@ -40,6 +40,9 @@ PASSWORD = "invented password"
 # A second invented person, so two browsers can be two people working on one game (docs/LIVE_SHARING.md).
 ASSISTANT_EMAIL = "assistant@example.test"
 ASSISTANT_NAME = "Practice Assistant"
+# Someone invited to one game only, for the checks of what a guest reaches. No other check shares a game with them.
+SCOUT_EMAIL = "scout@example.test"
+SCOUT_NAME = "Practice Scout"
 # Who shares in the checks with two people. Not the coach: on the coach's own service a shared game stays shared, and the
 # other checks open the coach's games unshared.
 OWNER_EMAIL = "owner@example.test"
@@ -73,7 +76,7 @@ WIDER = {
 
 
 class StandInAuth0:
-    """Signs in the invented coach, owner and assistant, and takes new invented accounts, kept until the service stops.
+    """Signs in the invented coach, owner, assistant and scout, and takes new invented accounts, kept until the service stops.
     Nothing is sent to Auth0."""
 
     configured = True
@@ -83,6 +86,7 @@ class StandInAuth0:
             EMAIL: ("e2e-coach", "Practice Coach", PASSWORD),
             ASSISTANT_EMAIL: ("e2e-assistant", ASSISTANT_NAME, PASSWORD),
             OWNER_EMAIL: ("e2e-owner", OWNER_NAME, PASSWORD),
+            SCOUT_EMAIL: ("e2e-scout", SCOUT_NAME, PASSWORD),
         }
 
     def sign_in(self, email: str, password: str) -> Identity:

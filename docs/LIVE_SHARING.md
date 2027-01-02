@@ -64,14 +64,18 @@ anything not listed here answers 403, so a new route is closed to guests until i
 | `/rooms` and `/rooms/...` | As for anyone; the rooms check the person's place. A guest can't share a game. |
 | `GET /games`, `POST /library/games`, `GET /work/evaluation-statuses` | Only the games they have joined |
 | `GET /games/{id}`, its rounds and its stats; `GET /stats/...` | Only for games they have joined |
+| `GET /teams/lineups` | Only the games they have joined, for the Heatmap's games picker |
 | `POST /games/{id}/ask` and `/snapshot-note` | Only for games they have joined, and little homie looks only across those |
 | `GET`, `PUT /work/games/{id}/evaluation`, `/drawings` | Only for games they have joined; saves only with Can edit |
 | `GET`, `PUT /work/games/{id}/questions` | Only for games they have joined; a list of their own |
 | `GET /work/my-team` | Yes, so each team has the same colour for everyone |
 
-Everything else, such as `/teams`, adding games to the Library, `PUT /work/my-team` and removing a game's work, is the
-coach's alone. A save checks the person's place again at the moment it is written, so someone taken out or made a viewer
-meanwhile saves nothing.
+Everything else, such as the other `/teams` routes, adding games to the Library, `PUT /work/my-team` and removing a
+game's work, is the coach's alone. A save checks the person's place again at the moment it is written, so someone taken
+out or made a viewer meanwhile saves nothing.
+
+Games someone else added to the Heatmap, as the owner a guest takes control of, stay out of the guest's picture when
+they can't open them: their page asks only for the games in their Library, and says what it was counted over.
 
 `/rooms/{id}/evaluation` and `/rooms/{id}/drawings` work like the older routes: whole documents, `ETag`, `If-Match`, and
 412 when someone else saved first. The web app then reads, merges by block or drawing ID, and saves again. Each save

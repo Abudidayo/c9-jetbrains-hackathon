@@ -476,7 +476,7 @@ def create_app(
         return rounds, totals.final
 
     # My team has its own versioned cache and needs to distinguish I/O errors from unreadable feeds.
-    app.include_router(teams_router(get_catalog, read_team_game, read_lock))
+    app.include_router(teams_router(get_catalog, read_team_game, read_lock, visible=visible))
 
     def game_exists(game_id: str) -> bool:
         with read_lock:

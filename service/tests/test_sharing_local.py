@@ -438,6 +438,33 @@ def test_a_guest_reaches_only_their_games_everywhere(two_games, tmp_path):
     assert len(coach.post("/library/games", json={"source": "invented"}).json()["games"]) == 2
 
 
+def test_a_guest_gets_the_lineups_of_their_games_only(two_games, tmp_path):
+    _, coach, assistant = two_game_site(two_games, tmp_path)
+    teams = [team["id"] for team in coach.get(f"/games/{SHARED}").json()["game"]["teams"]]
+    for team in teams:
+        query = {"team_id": team, "source": "invented", "map_name": "Ascent"}
+        # Asked first, so nothing the coach read is there yet; asked again after the coach has read every game.
+        first = assistant.get("/teams/lineups", params=query)
+        everything = coach.get("/teams/lineups", params=query)
+        again = assistant.get("/teams/lineups", params=query)
+        assert everything.status_code == 200 and set(everything.json()) == {SHARED, NOT_SHARED}
+        for theirs in (first, again):
+            assert theirs.status_code == 200
+            assert theirs.json() == {SHARED: everything.json()[SHARED]}
+            # Nothing of the other game: not its ID, nor a header that changes with it.
+            assert NOT_SHARED not in theirs.text and "etag" not in theirs.headers
+        assert first.content == again.content
+    # A map only their other games are on, or a team only in those, gets the same as one with no games at all.
+    for query in (
+        {"team_id": teams[0], "source": "invented", "map_name": "Haven"},
+        {"team_id": "no-such-team", "source": "invented", "map_name": "Ascent"},
+    ):
+        assert assistant.get("/teams/lineups", params=query).json() == {}
+    # The rest of the team pages stay the coach's.
+    assert assistant.get("/teams/overview", params={"team_id": teams[0], "source": "invented"}).status_code == 403
+    assert assistant.get("/teams/lineups/more").status_code == 403
+
+
 def test_little_homie_looks_only_across_a_guests_games(two_games, tmp_path, monkeypatch):
     seen: list[set[str]] = []
 
