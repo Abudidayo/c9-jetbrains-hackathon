@@ -1,3 +1,4 @@
+import { mergeText } from "./mergeText";
 import type { Evaluation, EvaluationBlock } from "./useEvaluation";
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -14,8 +15,27 @@ function moved(base: EvaluationBlock[], side: EvaluationBlock[]) {
 }
 
 /**
+ * A block both sides changed: the texts with the changes of both (`mergeText`), anything else as this page has it
+ * when it changed it.
+ */
+function mergeBlock(base: EvaluationBlock, mine: EvaluationBlock, theirs: EvaluationBlock): EvaluationBlock {
+  const [was, my, their] = [base, mine, theirs] as unknown as Record<string, unknown>[];
+  const merged: Record<string, unknown> = {};
+  // In the order of the block both started from, so the same block always reads the same when compared.
+  for (const key of new Set([...Object.keys(was), ...Object.keys(my), ...Object.keys(their)])) {
+    const [before, mineValue, theirValue] = [was[key], my[key], their[key]];
+    const value = typeof before === "string" && typeof mineValue === "string" && typeof theirValue === "string"
+      ? mergeText(before, mineValue, theirValue)
+      : same(mineValue, before) ? theirValue : mineValue;
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged as unknown as EvaluationBlock;
+}
+
+/**
  * Two lists of blocks changed from the same `base`, put together block by block, by ID:
- * - a block changed on one side keeps that change, and when both changed it, this page's change is kept;
+ * - a block changed on one side keeps that change, and when both changed it, both sides' changes to its texts are
+ *   kept (`mergeBlock`);
  * - blocks added on either side stay;
  * - a block removed on one side stays removed, unless the other side changed it;
  * - the order is the one of the side that moved something, this page's when both did or neither did. A block only
@@ -31,7 +51,9 @@ export function mergeBlocks(base: EvaluationBlock[], mine: EvaluationBlock[], th
     const my = mineById.get(id);
     const their = theirsById.get(id);
     if (!before) kept.set(id, (my ?? their)!);
-    else if (my && their) kept.set(id, same(my, before) ? their : my);
+    else if (my && their) {
+      kept.set(id, same(my, before) ? their : same(their, before) ? my : mergeBlock(before, my, their));
+    }
     else if (my && !same(my, before)) kept.set(id, my);
     else if (their && !same(their, before)) kept.set(id, their);
   }
@@ -61,8 +83,8 @@ export interface Merged {
 }
 
 /**
- * This page's evaluation on top of one saved elsewhere since this page read `base`. The title is this page's when it
- * changed it, the blocks are merged by ID (`mergeBlocks`), and the status is this page's only when the coach chose one
+ * This page's evaluation on top of one saved elsewhere since this page read `base`. The title keeps the changes of both
+ * (`mergeText`), the blocks are merged by ID (`mergeBlocks`), and the status is this page's only when the coach chose one
  * here. Moving the status to In progress by itself is not a change of the coach's.
  */
 export function mergeEvaluations(
@@ -71,7 +93,7 @@ export function mergeEvaluations(
   const from = base ?? nothingYet;
   const statusChanged = base ? mine.status !== base.status : statusChosen;
   const evaluation: Evaluation = {
-    title: same(mine.title, from.title) ? theirs.title : mine.title,
+    title: mergeText(from.title, mine.title, theirs.title),
     blocks: mergeBlocks(from.blocks, mine.blocks, theirs.blocks),
     status: statusChanged ? mine.status : theirs.status,
   };

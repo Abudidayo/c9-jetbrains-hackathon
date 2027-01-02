@@ -11,6 +11,7 @@ import { useRoom } from "../../share/room";
 import { evaluationStatusWords } from "../../games/teamLabels";
 import { clockLabel } from "../roundClock";
 import { LittleHomieFace } from "./LittleHomieFace";
+import { caretAfter, mergeText } from "./mergeText";
 import {
   blockLimit, characters, textLimit, tooManyBlocks, useConfirmLeave,
   type EvaluationBlock, type EvaluationEditor, type NewBlockKind, type RemovedBlock, type RoundMoment, type SnapshotView,
@@ -19,6 +20,8 @@ import "./evaluation.css";
 
 // How long "Block removed" offers Undo, unless the pointer or the keyboard is on it.
 const undoTime = 5000;
+// How long after their last key someone still shows as writing in a block.
+export const writingTime = 10_000;
 
 const blockNames: Record<EvaluationBlock["kind"], string> = {
   heading: "Heading",
@@ -54,19 +57,22 @@ const dragSpeed = 18;
 /** A text box that grows with its text, so the document reads as a page and not as a form. */
 function GrowingText(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  // Where the coach's caret is, so a change saved by someone else leaves it there.
-  const caret = useRef<[number, number] | null>(null);
+  // Where the coach's caret is, and in what text, so a change saved by someone else leaves it in the same words.
+  const caret = useRef<{ text: string; at: [number, number] } | null>(null);
   const remember = () => {
     const element = ref.current;
-    if (element && document.activeElement === element) caret.current = [element.selectionStart, element.selectionEnd];
+    if (element && document.activeElement === element) {
+      caret.current = { text: element.value, at: [element.selectionStart, element.selectionEnd] };
+    }
   };
   useLayoutEffect(() => {
     const element = ref.current;
-    const at = caret.current;
-    if (!element || !at || document.activeElement !== element) return;
+    const last = caret.current;
+    if (!element || !last || document.activeElement !== element) return;
+    const at = last.at.map(place => caretAfter(last.text, element.value, place)) as [number, number];
+    caret.current = { text: element.value, at };
     if (element.selectionStart === at[0] && element.selectionEnd === at[1]) return;
-    const length = element.value.length;
-    element.setSelectionRange(Math.min(at[0], length), Math.min(at[1], length));
+    element.setSelectionRange(at[0], at[1]);
   }, [props.value]);
   useLayoutEffect(() => {
     const element = ref.current;
@@ -197,8 +203,9 @@ function LockControl({ editor, written }: { editor: EvaluationEditor; written: b
   return (
     <>
       {words && <span className="evaluation-state" data-locked={locked || undefined}>{words}</span>}
-      {/* One button that changes its words, so the focus stays on it. */}
-      {(locked || written) && editor.canEdit && (
+      {/* One button that changes its words, so the focus stays on it. Locked in elsewhere over this page's changes,
+          Unlock and save under the bar is the one way on. */}
+      {(locked || written) && editor.canEdit && editor.save.state !== "held" && (
         <button type="button" className={`evaluation-button${locked ? "" : " is-primary"}`}
           onClick={(event) => {
             // Keyboard clicks have detail 0. Ignore the second and subsequent clicks in a pointer sequence.
@@ -213,21 +220,22 @@ function LockControl({ editor, written }: { editor: EvaluationEditor; written: b
 
 /**
  * Says nothing on the page while saving goes well: the evaluation saves by itself (D-069). A save that failed or was
- * refused says so in red with its way on, and so does a lock from elsewhere that holds this page's changes.
+ * refused says so in red with its way on, on a line of its own under the bar, and so does a lock from elsewhere that
+ * holds this page's changes, or changes that gave way when the coach could only view.
  */
 function SaveNote({ editor }: { editor: EvaluationEditor }) {
   // A shared game is kept by the service, also where the coach's own work stays in the tab.
   const shared = useRoom().room !== null;
   const inTab = keepsWorkInTab() && !shared;
   const { state, message } = editor.save;
-  if (state === "failed" || state === "refused" || state === "held") {
+  if (state === "failed" || state === "refused" || state === "held" || state === "dropped") {
     return (
       <span className="evaluation-saved is-failed" role="alert">
-        <span className="form-error" title={message ?? undefined}>
-          <span>{state === "held" ? message : `Not saved. ${message}`}</span>
+        <span className="form-error">
+          <span>{state === "held" || state === "dropped" ? message : `Not saved. ${message}`}</span>
         </span>
         {/* What was refused would be refused again, so only a change of the coach's tries again. */}
-        {state === "failed" && <button type="button" onClick={editor.flush}>Try again</button>}
+        {state === "failed" && <button type="button" onClick={() => editor.flush()}>Try again</button>}
         {state === "held" && editor.canEdit && (
           <button type="button" onClick={() => editor.setStatus("In progress")}>Unlock and save</button>
         )}
@@ -280,6 +288,8 @@ function InlineTitle({ title, onSave, locked }: { title: string; onSave: (title:
   // The key that ended the edit, so the focus goes back to the title for it and not for leaving it with the mouse.
   const finishedByKey = useRef(false);
   const finished = useRef(false);
+  // The title when this edit started, so a change someone else saves meanwhile is kept with this one.
+  const from = useRef(title);
 
   useEffect(() => {
     if (draft !== null || !finishedByKey.current) return;
@@ -295,11 +305,13 @@ function InlineTitle({ title, onSave, locked }: { title: string; onSave: (title:
   const next = draft !== null && changed ? draft.replace(/\s+/g, " ").trim() : trimmed;
   function finish(save: boolean, byKey: boolean) {
     if (finished.current || draft === null) return;
+    const kept = title === from.current || !changed ? next
+      : mergeText(from.current.trim(), next, trimmed).replace(/\s+/g, " ").trim();
     // Keep an invalid draft local. Tab can leave the field and other blocks can still save.
-    if (save && characters(next) > textLimit) return;
+    if (save && characters(kept) > textLimit) return;
     finished.current = true;
     finishedByKey.current = byKey;
-    if (save && next && (next !== trimmed || tooLong)) onSave(next);
+    if (save && kept && (kept !== trimmed || tooLong)) onSave(kept);
     setDraft(null);
   }
 
@@ -308,7 +320,7 @@ function InlineTitle({ title, onSave, locked }: { title: string; onSave: (title:
     return (
       <button ref={button} type="button" className="evaluation-snapshot-title is-editable"
         aria-label={`Edit title of ${shown}`} aria-invalid={tooLong || undefined}
-        onClick={() => { finished.current = false; setDraft(trimmed); }}>
+        onClick={() => { finished.current = false; from.current = title; setDraft(trimmed); }}>
         {shown}
         {tooLong && <span className="evaluation-limit"> Shorten this title to save.</span>}
         <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true">
@@ -476,7 +488,10 @@ interface EvaluationPageProps {
   /** Whether the page fills the review, and the way to change it. Without `setFull` there is no Full page button. */
   full?: boolean;
   setFull?: (full: boolean) => void;
-  /** Told the block the caret is in as it enters or leaves one: null once it is in no block. */
+  /**
+   * Told the block someone is writing in as they type in it, and null once they stop: ten seconds after their last key,
+   * or as they leave it.
+   */
   onWriting?: (blockId: string | null) => void;
   /** Something small to show in the margin beside a block, or nothing. */
   besideBlock?: (blockId: string) => ReactNode;
@@ -510,20 +525,24 @@ export function EvaluationPage({
 
   useEffect(() => () => cancelDrag.current?.(), []);
 
-  // The block the caret is in, told to `onWriting` as it changes.
+  // The block this page is writing in, told to `onWriting` as it changes.
   const writing = useRef<string | null>(null);
   const writingTo = useRef(onWriting);
+  const stopWriting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     writingTo.current = onWriting;
   });
-  function caretIn(target: EventTarget | null) {
-    const id = target instanceof HTMLTextAreaElement
-      ? target.closest<HTMLElement>(".evaluation-block")?.dataset.id ?? null : null;
+  function writingIn(id: string | null) {
+    clearTimeout(stopWriting.current);
+    if (id !== null) stopWriting.current = setTimeout(() => writingIn(null), writingTime);
     if (id === writing.current) return;
     writing.current = id;
     writingTo.current?.(id);
   }
+  const blockOf = (target: EventTarget | null) => target instanceof HTMLTextAreaElement
+    ? target.closest<HTMLElement>(".evaluation-block")?.dataset.id ?? null : null;
   useEffect(() => () => {
+    clearTimeout(stopWriting.current);
     if (writing.current !== null) writingTo.current?.(null);
   }, []);
 
@@ -739,8 +758,12 @@ export function EvaluationPage({
 
   return (
     <section className="evaluation-page" aria-label="Evaluation" data-locked={locked || undefined}
-      onFocus={event => caretIn(event.target)}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) caretIn(null); }}>
+      onInput={event => writingIn(blockOf(event.target))}
+      onBlur={event => {
+        // Leaving the block they were writing in, they stop writing. The caret merely resting in one says nothing.
+        if (writing.current !== null && blockOf(event.target) === writing.current
+          && blockOf(event.relatedTarget) !== writing.current) writingIn(null);
+      }}>
       <div className="evaluation-top">
         {setFull && <FullPageButton full={full} toggle={() => setFull(!full)} />}
         {load.state === "ready" && <>

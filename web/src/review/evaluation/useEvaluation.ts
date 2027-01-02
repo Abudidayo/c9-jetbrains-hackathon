@@ -15,9 +15,10 @@ export type SnapshotView = components["schemas"]["SnapshotView"];
 export type RoundMoment = components["schemas"]["RoundMoment"];
 /**
  * "failed" can be tried again as it is. "refused" can't: the coach has to change something first. "held": it was
- * locked in elsewhere, so this page's changes wait until the coach unlocks it here.
+ * locked in elsewhere, so this page's changes wait until the coach unlocks it here. "dropped": the coach can only view
+ * now, and changes that could not be saved before gave way to the saved evaluation.
  */
-export type SaveState = "idle" | "waiting" | "saving" | "saved" | "failed" | "refused" | "held";
+export type SaveState = "idle" | "waiting" | "saving" | "saved" | "failed" | "refused" | "held" | "dropped";
 /** How adding a note from the note bar went. */
 export type NoteAdd = "added" | "locked" | "full" | "unread" | "loading" | "view_only";
 
@@ -160,6 +161,7 @@ const shorten = "A text is too long. Shorten the one marked below.";
 const changedElsewhere = 412;
 const refusedVersion = "The local match service would not take this version. Your next change is tried again.";
 export const heldWords = "Locked in elsewhere. Your changes are not saved.";
+export const droppedWords = "Not saved: you can only view now.";
 
 type Load = { state: "loading" } | { state: "ready" } | { state: "failed"; message: string };
 
@@ -173,9 +175,6 @@ export function useEvaluation(gameId: string, active: boolean) {
   // Someone invited with Can view reads the evaluation and never saves it (docs/LIVE_SHARING.md).
   const { canEdit } = useRoom();
   const editable = useRef(canEdit);
-  useEffect(() => {
-    editable.current = canEdit;
-  }, [canEdit]);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [evaluation, setEvaluation] = useState<Evaluation>({ title: "", blocks: [], status: "Not started" });
@@ -190,6 +189,8 @@ export function useEvaluation(gameId: string, active: boolean) {
   const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const running = useRef<Promise<void> | null>(null);
+  // True while what was typed just before the coach could only view is sent, if the service still takes it.
+  const lastChance = useRef(false);
 
   useEffect(() => {
     if (!active || loaded.current) return;
@@ -200,7 +201,13 @@ export function useEvaluation(gameId: string, active: boolean) {
       // A review reopened while its last save is on its way reads after that save.
       await evaluationSavesSettled();
       if (signal.aborted) return;
-      const kept = unsaved.get(gameId);
+      let kept = unsaved.get(gameId);
+      // Someone who can only view now never sends what they could not save before.
+      if (kept && !editable.current) {
+        allSaved(gameId);
+        kept = undefined;
+        setSave({ state: "dropped", message: droppedWords });
+      }
       if (kept) {
         // Changes that could not be saved are newer than the saved evaluation, so they are offered again.
         next = kept.evaluation;
@@ -251,7 +258,7 @@ export function useEvaluation(gameId: string, active: boolean) {
   const flush = useCallback(() => {
     clearTimeout(timer.current);
     timer.current = undefined;
-    if (running.current || !dirty.current || !editable.current) return;
+    if (running.current || !dirty.current || !(editable.current || lastChance.current)) return;
     const run = (async () => {
       while (dirty.current) {
         const draft = latest.current;
@@ -525,6 +532,8 @@ export function useEvaluation(gameId: string, active: boolean) {
     if (saved.current.etag !== before || (read.etag !== null && read.etag === before)) return;
     const theirs = fromDocument(read.document);
     if (!editable.current) {
+      // What could not be saved is put right once the coach can only view (`viewOnly`).
+      if (dirty.current || unsaved.has(gameId)) return;
       saved.current = { evaluation: theirs, etag: read.etag };
       latest.current = theirs;
       setEvaluation(theirs);
@@ -544,6 +553,47 @@ export function useEvaluation(gameId: string, active: boolean) {
     changedUnsaved(gameId);
     if (timer.current === undefined && !running.current) flush();
   }, [flush, gameId, hold]);
+
+  /**
+   * Changed to Can view: what was typed before is sent if the service still takes it. What it doesn't, or what could
+   * not be sent, gives way to the saved evaluation with a short line that says so, and is never sent later.
+   */
+  const viewOnly = useCallback(async () => {
+    const settled = async () => {
+      while (running.current) await running.current;
+    };
+    await settled();
+    if (timer.current !== undefined || (dirty.current && !unsaved.has(gameId))
+      || unsaved.get(gameId)?.state === "failed") {
+      lastChance.current = true;
+      flush();
+      lastChance.current = false;
+      await settled();
+    }
+    if (editable.current || (!dirty.current && !unsaved.has(gameId))) return;
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    dirty.current = false;
+    allSaved(gameId);
+    let theirs = saved.current.evaluation ?? nothingYet;
+    try {
+      const read = await getEvaluation(gameId);
+      theirs = fromDocument(read.document);
+      saved.current = { evaluation: theirs, etag: read.etag };
+    } catch {
+      // Out of reach or nothing saved yet: the version this page last read or saved is the saved one.
+    }
+    latest.current = theirs;
+    setEvaluation(theirs);
+    setSave({ state: "dropped", message: droppedWords });
+  }, [flush, gameId]);
+
+  useEffect(() => {
+    const could = editable.current;
+    editable.current = canEdit;
+    if (could && !canEdit) void viewOnly();
+    if (!could && canEdit) setSave(now => now.state === "dropped" ? { state: "idle", message: null } : now);
+  }, [canEdit, viewOnly]);
 
   /** As `refresh`, when the service can be reached again: a save that failed meanwhile goes out by itself. */
   const catchUp = useCallback(async () => {

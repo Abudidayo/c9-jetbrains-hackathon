@@ -13,10 +13,26 @@ describe("mergeBlocks", () => {
     expect(ids(mergeBlocks(base, base, [text("a"), text("b", "theirs"), text("c")]))).toEqual(["a:a", "b:theirs", "c:c"]);
   });
 
-  it("keeps both sides' changes to different blocks, and this page's when both changed one", () => {
+  it("keeps both sides' changes to different blocks, and to the same one", () => {
     const mine = [text("a", "mine"), text("b", "mine too"), text("c")];
     const theirs = [text("a"), text("b", "theirs"), text("c", "theirs")];
-    expect(ids(mergeBlocks(base, mine, theirs))).toEqual(["a:mine", "b:mine too", "c:theirs"]);
+    expect(ids(mergeBlocks(base, mine, theirs))).toEqual(["a:mine", "b:mine too theirs", "c:theirs"]);
+  });
+
+  it("keeps the words both typed in the same note, the same whichever side puts them together", () => {
+    const first = [text("n", "First note")];
+    const a = [text("n", "First note plus A words")];
+    const b = [text("n", "First note plus B words")];
+    expect(ids(mergeBlocks(first, a, b))).toEqual(["n:First note plus A words plus B words"]);
+    expect(mergeBlocks(first, b, a)).toEqual(mergeBlocks(first, a, b));
+  });
+
+  it("keeps both sides' changes to a snapshot's title and note", () => {
+    const snapshot = (title: string, note: string): EvaluationBlock =>
+      ({ id: "s", kind: "snapshot", title, note, view: null, note_by_little_homie: false });
+    const merged = mergeBlocks([snapshot("Retake", "Slow")], [snapshot("Retake B", "Slow")],
+      [snapshot("Late retake", "Slow, then fast")]);
+    expect(merged).toEqual([snapshot("Late retake B", "Slow, then fast")]);
   });
 
   it("keeps blocks added on both sides", () => {
@@ -63,6 +79,11 @@ describe("mergeBlocks", () => {
 describe("mergeEvaluations", () => {
   const saved = (changes: Partial<Evaluation> = {}): Evaluation => ({ title: "Plan", blocks: base, status: "In progress", ...changes });
 
+  it("keeps the words both typed in the title", () => {
+    const merged = mergeEvaluations(saved({ title: "Plan for B" }), saved(), saved({ title: "Plan vs them" }), false);
+    expect(merged.evaluation.title).toBe("Plan for B vs them");
+  });
+
   it("keeps the title and status of the side that changed them", () => {
     const merged = mergeEvaluations(saved({ title: "Mine" }), saved(), saved({ status: "Done", blocks: [text("a")] }), false);
     // Locked in elsewhere: this page's title waits.
@@ -77,7 +98,7 @@ describe("mergeEvaluations", () => {
     // The coach pressed Edit here: their choice wins over the lock, with their changes.
     const unlocked = mergeEvaluations(saved({ title: "Mine", status: "In progress" }), saved({ status: "Done" }),
       saved({ status: "Done", title: "Theirs" }), true);
-    expect(unlocked).toEqual({ held: false, evaluation: saved({ title: "Mine" }) });
+    expect(unlocked).toEqual({ held: false, evaluation: saved({ title: "Mine Theirs" }) });
     // The coach locked it in here too.
     expect(mergeEvaluations(saved({ title: "Mine", status: "Done" }), saved(), saved({ status: "Done" }), true).held)
       .toBe(false);
