@@ -524,6 +524,13 @@ def test_pistol_totals_name_the_players_own_team(sets, rows):
     assert sorted(shown) == [("1", "Sentinels on attack, pistol rounds"), ("4", "Sentinels on defense, pistol rounds")]
 
 
+def test_rounds_won_name_the_winning_teams_own_side():
+    model = ScriptedModel([call("rounds_won", round_set="R4", team="Sentinels"), call("write_answer", rows=["C1.1"])])
+    answer = ask(model, question="How many rounds did they win on attack?")
+    (fact,) = answer.claims
+    assert (fact.text, fact.counted_over) == ("Sentinels won 2 of 10 attack rounds.", "Sentinels on attack")
+
+
 def test_ties_over_the_claim_limit_get_a_note(full_match):
     _, (detail, data) = full_match
     source = CatalogGameSource(sample_catalog(), lambda _: (detail, {n: with_kills(info) for n, info in data.items()}))

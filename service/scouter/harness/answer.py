@@ -23,7 +23,7 @@ from .compare import Comparison
 from .count import DuelRow
 from .draft import Claim, Draft, NotInData, Option
 from .find import DOES_NOT_HAVE, NO_PLANT, OTHER_SITE, side_label
-from .match_counts import KillTotalRow
+from .match_counts import KillTotalRow, RoundWinRow
 from .model import Model, ModelReply, ModelTimeout
 from .other_agents import ONE_OTHER, OtherAgents, find_other_agents
 from .prompt import Asked, first_messages
@@ -518,9 +518,9 @@ class _Question:
         )
 
     def _counted_over(self, row: CountRow, rounds: RoundSet) -> str:
-        """The rounds in the coach's words. A player's total names their own team's rounds, even when counted over the
-        same rounds of the other team."""
-        if isinstance(row, KillTotalRow) and row.team_id != rounds.team_id:
+        """The rounds in the coach's words. Rounds won and a player's total name their own team's rounds, even when
+        counted over the same rounds of the other team."""
+        if isinstance(row, KillTotalRow | RoundWinRow) and row.team_id != rounds.team_id:
             counted = set(rounds.rounds)
             rounds = next(
                 (
