@@ -12,20 +12,25 @@ from fastapi import HTTPException
 
 STILL_ANSWERING = "Little homie is still answering the last question."
 STILL_BUSY = "Little homie is still busy with the last thing you asked."
+# Someone else on the same machine is asking. It says nothing of who, or what.
+BUSY_ELSEWHERE = "Little homie is busy right now. Try again in a moment."
 NOT_A_JUDGE = "This login can't ask little homie. Sign in with the login you were given for judging."
 DAILY_LIMIT = 200  # All the judges share one login (DECISIONS D-060).
 logger = logging.getLogger("uvicorn.error")
 
 
 class AskTurns:
-    """The coach's own service: one model on their machine, so one question or snapshot note at a time."""
+    """The coach's own service: one model on their machine, so one question or snapshot note at a time. Someone invited
+    to a game there shares that one turn, but is never told what the other person asked, or that it was them."""
+
+    one_at_a_time = True
 
     def __init__(self):
         self._lock = Lock()
         self._asking: set[str] = set()
 
     def _login(self, email: str) -> str:
-        return ""  # Everyone shares the one turn.
+        return email.strip().casefold()
 
     @contextmanager
     def turn(self, email: str, busy: str = STILL_ANSWERING) -> Iterator[None]:
@@ -34,6 +39,8 @@ class AskTurns:
         with self._lock:
             if login in self._asking:
                 raise HTTPException(409, busy)
+            if self.one_at_a_time and self._asking:
+                raise HTTPException(409, BUSY_ELSEWHERE)
             self._asking.add(login)
         try:
             yield
@@ -48,6 +55,8 @@ class AskTurns:
 class JudgeTurns(AskTurns):
     """The hosted sample site (DECISIONS D-060): only the judges' logins, each with one question at a time and a daily
     limit. The counts are in memory, so they start again when the service does."""
+
+    one_at_a_time = False
 
     def __init__(self, emails: frozenset[str], daily_limit: int = DAILY_LIMIT):
         super().__init__()

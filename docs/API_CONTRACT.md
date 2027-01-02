@@ -10,9 +10,10 @@ Every route outside the public sign-in, create-account, forgot-password and sess
 local session. Without it the service returns HTTP 401 with `{"detail":"Sign in to use Team Scouter."}`, including
 for game, Library, saved-work and OpenAPI requests. The Vite proxy adds the `/api` prefix on the browser side.
 The hosted sample site (`SCOUTER_HOSTED=1`) opens without signing in (DECISIONS D-030). Only
-[asking little homie](#on-the-hosted-sample-site) there needs a session. When that is set up, the site has
-`/auth/sign-in`, `/auth/session` and `/auth/sign-out`, and never `/auth/create-account` or `/auth/forgot-password`.
-Otherwise it has no `/auth` routes.
+[asking little homie](#on-the-hosted-sample-site) and [working on a game together](#working-on-a-game-together) there
+need a session. With the Auth0 settings it has every `/auth` route, account creation and password reset included
+(D-068), and without them none. Account creation there is limited to 20 tries in 10 minutes and 100 a day for the whole
+site, and password resets to 20 in 10 minutes and 200 a day (429). `POST /invites/open` needs no session anywhere.
 
 | Request | Body | Success |
 |---|---|---|
@@ -26,6 +27,8 @@ Sign-in errors carry a plain `detail` string. Wrong credentials return 401, too 
 invalid fields return 422, and unavailable sign-in or missing settings return 503. The browser's
 `scouter_session` cookie is HttpOnly, SameSite=Strict, valid on `/` for 30 days over local HTTP.
 Only its SHA-256 hash is stored locally. Auth0 tokens are discarded after the service retrieves the coach's profile.
+On the hosted site with `SCOUTER_SECRET` the cookie is a signed session instead, so it outlives a restart; signing out
+ends it at once in the running service. Without the secret, hosted sessions are kept in memory and end with the service.
 
 ## Match routes
 
@@ -1030,6 +1033,32 @@ the status request still answers, with `null` for that game only, and the match 
 app should surface the error and retry before starting an edit from an empty document.
 
 Removing game work returns 204, including when the game has no saved work. The team selection is global.
+
+A successful drawings `PUT` also returns the new version's `ETag`. Once a game is shared, its drawings and evaluation
+here are the shared game's work: the same files and ETags as `/rooms/{room_id}/...`, and a save on either tells the
+people in it. Whoever signed in without an invite is the coach, as before. Someone who came in through an invite gets
+403 on the drawings and evaluation of any game they aren't in, on saves of a game where they can only view, on `PUT
+/work/my-team` and on `DELETE /work/games/{game_id}`. Their questions to little homie are their own: `GET` and `PUT
+/work/games/{game_id}/questions` read and write a list kept for their account, and the coach's list stays where it was.
+
+## Working on a game together
+
+The routes, roles and live messages are in [LIVE_SHARING.md](LIVE_SHARING.md), and the shapes in
+`service/scouter/sharing.py`. Errors carry a plain `detail`:
+
+| Status | When |
+|---|---|
+| 401 | Signed out. On the hosted site too. |
+| 403 | A role that can't do this: a viewer saving, anyone but the owner inviting, changing or removing people, a grant that no longer opens the room, an invite accepted with another email, or someone invited trying to share a game on the coach's service |
+| 404 | A room the person isn't in looks the same as one that isn't there. An invite link that doesn't work. An unknown game. |
+| 412 | Someone else saved first |
+| 413 | On the hosted site, a document over 2 MB, or a body over 6 MB |
+| 422 | Inviting your own email, a 21st person, or a body that doesn't fit. A token is never repeated in the answer. |
+| 429 | Limits: 20 invite emails a day for each person, one a minute to the same address, 250 a day for the hosted site, 30 tickets a minute, and on the hosted site 300 shared games, 10 for each owner and 150 MB of work in all |
+
+Invite emails are counted only when mail is set up. The invite's link starts with `SCOUTER_PUBLIC_URL`, or else with
+the page's own address when the request's `Origin` is `localhost`, `127.0.0.1` or `[::1]`, or else with
+`http://localhost:5173`. Whether an email has an account is never looked up.
 
 ## Bring a game into the Library
 

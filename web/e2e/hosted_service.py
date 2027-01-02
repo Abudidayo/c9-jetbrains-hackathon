@@ -1,23 +1,26 @@
 """The hosted sample site's service for the browser checks, set up for judges to ask little homie.
 
 Run by `playwright.config.ts`. It is the hosted app as Render runs it, on the invented sample alone, except that the
-stand-ins in `local_service.py` take the place of Auth0 and OpenAI. Nothing is sent to either.
+stand-ins in `local_service.py` take the place of Auth0 and OpenAI. Nothing is sent to either, and no email is sent.
 """
 
 import os
 
-import uvicorn
-from local_service import EMAIL, StandInAuth0, StandInModel
+from local_service import EMAIL, OUTSIDE_SETTINGS, StandInAuth0, StandInModel, serve
 
 from scouter.app import create_app
 
 
 def main():
-    # The route needs both settings. The key is never used: the stand-in model answers.
+    # The route needs both settings. The key is never used: the stand-in model answers. Only the coach asks, as
+    # only the judges do on the real site; the assistant signs in to work on a game together.
     os.environ.update(OPENAI_API_KEY="invented-openai-key", SCOUTER_ASK_EMAILS=EMAIL)
     os.environ.pop("SCOUTER_ASK_DAILY_LIMIT", None)
+    # Without mail settings no email is sent, and the invite's link is given back instead.
+    for name in OUTSIDE_SETTINGS:
+        os.environ.pop(name, None)
     app = create_app(hosted=True, auth0=StandInAuth0(), model=StandInModel())
-    uvicorn.run(app, host="127.0.0.1", port=int(os.environ["PORT"]), access_log=False, log_level="warning")
+    serve(app)
 
 
 if __name__ == "__main__":

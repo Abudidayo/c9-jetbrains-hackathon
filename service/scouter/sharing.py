@@ -3,14 +3,17 @@
 The shapes here are the contract of docs/LIVE_SHARING.md. The web app's types are generated from them.
 """
 
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from fastapi import APIRouter, FastAPI, Header, HTTPException, Request, Response
+from fastapi import APIRouter, FastAPI, Header, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, RootModel
 
-from .auth import EmailInput
+from .auth import EmailInput, signed_in
 from .models import ErrorResponse
 from .store import EvaluationDocument, HeatChoice, RoundNumber, Seconds, StatsPair, UtilityChoice, WorkDocument
+
+if TYPE_CHECKING:
+    from .together import Together
 
 type GivenRole = Literal["view", "edit"]
 type Role = Literal["owner", "edit", "view"]
@@ -131,6 +134,10 @@ class LiveSpot(Strict):
     heatmap: HeatChoice | None = None
     stats: LiveStats | None = None
     zoom: LiveZoom | None = Field(default=None, description="Null for the whole map.")
+    following: MemberId | None = Field(
+        default=None,
+        description="Whose page this one follows with take control, so following round in a circle never loops.",
+    )
 
 
 class LiveCursor(Strict):
@@ -293,57 +300,66 @@ def describe_live_messages(app: FastAPI) -> None:
         """Sent by the service on the live connection."""
 
 
-def sharing_router() -> APIRouter:
+def sharing_router(together: Together) -> APIRouter:
+    """The routes of docs/LIVE_SHARING.md. What they do is in together.py, rooms.py and live.py."""
     router = APIRouter(tags=["Sharing"])
     missing = {404: {"model": ErrorResponse}}
     refused = {403: {"model": ErrorResponse}, **missing}
     limited = {429: {"model": ErrorResponse}}
+    too_big = {413: {"model": ErrorResponse, "description": "More than the hosted sample site keeps"}}
     tagged = {"headers": {"ETag": {"required": True, "schema": {"type": "string"}}}}
     changed = {412: {"model": ErrorResponse, "description": "The saved work changed before this save"}}
-
-    def todo():
-        raise HTTPException(501, "Not built yet.")
 
     @router.get("/rooms", operation_id="listRooms")
     def list_rooms(request: Request) -> list[Room]:
         """Every shared game the signed-in person is in, their own first."""
-        return []
+        return together.list(request)
 
-    @router.post("/rooms", operation_id="shareGame", responses=missing)
+    @router.post("/rooms", operation_id="shareGame", responses={**refused, **limited, **too_big})
     def share_game(body: ShareGame, request: Request) -> Room:
         """Shares a game, or returns the signed-in person's share of it when there is one."""
-        todo()
+        return together.share(body, request)
 
-    @router.post("/rooms/restore", operation_id="restoreRoom", responses=refused)
+    @router.post("/rooms/restore", operation_id="restoreRoom", responses={**refused, **limited, **too_big})
     def restore_room(body: RestoreRoom, request: Request) -> Room:
-        todo()
+        return together.restore(body, request)
 
     @router.post("/rooms/{room_id}/members", operation_id="inviteMember", responses={**refused, **limited})
     def invite_member(room_id: str, body: InviteMember, request: Request) -> Invite:
         """Invites someone, or sends their invite again. Owner only."""
-        todo()
+        return together.invite(room_id, body.email, body.role, request)
 
     @router.patch("/rooms/{room_id}/members/{member_id}", operation_id="changeMember", responses=refused)
     def change_member(room_id: str, member_id: str, body: ChangeMember, request: Request) -> Room:
-        todo()
+        return together.change(room_id, member_id, body.role, request)
 
     @router.delete("/rooms/{room_id}/members/{member_id}", operation_id="removeMember", responses=refused)
     def remove_member(room_id: str, member_id: str, request: Request) -> Room:
-        todo()
+        return together.remove(room_id, member_id, request)
 
     @router.post("/invites/open", operation_id="openInvite", responses=missing)
     def open_invite(body: InviteToken) -> InviteDetails:
         """Reads an invite. The only route here that needs no session: the token is the proof."""
-        todo()
+        return together.open_invite(body.token)
 
-    @router.post("/invites/accept", operation_id="acceptInvite", responses=refused)
+    @router.post("/invites/accept", operation_id="acceptInvite", responses={**refused, **limited})
     def accept_invite(body: InviteToken, request: Request) -> Room:
         """Lets the signed-in person in, when the invite is for their email."""
-        todo()
+        return together.accept(body.token, request)
 
-    @router.post("/rooms/{room_id}/ticket", operation_id="getLiveTicket", responses=missing)
+    @router.post("/rooms/{room_id}/ticket", operation_id="getLiveTicket", responses={**missing, **limited})
     def live_ticket(room_id: str, request: Request) -> Ticket:
-        todo()
+        return together.ticket(room_id, request)
+
+    def read(room_id: str, kind: WorkKind, request: Request) -> Response:
+        payload, tag = together.rooms.read_work(room_id, signed_in(request), kind)
+        # Sent as read: an evaluation saved before today's limits opens even when it is over them.
+        return Response(payload, media_type="application/json", headers={"ETag": tag})
+
+    def save(room_id, kind, document, request, response, if_match, if_none_match) -> None:
+        response.headers["ETag"] = together.rooms.save_work(
+            room_id, signed_in(request), kind, document, if_match=if_match, if_none_match=if_none_match
+        )
 
     @router.get(
         "/rooms/{room_id}/evaluation",
@@ -352,13 +368,13 @@ def sharing_router() -> APIRouter:
         response_model=EvaluationDocument,
     )
     def get_room_evaluation(room_id: str, request: Request) -> Response:
-        todo()
+        return read(room_id, "evaluation", request)
 
     @router.put(
         "/rooms/{room_id}/evaluation",
         operation_id="saveRoomEvaluation",
         status_code=204,
-        responses={204: tagged, **refused, **changed},
+        responses={204: tagged, **refused, **changed, **limited, **too_big},
     )
     def save_room_evaluation(
         room_id: str,
@@ -368,7 +384,7 @@ def sharing_router() -> APIRouter:
         if_match: Annotated[str | None, Header()] = None,
         if_none_match: Annotated[str | None, Header()] = None,
     ) -> None:
-        todo()
+        save(room_id, "evaluation", document, request, response, if_match, if_none_match)
 
     @router.get(
         "/rooms/{room_id}/drawings",
@@ -377,13 +393,13 @@ def sharing_router() -> APIRouter:
         response_model=WorkDocument,
     )
     def get_room_drawings(room_id: str, request: Request) -> Response:
-        todo()
+        return read(room_id, "drawings", request)
 
     @router.put(
         "/rooms/{room_id}/drawings",
         operation_id="saveRoomDrawings",
         status_code=204,
-        responses={204: tagged, **refused, **changed},
+        responses={204: tagged, **refused, **changed, **limited, **too_big},
     )
     def save_room_drawings(
         room_id: str,
@@ -393,6 +409,6 @@ def sharing_router() -> APIRouter:
         if_match: Annotated[str | None, Header()] = None,
         if_none_match: Annotated[str | None, Header()] = None,
     ) -> None:
-        todo()
+        save(room_id, "drawings", document, request, response, if_match, if_none_match)
 
     return router

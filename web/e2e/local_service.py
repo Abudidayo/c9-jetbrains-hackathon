@@ -37,6 +37,17 @@ from scouter.harness.note import QUESTION as NOTE_QUESTION  # noqa: E402
 
 EMAIL = "coach@example.test"
 PASSWORD = "invented password"
+# A second invented person, so two browsers can be two people working on one game (docs/LIVE_SHARING.md).
+ASSISTANT_EMAIL = "assistant@example.test"
+ASSISTANT_NAME = "Practice Assistant"
+# Settings that would reach a real service, or sign with a real secret. The browser checks never use them.
+OUTSIDE_SETTINGS = (
+    "BREVO_API_KEY",
+    "SCOUTER_MAIL_FROM",
+    "SCOUTER_SECRET",
+    "SCOUTER_PUBLIC_URL",
+    "RENDER_EXTERNAL_HOSTNAME",
+)
 
 
 def in_b_site(rounds: str) -> tuple[str, dict]:
@@ -58,14 +69,43 @@ WIDER = {
 
 
 class StandInAuth0:
-    """Signs in the one invented coach. Nothing is sent to Auth0."""
+    """Signs in the invented coach and assistant, and takes new invented accounts, kept until the service stops.
+    Nothing is sent to Auth0."""
 
     configured = True
 
+    def __init__(self):
+        self.accounts = {
+            EMAIL: ("e2e-coach", "Practice Coach", PASSWORD),
+            ASSISTANT_EMAIL: ("e2e-assistant", ASSISTANT_NAME, PASSWORD),
+        }
+
     def sign_in(self, email: str, password: str) -> Identity:
-        if email != EMAIL or password != PASSWORD:
+        account = self.accounts.get(email.casefold())
+        if account is None or password != account[2]:
             raise provider_error(403, b'{"error":"invalid_grant"}')
-        return Identity(sub="e2e-coach", name="Practice Coach", email=email)
+        sub, name, _ = account
+        return Identity(sub=sub, name=name, email=email)
+
+    def create_account(self, email: str, password: str, team: str):
+        if email.casefold() in self.accounts:
+            raise provider_error(400, b'{"code":"invalid_signup"}')
+        # Auth0 names a new account after its email; the service then shows its nickname, the part before the @.
+        self.accounts[email.casefold()] = (f"e2e-{len(self.accounts)}", email.split("@")[0], password)
+
+    def forgot_password(self, email: str):
+        pass
+
+
+def serve(app):
+    uvicorn.run(
+        app,
+        host="127.0.0.1",
+        port=int(os.environ["PORT"]),
+        access_log=False,
+        log_level="warning",
+        ws_max_size=256 * 1024,
+    )
 
 
 class StandInModel:
@@ -127,6 +167,8 @@ def collection(root: Path) -> Path:
 
 
 def main():
+    for name in OUTSIDE_SETTINGS:
+        os.environ.pop(name, None)
     root = Path(os.environ["SCOUTER_E2E_ROOT"]).resolve()
     shutil.rmtree(root, ignore_errors=True)
     root.mkdir(parents=True)
@@ -137,7 +179,7 @@ def main():
         auth0=StandInAuth0(),
         model=StandInModel(),
     )
-    uvicorn.run(app, host="127.0.0.1", port=int(os.environ["PORT"]), access_log=False, log_level="warning")
+    serve(app)
 
 
 if __name__ == "__main__":

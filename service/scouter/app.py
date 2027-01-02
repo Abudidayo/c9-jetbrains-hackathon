@@ -39,6 +39,9 @@ from .library import (
     validate_timelines,
 )
 from .library_games import LibraryGames, LibraryQuery, query_library
+from .limits import BodyLimit
+from .live import install_live
+from .mail import Mailer
 from .models import (
     BuyKind,
     DuelStats,
@@ -53,10 +56,13 @@ from .models import (
     Timeline,
     UtilityStats,
 )
+from .rooms import HostedRooms, LocalRooms, SharedWork
 from .round_parts import RoundPart
 from .sharing import describe_live_messages, sharing_router
+from .signing import hosted_signer, local_signer
 from .store import DEFAULT_STORE, CoachStore, work_router
 from .teams import teams_router
+from .together import Together, public_url
 from .totals import GameTotals
 from .utility import collect_utility_evidence, count_utility
 
@@ -152,21 +158,27 @@ def create_app(
         },
     )
     # The hosted sample site reads only the invented sample and keeps no coach work, so it opens without sign-in
-    # (DECISIONS D-030). Only asking little homie there needs one. Sign-in is installed before TrustedHost so the host
-    # check stays outermost.
+    # (DECISIONS D-030). Only asking little homie and working on a game together need one there (D-060, D-068).
+    # Sign-in is installed before TrustedHost so the host check stays outermost.
     render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME") if hosted else None
     store = None
-    if hosted and ask_turns is not None:
+    if hosted:
         provider = auth0 or Auth0.from_environment()
+        signer, lasting = hosted_signer()
         if provider.configured:
-            install_auth(app, provider, None, secure=bool(render_host))
+            install_auth(app, provider, None, secure=bool(render_host), signer=signer if lasting else None)
         else:
-            # A judge would be told to edit a .env file. Without sign-in the site doesn't take questions.
-            logger.error("Little homie's ask route is off: the Auth0 settings are missing.")
+            # A judge would be told to edit a .env file. Without sign-in the site doesn't take questions, and shared
+            # games answer that sign-in is needed.
+            logger.error("Sign-in, little homie's ask route and sharing are off: the Auth0 settings are missing.")
             ask_turns = None
-    elif not hosted:
+    else:
         store = CoachStore(store_dir or Path(os.environ.get("SCOUTER_STORE_DIR", DEFAULT_STORE)).expanduser())
         install_auth(app, auth0 or Auth0.from_environment(), store)
+        signer = local_signer(store.root)
+    if hosted:
+        # Bodies are read whole before they are checked, so the sample site refuses big shared games first.
+        app.add_middleware(BodyLimit, most=6_000_000, prefix="/rooms")
     allowed_hosts = ["127.0.0.1", "localhost"]
     if render_host:
         allowed_hosts.append(render_host)
@@ -445,10 +457,27 @@ def create_app(
 
     # My team has its own versioned cache and needs to distinguish I/O errors from unreadable feeds.
     app.include_router(teams_router(get_catalog, read_team_game, read_lock))
-    app.include_router(sharing_router())
+
+    def game_exists(game_id: str) -> bool:
+        with read_lock:
+            return game_id in get_catalog(refresh=True).entries
+
+    # Working on a game together (D-068). One process and one worker: rooms, tickets and live connections are in its
+    # memory, and on the coach's service the rooms are also kept in the store folder.
+    rooms = HostedRooms(game_exists) if store is None else LocalRooms(store, game_exists)
+    site = public_url()
+    together = Together(
+        rooms,
+        signer,
+        mailer=Mailer.from_environment(),
+        site=site,
+        live_url=f"wss://{render_host}/live" if render_host else None,
+    )
+    app.include_router(sharing_router(together))
     describe_live_messages(app)
+    install_live(app, rooms, together.hub, together.tickets, site)
     if store is not None:
-        app.include_router(work_router(store, lambda: get_catalog().entries.keys()))
+        app.include_router(work_router(store, lambda: get_catalog().entries.keys(), SharedWork(rooms)))
     return app
 
 
