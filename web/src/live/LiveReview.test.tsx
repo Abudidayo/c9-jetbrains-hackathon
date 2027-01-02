@@ -113,11 +113,11 @@ function openShared(shared: Room | null = room) {
   return userEvent.setup();
 }
 
-async function joined(people: LivePerson[] = [sam()]) {
+async function joined(people: LivePerson[] = [sam()], role: Room["role"] = "edit") {
   await screen.findByRole("region", { name: "Round player" });
   await waitFor(() => expect(FakeSocket.last?.sent[0]).toEqual({ type: "hello", ticket: "ticket-1" }));
   const socket = FakeSocket.last!;
-  act(() => socket.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people }));
+  act(() => socket.receive({ type: "welcome", you: "me", name: "Me", role, people }));
   return socket;
 }
 
@@ -287,6 +287,30 @@ it("opens, fills and closes the evaluation with the person followed, and lets yo
   expect(document.querySelector(".live-frame")).toBeInTheDocument();
 });
 
+it.each([null, "ann"])("waits for Ask to close before showing the latest evaluation, with Sam following %s", async (following) => {
+  const user = openShared();
+  // With Ann, three people form a circle. Ann stays put and this page follows Sam.
+  const people = [sam({ spot: spot({ following }) })];
+  if (following) people.push(sam({ id: following, name: "Ann", spot: spot({ following: "me" }) }));
+  const socket = await joined(people);
+  await user.click(bubbleOf("Sam"));
+  await user.click(screen.getByRole("tab", { name: /^Ask/ }));
+  const field = await screen.findByRole("textbox", { name: "Ask a question" });
+  await user.type(field, "Rotate?");
+  for (const evaluation of ["open", "full"] as const) {
+    send(socket, { type: "spot", id: "sam", spot: spot({ following, evaluation, round_number: 13 }) });
+    expect(field).toBeVisible();
+    expect(field).toHaveValue("Rotate?");
+  }
+  expect(roundShown()).toContain("13");
+  await user.click(screen.getByRole("button", { name: "Ask little homie" }));
+  expect(document.querySelector(".review-evaluation-side")).toHaveAttribute("data-place", "full");
+  expect(document.querySelector(".live-frame")).toBeInTheDocument();
+  send(socket, { type: "spot", id: "sam", spot: spot({ following, round_number: 13 }) });
+  await pickRound(user, /^Round 12\b/);
+  expect(document.querySelector(".live-frame")).toBeNull();
+});
+
 it("says which note of the evaluation someone is writing, and tells the others which one this page is in", async () => {
   const user = openShared();
   const socket = await joined([sam()]);
@@ -327,9 +351,11 @@ it("never loops when the person followed follows this page: both stay together",
   expect(new Set(spots.map(({ spot: sent }) => sent.round_number))).toEqual(new Set([12]));
 });
 
-it("ends take control where this page stays in a circle, when it picks a round itself", async () => {
+it.each(["me", "zoe"])("ends take control on a round choice where this page stays in a circle, Sam following %s", async (following) => {
   const user = openShared();
-  const socket = await joined([sam({ spot: spot({ round_number: 13, following: "me" }) })]);
+  const people = [sam({ spot: spot({ round_number: 13, following }) })];
+  if (following === "zoe") people.push(sam({ id: "zoe", name: "Zoe", spot: spot({ following: "me" }) }));
+  const socket = await joined(people);
   await user.click(bubbleOf("Sam"));
   // "me" comes before "sam": this page stays, with the frame, and Sam's follows it.
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -343,7 +369,7 @@ it("ends take control where this page stays in a circle, when it picks a round i
 it("shows the owner's list as their other window changed it", async () => {
   const sharedWith = { id: "sam", email: "sam@example.test", name: "Sam", role: "edit" as const, joined: true };
   openShared({ ...room, role: "owner", members: [sharedWith] });
-  const socket = await joined([]);
+  const socket = await joined([], "owner");
   send(socket, { type: "members", members: [{ ...sharedWith, role: "view" }, { ...sharedWith, id: "lee", email: "lee@example.test", name: null, joined: false }] });
   await waitFor(() => expect(screen.getByTestId("members")).toHaveTextContent("Sam joined, lee@example.test invited"));
 });
@@ -584,6 +610,19 @@ it("drops a drawing being carried once someone else erased it, and letting go br
   expect(document.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(0);
 });
 
+it("releases the shared pen stroke when a second finger starts a pinch", async () => {
+  openShared();
+  const socket = await joined();
+  const { surface } = await drawingArea("Pen");
+  drag(surface, [100, 100], [130, 140], { letGo: false });
+  await waitFor(() => expect(socket.of("sketch").at(-1)?.drawing).toMatchObject({ kind: "Pen" }));
+  fireEvent.touchStart(surface, { touches: [{ identifier: 1 }, { identifier: 2 }] });
+  fireEvent.pointerUp(surface, { pointerId: 1, button: 0, clientX: 130, clientY: 140 });
+  expect(document.querySelector('[data-drawing="Pen"]')).toBeNull();
+  await waitFor(() => expect(socket.of("sketch").at(-1)?.drawing).toBeNull());
+  expect(puts()).toBe(0);
+});
+
 it("sends this page's drawing while it is made, with its place", async () => {
   openShared();
   const socket = await joined([sam()]);
@@ -603,6 +642,13 @@ it("sends this page's drawing while it is made, with its place", async () => {
   await waitFor(() => expect(savedDrawings).toMatchObject([{ kind: "Arrow", place: "Replay:12" }]));
 });
 
+it.each([["view", "edit"], ["edit", "view"]] as const)("uses the welcome role when access changed from %s to %s while opening", async (before, role) => {
+  openShared({ ...room, role: before });
+  await joined([], role);
+  expect(Boolean(screen.queryByRole("toolbar", { name: "Drawing tools" }))).toBe(role === "edit");
+  expect(Boolean(screen.queryByRole("button", { name: "Take a snapshot" }))).toBe(role === "edit");
+});
+
 it("takes the drawing tools and the camera away for someone who can only view, at once when their role changes", async () => {
   openShared();
   const socket = await joined([]);
@@ -619,7 +665,7 @@ it("takes the drawing tools and the camera away for someone who can only view, a
 it("marks someone the owner invited as joined, by name, once they are here", async () => {
   const sharedWith = { id: "sam", email: "sam@example.test", name: null, role: "edit" as const, joined: false };
   openShared({ ...room, role: "owner", members: [sharedWith, { ...sharedWith, id: "lee", email: "lee@example.test" }] });
-  const socket = await joined([]);
+  const socket = await joined([], "owner");
   expect(screen.getByTestId("members")).toHaveTextContent("sam@example.test invited, lee@example.test invited");
   send(socket, { type: "person", person: sam() });
   await waitFor(() => expect(screen.getByTestId("members")).toHaveTextContent("Sam joined, lee@example.test invited"));

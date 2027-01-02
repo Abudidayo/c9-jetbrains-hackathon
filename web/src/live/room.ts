@@ -237,6 +237,11 @@ export class LiveRoom {
     }
     // A short drop hides nobody. After a while without the connection the others go.
     if (this.lostTimer || this.stopped) return;
+    // We may miss the release while offline. Only another stroke can keep the preview live.
+    for (const person of this.people.values()) {
+      if (person.sketch?.live) this.receiveSketch(person, null, performance.now());
+    }
+    this.emit("sketch");
     this.lostTimer = setTimeout(() => {
       this.lostTimer = null;
       if (this.connected) return;
@@ -248,9 +253,11 @@ export class LiveRoom {
 
   private upsert(person: LivePerson, now: number) {
     const before = this.people.get(person.id);
+    // Older services send the last spot without its age. Only the service dates it, never the other page.
+    const age = "spot_age" in person && typeof person.spot_age === "number" ? person.spot_age : 0;
     this.people.set(person.id, {
       ...person,
-      spotAt: now,
+      spotAt: now - age,
       cursorAt: person.cursor ? now : before?.cursorAt ?? 0,
       sketch: before?.sketch ?? null,
     });
@@ -260,7 +267,6 @@ export class LiveRoom {
     const now = performance.now();
     switch (message.type) {
       case "welcome": {
-        const roleChanged = this.role !== null && this.role !== message.role;
         this.you = message.you;
         this.yourName = message.name;
         this.role = message.role;
@@ -271,7 +277,7 @@ export class LiveRoom {
         // What this page had before the connection dropped goes out again.
         if (this.spot) this.connection.send({ type: "spot", spot: this.spot });
         if (this.cursor) this.connection.send({ type: "cursor", cursor: this.cursor });
-        if (roleChanged) this.hooks.role?.(message.role);
+        this.hooks.role?.(message.role);
         this.emit("people", "cursor", "sketch", "follow", "typing");
         this.hooks.arrived?.();
         return;
