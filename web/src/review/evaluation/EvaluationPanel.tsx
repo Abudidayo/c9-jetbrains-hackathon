@@ -52,6 +52,8 @@ export function EvaluationPanel({ full, hidden, leaveFull, ref, children }: {
   // unless the coach scrolls first.
   const pinned = useRef<{ anchor: Anchor; until: number } | null>(null);
   const shown = useRef(layout);
+  // The movement on its way: the panel's clip and the page's slide.
+  const moving = useRef<Animation[]>([]);
 
   const setRefs = useCallback((element: HTMLDivElement | null) => {
     panel.current = element;
@@ -93,6 +95,12 @@ export function EvaluationPanel({ full, hidden, leaveFull, ref, children }: {
     const kept = anchor.current;
     if (kept) keep(element, kept);
     pinned.current = kept && { anchor: kept, until: performance.now() + fullPageTime + 400 };
+    // Turned round on its way, it goes back from where it has got to.
+    const turning = moving.current.some(running => running.playState === "running" || running.playState === "paused");
+    const now = turning ? { clip: getComputedStyle(element).clipPath, opacity: Number(getComputedStyle(page).opacity) } : null;
+    // zero-ok: a pixel offset, none when nothing was moving
+    const shift = turning ? new DOMMatrixReadOnly(getComputedStyle(page).transform).m41 : 0;
+    moving.current = [];
     for (const running of [...element.getAnimations?.() ?? [], ...page.getAnimations?.() ?? []]) running.cancel();
     // On the way back the page takes the column's width at once, so nothing changes when it lands there.
     if (layout === "shrinking") element.style.setProperty("--evaluation-column", `${element.parentElement?.clientWidth}px`);
@@ -104,21 +112,25 @@ export function EvaluationPanel({ full, hidden, leaveFull, ref, children }: {
     const whole = "inset(0px 0px 0px 0px)";
     const timing = { duration: fullPageTime, easing };
     const pageLeft = page.getBoundingClientRect().left;
+    const reading = parseFloat(getComputedStyle(element).getPropertyValue("--evaluation-reading")) || 760;
+    const middle = box.left + Math.max(0, (box.width - reading) / 2);
     if (layout === "full") {
       // From where the page stood in the column to the middle, coming into view as the panel opens out.
-      element.animate([{ clipPath: clipped }, { clipPath: whole }], timing);
-      page.animate([
-        { transform: `translateX(${column.left - pageLeft}px)`, opacity: 0 },
-        { opacity: 1, offset: 0.7 },
-        { transform: "none", opacity: 1 },
-      ], timing);
+      const from = shift + column.left - pageLeft;
+      moving.current = [
+        element.animate([{ clipPath: now?.clip ?? clipped }, { clipPath: whole }], timing),
+        page.animate(now
+          ? [{ transform: `translateX(${from}px)`, opacity: now.opacity }, { transform: "none", opacity: 1 }]
+          : [{ transform: `translateX(${from}px)`, opacity: 0 }, { opacity: 1, offset: 0.7 }, { transform: "none", opacity: 1 }],
+        timing),
+      ];
       return;
     }
     // From the middle back to its place in the column, where it is laid out once the movement ends.
-    const reading = parseFloat(getComputedStyle(element).getPropertyValue("--evaluation-reading")) || 760;
-    const middle = box.left + Math.max(0, (box.width - reading) / 2);
-    const closing = element.animate([{ clipPath: whole }, { clipPath: clipped }], { ...timing, fill: "forwards" });
-    page.animate([{ transform: `translateX(${middle - pageLeft}px)` }, { transform: "none" }], timing);
+    const from = shift + middle - pageLeft;
+    const closing = element.animate([{ clipPath: now?.clip ?? whole }, { clipPath: clipped }], { ...timing, fill: "forwards" });
+    moving.current = [closing, page.animate([{ transform: `translateX(${from}px)`, opacity: now?.opacity ?? 1 },
+      { transform: "none", opacity: 1 }], timing)];
     closing.onfinish = () => setShrinking(false);
   }, [layout]);
 

@@ -55,7 +55,8 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
   const map = getMapByName(game.map);
   const hasStart = Number.isFinite(start);
   const showPlayers = Boolean(hasStart && blueTeamId && data && !noPositions);
-  const hasNotices = !round || loading || error || !hasStart || !blueTeamId || !map || noPositions;
+  // Loading takes no room of its own, so the map keeps its size while a round loads.
+  const hasNotices = !round || error || !hasStart || !blueTeamId || !map || noPositions;
   // Only a positioned dead player draws an X. A kill event alone gives no place.
   // At a shared timestamp Replay shows only the last update for each player.
   const hasDeath = useMemo(() => (data?.players ?? []).some(sample => {
@@ -141,9 +142,10 @@ export function ReplayMap({ game, round, frame, frameAt, start, seconds, glide, 
             {children?.(view)}
           </>}
         </MapView>}
+      {round && loading && <LoadingPlaceholder variant="line" label={`Loading round ${number}...`}
+        className="review-map-loading" />}
       {hasNotices && <div className="review-map-notices">
         {!round && <p>No rounds recorded</p>}
-        {round && loading && <LoadingPlaceholder variant="line" label={`Loading round ${number}...`} />}
         {error && <p className="form-error" title={error.message}>Round {number} didn't load.</p>}
         {round && !loading && !error && !hasStart && <p>Round start not recorded</p>}
         {round && !loading && !error && !blueTeamId && <p>{teamsGap(game.teams)}</p>}
