@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
-import { getLiveTicket } from "../api/client";
+import { ApiError, getLiveTicket } from "../api/client";
 import type { components } from "../api/schema";
 import type { MapProjection } from "../map/projection";
 import type { ZoomStore } from "../map/zoom";
@@ -62,7 +62,7 @@ export interface LiveReviewState {
   projection: MapProjection | null;
   apply: LiveAppliers;
   /** Reads the evaluation again, as someone else may have saved it, and sends what could not be saved meanwhile. */
-  catchUpEvaluation: () => void;
+  catchUpEvaluation: () => Promise<void>;
 }
 
 type Sent = { spot: LiveSpot; at: number };
@@ -90,6 +90,9 @@ function movedItself(previous: Before, spot: LiveSpot, clock: number, duration: 
     || !same(was.heatmap, spot.heatmap) || !same(was.stats, spot.stats) || seeked(previous, spot, clock, duration);
 }
 
+/** A ticket refused by the service itself: it is there, and only the live connection is out of reach. */
+const fromService = (cause: unknown) => cause instanceof ApiError && cause.fromService;
+
 function boardSize(stage: HTMLElement | null) {
   const box = stage?.querySelector(".map-board")?.getBoundingClientRect();
   return box?.width && box.height ? { width: box.width, height: box.height } : null;
@@ -103,7 +106,7 @@ function boardSize(stage: HTMLElement | null) {
 export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   const { room: shared, setRoom } = useRoom();
   const roomId = shared?.id ?? null;
-  const live = useMemo(() => roomId ? new LiveRoom(roomId, { ticket: getLiveTicket }) : null, [roomId]);
+  const live = useMemo(() => roomId ? new LiveRoom(roomId, { ticket: getLiveTicket, answered: fromService }) : null, [roomId]);
   // The latest of everything, for the listeners and timers.
   const now = useRef(state);
   useLayoutEffect(() => { now.current = state; });
@@ -124,10 +127,9 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   });
 
   // While this page was not connected, others may have saved without it hearing, and its own saves may have failed.
-  const onArrived = useEffectEvent(() => {
-    state.catchUpEvaluation();
-    void catchUpDrawings(state.gameId);
-  });
+  // It reads the same way every few seconds while the connection can't be made.
+  const catchUp = useEffectEvent(() => Promise.all([state.catchUpEvaluation(), catchUpDrawings(state.gameId)]));
+  const onArrived = useEffectEvent(() => void catchUp());
   // The internet back, or the page back in sight: an evaluation save that failed meanwhile goes out. The drawings try
   // again by themselves.
   const onBack = useEffectEvent(() => {
@@ -156,7 +158,7 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
 
   useEffect(() => {
     if (!live) return;
-    live.setHooks({ role: onRole, closed: onClosed, work: onWork, arrived: onArrived, members: onMembers });
+    live.setHooks({ role: onRole, closed: onClosed, work: onWork, arrived: onArrived, members: onMembers, catchUp });
     const stopPeople = live.subscribe("people", onPeople);
     live.start();
     window.addEventListener("online", onBack);

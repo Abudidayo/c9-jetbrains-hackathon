@@ -23,12 +23,16 @@ export interface LiveDeps {
   open?: (url: string) => LiveSocketLike;
   /** Where the page is, for `/api/live` on its own address. */
   location?: Pick<Location, "protocol" | "host">;
+  /** Whether a failed ticket request was the service's own answer, so only the live connection is out of reach. */
+  answered?: (cause: unknown) => boolean;
 }
 
 export interface LiveEvents {
   message: (message: ToPage) => void;
   /** The connection is up (after `welcome`) or down. */
   connected: (up: boolean) => void;
+  /** A try to connect failed, or the connection dropped. `answered` is false when the service itself didn't answer. */
+  failed?: (answered: boolean) => void;
 }
 
 /** Tries again after 1, 2, 4 and 8 seconds, then every 15 (docs/LIVE_SHARING.md). */
@@ -148,9 +152,10 @@ export class LiveConnection {
     if (wasUp) this.events.connected(false);
   }
 
-  private retry() {
+  private retry(answered = true) {
     this.drop();
     if (this.stopped || this.retryTimer) return;
+    this.events.failed?.(answered);
     const delay = retryDelays[Math.min(this.attempt, retryDelays.length - 1)];
     this.attempt++;
     this.retryTimer = setTimeout(() => {
@@ -175,6 +180,7 @@ export class LiveConnection {
   private waitForReturn() {
     this.drop();
     if (this.stopped || this.waitingForReturn) return;
+    this.events.failed?.(true);
     this.waitingForReturn = true;
     window.addEventListener("focus", this.returned);
     document.addEventListener("visibilitychange", this.returned);
@@ -196,14 +202,16 @@ export class LiveConnection {
   private async connect() {
     const { run } = this;
     let ticket: LiveTicket | null;
+    let answered = true;
     try {
       ticket = await this.deps.ticket(this.roomId);
-    } catch {
+    } catch (cause) {
       ticket = null;
+      answered = this.deps.answered?.(cause) ?? true;
     }
     if (this.stopped || run !== this.run) return;
     if (!ticket) {
-      this.retry();
+      this.retry(answered);
       return;
     }
     const where = this.deps.location ?? window.location;
