@@ -88,6 +88,7 @@ function plainMessage(error: unknown, fallback: string) {
 interface Saved {
   evaluation: Evaluation | null;
   etag: string | null;
+  unanswered?: Evaluation;
 }
 
 interface Kept {
@@ -137,6 +138,12 @@ onCopyClosed((copy) => allSaved(copyKey(copy)));
 
 const nothingYet: Evaluation = { title: "", blocks: [], status: "Not started" };
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+// A lost reply can hide a successful write. Only an exact match makes it our own
+// earlier version, so a correction replaces those words and keeps another writer's.
+function mergeBase(saved: Saved, theirs: Evaluation) {
+  return saved.unanswered && same(saved.unanswered, theirs) ? theirs : saved.evaluation;
+}
 
 function fromDocument(document: { content: { title: string; blocks: EvaluationBlock[] }; status: EvaluationStatus }) {
   return { title: document.content.title, blocks: document.content.blocks, status: document.status };
@@ -315,6 +322,7 @@ export function useEvaluation(gameId: string, active: boolean) {
           saved.current = { evaluation: draft, etag };
         } catch (caught) {
           dirty.current = true;
+          if (caught instanceof ApiError && !caught.fromService) saved.current = { ...saved.current, unanswered: draft };
           let error = caught;
           if (error instanceof ApiError && error.status === changedElsewhere) {
             // Saved from another tab since this one read it: keep what that tab saved where this one changed nothing.
@@ -322,7 +330,7 @@ export function useEvaluation(gameId: string, active: boolean) {
               const read = await getEvaluation(copy);
               const theirs = fromDocument(read.document);
               const { evaluation: next, held } =
-                mergeEvaluations(latest.current, saved.current.evaluation, theirs, statusChosen.current);
+                mergeEvaluations(latest.current, mergeBase(saved.current, theirs), theirs, statusChosen.current);
               saved.current = { evaluation: theirs, etag: read.etag };
               latest.current = next;
               setEvaluation(next);
@@ -451,7 +459,7 @@ export function useEvaluation(gameId: string, active: boolean) {
             try {
               const read = await getEvaluation(copy);
               const theirs = fromDocument(read.document);
-              const merged = mergeEvaluations(latest.current, saved.current.evaluation, theirs, statusChosen.current);
+              const merged = mergeEvaluations(latest.current, mergeBase(saved.current, theirs), theirs, statusChosen.current);
               source = merged.evaluation;
               // A plain Save doesn't grant permission to unlock a version another tab locked.
               if (theirs.status === "Done" && !unlock) source = { ...source, status: "Done" };
@@ -574,7 +582,7 @@ export function useEvaluation(gameId: string, active: boolean) {
       return;
     }
     const { evaluation: next, held } =
-      mergeEvaluations(latest.current, saved.current.evaluation, theirs, statusChosen.current);
+      mergeEvaluations(latest.current, mergeBase(saved.current, theirs), theirs, statusChosen.current);
     saved.current = { evaluation: theirs, etag: read.etag };
     statusSettled.current = true;
     if (!same(next, latest.current)) {

@@ -117,6 +117,7 @@ export function StillDrawings({ drawings, view, mapName, tint }: {
 
 type Gesture = {
   pointerId: number;
+  place: string | null;
   before: Drawing[];
   start: GamePoint;
   last: GamePoint;
@@ -148,7 +149,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   const { drawings, tool, enabled, colour, size, markerLabel, setCarry } = editor;
   const gesture = useRef<Gesture | null>(null);
   const plates = useRef(new WeakMap<Drawing, HTMLElement>());
-  const [preview, setPreview] = useState<{ before: Drawing[]; drawings: Drawing[]; tool: Tool }>();
+  const [preview, setPreview] = useState<{ before: Drawing[]; drawings: Drawing[]; tool: Tool; place: string | null }>();
   const unit = useScreenUnit(surface);
   const scale = useBoardScale();
   const { project, unproject } = view;
@@ -161,10 +162,10 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   // Every drawing this map has had, to tell a new drawing of someone else's from one that has been erased.
   const [known, setKnown] = useState<ReadonlySet<string>>(() => new Set());
   if (drawings.some(drawing => !known.has(drawing.id))) setKnown(new Set([...known, ...drawings.map(drawing => drawing.id)]));
-  function sketch(drawing: Drawing | null) {
+  function sketch(drawing: Drawing | null, place = editor.place) {
     if (!live || (!drawing && !sketching.current)) return;
     sketching.current = drawing !== null;
-    live.setSketch(drawing && { ...drawing, place: drawing.place ?? editor.place ?? undefined });
+    live.setSketch(drawing && { ...drawing, place: drawing.place ?? place ?? undefined });
   }
 
   const clearGesture = useEffectEvent(() => {
@@ -177,7 +178,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   useEffect(() => {
     const active = gesture.current;
     if ((active?.kind === "edit" || active?.kind === "aim")
-      && !drawings.some(drawing => drawing.id === active.before[active.index].id)) {
+      && !editor.hasDrawing(active.before[active.index].id)) {
       clearGesture();
       sketch(null);
     }
@@ -296,7 +297,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     const start = readPoint(event);
     if (!start) return;
     const point = unproject(start);
-    const base = { pointerId: event.pointerId, before: drawings, start, last: start, tool };
+    const base = { pointerId: event.pointerId, place: editor.place, before: drawings, start, last: start, tool };
     let next: Gesture;
     if (tool === "Move") {
       // What someone else is carrying can't be picked up too, and isn't where it was saved.
@@ -314,7 +315,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
       const plates = new Map(targets.map(drawing => [drawing, measuredPlate(drawing)]));
       const erasing = { ...base, kind: "erase" as const, targets, erased: new Set<string>(), plates };
       erase(erasing, start);
-      setPreview({ before: drawings, tool, drawings: remainingDrawings(erasing) });
+      setPreview({ ...base, drawings: remainingDrawings(erasing) });
       next = erasing;
     } else {
       const style = { id: crypto.randomUUID(), colour, size };
@@ -325,7 +326,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
       // A new Vision marker looks straight up the screen until it is aimed.
       if (drawing.kind === "Vision") drawing = aimed(drawing, -Math.PI / 2);
       next = { ...base, kind: "add", drawing };
-      setPreview({ before: drawings, tool, drawings: [...drawings, drawing] });
+      setPreview({ ...base, drawings: [...drawings, drawing] });
       sketch(drawing);
     }
     event.preventDefault();
@@ -409,9 +410,9 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     const next = gesturePoint(active, event);
     if (!next) return;
     const moved = update(active, next);
-    setPreview({ before: active.before, tool, drawings: moved });
-    if (active.kind === "add") sketch(active.drawing);
-    else if (active.kind !== "erase" && moved !== active.before) sketch(moved[active.index]);
+    setPreview({ before: active.before, place: active.place, tool, drawings: moved });
+    if (active.kind === "add") sketch(active.drawing, active.place);
+    else if (active.kind !== "erase" && moved !== active.before) sketch(moved[active.index], active.place);
     // The area shows once the drawing has been picked up, not for a click on it.
     if (active.kind === "edit") {
       active.moved ||= distance(next, active.start) > 0;
@@ -437,7 +438,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     if (dropped) {
       // Dropped on the erase area: the drawing goes, as a change Undo can bring back.
       const erased = active.before[active.index];
-      editor.eraseCarried(active.before.filter(drawing => drawing !== erased), active.before, erased);
+      editor.eraseCarried(active.before.filter(drawing => drawing !== erased), active.before, erased, active.place);
       return;
     }
     const result = update(active, next);
@@ -446,7 +447,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
       const [from, to] = active.drawing.points.map(project);
       if (!to || distance(from, to) < 3 * unit) return;
     }
-    editor.commit(result, active.before);
+    editor.commit(result, active.before, active.place);
   }
 
   // From the keyboard, a focused aim handle turns its marker in steps, and Delete takes the marker away.
@@ -467,7 +468,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   }
 
   // Another tab's change can arrive mid-gesture; it shows under the gesture, as it will be saved.
-  const mine = preview?.tool !== tool ? drawings
+  const mine = preview?.tool !== tool || preview.place !== editor.place ? drawings
     : preview.before === drawings ? preview.drawings : mergeDrawings(preview.before, preview.drawings, drawings);
   // A drawing erased here, or by anyone, doesn't come back as someone else's sketch: only a new one shows on its own.
   const visible = others.size ? [...mine.map(drawing => others.get(drawing.id) ?? drawing),

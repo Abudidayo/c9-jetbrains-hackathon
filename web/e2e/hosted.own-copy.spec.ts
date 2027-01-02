@@ -7,8 +7,7 @@ import { assistant, drawArrow, drawn, notes, person, sharer, signInWith } from "
 // shared game's are two copies of the same invented game. Each check shares as an owner of its own.
 const game = "showmatch.1.ascent";
 
-async function together(browser: Browser, baseURL: string) {
-  const [owner, guest] = [await person(browser, baseURL), await person(browser, baseURL)];
+async function firstShare(owner: Page) {
   const email = `owner-${crypto.randomUUID().slice(0, 8)}@example.test`;
   const made = await owner.request.post("/api/auth/create-account",
     { data: { email, password: sharer.password, name: "Practice Owner" } });
@@ -18,6 +17,13 @@ async function together(browser: Browser, baseURL: string) {
   await owner.getByRole("banner").getByRole("button", { name: "Share" }).click();
   await signInWith({ email, password: sharer.password }, owner);
   const pop = owner.getByRole("dialog", { name: "Share" });
+  await expect(pop).toBeVisible();
+  return pop;
+}
+
+async function together(browser: Browser, baseURL: string) {
+  const [owner, guest] = [await person(browser, baseURL), await person(browser, baseURL)];
+  const pop = await firstShare(owner);
   await pop.getByRole("textbox", { name: "Invite by email" }).fill(assistant.email);
   await owner.keyboard.press("Enter");
   await expect(pop.getByRole("status")).toContainText("Invite link copied");
@@ -125,4 +131,39 @@ test("an arrow refused as Can view gives way to the saved drawings, says so, and
   await pickRound(owner, 1);
   await expect(drawn(owner)).toHaveCount(before + 2);
   await expect(drawn(guest)).toHaveCount(before + 2);
+});
+
+test("edits made during the first invite move into the shared game", async ({ page }) => {
+  const pop = await firstShare(page);
+  const field = pop.getByRole("textbox", { name: "Invite by email" });
+  await page.keyboard.press("Escape");
+  const title = (await openEvaluation(page)).getByRole("textbox", { name: "Title", exact: true });
+  await title.fill("Original plan");
+  await page.waitForTimeout(800); // Past the typing pause.
+
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/rooms", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  const sharing = page.waitForRequest(r => r.url().endsWith("/rooms") && r.method() === "POST");
+  await page.getByRole("banner").getByRole("button", { name: "Share" }).click();
+  await field.fill(assistant.email);
+  await field.press("Enter");
+  expect((await sharing).postDataJSON().evaluation.content.title).toBe("Original plan");
+  await page.keyboard.press("Escape");
+  await title.fill("Updated plan");
+  await drawArrow(page, [.3, .6], [.45, .7]);
+  await page.waitForTimeout(800);
+  release();
+  await expect.poll(async () => {
+    const [room] = await (await page.request.get("/api/rooms")).json();
+    const read = async (kind: string) => (await page.request.get(`/api/rooms/${room.id}/${kind}`)).json();
+    return [(await read("evaluation")).content.title, (await read("drawings")).content?.length];
+  }).toEqual(["Updated plan", 1]);
+  await expect(title).toHaveValue("Updated plan");
+  await expect(drawn(page)).toHaveCount(1);
 });

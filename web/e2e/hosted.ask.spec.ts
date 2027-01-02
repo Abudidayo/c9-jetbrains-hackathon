@@ -4,6 +4,9 @@ import { coach as judge } from "./support/session";
 import { sweep } from "./support/sweep";
 import { assistant, signInWith } from "./support/together";
 
+/** Someone else who may ask, so the two checks can run side by side: each person gets one answer at a time. */
+const analyst = { email: "analyst@example.test", password: judge.password };
+
 /**
  * A judge asks little homie on the hosted sample site. `hosted_service.py` stands in for Auth0 and plays back a
  * model's replies; the sign-in, the counting, the checks and the answer are the service's own.
@@ -53,8 +56,8 @@ test("the next person in the same tab doesn't see what was asked before them", a
   const panel = page.getByRole("complementary", { name: "Ask little homie" });
   await panel.getByRole("textbox", { name: "Ask a question" }).fill(question);
   await page.keyboard.press("Enter");
-  await panel.getByLabel("Email").fill(judge.email);
-  await panel.getByLabel("Password").fill(judge.password);
+  await panel.getByLabel("Email").fill(analyst.email);
+  await panel.getByLabel("Password").fill(analyst.password);
   await page.keyboard.press("Enter");
   const answer = panel.getByText("Juno won 5 of 6 fights against Kite over 22 rounds.");
   await expect(answer).toBeVisible();

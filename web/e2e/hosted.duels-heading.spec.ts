@@ -18,8 +18,14 @@ async function openDuels(page: Page) {
   await page.goto("/library/games/showmatch.1.ascent");
   await page.getByRole("tab", { name: "Stats" }).click();
   await expect(page.locator(".duels-grid")).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
+  await fontsLoaded(page);
 }
+
+/** Narrow cells use a narrower font, which loads once a cell needs it. Until then the words are in a wider one. */
+const fontsLoaded = (page: Page) => page.evaluate(async () => {
+  document.body.getBoundingClientRect();
+  await document.fonts.ready;
+});
 
 /** Every box inside the grid that scrolls or cuts its content sideways, with how far. */
 const sidewaysOverflow = (page: Page) => page.locator(".stats-panel").evaluate((panel) =>
@@ -94,6 +100,7 @@ for (const opponents of [6, 7]) {
     await expect(page.locator(".duels-cell")).toHaveCount(opponents * 5);
     for (const width of [1440, 1280, 1024, 390]) {
       await page.setViewportSize({ width, height: 844 });
+      await fontsLoaded(page);
       const grid = page.locator(".duels-grid");
       const names = grid.locator("tbody th b");
       expect(await names.evaluateAll(nodes => nodes.every(node => node.clientWidth >= Math.min(34, node.scrollWidth)))).toBe(true);
