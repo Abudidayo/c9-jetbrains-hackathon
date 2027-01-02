@@ -306,7 +306,7 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
         {!message && !error && showHeat && pictureMissing && <p className="heat-empty">Heat needs the map picture</p>}
         {error && (
           <div className="heat-empty" role="alert">
-            <p>Heat map didn't load. {error.message}</p>
+            <p className="form-error">Heat map didn't load. {error.message}</p>
             {refused
               ? state.otherGames.length > 0 && (
                 <button type="button" className="heat-retry" onClick={() => state.setOtherGames([])}>Back to this game</button>

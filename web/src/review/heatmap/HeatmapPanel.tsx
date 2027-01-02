@@ -69,7 +69,7 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
   // Who plays can be chosen from the last answer, whatever its filters. Their numbers come only from the answer drawn.
   const players = shownOf(data ?? roster, state, game.teams).team?.players ?? [];
   const shown = shownOf(data, state, game.teams);
-  const [gamesAnchor, setGamesAnchor] = useState<DOMRect | null>(null);
+  const [gamesAnchor, setGamesAnchor] = useState<HTMLButtonElement | null>(null);
   // Opening Ask over the panel closes the game picker, as a click outside it does. The games chosen stay chosen.
   if (covered && gamesAnchor) setGamesAnchor(null);
   const several = state.otherGames.length > 0;
@@ -125,7 +125,7 @@ export function HeatmapPanel({ game, colours, state, covered = false }: HeatmapP
           <button type="button" aria-pressed={!several} onClick={() => state.setOtherGames([])}>This game</button>
           <button type="button" className="heat-games-button" aria-pressed={several} aria-haspopup="dialog"
             aria-expanded={Boolean(gamesAnchor)}
-            onClick={(event) => setGamesAnchor(gamesAnchor ? null : event.currentTarget.getBoundingClientRect())}>
+            onClick={(event) => setGamesAnchor(gamesAnchor ? null : event.currentTarget)}>
             <span>{several ? `${state.otherGames.length + 1} games` : "Select games"}</span>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
               <path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { TeamLogo } from "../../teams/TeamLogo";
 import { agentPortraitUrl, getMapByName } from "../../map";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { getTeamLineups, listGames } from "../../api/client";
 import type { components } from "../../api/schema";
 import { useApi } from "../../api/useApi";
+import { useFocusTrap } from "../snapshot/useFocusTrap";
 import { dayOf, opponentName, opponentOf } from "./gameName";
 
 type Game = components["schemas"]["Game"];
@@ -16,7 +17,7 @@ interface GamesPickerProps {
   game: Game;
   teamId: string | undefined;
   /** Where the Games button is. The picker opens under it, right-aligned to it, as in the prototype. */
-  anchor: DOMRect;
+  anchor: HTMLButtonElement;
   chosen: string[];
   choose: (gameIds: string[]) => void;
   close: () => void;
@@ -27,26 +28,45 @@ interface GamesPickerProps {
  * game's map are offered. It opens under the Games row and closes with Done, Escape or a click outside.
  */
 export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: GamesPickerProps) {
-  const { data, loading, error } = useApi(listGames);
+  const [loadGames, setLoadGames] = useState(() => listGames);
+  const [loadLineups, setLoadLineups] = useState(() => getTeamLineups);
+  const { data, loading, error } = useApi(loadGames);
   const lineups = useApi(useCallback((signal: AbortSignal) =>
-    teamId && game.map ? getTeamLineups(teamId, game.source, game.map, signal) : Promise.resolve(null),
-  [teamId, game.source, game.map]));
+    teamId && game.map ? loadLineups(teamId, game.source, game.map, signal) : Promise.resolve(null),
+  [teamId, game.source, game.map, loadLineups]));
   const [expanded, setExpanded] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
-  // Fixed to the window, so the side panel's own scrolling does not clip it.
-  const below = window.innerHeight - anchor.bottom;
-  const above = below < 275 && anchor.top > below;
-  const place = {
-    ...(above ? { bottom: window.innerHeight - anchor.top + 6 } : { top: anchor.bottom + 6 }),
-    right: Math.min(window.innerWidth - anchor.right, Math.max(12, window.innerWidth - 632)),
-    maxHeight: (above ? anchor.top : below) - 12,
-  };
+  useFocusTrap(dialog);
 
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    dialog.current?.focus();
-    return () => opener?.focus();
-  }, []);
+  useLayoutEffect(() => {
+    const box = dialog.current;
+    if (!box) return;
+    // Stay attached to the button as the panel scrolls or reflows, even when the button itself is off screen.
+    function place() {
+      if (!box) return;
+      const edge = 12;
+      const { top, right, bottom } = anchor.getBoundingClientRect();
+      const above = Math.min(top - 6, window.innerHeight - edge);
+      const below = Math.max(edge, bottom + 6);
+      const aboveRoom = above - edge;
+      const belowRoom = window.innerHeight - edge - below;
+      const flip = belowRoom < 275 && aboveRoom > belowRoom;
+      box.style.top = flip ? "" : `${below}px`;
+      box.style.bottom = flip ? `${window.innerHeight - above}px` : "";
+      box.style.right = `${Math.max(edge, Math.min(window.innerWidth - right, window.innerWidth - box.offsetWidth - edge))}px`;
+      box.style.maxHeight = `${flip ? aboveRoom : belowRoom}px`;
+    }
+
+    place();
+    box.focus({ preventScroll: true });
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      anchor.focus({ preventScroll: true });
+    };
+  }, [anchor]);
 
   const others = (data?.games ?? []).filter((item) =>
     item.id !== game.id && item.teams.some((team) => team.id === teamId));
@@ -66,8 +86,8 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
   return (
     <>
       <div className="heat-games-scrim" onClick={close} aria-hidden="true" />
-      <div className="heat-games" role="dialog" aria-label={`Games in the heat map, ${teamName} on ${map}`} tabIndex={-1}
-        ref={dialog} style={place} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
+      <div className="heat-games" role="dialog" aria-modal="true" aria-label={`Games in the heat map, ${teamName} on ${map}`} tabIndex={-1}
+        ref={dialog} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
         <div className="heat-games-head">
           <b>{teamName} on {map}</b>
           <button type="button" disabled={!matches.length}
@@ -80,6 +100,13 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
           <button type="button" aria-disabled={!chosen.length} onClick={() => { if (chosen.length) choose([]); }}>Clear</button>
         </div>
         <div className="heat-games-list">
+          {lineups.error && (
+            <PickerError message={`Could not load the lineups. ${lineups.error.message}`}
+              retry={() => {
+                dialog.current?.focus({ preventScroll: true });
+                setLoadLineups(() => (...args: Parameters<typeof getTeamLineups>) => getTeamLineups(...args));
+              }} />
+          )}
           {[game, ...offered].map(item => {
             const current = item.id === game.id;
             const lineup = five(item);
@@ -99,25 +126,28 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
                     <AgentTile key={name} name={name} changed={!!reference && !reference.includes(name)} />
                   )) : lineups.loading ? "Loading agents..." : "Lineup unavailable"}
                 </span>
-                <em>{current ? "This game" : item.source === "invented" ? "Invented game" : reference && lineup
+                <em>{current ? "This game" : reference && lineup
                   ? changeLabel(reference, lineup) : ""}</em>
               </label>
             );
           })}
           {loading && <LoadingPlaceholder label="Loading the games..." variant="rows" />}
-          {error && <p role="alert">Could not load the games. {error.message}</p>}
+          {error && <PickerError message={`Could not load the games. ${error.message}`}
+            retry={() => {
+              dialog.current?.focus({ preventScroll: true });
+              setLoadGames(() => (signal?: AbortSignal) => listGames(signal));
+            }} />}
           {data && !offered.length && <p>No other games of {teamName} on {map} in the library.</p>}
           {otherMaps.length > 0 && <>
             <button type="button" className="heat-other-maps" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
               <span aria-hidden="true">{expanded ? "⌄" : "›"}</span>
               <b>Other maps</b> {otherMaps.length}
-              <span>Heat is only combined on the same map.</span>
             </button>
             {expanded && otherMaps.map(item => (
               <div key={item.id} className="heat-game" aria-disabled="true">
                 <span />
                 <GameRow game={item} teamId={teamId} />
-                <em>{item.map || "Unknown map"}{item.source === "invented" && " · Invented"}</em>
+                <em>{item.map || "Unknown map"}</em>
               </div>
             ))}
           </>}
@@ -131,16 +161,25 @@ export function GamesPicker({ game, teamId, anchor, chosen, choose, close }: Gam
   );
 }
 
+function PickerError({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <div className="heat-games-error">
+      <p className="form-error" role="alert">{message}</p>
+      <button type="button" className="heat-retry" onClick={retry}>Try again</button>
+    </div>
+  );
+}
+
 function GameRow({ game, teamId }: { game: Game; teamId: string | undefined }) {
   const opponent = opponentOf(game, teamId);
   const us = game.teams.find(team => team.id === teamId)?.rounds_won;
   const them = opponent?.rounds_won;
   // Equal or missing scores name no winner, so the result is unavailable, as everywhere else in the app.
-  const result = us == null || them == null || us === them ? null : us > them ? "Win" : "Loss";
+  const result = us == null || them == null || us === them ? null : us > them ? "Won" : "Lost";
   const name = opponentName(game, teamId);
   return (
     <>
-      <span className="heat-game-date">{dayOf(game) ?? "Unknown"}</span>
+      <span className="heat-game-date">{dayOf(game) ?? "Date unavailable"}</span>
       <span className="heat-game-opponent">
         <TeamLogo name={name} className="heat-game-logo" /><span title={name}>{name}</span>
       </span>
@@ -148,7 +187,7 @@ function GameRow({ game, teamId }: { game: Game; teamId: string | undefined }) {
         <span data-result={result ?? "unknown"} title={result ? undefined : "Result unavailable"}>
           {result ?? <><i aria-hidden="true">?</i><i className="sr-only">Result unavailable</i></>}
         </span>
-        <b data-won={result === "Win"}>{us ?? "?"}</b> - <b data-won={result === "Loss"}>{them ?? "?"}</b>
+        <b data-won={result === "Won"}>{us ?? "?"}</b> - <b data-won={result === "Lost"}>{them ?? "?"}</b>
       </span>
     </>
   );

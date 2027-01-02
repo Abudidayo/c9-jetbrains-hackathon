@@ -55,12 +55,13 @@ interface Stack {
 }
 
 function stacksOf(placed: { use: AbilityUse; index: number }[], projection: MapProjection, size: number) {
-  // Marks closer than this cover most of one another, so they are drawn as one mark that lists its uses.
-  const stackDistance = size / 3;
+  // The button and its count badge must have separate hit areas. Keep each stack at its first cast's
+  // recorded point, and keep all of the original places in the list.
+  const hitSize = size + 6;
   const stacks: Stack[] = [];
   for (const item of placed) {
     const { x, y } = projection.project(item.use.cast_position!);
-    const near = stacks.find((stack) => Math.hypot(stack.x - x, stack.y - y) < stackDistance);
+    const near = stacks.find((stack) => Math.abs(stack.x - x) < hitSize && Math.abs(stack.y - y) < hitSize);
     if (near) near.uses.push(item);
     else stacks.push({ key: item.index, x, y, uses: [item] });
   }
@@ -101,7 +102,11 @@ function stackListBox(stack: { x: number; y: number }, markSize: number, count: 
 }
 
 const stackId = (key: number) => `utility-stack-${key}`;
-const stackLabel = (ability: AbilityChoice, stack: Stack) => `${ability.info.name}, ${stack.uses.length} uses here`;
+function stackLabel(ability: AbilityChoice, stack: Stack) {
+  const place = placeOfUse(stack.uses[0].use);
+  const samePlace = stack.uses.every(({ use }) => placeOfUse(use) === place);
+  return `${ability.info.name}, ${stack.uses.length} ${samePlace ? "uses here" : "nearby uses"}`;
+}
 
 /** The uses of one stack, each a way into the Replay, beside the mark at the size it has on screen. */
 function StackList({ stack, size, ability, watch, close }: {
