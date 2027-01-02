@@ -277,6 +277,13 @@
   .economy-player img, .economy-player > i { display: none; }
   .economy-col-gun { width: 44px; }
 }
+/* Narrower still (a snapshot beside the map on a tablet), the gun, ultimate and value give up a little room so the
+   names still read. */
+@container (max-width: 250px) {
+  .economy-col-gun { width: 34px; }
+  .economy-col-ult { width: 28px; }
+  .economy-col-value { width: 36px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .economy-band-name { transition: none; }

@@ -372,6 +372,10 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
 /* ---- The picture of a snapshot ---- */
 .snapshot-picture { position: relative; }
 :is(.snapshot-preview, .evaluation-snapshot-picture) .snapshot-picture { padding: 10px 12px; }
+/* What a panel in the picture offers to click (Try again), under the picture, where it can be clicked. */
+.snapshot-picture-actions { display: flex; justify-content: center; }
+.snapshot-picture-actions:empty { display: none; }
+:is(.snapshot-preview, .evaluation-snapshot-picture) .snapshot-picture-actions { padding: 0 12px 10px; }
 .snapshot-map { background: var(--color-canvas); container-type: inline-size; }
 /* The map takes the picture's whole height at the box's own shape, as on the board; the key and the notes follow
    under it, so they never take room from the map. */

@@ -6,6 +6,7 @@ import { timestampMicros } from "../api/timestamps";
 import { getMapByName } from "../map";
 import type { Timeline } from "../map/frame";
 import { mapProjection } from "../map/projection";
+import { BoardScaleContext } from "../map/zoom";
 import { RecentCasts } from "./RecentCasts";
 
 // Invented casts, including a simultaneous smoke and screen.
@@ -161,4 +162,18 @@ it("tags Astra's utility as cast from where she stood, dashed and with no ripple
   cleanup();
   render(markers(.5, [{ ...cast, ability_id: "cloudburst" }]));
   expect(screen.getByRole("img", { name: /used Cloudburst here$/ }).querySelectorAll("circle")).toHaveLength(2);
+});
+
+it("names no cast outside the part of the map a picture shows", () => {
+  const view = mapProjection(map, "attacker");
+  const point = view.project(cast.cast_position!);
+  const box = (x: number) => ({ unit: 1, zoom: 1, mark: 1, visible: { x, y: point.y - 100, width: 200, height: 200 } });
+  const shown = (x: number) => render(
+    <BoardScaleContext value={box(x)}>{markers(1, [{ ...cast, ability_id: "snake-bite" }], view)}</BoardScaleContext>);
+  const inside = shown(point.x - 100);
+  expect(screen.getByRole("img", { name: "Ivory used Snake Bite here" })).toBeInTheDocument();
+  inside.unmount();
+  const { container } = shown(point.x + 300);
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(container.querySelector(".cast-chip")).toBeNull();
 });

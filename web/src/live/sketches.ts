@@ -25,3 +25,15 @@ export function sketchesAt(room: LiveRoom | null, place: string | null, saved: D
   }
   return shown;
 }
+
+/**
+ * The drawings at `place` as they show now: each saved one where someone is carrying it, and the ones being made, as
+ * the map draws them. A snapshot taken meanwhile keeps what was on screen.
+ */
+export function shownDrawings(room: LiveRoom | null, place: string | null, saved: Drawing[]): Drawing[] {
+  const others = sketchesAt(room, place, saved);
+  if (!others.size) return saved;
+  const ids = new Set(saved.map(drawing => drawing.id));
+  return [...saved.map(drawing => others.get(drawing.id) ?? drawing),
+    ...[...others.values()].filter(drawing => !ids.has(drawing.id))];
+}

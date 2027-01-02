@@ -11,6 +11,7 @@ import type { GamePoint } from "../../map/types";
 import { useScreenUnit } from "../../map/useScreenUnit";
 import { useBoardScale } from "../../map/zoom";
 import { clockLabel, roundDuration } from "../roundClock";
+import { PictureAction } from "../snapshot/snapshotParts";
 import { shownPair, type StatsMapState } from "./shownPair";
 
 type Game = components["schemas"]["Game"];
@@ -430,7 +431,9 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
       {failed.length > 0 && (
         <>
           <span className="form-error" role="alert">Could not load {roundList(failed)}. {reasons.join(" ")}</span>
-          <button type="button" className="button-quiet" onClick={() => retry(failed)}>Try again</button>
+          <PictureAction>
+            <button type="button" className="button-quiet" onClick={() => retry(failed)}>Try again</button>
+          </PictureAction>
         </>
       )}
       {killsUnavailable && <span>The kills of round {round?.number} are unavailable.</span>}
