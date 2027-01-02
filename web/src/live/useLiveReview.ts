@@ -335,16 +335,19 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   }, [live]);
 
   // A round that didn't load stops by itself, and once it loads again after "Try again", plays on with the person
-  // followed. Neither is a move of the person's, though they pressed something.
-  const failedBefore = useRef(state.roundFailed);
+  // followed. Neither is a move of the person's, though they pressed something. Picking another round in its place is.
+  const failedBefore = useRef(state.roundFailed ? state.roundNumber : null);
   useLayoutEffect(() => {
-    if (!live || failedBefore.current === state.roundFailed) return;
-    failedBefore.current = state.roundFailed;
+    const failed = state.roundFailed ? state.roundNumber : null;
+    const before = failedBefore.current;
+    if (!live || before === failed) return;
+    failedBefore.current = failed;
+    if (failed === null && before !== state.roundNumber) return;
     lastApplied.current = performance.now();
-    if (state.roundFailed) return;
+    if (failed !== null) return;
     applied.current = null;
     follow();
-  }, [live, state.roundFailed]);
+  }, [live, state.roundFailed, state.roundNumber]);
 
   // Every render: where this page is, the spot when it changed, and take control kept up.
   useLayoutEffect(() => {

@@ -465,6 +465,20 @@ it("plays on with the person followed once their round loads after Try again", a
   await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ round_number: 13, playing: true, following: "sam" }));
 });
 
+it("ends take control when another round is picked in place of one that didn't load", async () => {
+  roundsBusy = true;
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30, playing: true }) })]);
+  await user.click(bubbleOf("Sam"));
+  await screen.findByRole("button", { name: "Try again" });
+  // Later than the moment in which a change still counts as the person followed's.
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  roundsBusy = false;
+  await user.click(screen.getByRole("button", { name: "Previous round" }));
+  await waitFor(() => expect(document.querySelector(".live-frame")).not.toBeInTheDocument());
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ round_number: 12 }));
+});
+
 it("says it is paused while its round loads, so those following wait with it", async () => {
   let arrive = () => {};
   roundsWait = new Promise<void>((resolve) => { arrive = resolve; });
