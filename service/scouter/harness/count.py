@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, validate_call
 
 from ..abilities import catalog_ability
-from ..agents import agent_name, name_key
+from ..agents import agent_name, known_agent, name_key
 from ..duels import GameEvidence, collect_duel_evidence, count_duels, names_a_player
 from ..economy import RULE, economy
 from ..heatmap import RULE as HEAT_RULE
@@ -27,7 +27,6 @@ from .ability_count import (
     AbilityCount,
     AbilityScope,
     has_recorded_ability,
-    known_agent,
     recorded_abilities,
     recorded_names,
     rows_of,

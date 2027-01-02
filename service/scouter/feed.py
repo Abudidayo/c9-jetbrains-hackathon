@@ -486,17 +486,16 @@ def listed_items(record) -> list | None:
     return items if isinstance(items, list) else None
 
 
+def readable_inventory(abilities) -> bool:
+    return isinstance(abilities, list) and all(isinstance(item, dict) and text_id(item) for item in abilities)
+
+
 def held_abilities(abilities) -> list[Ability] | None:
     """The abilities a record says its player holds. An empty list holds none. A list with an entry that doesn't name
     its ability can't say what the player holds, so it counts as not recorded, never as fewer abilities."""
-    if not isinstance(abilities, list):
+    if not readable_inventory(abilities):
         return None
-    held = []
-    for item in abilities:
-        if not isinstance(item, dict) or not text_id(item):
-            return None
-        held.append(Ability(id=item["id"], charges=charge_count(item.get("charges"))))
-    return held
+    return [Ability(id=item["id"], charges=charge_count(item.get("charges"))) for item in abilities]
 
 
 # Why a player's gun at barrier drop is unknown when the match data does list their inventory.
@@ -807,10 +806,13 @@ class RoundData:
 
         posts, deltas = {}, {}
         for player_id, (team_id, report) in team_players(teams):
-            posts[player_id] = team_id, report
             self.reported_teams.setdefault(player_id, set()).add(team_id)
-            if full and report.get("abilities") is not None:
-                self.reported_inventory.add(player_id)
+            if "abilities" in report:
+                if not readable_inventory(report["abilities"]):
+                    report = report | {"abilities": None}
+                elif full:
+                    self.reported_inventory.add(player_id)
+            posts[player_id] = team_id, report
         for player_id, (team_id, delta) in team_players(delta_teams):
             deltas[player_id] = team_id, delta
             if not full or player_id not in posts:
