@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
-from .feed import RoundData
+from .feed import SIDES, RoundData
 from .models import (
     GameDetail,
     HeatBounds,
@@ -416,7 +416,7 @@ def count_heat(games: list[GameHeat], query: HeatQuery) -> HeatStats:
                     continue
                 if query.side is not None:
                     side = heat.sides.get(team_id)
-                    if side is None:
+                    if side not in SIDES:
                         if team_id not in skipped_sides:
                             skipped_sides.add(team_id)
                             excluded.append(
