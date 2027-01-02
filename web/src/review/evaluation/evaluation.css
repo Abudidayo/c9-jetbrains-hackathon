@@ -5,7 +5,8 @@
 @keyframes evaluation-undo-in { from { opacity: 0; transform: translate(-50%, 6px); } }
 @keyframes evaluation-notice-in { from { opacity: 0; transform: translateY(-3px); } }
 
-.evaluation-page { --gut: 36px; position: relative; flex: 1; display: flex; flex-direction: column; min-height: 100%; }
+/* As tall as what is in it: the bar stays at the top only for as long as its page goes on. */
+.evaluation-page { --gut: 36px; position: relative; flex: 1 0 auto; display: flex; flex-direction: column; min-height: 100%; }
 
 /* Never shrunk by a long evaluation below it: the bar grows to fit a failed save's line and keeps the title clear. */
 .evaluation-top {

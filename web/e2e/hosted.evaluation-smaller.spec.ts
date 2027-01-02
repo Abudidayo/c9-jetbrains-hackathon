@@ -243,17 +243,28 @@ test("a long evaluation with many notes and snapshots keeps its place going to f
       .find(block => block.getBoundingClientRect().top >= top)!;
     return { name: block.getAttribute("aria-label"), at: Math.round(block.getBoundingClientRect().top - panelTop) };
   });
+  // However far down, the bar with Full page, Copy link and Lock in stays at the top of the panel.
+  const barTop = () => panel.evaluate(element =>
+    Math.round(element.querySelector(".evaluation-top")!.getBoundingClientRect().top - element.getBoundingClientRect().top));
+  expect(await barTop()).toBe(0);
   const before = await topBlock();
-  await evaluation.getByRole("button", { name: "Full page" }).click();
+  // Pressed where it is, as a person does: Playwright's own click would first scroll a bar out of view back into it.
+  const fullPage = (await evaluation.getByRole("button", { name: "Full page" }).boundingBox())!;
+  await page.mouse.click(fullPage.x + fullPage.width / 2, fullPage.y + fullPage.height / 2);
+  await expect(panel).toHaveAttribute("data-place", "full");
   await expect.poll(() => panel.evaluate(element => element.getAnimations().length)).toBe(0);
   expect(await scrollsSideways(page, ".review-evaluation-side")).toBe(false);
   // The same words stay in the same place each way, once the text has taken its new width.
   await expect.poll(topBlock).toEqual(before);
+  expect(await barTop()).toBe(0);
+  if (process.env.ROSTER_SHOTS) await page.screenshot({ path: `${process.env.ROSTER_SHOTS}/long-full.png` });
   await page.keyboard.press("Escape");
   await expect(panel).toHaveAttribute("data-place", "open");
   await expect.poll(() => panel.evaluate(element => element.getAnimations().length)).toBe(0);
   expect(await scrollsSideways(page, ".review-evaluation-side")).toBe(false);
   await expect.poll(topBlock).toEqual(before);
+  expect(await barTop()).toBe(0);
+  if (process.env.ROSTER_SHOTS) await page.screenshot({ path: `${process.env.ROSTER_SHOTS}/long-open.png` });
 });
 
 test("a shared evaluation prints dark words on white paper", async ({ page }) => {
