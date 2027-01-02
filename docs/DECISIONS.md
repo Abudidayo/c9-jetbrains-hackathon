@@ -1266,4 +1266,5 @@ Decided by Abudi on 2027-01-02, from five versions: the plain document of today 
 - **Copy link** is one click: the link is copied and a small notice says so. No pop-up and no public title. What the
   link holds is unchanged (D-042).
 - **Write while you watch**: a one-line note bar over the round player, turned on and off from the player. A note goes
-  into the evaluation with its round and moment, and clicking that goes back to it.
+  into the evaluation with its round and moment, and clicking that goes back to it. An unfinished
+  note is still there after leaving the game and coming back in the same tab.

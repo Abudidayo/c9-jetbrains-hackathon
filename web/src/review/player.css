@@ -226,11 +226,6 @@
   color: var(--color-ink);
   font: 400 13px/1.35 var(--font-sans);
 }
-.review-pop:where(:not(.popup-surface)) {
-  border-radius: var(--radius-box);
-  background: var(--color-control);
-  box-shadow: 0 0 0 1px var(--color-border-strong), 0 18px 44px rgb(0 0 0 / .6);
-}
 .review-pop:focus-visible { outline: none; }
 /* The rounds pop-up: each half's rounds as squares, tinted by who won the round. */
 .round-player-pop { width: max-content; min-width: 0; padding: 12px 14px; }

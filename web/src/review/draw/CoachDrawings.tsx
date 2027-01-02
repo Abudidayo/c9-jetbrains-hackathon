@@ -8,7 +8,7 @@ import type { MapProjection } from "../../map/projection";
 import type { GamePoint } from "../../map/types";
 import { useMapFloor } from "../../map/useMapFloor";
 import { useScreenUnit } from "../../map/useScreenUnit";
-import { useBoardScale } from "../../map/zoom";
+import { inSight, useBoardScale } from "../../map/zoom";
 import { useLiveRoom, useLiveTopic } from "../../live/LiveContext";
 import { sketchesAt } from "../../live/sketches";
 import { DrawGlyph } from "./DrawIcon";
@@ -150,6 +150,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   const plates = useRef(new WeakMap<Drawing, HTMLElement>());
   const [preview, setPreview] = useState<{ before: Drawing[]; drawings: Drawing[]; tool: Tool }>();
   const unit = useScreenUnit(surface);
+  const scale = useBoardScale();
   const { project, unproject } = view;
   // In a shared game, a drawing shows to the others at this place while it is made or carried (D-068).
   const live = useLiveRoom();
@@ -489,7 +490,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
         const handle = visionHandleAt(points[0], angle, unit);
         return (
           <g key={drawing.id} className="draw-aim" data-vision-handle color={colours[drawing.colour]}
-            transform={`translate(${handle.x} ${handle.y}) scale(${unit})`} tabIndex={0} role="slider"
+            transform={`translate(${handle.x} ${handle.y}) scale(${unit})`} tabIndex={inSight(scale, handle) ? 0 : -1} role="slider"
             aria-label={`Aim ${drawing.label}`} aria-valuemin={0} aria-valuemax={359} aria-valuenow={bearing(angle)}
             aria-valuetext={`${bearing(angle)} degrees from straight up`} onKeyDown={event => aimKey(event, drawing.id)}>
             <circle r={visionHandleRadius + 4} fill="transparent" />

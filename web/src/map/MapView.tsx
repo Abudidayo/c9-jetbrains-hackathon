@@ -24,7 +24,7 @@ import { SpikeIcon, SpikeGlyph } from "./SpikeIcon";
 import { mapThemeStyle, useMapPicture } from "./mapTheme";
 import { useMapImage } from "./useMapImage";
 import { useBoardZoom } from "./useBoardZoom";
-import { BoardScaleContext, useBoardScale } from "./zoom";
+import { BoardScaleContext, inSight, useBoardScale } from "./zoom";
 import "./map.css";
 
 type Player = NonNullable<Timeline["players"]>[number];
@@ -177,7 +177,8 @@ function Portrait({ player, coach, carrier, doing, uncertain, x, y, size, facing
   const health = healthShare(player);
   const team = coach ? "coach" : "opponent";
   // The face is drawn at its own size, then scaled as a whole for the zoom, with what is inside it.
-  const { mark } = useBoardScale();
+  const scale = useBoardScale();
+  const { mark } = scale;
   // A face that goes while it has the focus, as with the next round, never says it lost it: its card closes with it.
   const focused = useRef(false);
   const faceGone = useEffectEvent(() => { if (focused.current) onFocus(null); });
@@ -186,6 +187,7 @@ function Portrait({ player, coach, carrier, doing, uncertain, x, y, size, facing
     <g transform={`translate(${x} ${y})${mark === 1 ? "" : ` scale(${mark})`}`} className={top ? "map-player-top" : undefined} aria-hidden={top || undefined}>
       <foreignObject x={-size / 2} y={-size / 2} width={size} height={size} overflow="visible">
         <button type="button" className="map-player" aria-label={label} inert={top}
+          tabIndex={inSight(scale, { x, y }) ? undefined : -1}
           style={{ padding: player.alive === false ? 0 : ring, fontSize: size / 2 } as CSSProperties}
           data-team={team} data-dead={player.alive === false}
           onPointerEnter={() => onHover(player.player_id)} onPointerLeave={() => onHover(null)}

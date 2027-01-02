@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { textLimit } from "../../api/limits";
 import { clockLabel } from "../roundClock";
-import { useConfirmLeave, type EvaluationEditor, type NoteAdd, type RoundMoment } from "../evaluation/useEvaluation";
+import type { EvaluationEditor, NoteAdd, RoundMoment } from "../evaluation/useEvaluation";
+import { keepNoteDraft, noteDraft } from "./noteDrafts";
 import "./notebar.css";
 
 const notAdded: Record<Exclude<NoteAdd, "added">, string> = {
@@ -21,33 +22,40 @@ const momentWords = (moment: RoundMoment) => `Round ${moment.round_number}, ${cl
  * Write while you watch (D-069): a one-line field over the round player. Enter puts the note at the end of the
  * evaluation with the round and moment on the player when the coach started typing it. The round keeps playing, and
  * keys typed here never reach the review's shortcuts. Esc leaves the field and keeps what was typed, and so does
- * looking at another tab.
+ * looking at another tab or another page.
  */
-export function NoteBar({ shown, open, now, add, save, retry }: {
+export function NoteBar({ gameId, shown, open, now, add, loaded, save, retry }: {
+  gameId: string;
   /** Whether the Replay is open. Elsewhere the bar is away, with what was typed kept. */
   shown: boolean;
   open: boolean;
   /** The round and moment on the player now. */
   now: RoundMoment | null;
   add: (text: string, moment: RoundMoment | null) => NoteAdd;
-  /** How saving the evaluation goes, and sending it again. */
+  /** Whether the evaluation has been read. */
+  loaded: boolean;
+  /** How saving it goes, and sending it again. */
   save: EvaluationEditor["save"];
   retry: () => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
-  const [text, setText] = useState("");
+  const [kept] = useState(() => noteDraft(gameId));
+  const [text, setText] = useState(kept.text);
   // The moment the coach started typing this note.
-  const [started, setStarted] = useState<RoundMoment | null>(null);
+  const [started, setStarted] = useState(kept.started);
   const [problem, setProblem] = useState<string | null>(null);
   // Notes of this bar that are in the evaluation and not saved yet: it says "Added" once they are.
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState(kept.sent);
   const [added, setAdded] = useState(0);
   const problemId = useId();
-  useConfirmLeave(text.trim() !== "");
+  useEffect(() => keepNoteDraft(gameId, { text, started, sent }), [gameId, text, started, sent]);
 
   if (sent && save.state === "saved") {
     setSent(false);
     setAdded(count => count + 1);
+  } else if (sent && loaded && save.state === "idle") {
+    // Back at the game, with nothing left to save: it was saved after the coach had left.
+    setSent(false);
   }
   const unsaved = sent && (save.state === "failed" || save.state === "refused" || save.state === "held");
 

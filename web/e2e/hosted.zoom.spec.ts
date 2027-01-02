@@ -6,10 +6,12 @@ import { drawingTools, pickRound, roundLoaded } from "./support/roundPlayer";
  * point on screen into a point of the map stays right. Invented sample only.
  */
 const game = "/library/games/practice.1.ascent";
+/** A full match, with ten players and many uses of each ability. */
+const fullGame = "/library/games/showmatch.1.ascent";
 const board = (page: Page) => page.locator(".review-map .map-board");
 
-async function openMap(page: Page) {
-  await page.goto(game);
+async function openMap(page: Page, address = game) {
+  await page.goto(address);
   await roundLoaded(page);
   await expect(drawingTools(page).getByRole("button", { name: "Move" })).toBeEnabled();
 }
@@ -182,6 +184,62 @@ test("the buttons and keys zoom, the Move tool drags the map, and Whole map goes
   await settled(page);
   expect(await viewBox(page)).toEqual({ x: 0, y: 0, width: 1024, height: 1024 });
   await expect(page.getByRole("button", { name: "Whole map" })).toHaveCount(0);
+});
+
+test("the keyboard stops only on players in sight, and keeps its place when Whole map goes", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openMap(page, fullGame);
+  await pickRound(page, 1);
+  const stops = () => page.locator(".review-map .map-player:not([inert]):not([tabindex='-1'])");
+  await expect(stops()).toHaveCount(10);
+  await page.getByRole("button", { name: "Zoom in" }).focus();
+  await page.keyboard.press("Enter");
+  await settled(page);
+  await page.keyboard.press("Enter");
+  await settled(page);
+  const area = (await board(page).boundingBox())!;
+  for (const face of await page.locator(".review-map .map-player:not([inert])").all()) {
+    const box = (await face.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2 - area.x, box.y + box.height / 2 - area.y];
+    const inSight = x >= 0 && y >= 0 && x <= area.width && y <= area.height;
+    expect(await face.evaluate((node: HTMLElement) => node.tabIndex)).toBe(inSight ? 0 : -1);
+  }
+  expect(await stops().count()).toBeLessThan(10);
+
+  // Whole map goes with its own press, and Zoom out turns off: Zoom in takes the keyboard's place.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Whole map" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await settled(page);
+  await expect(page.getByRole("button", { name: "Zoom in" })).toBeFocused();
+  await expect(stops()).toHaveCount(10);
+  await page.keyboard.press("Enter");
+  await settled(page);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await settled(page);
+  await expect(page.getByRole("button", { name: "Zoom in" })).toBeFocused();
+
+  // After a click with the mouse, Space still plays the round.
+  await zoomInTimes(page, 1);
+  await page.getByRole("button", { name: "Whole map" }).click();
+  await settled(page);
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+});
+
+test("the marks of uses grow gently on a zoomed Utility map, as the faces do", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openMap(page, fullGame);
+  await page.getByRole("tab", { name: "Utility", exact: true }).click();
+  await page.locator(".utility-face").nth(1).click();
+  await page.locator(".utility-ability").nth(1).click();
+  const mark = page.locator(".review-map .utility-mark").first();
+  await expect(mark).toBeVisible();
+  const before = (await mark.boundingBox())!.width;
+  await zoomInTimes(page, 3);
+  expect((await mark.boundingBox())!.width / before).toBeCloseTo(Math.sqrt(1.5 ** 3), 1);
 });
 
 test("with a drawing tool, the middle button moves the map and a drag draws", async ({ page }) => {

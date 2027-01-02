@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { expectRound, pickRound, roundLoaded } from "./support/roundPlayer";
 import { coach } from "./support/session";
 import { ownerName, room, sharedGame, signInHere, standInSharing } from "./support/sharing";
@@ -104,6 +104,18 @@ test("the owner invites, changes and removes people from the keyboard", async ({
   await page.keyboard.press("Tab");
   await expect(pop.getByRole("button", { name: "Remove analyst@example.test" })).toBeFocused();
   await shots(page, "hosted-3-invited");
+
+  // Removing can fail. The words by the person say so; their choice of access is not at fault, so it isn't marked.
+  const removal = (route: Route) => route.request().method() === "DELETE"
+    ? route.fulfill({ status: 500, body: "Internal Server Error" }) : route.fallback();
+  await page.route("**/api/rooms/room-e2e/members/m-1", removal);
+  await page.keyboard.press("Enter");
+  await expect(row.getByRole("alert")).toHaveText("Could not reach Team Scouter. Try again in a minute.");
+  await expect(row.getByRole("alert")).toHaveCSS("color", errorRed);
+  await expect(access).not.toHaveAttribute("aria-invalid");
+  await shots(page, "hosted-4-not-removed");
+  await page.unroute("**/api/rooms/room-e2e/members/m-1", removal);
+  await pop.getByRole("button", { name: "Remove analyst@example.test" }).focus();
   await page.keyboard.press("Enter");
   await expect(row).toHaveCount(0);
   await expect(field).toBeFocused();

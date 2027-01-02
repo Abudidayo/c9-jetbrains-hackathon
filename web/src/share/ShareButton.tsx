@@ -114,7 +114,7 @@ function SharePopover({ anchor, gameId, coach, close }: {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<GivenRole>("edit");
   const [fieldError, setFieldError] = useState("");
-  const [rowError, setRowError] = useState<{ email: string; text: string } | null>(null);
+  const [rowError, setRowError] = useState<{ email: string; text: string; access?: boolean } | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -200,7 +200,7 @@ function SharePopover({ anchor, gameId, coach, close }: {
       setRoom(await changeMember(shared.id, person.id, next));
     } catch (cause) {
       setPeople((shown) => shown.map((other) => other.id === person.id ? { ...other, role: person.role } : other));
-      setRowError({ email: person.email, text: problem(cause, "Could not change that. Try again.") });
+      setRowError({ email: person.email, text: problem(cause, "Could not change that. Try again."), access: true });
     }
   }
 
@@ -265,7 +265,7 @@ function SharePopover({ anchor, gameId, coach, close }: {
                 </span>
                 {person.role === "owner" ? <span className="share-person-state">Owner</span> : (
                   <select className="share-role" aria-label={`Access for ${name}`} value={person.role}
-                    disabled={person.waiting} aria-invalid={fault ? true : undefined}
+                    disabled={person.waiting} aria-invalid={fault && rowError?.access ? true : undefined}
                     onChange={(event) => change(person, event.target.value as GivenRole)}>
                     {roles.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
                   </select>

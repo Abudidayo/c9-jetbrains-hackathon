@@ -436,7 +436,7 @@ export function RoundPlayer({
       </div>
       {tip && <PlayerTip tip={tip} frame={frame} />}
       {open === "rounds" && pick && (
-        <Popover anchor={roundButton} close={closePop} label="Pick rounds" align="start" className="round-player-pop popup-surface"
+        <Popover anchor={roundButton} close={closePop} label="Pick rounds" align="start" className="round-player-pop"
           keepWith=".round-buy-card">
           {/* Picking leaves the pop-up open, so several rounds can be picked. */}
           <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber}
@@ -454,7 +454,7 @@ export function RoundPlayer({
         </Popover>
       )}
       {open === "rounds" && !pick && (
-        <Popover anchor={roundButton} close={closePop} label="Rounds" align="start" className="round-player-pop popup-surface"
+        <Popover anchor={roundButton} close={closePop} label="Rounds" align="start" className="round-player-pop"
           keepWith=".round-buy-card">
           {/* A round picked with the mouse closes the pop-up and gives the focus back to the review, where Space plays
               it. The arrow keys go through the rounds and leave it open, and so does a tap, so the round's buy card shows
@@ -472,7 +472,7 @@ export function RoundPlayer({
         </Popover>
       )}
       {open === "settings" && (
-        <Popover anchor={gear} close={closePop} label="Settings" className="settings-pop popup-surface">{settingsMenu}</Popover>
+        <Popover anchor={gear} close={closePop} label="Settings" className="settings-pop">{settingsMenu}</Popover>
       )}
     </section>
   );

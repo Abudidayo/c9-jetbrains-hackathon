@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, type FocusEvent } from "react";
 import { isZoomed, MAX_ZOOM, useZoomView } from "../../map/zoom";
 import type { MapZoom } from "./useMapZoom";
 import "./zoom.css";
@@ -23,10 +24,24 @@ function Glyph({ name }: { name: keyof typeof glyphs }) {
 export function ZoomControls({ zoom }: { zoom: MapZoom }) {
   const view = useZoomView(zoom.store);
   const zoomed = isZoomed(view);
+  const most = view.zoom >= MAX_ZOOM - 1e-3;
+  const group = useRef<HTMLDivElement>(null);
+  // The button the keyboard is on. When its own press takes it away or turns it off, the one that still works takes
+  // the keyboard's place. A button clicked with the mouse is left alone, so Space still plays after Whole map.
+  const held = useRef<HTMLButtonElement | null>(null);
+  const hold = ({ target }: FocusEvent<HTMLElement>) => {
+    held.current = target instanceof HTMLButtonElement && target.matches(":focus-visible") ? target : null;
+  };
+  const gone = (button: HTMLButtonElement) => !button.isConnected || button.disabled;
+  useLayoutEffect(() => {
+    if (!held.current || !gone(held.current)) return;
+    group.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus({ preventScroll: true });
+  }, [zoomed, most]);
   return (
-    <div className="map-zoom" role="group" aria-label="Zoom">
+    <div ref={group} className="map-zoom" role="group" aria-label="Zoom" onFocus={hold}
+      onBlur={() => { if (held.current && !gone(held.current)) held.current = null; }}>
       <button type="button" className="map-zoom-button" aria-label="Zoom in" aria-keyshortcuts="+" title="Zoom in (+)"
-        disabled={view.zoom >= MAX_ZOOM - 1e-3} onClick={zoom.zoomIn}><Glyph name="in" /></button>
+        disabled={most} onClick={zoom.zoomIn}><Glyph name="in" /></button>
       <button type="button" className="map-zoom-button" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (-)"
         disabled={!zoomed} onClick={zoom.zoomOut}><Glyph name="out" /></button>
       {zoomed && (

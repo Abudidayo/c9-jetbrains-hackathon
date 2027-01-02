@@ -7,7 +7,8 @@ import { AppearanceContext, iconScale } from "../../map/appearance";
 import { abilityStyle } from "../../map/mapTheme";
 import { MAP_SIZE, type MapProjection } from "../../map/projection";
 import { useScreenUnit } from "../../map/useScreenUnit";
-import { useBoardScale } from "../../map/zoom";
+import { AtScale } from "../../map/AtScale";
+import { inSight, useBoardScale, type BoardScale } from "../../map/zoom";
 import { watchLeadSeconds } from "../stats/duelsGrid";
 import { CastDirection } from "./CastDirection";
 import { AbilityIcon } from "./AbilityIcon";
@@ -189,8 +190,6 @@ export type UtilityMapState = Pick<UtilityState,
 export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, children, region, still }: UtilityMapProps) {
   const size = MARK_SIZE * iconScale[useContext(AppearanceContext).icons];
   const stats = state.shown;
-  // Zoomed in, a mark grows gently on screen, so uses close together come apart (D-067).
-  const { mark } = useBoardScale();
   const view = stats ? utilityView(stats, state, opponentTeam?.id ?? coachTeam?.id) : undefined;
   const ability = view?.ability;
   const active = view?.activePlace;
@@ -219,8 +218,10 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
     document.getElementById(stackId(key))?.focus();
   }
 
-  function marks(projection: MapProjection) {
+  function marks(projection: MapProjection, scale: BoardScale) {
     if (!ability) return null;
+    // Zoomed in, a mark grows gently on screen, so uses close together come apart (D-067).
+    const { mark } = scale;
     const stacks = stacksOf(placed, projection, size * mark);
     const opened = open && stacks.find((stack) => stack.key === open.key && stack.uses.length > 1);
     return (
@@ -231,11 +232,12 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
           const [{ use }] = stack.uses;
           const many = stack.uses.length > 1;
           const expanded = stack === opened;
+          const tabIndex = inSight(scale, stack) ? undefined : -1;
           return (
             <foreignObject key={stack.key} x={stack.x / mark - size / 2} y={stack.y / mark - size / 2}
               width={size} height={size} overflow="visible" transform={mark === 1 ? undefined : `scale(${mark})`}>
               {many ? (
-                <button id={stackId(stack.key)} type="button" className="utility-mark"
+                <button id={stackId(stack.key)} type="button" className="utility-mark" tabIndex={tabIndex}
                   aria-label={`${stackLabel(ability, stack)}. Show them`} title={`${stackLabel(ability, stack)}. Show them`}
                   aria-expanded={expanded} aria-controls={expanded ? `${stackId(stack.key)}-list` : undefined}
                   onClick={() => expanded ? setOpen(undefined) : openList(ability.row, stack.key)}
@@ -244,7 +246,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
                   <span className="utility-mark-count">{stack.uses.length}</span>
                 </button>
               ) : (
-                <button type="button" className="utility-mark"
+                <button type="button" className="utility-mark" tabIndex={tabIndex}
                   aria-label={markLabel(ability, use)} title={markLabel(ability, use)} onClick={() => watchUse(watch, use)}>
                   <AbilityIcon info={ability.info} letters />
                 </button>
@@ -282,7 +284,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
         ? (
           <MapView mapName={game.map} timeline={emptyTimeline} at={emptyTime} coachTeamId="" showPlayers={false}
             region={region} notices={key}>
-            {(projection) => <>{marks(projection)}{children?.(projection)}</>}
+            {(projection) => <><AtScale>{scale => marks(projection, scale)}</AtScale>{children?.(projection)}</>}
           </MapView>
         )
         : <div className="review-map-notices"><p>{game.map ? `No map of ${game.map}` : "Map not recorded"}</p></div>}

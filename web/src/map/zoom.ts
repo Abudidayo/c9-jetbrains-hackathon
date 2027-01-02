@@ -163,6 +163,10 @@ export function useBoardScale(): BoardScale {
   return useContext(BoardScaleContext) ?? wholeBoard;
 }
 
+/** Whether a mark there is in sight on a zoomed map. One that isn't is no stop for the keyboard: nothing would show. */
+export const inSight = ({ zoom, visible }: BoardScale, { x, y }: Point) => zoom === 1
+  || (x >= visible.x && x <= visible.x + visible.width && y >= visible.y && y <= visible.y + visible.height);
+
 /** The part of `box` on the map, in board units. */
 export function onMapPart(box: Box): Box {
   const x = Math.max(0, box.x);

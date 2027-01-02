@@ -121,7 +121,7 @@ export function Popover({ anchor, close, label, align = "end", side = "up", clas
   }
 
   return createPortal(
-    <div ref={box} className={`review-pop${className ? ` ${className}` : ""}`} role="dialog" aria-label={label}
+    <div ref={box} className={`review-pop popup-surface${className ? ` ${className}` : ""}`} role="dialog" aria-label={label}
       tabIndex={-1} style={place} onKeyDown={keys}>
       {children}
     </div>,

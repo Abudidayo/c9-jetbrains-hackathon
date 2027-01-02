@@ -153,6 +153,8 @@ it("removes someone at once, and puts them back when the service refuses", async
   service.on("DELETE", "/rooms/room-1/members/m-other", room({ members: room().members }));
   await user.click(within(pop).getByRole("button", { name: "Remove guest@example.test" }));
   expect(await within(pop).findByRole("alert")).toHaveTextContent("Could not remove them.");
+  // Their access is not at fault, so it isn't marked.
+  expect(within(pop).getByRole("combobox", { name: "Access for guest@example.test" })).not.toHaveAttribute("aria-invalid");
   expect(within(pop).getAllByRole("listitem")[0]).toHaveTextContent("guest@example.test");
   refuse = false;
   await user.click(within(pop).getByRole("button", { name: "Remove guest@example.test" }));

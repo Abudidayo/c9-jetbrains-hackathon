@@ -8,7 +8,8 @@ import { AppearanceContext } from "../../map/appearance";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { onFloor, readFloor } from "../../map/floor";
-import { markScale, MapZoomContext } from "../../map/zoom";
+import { AtScale } from "../../map/AtScale";
+import { inSight, markScale, MapZoomContext } from "../../map/zoom";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import {
   busiestPlaces, busiestText, heatAt, heatGradient, heatStyle, heatTone, plural, thinPicture, unitWord, type HeatKind, type HeatTone,
@@ -256,6 +257,9 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const square = (cell: { cell_x: number; cell_y: number }) => view && cellSize !== null ? [[0, 0], [1, 0], [1, 1], [0, 1]]
     .map(([dx, dy]) => view.project({ x: (cell.cell_x + dx) * cellSize, y: (cell.cell_y + dy) * cellSize }))
     .map(({ x, y }) => `${x},${y}`).join(" ") : null;
+  /** The middle of a square of the map on the board. Squares are drawn only on a map with a view and a square size. */
+  const middle = (cell: { cell_x: number; cell_y: number }) =>
+    view!.project({ x: (cell.cell_x + .5) * cellSize!, y: (cell.cell_y + .5) * cellSize! });
 
   const total = layer?.total;
   const message = error ? null
@@ -307,21 +311,21 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
                 {heat}
                 {hover && hovered && <polygon className="heat-square" points={square(hover) ?? ""} />}
                 {deathSquares.length > 0 && layer && (
-                  <g className="heat-targets">
+                  <AtScale>{scale => <g className="heat-targets">
                     {deathSquares.map(cell => {
                       const opened = Boolean(hover && hovered && pinned === "key"
                         && hover.cell_x === cell.cell_x && hover.cell_y === cell.cell_y);
                       const near = map && cellSize !== null && busiestPlaces([cell], cellSize, map.callouts, 1)[0]?.name;
                       return (
                         <polygon key={`${cell.cell_x},${cell.cell_y}`} className="heat-target" points={square(cell) ?? ""}
-                          tabIndex={0} role="button" aria-expanded={opened}
+                          tabIndex={inSight(scale, middle(cell)) ? 0 : -1} role="button" aria-expanded={opened}
                           aria-controls={opened ? tipId : undefined} aria-describedby={opened ? tipId : undefined}
                           aria-label={`${unitWord(cell.count, layer.unit)} in this square${near ? `, near ${near}` : ""}. Show who died`}
                           onKeyDown={event => openFromKeys(event, cell)}
                           onBlur={() => { if (opened) close(); }} />
                       );
                     })}
-                  </g>
+                  </g>}</AtScale>
                 )}
                 {deaths.map(({ x, y }, i) => (
                   <circle key={i} className="heat-death-point" cx={x} cy={y}

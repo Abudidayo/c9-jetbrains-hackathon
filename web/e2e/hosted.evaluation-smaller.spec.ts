@@ -173,6 +173,26 @@ test("a note written during playback goes in with its moment, and opens from the
   await expect(page.getByRole("slider", { name: "Time in round" })).toHaveAttribute("aria-valuetext", new RegExp(`^${clock} of`));
 });
 
+test("an unfinished note is still there after the Library, and goes in with the moment it was started", async ({ page }) => {
+  await openReview(page);
+  const field = await turnOnNoteBar(page);
+  await field.click();
+  await field.pressSequentially("Lurk goes");
+  const started = await field.getAttribute("aria-label");
+  await page.getByRole("banner").getByRole("link", { name: "Library" }).click();
+  await expect(page.getByRole("heading", { name: "Library", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(field).toHaveValue("Lurk goes");
+  await expect(field).toHaveAttribute("aria-label", started!);
+  await field.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" mid");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Added", { exact: true })).toBeVisible();
+  const evaluation = await openEvaluation(page);
+  await expect(evaluation.getByRole("textbox", { name: "Text" })).toHaveValue("Lurk goes mid");
+});
+
 test("the note bar sits between the map and the timeline, and stays on after a reload", async ({ page }) => {
   await openReview(page);
   const mapBefore = await box(page, ".review-map");
