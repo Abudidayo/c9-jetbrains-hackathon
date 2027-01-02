@@ -15,7 +15,7 @@ import { mapInAddress, teamAddressName, teamInAddress, useGameListAddress } from
 import { useRetryableApi } from "./useRetryableApi";
 import type { Room } from "../share/room";
 import { useLeaveNotice } from "../share/roomNotice";
-import { loadSharedGame, useSharedWithMe } from "../share/sharedGames";
+import { loadSharedGame, useLibraryRooms } from "../share/sharedGames";
 import { Icon } from "./Icon";
 import { evaluationStatusWords, gameCount, mapLabel, teamFromKey, teamKey, teamLabels } from "./teamLabels";
 import "./my-team.css";
@@ -84,6 +84,7 @@ function GameList({ source, canAddGames }: {
   const [searched, setSearched] = useState(initialSearch);
   const searchInput = useRef<HTMLInputElement>(null);
   const savedTeam = useTeamChoice();
+  const { shared, statuses: roomStatuses, loadingRooms } = useLibraryRooms();
   const [answer, setAnswer] = useState<LibraryAnswer | null>(null);
   // Each answer shown starts its cards again from its first page.
   const [answers, setAnswers] = useState(0);
@@ -99,13 +100,13 @@ function GameList({ source, canAddGames }: {
   // The answer keeps its query so later pages ask for the same games. It also has the full list of team and map choices,
   // so a saved address can be checked against the current Library.
   const load = useCallback(async (signal: AbortSignal) => {
+    if (loadingRooms) return null;
     const { id, name } = teamFromKey(chosenKey);
     const query: LibrarySearch = { source, search: searched, team_id: id, team_name: name, map_name: map, evaluation, order };
-    const list = await listLibraryGames({ ...query, offset: 0, limit: LIBRARY_PAGE_SIZE }, signal);
+    const list = await listLibraryGames({ ...query, offset: 0, limit: LIBRARY_PAGE_SIZE }, signal, roomStatuses);
     return { query, team: chosenKey, list };
-  }, [source, searched, chosenKey, map, evaluation, order]);
+  }, [source, searched, chosenKey, map, evaluation, order, roomStatuses, loadingRooms]);
   const { data, loading, error, retry } = useRetryableApi(load);
-  const shared = useSharedWithMe();
 
   useEffect(() => {
     if (search === searched) return;
@@ -114,7 +115,7 @@ function GameList({ source, canAddGames }: {
   }, [search, searched]);
 
   // The last answer stays on screen while the new one loads, so cards don't flash on every change.
-  const waiting = loading || search !== searched;
+  const waiting = loadingRooms || loading || search !== searched;
   if (!waiting && data && data !== answer) {
     setAnswer(data);
     setAnswers(answers + 1);
@@ -252,7 +253,7 @@ function GameList({ source, canAddGames }: {
           key={answers}
           first={shown}
           loadPage={(offset, signal) => (
-            listLibraryGames({ ...answer.query, offset, limit: LIBRARY_PAGE_SIZE }, signal)
+            listLibraryGames({ ...answer.query, offset, limit: LIBRARY_PAGE_SIZE }, signal, roomStatuses)
           )}
           pageSize={LIBRARY_PAGE_SIZE}
           filtered={shown.matching_games !== shown.total_games}

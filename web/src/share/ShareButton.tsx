@@ -56,6 +56,7 @@ function LinkIcon() {
 /** The Share button at the right of the top bar, on an open game. Signed out, it goes to the sign-in page first. */
 export function ShareButton({ gameId }: { gameId: string }) {
   const session = useContext(SessionContext);
+  const membership = useMembership();
   const coach = session?.coach ?? null;
   const location = useLocation();
   const navigate = useNavigate();
@@ -92,7 +93,7 @@ export function ShareButton({ gameId }: { gameId: string }) {
         <span className="share-button-word">Share</span>
       </button>
       {open && coach && (
-        <SharePopover anchor={button} gameId={gameId} coach={coach} close={(refocus) => {
+        <SharePopover membership={membership} anchor={button} gameId={gameId} coach={coach} close={(refocus) => {
           setOpen(false);
           if (refocus) button.current?.focus();
         }} />
@@ -101,12 +102,45 @@ export function ShareButton({ gameId }: { gameId: string }) {
   );
 }
 
-function SharePopover({ anchor, gameId, coach, close }: {
-  anchor: RefObject<HTMLButtonElement | null>; gameId: string; coach: Coach; close: (refocus: boolean) => void;
-}) {
+// Keep the order of changes across closing and reopening Share. A reply confirms only the
+// person it changed. Its copy of the rest of the list may already be out of date.
+function useMembership() {
   const { room, setRoom } = useRoom();
   const latest = useRef(room);
   useEffect(() => { latest.current = room; }, [room]);
+  const changes = useRef(new Map<string, { sent: number; confirmed: number }>());
+
+  function begin(email: string) {
+    const key = email.toLowerCase();
+    const order = changes.current.get(key) ?? { sent: 0, confirmed: 0 };
+    changes.current.set(key, order);
+    const sent = ++order.sent;
+    return {
+      current: () => sent === order.sent,
+      confirm(member: Member | null) {
+        const shared = latest.current;
+        if (!shared || sent < order.confirmed) return false;
+        order.confirmed = sent;
+        const members = [...shared.members];
+        const index = members.findIndex(other => same(other.email, email));
+        if (index >= 0 && member) members[index] = member;
+        else if (index >= 0) members.splice(index, 1);
+        else if (member) members.push(member);
+        latest.current = { ...shared, members };
+        setRoom(latest.current);
+        return true;
+      },
+    };
+  }
+
+  return { room, latest, setRoom, begin };
+}
+
+function SharePopover({ anchor, gameId, coach, close, membership }: {
+  anchor: RefObject<HTMLButtonElement | null>; gameId: string; coach: Coach; close: (refocus: boolean) => void;
+  membership: ReturnType<typeof useMembership>;
+}) {
+  const { room, latest, setRoom, begin } = membership;
   // Sharing starts with the first invite. Two invites sent quickly share the game once.
   const sharing = useRef<Promise<Room> | null>(null);
   // The list is the room's, kept up by the service also when the owner changes it in another tab. On top of it, what
@@ -169,16 +203,6 @@ function SharePopover({ anchor, gameId, coach, close }: {
     return picked ?? (known && known.role !== "owner" ? known.role : "edit");
   }
 
-  /** The room with this person's latest details, in their place on the list, so the list kept for a restart stays
-   * right. */
-  function withMember(shared: Room, member: Member): Room {
-    const mine = (other: Member) => other.id === member.id || same(other.email, member.email);
-    return {
-      ...shared,
-      members: shared.members.some(mine) ? shared.members.map((other) => mine(other) ? member : other) : [...shared.members, member],
-    };
-  }
-
   async function copy(link: string) {
     try {
       await navigator.clipboard.writeText(link);
@@ -202,6 +226,7 @@ function SharePopover({ anchor, gameId, coach, close }: {
     // Inviting someone already on the list sends their invite again. Their access changes only when one was picked.
     const known = onList(address);
     const role = roleFor(address);
+    const request = begin(address);
     const placeholder: Person = { id: `waiting:${address}`, email: address, name: null, role, joined: false, waiting: true };
     if (known) withChange(known.id, role);
     else setWaiting((shown) => [...shown, placeholder]);
@@ -210,11 +235,12 @@ function SharePopover({ anchor, gameId, coach, close }: {
     try {
       const shared = await ownRoom();
       const sent = await inviteMember(shared.id, address, role, { keep: picked === null });
+      if (!request.confirm(sent.member)) return;
       links.set(sent.member.id, sent.link);
-      setRoom(withMember(latest.current ?? shared, sent.member));
       if (!sent.sent) await copy(sent.link);
       else if (known) setNotice({ text: "Invite sent again", error: false });
     } catch (cause) {
+      if (!request.current()) return;
       const words = problem(cause, "The invite could not be sent. Try again.");
       if (field.current?.value.trim()) {
         // The next address is being typed by now, and nothing is wrong with that one.
@@ -225,7 +251,7 @@ function SharePopover({ anchor, gameId, coach, close }: {
         field.current?.focus();
       }
     } finally {
-      if (known) withChange(known.id, null);
+      if (known && request.current()) withChange(known.id, null);
       setWaiting((shown) => shown.filter((person) => person !== placeholder));
     }
   }
@@ -234,13 +260,16 @@ function SharePopover({ anchor, gameId, coach, close }: {
     const shared = latest.current;
     if (!shared || person.role === next) return;
     setRowError(null);
+    const request = begin(person.email);
     withChange(person.id, next);
     try {
-      setRoom(await changeMember(shared.id, person.id, next));
+      const changed = await changeMember(shared.id, person.id, next);
+      request.confirm(changed.members.find(member => member.id === person.id) ?? null);
     } catch (cause) {
+      if (!request.current()) return;
       setRowError({ email: person.email, text: problem(cause, "Could not change that. Try again."), access: true });
     } finally {
-      withChange(person.id, null);
+      if (request.current()) withChange(person.id, null);
     }
   }
 
@@ -252,11 +281,14 @@ function SharePopover({ anchor, gameId, coach, close }: {
     // The focus moves on to the next person, or back to the field.
     const buttons = list.current?.querySelectorAll<HTMLButtonElement>(".share-remove");
     (buttons?.[index + 1] ?? buttons?.[index - 1] ?? field.current)?.focus();
+    const request = begin(person.email);
+    withChange(person.id, null);
     withRemoving(person.id, true);
     try {
-      setRoom(await removeMember(shared.id, person.id));
-      links.delete(person.id);
+      await removeMember(shared.id, person.id);
+      if (request.confirm(null)) links.delete(person.id);
     } catch (cause) {
+      if (!request.current()) return;
       setRowError({ email: person.email, text: problem(cause, "Could not remove them. Try again.") });
     } finally {
       withRemoving(person.id, false);
