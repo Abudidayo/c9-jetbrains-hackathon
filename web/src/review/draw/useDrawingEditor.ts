@@ -348,7 +348,7 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
   const [colour, setColour] = useState<Colour>("White");
   const [size, setSize] = useState<Size>("Medium");
   const [markerLabel, setMarkerLabel] = useState("");
-  const [textPoint, setTextPoint] = useState<GamePoint | null>(null);
+  const [text, setText] = useState<{ point: GamePoint; place: string | null; before: Drawing[] } | null>(null);
   // While a drawing is being carried, the erase area shows.
   const [carry, setCarry] = useState<Carry>(null);
   // What the last drag to the erase area took away, for screen readers.
@@ -438,14 +438,17 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
 
   // A gesture that began before another tab's change arrived puts its own change on top of what the
   // map shows now, so that change stays. Where both changed one drawing, the gesture wins. `drawings` and `from` are
-  // the drawings shown at this place; the other places' stay as they are.
-  function commit(drawings: Drawing[], from = shown) {
+  // the drawings at the place where the gesture began, even if we followed someone elsewhere in the meantime.
+  function commit(drawings: Drawing[], from = shown, at = place) {
     if (!enabled || drawings === from) return;
-    const next = from === shown ? drawings : mergeDrawings(from, drawings, shown);
-    const present = withPlaceShown(all, next, place);
+    const here = at === place ? shown : all.filter(drawing => shownAt(drawing, at));
+    const next = from === here ? drawings : mergeDrawings(from, drawings, here);
+    const present = withPlaceShown(all, next, at);
+    const atKey = at ?? everywhere;
+    const { past } = current.steps[atKey] ?? noSteps;
     update({
       present,
-      steps: { ...current.steps, [key]: { past: [...steps.past, { before: all, after: present }].slice(-historyLimit), future: [] } },
+      steps: { ...current.steps, [atKey]: { past: [...past, { before: all, after: present }].slice(-historyLimit), future: [] } },
     });
   }
 
@@ -475,10 +478,15 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
     setMarkerLabel(isMarker(next) ? label?.trim() || next : "");
   }
 
+  function setTextPoint(point: GamePoint | null) {
+    setText(point && { point, place, before: shown });
+  }
+
   function submitText(value: string) {
     const label = value.trim();
-    if (textPoint && label) {
-      commit([...shown, { id: crypto.randomUUID(), kind: "Text", points: [textPoint], colour, size, label }]);
+    if (text && label) {
+      const { point, before, place } = text;
+      commit([...before, { id: crypto.randomUUID(), kind: "Text", points: [point], colour, size, label }], before, place);
     }
     setTextPoint(null);
   }
@@ -507,15 +515,16 @@ export function useDrawingEditor(gameId: string, available: boolean, canEdit = t
 
   return {
     drawings: shown, place, setPlace, enabled, tool, select, colour, setColour, size, setSize, markerLabel, setMarkerLabel,
-    textPoint, setTextPoint, submitText, onKeyDown, commit, undo,
+    textPoint: text?.point, setTextPoint, submitText, onKeyDown, commit, undo,
     carry, erasedNote,
+    hasDrawing: (id: string) => all.some(drawing => drawing.id === id),
     setCarry: (next: Carry) => {
       if (next) setErasedNote("");
       setCarry(next);
     },
     // A drawing dropped on the erase area is a normal change, so Undo brings it back.
-    eraseCarried: (drawings: Drawing[], from: Drawing[], erased: Drawing) => {
-      commit(drawings, from);
+    eraseCarried: (drawings: Drawing[], from: Drawing[], erased: Drawing, at: string | null) => {
+      commit(drawings, from, at);
       setErasedNote(`Erased ${describeDrawing(erased)}. Undo brings it back.`);
     },
     canUndo: steps.past.length > 0,

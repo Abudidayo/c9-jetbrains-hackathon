@@ -124,3 +124,22 @@ it("saves nothing and draws nothing for someone who can only view", async () => 
   expect(result.current.enabled).toBe(true);
   expect(store.puts).toHaveLength(0);
 });
+
+it.each(["Replay:2", "Utility"])("keeps text and its Undo at the click after moving to %s", async (place) => {
+  const other = line("other", place);
+  const store = savedDrawings([other]);
+  const { result } = renderHook(() => useDrawingEditor("invented-text-" + place, true));
+  await waitFor(() => expect(result.current.enabled).toBe(true));
+  act(() => result.current.setPlace("Replay:1"));
+  const point = { x: 12, y: 34 };
+  act(() => result.current.setTextPoint(point));
+  act(() => result.current.setPlace(place));
+  act(() => result.current.submitText("Hold here"));
+  expect(result.current.drawings).toEqual([other]);
+  expect(result.current.canUndo).toBe(false);
+  act(() => result.current.setPlace("Replay:1"));
+  expect(result.current.drawings).toMatchObject([{ place: "Replay:1", label: "Hold here", points: [point] }]);
+  await waitFor(() => expect(store.saved()).toEqual([other, ...result.current.drawings]));
+  act(() => result.current.undo());
+  await waitFor(() => expect(store.saved()).toEqual([other]));
+});
