@@ -3,6 +3,7 @@ import { getAgentByName } from "./catalog";
 import snapshot from "./data/map-metadata.json";
 import { installedCatalog } from "./installedAssets";
 import { abilityIconUrl } from "./mapImages";
+import { sameSpelling, spellingKey as key } from "./spelling";
 import type { Timeline } from "./frame";
 
 type Cast = components["schemas"]["Cast"];
@@ -10,7 +11,6 @@ type Cast = components["schemas"]["Cast"];
 // The keys a player presses for them: C, Q, E, then X.
 const keyOrder = ["Grenade", "Ability1", "Ability2", "Ultimate"];
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
-const key = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 type CatalogAbility = { slot: string; name: string };
 
@@ -89,6 +89,9 @@ export function abilityInfo(agent: string | null, abilityId: string): AbilityInf
   const { agentId, ability } = found;
   return { name: ability.name, slot: ability.slot, iconUrl: abilityIconUrl(agentId, ability.slot) };
 }
+
+/** Whether two recorded IDs of one agent's abilities are the same ability, in any spelling. */
+export const sameAbility = sameSpelling;
 
 /** Sorts abilities in the order of the keys a player presses for them. Unknown abilities come last. */
 export function abilityKeyOrder(info: AbilityInfo) {

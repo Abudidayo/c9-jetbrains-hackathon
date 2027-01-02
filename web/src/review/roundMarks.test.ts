@@ -51,6 +51,15 @@ describe("roundMarks", () => {
     expect(marks({ showResult: false }).map(({ kind }) => kind)).not.toContain("defused");
   });
 
+  it("says a player who killed themselves died", () => {
+    const fall: Timeline["events"] = [
+      { kind: "kill", at: at(70), time_recorded: true, killer_id: "ana", victim_id: "ana", label: "selfkill" },
+    ];
+    const [, mark] = marks({ timeline: { ...timeline, events: fall } });
+    expect(mark).toMatchObject({ kind: "kill", seconds: 70, team: "coach" });
+    expect(mark.words.map(({ text }) => text).join("")).toBe("Ana died");
+  });
+
   it("follows the coach's settings for kills and abilities", () => {
     expect(marks({ settings: { kills: false, abilities: true } }).map(({ kind }) => kind)).toEqual(["barriers", "cast", "plant", "defused", "cast"]);
     expect(marks({ settings: { kills: true, abilities: false } }).map(({ kind }) => kind)).toEqual(["barriers", "kill", "plant", "defused"]);

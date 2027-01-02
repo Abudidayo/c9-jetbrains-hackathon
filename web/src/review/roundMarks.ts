@@ -57,7 +57,8 @@ export function roundMarks({ timeline, frameAt, start, duration, clock, colours,
       if (!settings.kills) continue;
       const killer = playerAt(event.at, event.killer_id);
       marks.push({ kind: "kill", seconds, timed, team: name(killer).team,
-        words: [name(killer), { text: " killed " }, name(playerAt(event.at, event.victim_id))] });
+        words: event.killer_id === event.victim_id ? [name(killer), { text: " died" }]
+          : [name(killer), { text: " killed " }, name(playerAt(event.at, event.victim_id))] });
     } else if (event.kind === "spike") {
       const change = spikeChange(event);
       if (change?.kind === "planted") {

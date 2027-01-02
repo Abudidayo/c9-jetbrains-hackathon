@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { components } from "../api/schema";
 import {
-  abilitiesWithoutRecord, abilityInfo, abilityKeyOrder, isPlacedAway, isPlacedFromAfar, isStars, screenDeploys,
+  abilitiesWithoutRecord, abilityInfo, abilityKeyOrder, isPlacedAway, isPlacedFromAfar, isStars, sameAbility, screenDeploys,
 } from "./abilities";
 
 // An invented installed catalog: one agent, its abilities and one installed icon.
@@ -145,4 +145,10 @@ it("keeps a mark for the round only for the use that sent a Toxic Screen out, at
   const atUse = [sample("01", 0)];
   expect(deploys([deploy], atUse).size).toBe(1);
   expect(deploys([{ ...deploy, screen_deploy: false }], atUse).size).toBe(0);
+});
+
+it("knows an ability by any recorded spelling", () => {
+  expect(sameAbility("dark-cover", "Dark Cover")).toBe(true);
+  expect(sameAbility("dark-cover", "paranoia")).toBe(false);
+  expect(sameAbility("影", "光")).toBe(false);
 });
