@@ -57,8 +57,12 @@ export function viewBoxOf(view: ZoomView): Box {
   return { x: view.x - side / 2, y: view.y - side / 2, width: side, height: side };
 }
 
-/** All the board the box shows, in board units, past the map's edges where the box is wider than the map. */
+/**
+ * All the board the box shows, in board units, past the map's edges where the box is wider than the map. A box with no
+ * size, as a hidden snapshot picture has, shows the view's own square.
+ */
 export function shownBox(view: ZoomView, size: ScreenSize): Box {
+  if (!size.width || !size.height) return viewBoxOf(view);
   const scale = pixelsPerUnit(view, size);
   const width = size.width / scale;
   const height = size.height / scale;

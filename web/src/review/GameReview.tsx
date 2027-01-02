@@ -272,11 +272,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const [side, setSide] = useState<ReviewSide | null>(visit.ask || waitsToAsk(detail.game.id) ? "Ask" : null);
   const copy = useWorkCopy(detail.game.id);
   const { canEdit } = useRoom();
+  // A note the coach left open, or left while it was saving, opens again as it was.
+  const [keptAtStart] = useState(() => keptSnapshotNote(copy));
   const [snapshotStep, setSnapshot] = useState<SnapshotStep>(() => {
-    const kept = keptSnapshotNote(copy);
+    const kept = keptAtStart;
     return kept ? {
       step: "note", taken: kept.taken, pick: pickedNow(kept.target, kept.at, null, () => mapArea.current),
-      prefer: kept.prefer, from: null, saving: false, failure: null, target: kept.target, at: kept.at, kept,
+      prefer: kept.prefer, from: null, saving: Boolean(kept.saving), failure: null, target: kept.target, at: kept.at, kept,
     } : { step: "idle" };
   });
   // Changed to Can view, the camera is away as for any viewer. A note being written waits, with its words, for Can edit.
@@ -692,10 +694,14 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     if (snapshot.step !== "note" || snapshot.saving) return;
     const open = snapshot;
     setSnapshot({ ...open, saving: true, failure: null });
-    const result = await evaluation.addSnapshot(
+    const saving = evaluation.addSnapshot(
       { view: open.taken.view, title: open.taken.title, note, note_by_little_homie: byLittleHomie },
       evaluation.evaluation.status === "Done",
     );
+    // A note the coach leaves the review with comes back saving until this save is done.
+    const kept = keptSnapshotNote(copy);
+    if (kept?.taken === open.taken) keepSnapshotNote(copy, { ...kept, saving });
+    const result = await saving;
     // The note can't be closed while it is saving, so it is still open.
     if (result.saved) {
       // Also when the coach left the review while it was on its way.
@@ -706,11 +712,14 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       (open.from?.isConnected ? open.from : camera.current)?.focus({ preventScroll: true });
       return;
     }
+    // Not saved: a note that comes back has its words again, to save.
+    const left = keptSnapshotNote(copy);
+    if (left?.saving === saving) keepSnapshotNote(copy, { ...left, saving: undefined });
     setSnapshot({ ...open, saving: false, failure: notSavedWords(result) });
   }
 
   // Back to where a snapshot came from: its tab, round and moment, and its filters, as far as the review has them.
-  function openSnapshot(view: SnapshotView) {
+  function openSnapshot(view: SnapshotView, focus = true) {
     let next: ReviewTab;
     switch (view.kind) {
       case "replay_map":
@@ -768,11 +777,32 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
     if (isMapView(view)) zoom.store.set(WHOLE_MAP);
     // Only the Replay has a clock, so a round that is playing stops there, as it does when a tab is picked.
     if (next !== "Replay") pause();
-    focusTab.current = next;
+    if (focus) focusTab.current = next;
     setTab(next);
     changeSide(null);
-    if (next === tab && !side) document.getElementById(`tab-${next}`)?.focus();
+    if (focus && next === tab && !side) document.getElementById(`tab-${next}`)?.focus();
   }
+
+  // A note that opens again comes with the review back where its snapshot was, so the coach sees what it is about. One
+  // that was saving when the coach left closes once saved, or says why it was not and keeps its words.
+  const keptSaveDone = useEffectEvent((taken: Taken, result: SnapshotSave) => {
+    const now = snapshotNow.current;
+    if (now.step !== "note" || now.taken !== taken) return;
+    if (!result.saved) {
+      setSnapshot({ ...now, saving: false, failure: notSavedWords(result) });
+      return;
+    }
+    if (side !== "Evaluation") setSavedCount((count) => count + 1);
+    setSnapshot({ step: "idle" });
+  });
+  const reopenKept = useEffectEvent((view: SnapshotView) => openSnapshot(view, false));
+  useEffect(() => {
+    if (!keptAtStart) return;
+    reopenKept(keptAtStart.taken.view);
+    let here = true;
+    void keptAtStart.saving?.then((result) => here && keptSaveDone(keptAtStart.taken, result));
+    return () => { here = false; };
+  }, [keptAtStart]);
 
   const controls: SnapshotControls = {
     picking: snapshot.step === "picking",
@@ -989,9 +1019,13 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           write={coachTeam && !isHosted()
             ? (signal) => writeSnapshotNote(detail.game.id, { team_id: coachTeam.id, view: snapshot.taken.view }, signal)
             : undefined}
-          kept={keptNote?.taken === snapshot.taken ? keptNote : snapshot.kept} onNote={(note, written) => keepSnapshotNote(copy, {
-            taken: snapshot.taken, target: snapshot.target, at: snapshot.at, prefer: snapshot.prefer, note, written,
-          })} />
+          kept={keptNote?.taken === snapshot.taken ? keptNote : snapshot.kept} onNote={(note, written) => {
+            const before = keptSnapshotNote(copy);
+            keepSnapshotNote(copy, {
+              taken: snapshot.taken, target: snapshot.target, at: snapshot.at, prefer: snapshot.prefer, note, written,
+              saving: before?.taken === snapshot.taken ? before.saving : undefined,
+            });
+          }} />
       )}
       {savedCount > 0 && snapshot.step === "idle" && side !== "Evaluation" && (
         <SnapshotToast key={savedCount} beside={evaluationButton} open={() => { setSavedCount(0); openEvaluation(); }}

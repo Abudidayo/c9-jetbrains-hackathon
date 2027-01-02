@@ -1,10 +1,11 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   getEvaluation, getGameWork, getSession, ownCopy, personLeft, saveEvaluation, saveGameWork, shareGame, signedInEvent, takeRoomWorkHome,
 } from "../api/client";
 import type { Drawing } from "../review/draw/drawings";
+import { useDrawingEditor } from "../review/draw/useDrawingEditor";
 import type { Evaluation } from "../review/evaluation/useEvaluation";
 import { coach, drawings, gameId, member, room, standIn } from "./data.testing";
 import { resetRestores } from "./roomStore";
@@ -133,6 +134,12 @@ it("opens the game also when what the tab adds is more than it can hold", async 
   openGame();
   expect(await screen.findByText("read")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  // The review has the tab's drawing, and says it is not saved, as for a drawing it made itself. It is not sent again.
+  const tries = service.called("PUT", "/rooms/room-1/drawings").length;
+  const { result } = renderHook(() => useDrawingEditor(gameId, true));
+  await waitFor(() => expect(result.current.hasDrawing("too-big")).toBe(true));
+  expect(result.current.saveError).toBe("There are too many. Undo or erase some.");
+  expect(service.called("PUT", "/rooms/room-1/drawings")).toHaveLength(tries);
 });
 
 it("adds it also when the owner signs in on the open game, and the review stays as it is", async () => {
