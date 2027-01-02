@@ -83,7 +83,7 @@
 }
 .game-review [data-team="coach"], .review-match [data-team="coach"] { --team-colour: var(--color-team-coach); }
 .game-review [data-team="opponent"], .review-match [data-team="opponent"] { --team-colour: var(--color-team-opponent); }
-.review-team-error { padding: 6px 16px; color: var(--color-muted); font-size: 13px; }
+.review-team-error { padding: 6px 16px; font-size: 13px; }
 
 /* One row of tabs: the views on the left, Evaluation and Ask little homie on the right. The chosen one is underlined
    in bone; the underline is a straight line under plain text, never along a box. */
@@ -299,6 +299,7 @@
 }
 .review-abilities li[data-ultimate] b { color: var(--color-muted); font-weight: 500; }
 .review-abilities li[data-ultimate][data-left="true"] b { color: var(--color-accent); font-weight: 600; }
+.review-abilities li[data-ultimate]:is([data-left="false"], [data-left="true"]) b { opacity: 1; }
 /* Astra's stars: the count left, and how many she placed this round beside it. */
 .review-abilities li[data-stars] small {
   color: var(--color-muted);
@@ -348,6 +349,8 @@
 
 /* Dead: dimmed, the ring gone, the row keeps its height. */
 .review-roster-player[data-dead="true"] { --alive: .4; }
+
+.round-player-pop { --hover: color-mix(in srgb, var(--color-ink) 9%, transparent); }
 .review-roster-player[data-dead="true"] .review-roster-portrait > :is(img, span) { filter: grayscale(1); opacity: .45; }
 .review-roster-player[data-dead="true"] strong { color: var(--color-faint); }
 .review-roster-portrait > *, .review-roster-identity strong, .review-abilities li > * {

@@ -13,7 +13,7 @@ import {
   countOf, gameCount, labelFor, labelText, numberedLabels, teamKey, teamLabels, type TeamLabel,
 } from "./teamLabels";
 import { rosterCoverage } from "./rosterCoverage";
-import { clearTeamGameFilters, teamAddressName, teamInAddress, useGameListAddress } from "./gameListAddress";
+import { clearTeamGameFilters, teamAddressName, teamInAddress, useGameListAddress, useGameListTop } from "./gameListAddress";
 import { GameListError } from "./MoreOnScroll";
 import { useRetryableApi } from "./useRetryableApi";
 import "./my-team.css";
@@ -304,11 +304,11 @@ function useStickyTop(section: RefObject<HTMLElement | null>) {
   }, [section]);
 }
 
-function TeamRoster({ teamId, source, totalGames }: { teamId: string; source: Source; totalGames: number }) {
+function TeamRoster({ totalGames, roster }: { totalGames: number; roster: ReturnType<typeof useTeamRoster> }) {
   const [open, setOpen] = useState<string>();
   const section = useRef<HTMLElement>(null);
   useStickyTop(section);
-  const { overview, error, retry } = useTeamRoster(teamId, source, totalGames);
+  const { overview, error, retry } = roster;
   const names = numberedLabels(
     overview?.players ?? [], (player) => player.id, (player) => ({ name: player.name?.trim() || "Unknown player" }),
   );
@@ -352,14 +352,32 @@ function TeamRoster({ teamId, source, totalGames }: { teamId: string; source: So
         <p className="my-team-roster-empty">{coverage}</p>
       )}
       {canRetry && (
-        <div className="my-team-roster-failed" role={error ? "alert" : undefined}>
+        <div className="my-team-roster-failed">
           {error && (
-            <p>{players ? "The rest of the players could not be loaded." : "Players could not be loaded."} {error.message}</p>
+            <p className="form-notice form-error" role="alert">
+              {players ? "The rest of the players could not be loaded." : "Players could not be loaded."} {error.message}
+            </p>
           )}
           <button type="button" className="my-team-button" onClick={retry}>Try again</button>
         </div>
       )}
     </section>
+  );
+}
+
+function TeamBody({ overview, labels, source, canAddGames }: {
+  overview: TeamOverview; labels: Map<string, TeamLabel>; source: Source; canAddGames: boolean;
+}) {
+  const total = overview.game_list.total_games;
+  const roster = useTeamRoster(overview.team.id, source, total);
+  // On a narrow screen the players sit above the cards, so their height is needed to put the cards back in view.
+  const players = roster.overview;
+  const readyToRestore = !total || Boolean(roster.error || (players && players.games_checked >= players.game_list.total_games));
+  return (
+    <div className="my-team-body">
+      <TeamRoster totalGames={total} roster={roster} />
+      <TeamGames overview={overview} labels={labels} source={source} canAddGames={canAddGames} readyToRestore={readyToRestore} />
+    </div>
   );
 }
 
@@ -392,13 +410,7 @@ function TeamView({ current, label, teams, source, coachTeamId, canAddGames, hea
       </TeamHeader>
       {loading && <PendingTeam />}
       {error && <GameListError message={error.message} onRetry={retry} />}
-      {data && (
-        // Players come first so a narrow screen shows them above the games; a wide one moves them to the side.
-        <div className="my-team-body" key={current.id}>
-          <TeamRoster teamId={current.id} source={source} totalGames={data.game_list.total_games} />
-          <TeamGames overview={data} labels={labels} source={source} canAddGames={canAddGames} />
-        </div>
-      )}
+      {data && <TeamBody key={current.id} overview={data} labels={labels} source={source} canAddGames={canAddGames} />}
     </div>
   );
 }
@@ -407,6 +419,7 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   sampleDataLoaded: boolean;
   canAddGames?: boolean;
 }) {
+  useGameListTop();
   const source = sampleDataLoaded ? "invented" : "local";
   const loadTeams = useCallback((signal: AbortSignal) => listLibraryTeams(source, signal), [source]);
   const directory = useRetryableApi(loadTeams);
@@ -472,7 +485,7 @@ export function MyTeamPage({ sampleDataLoaded, canAddGames = false }: {
   return (
     <div className="my-team">
       <title>My team | Team Scouter</title>
-      {saveError && <p role="alert" className="my-team-error">Your team choice could not be saved. Try again.</p>}
+      {saveError && <p role="alert" className="my-team-error form-notice form-error">Your team choice could not be saved. Try again.</p>}
       {isLoading ? (
         <>
           <div className="my-team-header">

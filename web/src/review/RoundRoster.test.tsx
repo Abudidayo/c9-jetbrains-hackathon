@@ -337,7 +337,7 @@ it("shows a living player's health as last reported, unknown health as unknown, 
   expect(health[0]).toHaveAttribute("title", expect.stringContaining("last value reported"));
   expect(health[0]).toHaveAttribute("title", expect.stringContaining("not estimated"));
   // Unknown health is never shown as 0.
-  expect(health[1]).toHaveTextContent("HP unknown");
+  expect(health[1]).toHaveTextContent("Health not recorded");
   expect(health[1]).toHaveAttribute("title", "The player's health was not recorded.");
   // A dead player shows no health, only that they are dead, and an empty ring.
   expect(health[2]).toHaveTextContent(/^Dead$/);

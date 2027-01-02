@@ -1,5 +1,7 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useLocation, useNavigationType } from "react-router-dom";
 import { LoadingPlaceholder } from "../LoadingPlaceholder";
+import { GameListHistory } from "./gameListAddress";
 import { gameCount } from "./teamLabels";
 
 // The next games start loading this far before the end of the list comes into view, so they are usually in by the
@@ -88,7 +90,7 @@ export interface GamePage<Item> {
  * end of the list. Give each answer its own `key`, so a new one starts again from its first page.
  */
 export function GameCardPages<Item extends { game: { id: string } }>({
-  first, loadPage, pageSize, filtered, card, className, lead, busy, paused = false,
+  first, loadPage, pageSize, filtered, card, className, query, lead, busy, paused = false, readyToRestore = true,
 }: {
   first: GamePage<Item>;
   loadPage: (offset: number, signal: AbortSignal) => Promise<GamePage<Item>>;
@@ -96,12 +98,23 @@ export function GameCardPages<Item extends { game: { id: string } }>({
   filtered: boolean;
   card: (item: Item) => ReactNode;
   className: string;
+  query: string;
   /** Shown before the cards, in the same list. */
   lead?: ReactNode;
   busy?: boolean;
   /** Loads no further page, and drops the one on its way, while a new answer that will replace this one loads. */
   paused?: boolean;
+  /** The other content above the list has settled, so the cards are in their final positions. */
+  readyToRestore?: boolean;
 }) {
+  const { key: entry } = useLocation();
+  const navigation = useNavigationType();
+  const visits = useContext(GameListHistory);
+  // Fetch the cards again on return so their evaluation status is current.
+  const saved = navigation === "POP" ? visits?.get(entry) : undefined;
+  const returning = saved?.query === query ? saved : undefined;
+  const restored = useRef<string>(null);
+  const list = useRef<HTMLUListElement>(null);
   const [later, setLater] = useState<Item[]>([]);
   const [state, setState] = useState<ListState>("ready");
   // The page that is loading, so the end of the list coming into view again never asks for it twice.
@@ -114,6 +127,8 @@ export function GameCardPages<Item extends { game: { id: string } }>({
 
   const games = [...first.games, ...later];
   const total = exhausted ? games.length : Math.max(first.matching_games, games.length);
+  const needsPages = Boolean(returning && games.length < Math.min(returning.shown, total));
+  const restoring = Boolean(returning && (paused || !readyToRestore || (needsPages && state !== "failed")));
 
   async function loadMore() {
     if (paused || pending.current || games.length >= total) return;
@@ -140,9 +155,40 @@ export function GameCardPages<Item extends { game: { id: string } }>({
     }
   }
 
+  const askForPage = useEffectEvent(() => void loadMore());
+  useEffect(() => {
+    if (!restoring || !needsPages || paused || state !== "ready") return;
+    // Start after this mount so Strict Mode's cleanup cannot cancel the first restore request.
+    const timer = window.setTimeout(askForPage, 0);
+    return () => window.clearTimeout(timer);
+  }, [restoring, needsPages, paused, state, games.length]);
+
+  useLayoutEffect(() => {
+    if (!returning || restoring || !list.current || restored.current === entry) return;
+    restored.current = entry;
+    const card = Array.from(list.current.querySelectorAll(".game-card")).find((link) =>
+      link.getAttribute("href") === returning.href);
+    const row = card?.parentElement;
+    const top = row ? window.scrollY + row.getBoundingClientRect().top - returning.offset : returning.scroll;
+    window.scrollTo(0, top);
+  }, [entry, returning, restoring]);
+
+  function remember(event: MouseEvent<HTMLUListElement>) {
+    if (!visits || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = (event.target as Element).closest("a.game-card");
+    const href = link?.getAttribute("href");
+    if (!href || !link?.parentElement) return;
+    visits.set(entry, {
+      query, shown: games.length, href, offset: link.parentElement.getBoundingClientRect().top, scroll: window.scrollY,
+    });
+  }
+
+  if (restoring) return <LoadingPlaceholder variant="cards" label="Loading games…" className="game-list-more" />;
+
   return (
     <>
-      <ul className={className} aria-label="Games" role="list" aria-busy={busy}>
+      <ul ref={list} className={className} aria-label="Games" role="list" aria-busy={busy}
+        data-returned={Boolean(returning) || undefined} onClickCapture={remember}>
         {lead}
         {games.map((item) => <li key={item.game.id}>{card(item)}</li>)}
       </ul>

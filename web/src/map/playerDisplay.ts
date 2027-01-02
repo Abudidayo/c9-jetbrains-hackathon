@@ -5,3 +5,5 @@ export function weaponName(weapon: string | null) {
 export function playerName(name?: string | null) {
   return name?.trim() || "Unknown player";
 }
+
+export const healthNotRecorded = "Health not recorded";

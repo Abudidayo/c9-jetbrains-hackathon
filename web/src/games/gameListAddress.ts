@@ -1,7 +1,11 @@
-import { useSearchParams } from "react-router-dom";
+import { createContext, useLayoutEffect } from "react";
+import { useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 import { labelText, teamKey, type TeamLabel } from "./teamLabels";
 
 type NamedTeam = { id: string; name: string | null };
+type GameListVisit = { query: string; shown: number; href: string; offset: number; scroll: number };
+
+export const GameListHistory = createContext<Map<string, GameListVisit> | null>(null);
 
 export function useGameListAddress() {
   const [address, setAddress] = useSearchParams();
@@ -17,6 +21,14 @@ export function useGameListAddress() {
   }
 
   return { address, update };
+}
+
+export function useGameListTop() {
+  const { key } = useLocation();
+  const navigation = useNavigationType();
+  useLayoutEffect(() => {
+    if (navigation === "PUSH" && window.scrollY) window.scrollTo(0, 0);
+  }, [key, navigation]);
 }
 
 // Use the same visible name in the address as in the list, including any note that tells two teams apart.
