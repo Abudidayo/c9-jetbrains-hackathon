@@ -7,6 +7,7 @@ import { PORTRAIT_SIZE } from "../map/layout";
 import { playerName } from "../map/playerDisplay";
 import type { Movement } from "../map/movement";
 import type { MapProjection } from "../map/projection";
+import { useBoardScale } from "../map/zoom";
 
 type Point = { x: number; y: number };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -32,25 +33,31 @@ interface KillLinesProps {
   icons: readonly PlayerIcon[];
 }
 
-/** How far before the place of death (`to`) the arrow ends: just short of it, or before the dead player's icon. */
-function headGap(icon: PlayerIcon | undefined, to: Point, length: number, angle: number, portrait: number) {
+/**
+ * How far before the place of death (`to`) the arrow ends: just short of it, or before the dead player's icon. `mark`
+ * is how much the marks are scaled on the board for the zoom.
+ */
+function headGap(icon: PlayerIcon | undefined, to: Point, length: number, angle: number, portrait: number, mark: number) {
+  const dotGap = DOT_GAP * mark;
   // A player who was revived and walks on takes their icon with them, but the arrow stays. Closer than an icon, the two
   // faces overlap, so there is no edge to stop at.
-  if (!icon || length < portrait || distance(icon, to) > DOT_GAP) return DOT_GAP;
+  if (!icon || length < portrait || distance(icon, to) > dotGap) return dotGap;
   const x = to.x - icon.x;
   const y = to.y - icon.y;
   // The middle of the icon lies this far back along the arrow, and this far beside it.
   const back = x * Math.cos(angle) + y * Math.sin(angle);
   const beside = y * Math.cos(angle) - x * Math.sin(angle);
-  const half = Math.sqrt(Math.max(0, (portrait / 2 + 1) ** 2 - beside ** 2));
-  const onTheWay = half > 0 && back + half > DOT_GAP && back - half < length;
-  return onTheWay ? back + half : DOT_GAP;
+  const half = Math.sqrt(Math.max(0, (portrait / 2 + mark) ** 2 - beside ** 2));
+  const onTheWay = half > 0 && back + half > dotGap && back - half < length;
+  return onTheWay ? back + half : dotGap;
 }
 
 /** A line from each recent killer's place to where the player they killed died, in the colour of the killer's icon. */
 export function KillLines({ timeline, frameAt, start, seconds, coachTeamId, view, icons }: KillLinesProps) {
   const { icons: iconSize, movement } = useContext(AppearanceContext);
-  const portrait = PORTRAIT_SIZE * iconScale[iconSize];
+  // Zoomed in, the faces and the arrows grow gently on screen (D-067).
+  const { mark } = useBoardScale();
+  const portrait = PORTRAIT_SIZE * iconScale[iconSize] * mark;
   // The places where the map shows both players at the moment of the kill. The line stays there when they move on.
   const kills = useMemo(() => (timeline.events ?? []).flatMap(event => {
     if (event.kind !== "kill") return [];
@@ -79,11 +86,11 @@ export function KillLines({ timeline, frameAt, start, seconds, coachTeamId, view
         if (age < 0 || age >= SHOWN_SECONDS || length === 0) return null;
         // The line begins under the edge of the killer's icon. Closer than an icon, the faces overlap, so it begins just
         // off the killer's place.
-        const first = length < portrait ? DOT_GAP : portrait / 2 - 4;
-        const gap = headGap(icons.find(({ player }) => player.player_id === victimId), to, length, angle, portrait);
+        const first = length < portrait ? DOT_GAP * mark : portrait / 2 - 4 * mark;
+        const gap = headGap(icons.find(({ player }) => player.player_id === victimId), to, length, angle, portrait, mark);
         // With no room for a line, a larger head in the middle sticks out from under the faces.
-        const cramped = length < CRAMPED && gap === DOT_GAP;
-        const headScale = cramped ? 1.8 : 1;
+        const cramped = length < CRAMPED * mark && gap === DOT_GAP * mark;
+        const headScale = (cramped ? 1.8 : 1) * mark;
         const last = cramped ? (length - HEAD_LENGTH * headScale) / 2 : gap;
         return (
           <g key={index} role="img" aria-label={label} data-team={team} opacity={1 - age / FADE_SECONDS}

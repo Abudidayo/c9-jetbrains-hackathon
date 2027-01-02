@@ -1,4 +1,4 @@
-import { useCallback, useContext, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { ApiError, listGames } from "../../api/client";
 import type { components } from "../../api/schema";
@@ -8,6 +8,7 @@ import { AppearanceContext } from "../../map/appearance";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
 import { onFloor, readFloor } from "../../map/floor";
+import { markScale, MapZoomContext } from "../../map/zoom";
 import { snapshotPart } from "../snapshot/snapshotParts";
 import {
   busiestPlaces, busiestText, heatAt, heatGradient, heatStyle, heatTone, plural, thinPicture, unitWord, type HeatKind, type HeatTone,
@@ -114,6 +115,12 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const [pinned, setPinned] = useState<"tap" | "key" | null>(null);
   const press = useRef<{ x: number; y: number } | null>(null);
   const tipId = useId();
+  // Zooming moves every square away from where its details were opened, so they close; pointing opens them again.
+  const zoom = useContext(MapZoomContext);
+  useEffect(() => zoom?.subscribe(() => {
+    setHover(null);
+    setPinned(null);
+  }), [zoom]);
 
   const { teamId, playerId, kind } = state;
   const shown = useMemo(() => shownOf(data, { teamId, playerId, kind }, game.teams),
@@ -294,7 +301,8 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
                   </g>
                 )}
                 {deaths.map(({ x, y }, i) => (
-                  <circle key={i} className="heat-death-point" cx={x} cy={y} r={i === 0 ? 5 : 3} />
+                  <circle key={i} className="heat-death-point" cx={x} cy={y}
+                    r={(i === 0 ? 5 : 3) * markScale(zoom?.get().zoom ?? 1)} />
                 ))}
               </>
             )}>

@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import { MAP_SIZE } from "../../map/projection";
 import { CameraIcon } from "./PartCamera";
 import { spotBox } from "../ask/highlight";
-import { mapSquare, partOf, screenBox, type Square } from "./snapshotParts";
+import { mapInSight, mapSquare, partOf, screenBox, type Square } from "./snapshotParts";
 import { dragBox, type PartTarget, type Rect } from "./snapshotView";
 
 interface SnapshotPickerProps {
@@ -39,9 +39,12 @@ type Drag = { square: Square; from: Point; to: Point };
 
 export const MAP_LABEL = "Map: click for all of it, or drag a box";
 
-/** The map's square as the outline frames it, as on the board, or the whole map section when no map is drawn. */
+/**
+ * The map's square as the outline frames it, as on the board, or the whole map section when no map is drawn. Zoomed in,
+ * it frames the part of the map in sight.
+ */
 function mapOutline(area: HTMLElement | null): Rect | null {
-  const square = mapSquare(area);
+  const square = mapInSight(area);
   if (square) return { left: square.left, top: square.top, right: square.right, bottom: square.bottom };
   const box = area?.getBoundingClientRect();
   return box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom } : null;
@@ -186,7 +189,7 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
       // A click takes the whole map for a snapshot, and highlights the spot around it for a question.
       const box = dragBox(active.from, active.to) ?? (latest.current.highlighting ? spotBox(active.from) : null);
       if (box) latest.current.take({ part: "map", box }, screenBox(active.square, box), null);
-      else latest.current.take({ part: "map" }, active.square, null);
+      else latest.current.take({ part: "map" }, mapOutline(latest.current.mapArea()) ?? active.square, null);
     }
 
     function press(event: Event) {
@@ -235,8 +238,8 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
 
     function takeStop() {
       if (stop.current === 0) {
-        const square = mapSquare(latest.current.mapArea());
-        if (square) latest.current.take({ part: "map" }, square, null);
+        const square = mapOutline(latest.current.mapArea());
+        if (square && mapSquare(latest.current.mapArea())) latest.current.take({ part: "map" }, square, null);
         return;
       }
       const part = partOf(partsOn(latest.current.review())[stop.current - 1] ?? null);
@@ -269,7 +272,7 @@ export function SnapshotPicker({ mapArea, review, take, cancel, problem = null, 
     };
   }, []);
 
-  const hole = shown?.rect ?? (highlighting ? undefined : drag?.square);
+  const hole = shown?.rect ?? (highlighting ? undefined : drag && (mapOutline(mapArea()) ?? drag.square));
   const box = drag && screenBox(drag.square, boxBetween(drag.from, drag.to));
   const label = drag ? (highlighting ? undefined : MAP_LABEL) : shown?.label;
   // The name sits above the outline's top-left corner, as on the board, unless that is off the top of the window.

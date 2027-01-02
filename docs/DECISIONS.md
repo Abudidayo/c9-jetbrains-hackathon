@@ -1175,3 +1175,22 @@ Decided by Abudi on 2027-01-01, after using the new look (D-063).
 - **Pick rounds opens the round player's own pop-up of rounds,** where many can be chosen. The old tiles are gone, and
   with them the glow of each round's buy (D-057). The buy card still opens on hover.
 - **Duels fits the panel** without scrolling.
+
+## D-067 Zooming the map - Accepted
+
+Asked for by Abudi on 2027-01-01.
+
+- **What zooms:** only the map on Replay, Utility, Heatmap and Stats, from 1x to 6x. Every button, panel and the round
+  player stay where they are at the same size.
+- **How:** the wheel and trackpad pinch zoom towards the pointer, and two fingers pinch on a touch screen. The plus,
+  minus and "whole map" buttons sit in the map's top-right corner, and `+`, `-` and `0` do the same. Dragging an empty
+  spot with the Move tool moves the map; with a drawing tool, Space held or the middle button does. The map can't be
+  moved out of sight. On a phone a plain swipe or wheel still scrolls the page; only a pinch, ctrl+wheel or the buttons
+  zoom.
+- **What stays:** the zoom carries over between rounds and tabs of one game and through play, pause and seeking. Another
+  game starts at the whole map, and "View from" keeps the same spot in view.
+- **Sizes:** the map and what is drawn on it to size (heat, spots, a drawing's shape) grow with the zoom. Faces, marks
+  and lines grow more slowly, about as the square root of the zoom, and text stays the same size on screen. A mark stays
+  on its place (D-043).
+- **Snapshots:** a whole-map snapshot is still the whole map, and a box saves exactly the part inside it. Saved
+  snapshots don't zoom.

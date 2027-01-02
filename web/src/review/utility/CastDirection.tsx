@@ -2,6 +2,7 @@ import { isToxicScreen, TOXIC_SCREEN_MAX_REACH } from "../../map/abilities";
 import type { components } from "../../api/schema";
 import { toxicColours } from "../../map/mapTheme";
 import { MAP_SIZE, type MapProjection } from "../../map/projection";
+import { useBoardScale } from "../../map/zoom";
 
 type Cast = Pick<components["schemas"]["Cast"], "ability_id" | "cast_position" | "cast_direction">;
 
@@ -18,6 +19,8 @@ function edgeFraction(from: number, delta: number) {
  * line is a possible reach and is not cut at walls, which the screen burns through.
  */
 export function CastDirection({ cast, view }: { cast: Cast; view: MapProjection }) {
+  // The reach belongs to the map and zooms with it; the line's width and its chevrons grow gently (D-067).
+  const { mark } = useBoardScale();
   const { cast_position: point, cast_direction: aim } = cast;
   if (!isToxicScreen(cast.ability_id) || !point || !aim || (!aim.x && !aim.y)) return null;
   const scale = TOXIC_SCREEN_MAX_REACH / Math.hypot(aim.x, aim.y);
@@ -30,16 +33,16 @@ export function CastDirection({ cast, view }: { cast: Cast; view: MapProjection 
   const reach = Math.hypot(dx, dy) * portion;
   if (reach <= 0) return null;
   const angle = Math.atan2(dy, dx) * 180 / Math.PI;
-  const chevrons = [1 / 3, 2 / 3, 1].filter(part => reach * part >= 9)
-    .map(part => `M${reach * part - 9} -7l8 7-8 7`).join("");
+  const chevrons = [1 / 3, 2 / 3, 1].filter(part => reach * part >= 9 * mark)
+    .map(part => `M${reach * part - 9 * mark} ${-7 * mark}l${8 * mark} ${7 * mark}${-8 * mark} ${7 * mark}`).join("");
   const label = "Toxic Screen cast direction and longest possible reach, estimated"
     + (portion < 1 ? ", shown up to the map edge" : "");
   return (
     <g className="cast-direction" role="img" aria-label={label}
       pointerEvents="none" transform={`translate(${origin.x} ${origin.y}) rotate(${angle})`}>
-      <path d={`M0 0H${reach}`} stroke={toxicColours.edge} strokeWidth="12" opacity=".75" />
-      <path d={`M0 0H${reach}`} stroke={toxicColours.line} strokeWidth="5" />
-      <path d={chevrons} stroke={toxicColours.chevron} strokeWidth="4" fill="none" />
+      <path d={`M0 0H${reach}`} stroke={toxicColours.edge} strokeWidth={12 * mark} opacity=".75" />
+      <path d={`M0 0H${reach}`} stroke={toxicColours.line} strokeWidth={5 * mark} />
+      <path d={chevrons} stroke={toxicColours.chevron} strokeWidth={4 * mark} fill="none" />
     </g>
   );
 }

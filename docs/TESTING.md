@@ -161,6 +161,14 @@ own app: the sample in the collection is invented in the API and can't be added 
 from its own folder, from a copy of it, or as a single file. To fix a failure, carry `source` from the service to the
 screen, and keep the About button on every page that shows a sample game.
 
+#### Map zoom
+
+`web/e2e/hosted.zoom.spec.ts` checks the map zoom (D-067) at 1440 and 1920 px wide and on a phone: the wheel keeps the
+place under the pointer still, the buttons and keys zoom, dragging moves the map but never out of sight, and the zoom
+stays across tabs, rounds and playback. While zoomed, a drawing lands where it was drawn, the heat map names the square
+under the pointer, and a snapshot box saves exactly its part. To try it by hand, zoom in on Replay at 4x playback, and
+draw, erase and take a snapshot while zoomed.
+
 ### Web and service never drift
 
 Replaces part of Junie's "Web disagrees with the service" category. The `web` job regenerates
