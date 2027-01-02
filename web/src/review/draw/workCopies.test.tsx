@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { closeRoomWork, openRoomWork } from "../../api/client";
+import { closeRoomWork, openRoomWork, signOut } from "../../api/client";
 import { CopyContext } from "../../share/room";
 import { refusedAsViewer, unreachable, workService } from "../workService.testing";
 import type { Drawing } from "./drawings";
@@ -152,4 +152,19 @@ it("reads only once when nobody asked to catch up meanwhile", async () => {
   await ready(page);
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(service.gets).toEqual([own("g-read-once")]);
+});
+
+it("sends a drawing that waits for its next try before someone signs out", async () => {
+  const path = own("g-leaving");
+  const service = workService({ [path]: drawings(line("old")) });
+  const page = open("g-leaving", null);
+  await ready(page);
+  service.answer("PUT", path, unreachable);
+  act(() => page.result.current.commit([...page.result.current.drawings, line("new")]));
+  await waitFor(() => expect(page.result.current.saveError).not.toBeNull());
+  service.answer("POST", "/api/auth/sign-out", () => new Response(null, { status: 204 }));
+  await act(() => signOut());
+  expect(idsIn(service.saved(path))).toEqual(["old", "new"]);
+  expect(service.asked.slice(-2)).toEqual([`PUT ${path}`, "POST /api/auth/sign-out"]);
+  page.unmount();
 });

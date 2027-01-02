@@ -111,3 +111,52 @@ describe("mergeEvaluations", () => {
     expect(merged.evaluation.status).toBe("Done");
   });
 });
+
+describe("mergeEvaluations after saves whose answer was lost", () => {
+  const page = (title: string, blocks: EvaluationBlock[], status: Evaluation["status"] = "In progress"): Evaluation =>
+    ({ title, blocks, status });
+  const before = page("Plan", base);
+  const words = ({ title, blocks }: Evaluation) => [title, ...ids(blocks)];
+
+  it("replaces this page's own earlier words, also when someone else changed something since", () => {
+    const sent = [page("Plan", [text("a", "Rush A"), text("b"), text("c")])];
+    const mine = page("Plan", [text("a", "Hold B"), text("b"), text("c")]);
+    const theirs = page("Their title", [text("a", "Rush A"), text("b", "theirs"), text("c")]);
+    expect(words(mergeEvaluations(mine, before, theirs, false, sent).evaluation))
+      .toEqual(["Their title", "a:Hold B", "b:theirs", "c:c"]);
+  });
+
+  it("finds the one that went in among several", () => {
+    const sent = ["Rush A", "Rush A fast", "Hold B"].map(said => page(said, base));
+    for (const { title } of sent) {
+      const theirs = page(title, [...base, text("d", "theirs")]);
+      expect(words(mergeEvaluations(page("Hold B now", base), before, theirs, false, sent).evaluation))
+        .toEqual(["Hold B now", "a:a", "b:b", "c:c", "d:theirs"]);
+    }
+  });
+
+  it("keeps out a note added in one of them and removed since, and keeps one put back since", () => {
+    const sent = [page("Plan", [text("b"), text("c"), text("new")])];
+    const theirs = page("Their title", [text("b"), text("c"), text("new")]);
+    expect(words(mergeEvaluations(before, before, theirs, false, sent).evaluation)).toEqual(["Their title", "a:a", "b:b", "c:c"]);
+  });
+
+  it("keeps an order put back since", () => {
+    const sent = [page("Plan", [text("c"), text("a"), text("b")])];
+    const theirs = page("Their title", sent[0].blocks);
+    expect(words(mergeEvaluations(before, before, theirs, false, sent).evaluation)).toEqual(["Their title", "a:a", "b:b", "c:c"]);
+  });
+
+  it("unlocks what this page itself locked in", () => {
+    const sent = [page("Plan", base, "Done")];
+    const merged = mergeEvaluations(before, before, page("Their title", base, "Done"), true, sent);
+    expect(merged).toEqual({ held: false, evaluation: page("Their title", base) });
+  });
+
+  it("keeps what someone else wrote when none of them went in", () => {
+    const sent = [page("Rush A", base)];
+    const theirs = page("Watch mid", base);
+    expect(words(mergeEvaluations(page("Hold B", base), before, theirs, false, sent).evaluation)[0]).toBe(
+      mergeEvaluations(page("Hold B", base), before, theirs, false).evaluation.title);
+  });
+});

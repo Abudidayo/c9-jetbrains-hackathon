@@ -221,7 +221,10 @@ function forgetCopy(key: string) {
 
 // Taken out of someone else's shared game: what could not be saved there is dropped.
 onCopyClosed((copy) => forgetCopy(copyKey(copy)));
-beforeSignOut(() => Promise.allSettled(pendingSaves.values()));
+beforeSignOut(() => {
+  retryAll();
+  return Promise.allSettled(pendingSaves.values());
+});
 
 // The tabs' lock on one copy's drawings. The person's own keeps the name it always had, so tabs opened before still share it.
 const lockName = ({ gameId, room }: WorkCopy) => `team-scouter-drawings:${room === null ? gameId : `room:${room}`}`;

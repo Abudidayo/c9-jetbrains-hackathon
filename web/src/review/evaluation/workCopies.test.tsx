@@ -211,6 +211,28 @@ it.each(["refresh", "retry", "another writer"])("keeps corrections after a lost 
   page.unmount();
 });
 
+it("replaces words from a lost save also when someone else saved after it", async () => {
+  const path = shared("r-lost-then-theirs");
+  const service = workService({ [path]: evaluation("Initial") });
+  const page = open("g-lost-then-theirs", "r-lost-then-theirs");
+  await ready(page);
+  service.answer("PUT", path, () => {
+    service.put(path, { ...evaluation("Rush A"), content: { ...evaluation("Rush A").content, title: "Their title" } });
+    return new Response(null, { status: 502 });
+  });
+  act(() => {
+    page.result.current.setText("note", "Rush A");
+    page.result.current.flush();
+  });
+  await waitFor(() => expect(page.result.current.save.state).toBe("failed"));
+  act(() => page.result.current.setText("note", "Hold B"));
+  await act(() => page.result.current.catchUp());
+  await waitFor(() => expect(page.result.current.save.state).toBe("saved"));
+  expect(service.saved(path)).toMatchObject({ content: { title: "Their title" } });
+  expect(textOf(service.saved(path))).toEqual(["Hold B"]);
+  page.unmount();
+});
+
 it("replaces the words of any save whose answer was lost, not only the last one", async () => {
   const path = own("g-lost-twice");
   const service = workService({ [path]: evaluation("Initial") });
