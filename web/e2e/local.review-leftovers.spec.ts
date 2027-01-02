@@ -17,9 +17,9 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     const held = new Promise<void>((resolve) => { release = resolve; });
     await page.route(api("library/games"), async (route) => {
       await held;
-      const url = new URL(route.request().url());
-      url.searchParams.set("source", "invented");
-      await route.fulfill({ response: await route.fetch({ url: url.href }) });
+      await route.fulfill({
+        response: await route.fetch({ postData: { ...route.request().postDataJSON(), source: "invented" } }),
+      });
     });
     await page.goto("/library");
     let loadingHeight: number;
