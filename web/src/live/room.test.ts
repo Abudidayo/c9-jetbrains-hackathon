@@ -231,3 +231,93 @@ it("says once who arrives, not who was already there, nor someone back from a re
   socket.receive({ type: "person", person: person("sam", { name: "Sam" }) });
   expect(room.arrival).toBe("Sam is here");
 });
+
+/** A room whose live connection can't be made, while the service answers or not, as `answered` says. */
+function cutOff(hooks: { catchUp: () => Promise<unknown> }, how: "ticket" | "socket" | "no service" = "ticket") {
+  let service = how !== "no service";
+  const room = new LiveRoom("room-1", {
+    ticket: async () => {
+      if (how === "socket") return { ticket: "t", url: null };
+      throw new Error(service ? "Could not connect right now." : "Failed to fetch");
+    },
+    // A network that blocks the connection closes it at once.
+    open: (url) => {
+      const socket = new FakeSocket(url);
+      queueMicrotask(() => socket.drop());
+      return socket;
+    },
+    location: { protocol: "http:", host: "localhost" },
+    answered: () => service,
+  }, hooks);
+  return { room, serviceBack: () => { service = true; } };
+}
+
+it("reads the saved work again every five seconds while the connection can't be made, one read at a time", async () => {
+  for (const how of ["ticket", "socket"] as const) {
+    let finish = () => {};
+    const catchUp = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const { room } = cutOff({ catchUp }, how);
+    room.start();
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(catchUp).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(catchUp).toHaveBeenCalledTimes(1);
+    // A slow read: no second one starts while it is on its way.
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(catchUp).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(catchUp).toHaveBeenCalledTimes(2);
+    finish();
+    room.stop();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(catchUp).toHaveBeenCalledTimes(2);
+  }
+});
+
+it("stops reading once the connection is back, and reads nothing while it is up or out of sight", async () => {
+  const catchUp = vi.fn(async () => {});
+  let refuse = true;
+  const room = new LiveRoom("room-1", {
+    ticket: async () => {
+      if (refuse) throw new Error("Could not connect right now.");
+      return { ticket: "t", url: null };
+    },
+    open: (url) => new FakeSocket(url), location: { protocol: "http:", host: "localhost" },
+  }, { catchUp });
+  room.start();
+  await vi.advanceTimersByTimeAsync(5_100);
+  expect(catchUp).toHaveBeenCalledTimes(1);
+
+  // Out of sight, nothing is read; back in sight, reading goes on.
+  const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(catchUp).toHaveBeenCalledTimes(1);
+  hidden.mockRestore();
+  document.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(catchUp).toHaveBeenCalledTimes(2);
+
+  // Connected: `work` says when someone saves, so nothing more is read by the clock.
+  refuse = false;
+  await vi.advanceTimersByTimeAsync(15_000);
+  FakeSocket.last!.receive({ type: "welcome", you: "me", name: "Me", role: "edit", people: [] });
+  const reads = catchUp.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(catchUp).toHaveBeenCalledTimes(reads);
+  room.stop();
+});
+
+it("waits for the connection's own tries while the service itself doesn't answer", async () => {
+  const catchUp = vi.fn(async () => {});
+  const { room, serviceBack } = cutOff({ catchUp }, "no service");
+  room.start();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(catchUp).not.toHaveBeenCalled();
+  // The service answers the next try, though the live connection still can't be made: reading starts again.
+  serviceBack();
+  await vi.advanceTimersByTimeAsync(15_000 + 5_000);
+  expect(catchUp).toHaveBeenCalledTimes(1);
+  room.stop();
+});

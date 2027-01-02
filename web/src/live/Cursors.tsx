@@ -19,14 +19,20 @@ const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce
 
 /**
  * This page's cursor, sent as the pointer moves, and the others' cursors: an arrow in their colour with their name,
- * gliding between updates. They are moved straight on the page each frame, outside React, so a moving cursor never
- * draws the review again. They never take the pointer.
+ * gliding between updates. They are moved straight on the page, outside React, so a moving cursor never draws the
+ * review again. They never take the pointer.
  */
 export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPlaces }) {
   useLiveTopic(room, "people");
   const layer = useRef<HTMLDivElement>(null);
   const latest = useRef(places);
-  useEffect(() => { latest.current = places; });
+  // Set by the showing below: draws the cursors again, and looks again for the parts of the page they are over.
+  const redraw = useRef<() => void>(() => {});
+  const watch = useRef<() => void>(() => {});
+  useEffect(() => {
+    latest.current = places;
+    watch.current();
+  });
 
   // Sending: the pointer's place at most once a frame; the connection sends at most 20 a second.
   useEffect(() => {
@@ -63,18 +69,32 @@ export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPl
     };
   }, [room]);
 
-  // Showing: each frame, every cursor glides towards where it was last seen, and fades when it stays still.
+  // Showing: a cursor glides towards where it was last seen, a frame at a time, and fades when it stays still. Frames
+  // are asked for only while something moves: a cursor or the people arrive, or what a cursor is over moves on this
+  // page (a scroll, a resize, a zoom or turn of the map, a change in the panel, a transition ending). Still, nothing runs.
   useEffect(() => {
     const element = layer.current;
     if (!element) return;
     const drawn = new Map<string, { x: number; y: number }>();
     const names = new Map<string, { name: string; width: number; height: number }>();
     let frame = 0;
-    let last = performance.now();
+    let last = 0;
+    let gliding = false;
+    let stillTimer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (frame || !room.people.size) return;
+      frame = requestAnimationFrame(draw);
+    };
     const draw = (now: number) => {
-      const step = Math.min(100, now - last);
+      frame = 0;
+      // The first frame after a rest moves as far as one frame does, not as far as the whole rest.
+      const step = gliding ? Math.max(0, Math.min(100, now - last)) : 1000 / 60;
       last = now;
       const glide = reducedMotion() ? 1 : 1 - Math.exp(-step / GLIDE_MS);
+      let moving = false;
+      let nextStill = Infinity;
+      // A frame's time can be a little before the timer that asked for it: the fade goes by the clock.
+      const clock = performance.now();
       for (const child of element.children) {
         const node = child as HTMLElement;
         const person = room.people.get(node.dataset.person ?? "");
@@ -85,7 +105,10 @@ export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPl
           continue;
         }
         const from = drawn.get(person.id) ?? target;
-        const at = { x: from.x + (target.x - from.x) * glide, y: from.y + (target.y - from.y) * glide };
+        let at = { x: from.x + (target.x - from.x) * glide, y: from.y + (target.y - from.y) * glide };
+        // Within half a pixel it is there.
+        if (Math.abs(target.x - at.x) < .5 && Math.abs(target.y - at.y) < .5) at = target;
+        else moving = true;
         drawn.set(person.id, at);
         node.style.transform = `translate(${at.x}px, ${at.y}px)`;
         delete node.dataset.hidden;
@@ -100,14 +123,58 @@ export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPl
         }
         flag(node, "left", at.x + NAME_FROM.x + name.width > window.innerWidth);
         flag(node, "up", at.y + NAME_FROM.y + name.height > window.innerHeight);
-        if (now - person.cursorAt > stillFor) node.dataset.still = "";
-        else delete node.dataset.still;
+        const stillAt = person.cursorAt + stillFor;
+        flag(node, "still", clock >= stillAt);
+        if (clock < stillAt) nextStill = Math.min(nextStill, stillAt);
       }
-      frame = requestAnimationFrame(draw);
+      gliding = moving;
+      if (moving) schedule();
+      clearTimeout(stillTimer);
+      stillTimer = nextStill === Infinity ? undefined : setTimeout(schedule, nextStill - clock);
     };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
+    redraw.current = schedule;
+    schedule();
+    const stopCursors = room.subscribe("cursor", schedule);
+    const stopZoom = latest.current.zoom.subscribe(schedule);
+    // The cursors' own fades are no move of what they are over.
+    const moved = (event: Event) => {
+      if (!(event.target instanceof Node) || !element.contains(event.target)) schedule();
+    };
+    const moves = ["scroll", "transitionend", "animationend"] as const;
+    moves.forEach((name) => document.addEventListener(name, moved, { capture: true, passive: true }));
+    window.addEventListener("resize", schedule);
+    // The map, its board and the side column change size, and the panel's blocks and rows change place. These parts
+    // can come later than the cursors, or be drawn anew, so they are looked for again after each render of the page.
+    const sized = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
+    const changed = new MutationObserver(schedule);
+    let watched: (HTMLElement | null)[] = [];
+    watch.current = () => {
+      const { map, stage, side } = latest.current;
+      const parts = [map.current, stage.current, side.current];
+      if (parts.every((part, index) => part === watched[index])) return;
+      watched = parts;
+      sized?.disconnect();
+      changed.disconnect();
+      for (const part of parts) if (part) sized?.observe(part);
+      if (side.current) changed.observe(side.current, { subtree: true, childList: true, attributes: true, characterData: true });
+      schedule();
+    };
+    watch.current();
+    return () => {
+      redraw.current = () => {};
+      watch.current = () => {};
+      cancelAnimationFrame(frame);
+      clearTimeout(stillTimer);
+      stopCursors();
+      stopZoom();
+      moves.forEach((name) => document.removeEventListener(name, moved, { capture: true }));
+      window.removeEventListener("resize", schedule);
+      sized?.disconnect();
+      changed.disconnect();
+    };
   }, [room]);
+  // A turn of the map ("View from") puts the points of the map elsewhere on the screen.
+  useEffect(() => redraw.current(), [places.projection]);
 
   return createPortal(
     <div ref={layer} className="live-cursors" aria-hidden="true">

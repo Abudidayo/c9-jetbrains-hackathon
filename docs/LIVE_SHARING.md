@@ -126,7 +126,8 @@ Once they are taken out of it, its card goes.
 - A page that loses the connection tries again after 1, 2, 4, 8 and then every 15 seconds, with a new ticket. On every
   `welcome` it reads the evaluation and the drawings again and merges, so nothing saved meanwhile is missed, also after
   a restart that kept someone else's copy. What it could not save meanwhile goes out then too. When the browser says the
-  internet is back, it tries at once.
+  internet is back, it tries at once. While it can't connect and the page is in sight, it reads them again every 5
+  seconds and merges the same way, one read at a time. When the service itself doesn't answer, only the tries go on.
 - The connection can stay up while the page's requests fail. So a save that failed is tried again also when someone
   else's save arrives, when the browser says the internet is back, back on the tab, and after a wait that grows from 5
   seconds to a minute. A save the service refused for good, a 4xx other than 408, 409, 412, 425 or

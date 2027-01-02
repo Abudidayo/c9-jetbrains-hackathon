@@ -259,6 +259,40 @@ it("moves the others' cursors without drawing the review again", async () => {
   expect(cursor.closest(".live-cursors")).toHaveAttribute("aria-hidden", "true");
 });
 
+it("asks for no frames while no cursor moves, and moves one when what it is over moves", async () => {
+  openShared();
+  const socket = await joined([sam({ spot: spot() })]);
+  const panel = document.querySelector<HTMLElement>(".review-view-panel:not([hidden])")!;
+  let top = 100;
+  panel.getBoundingClientRect = () => new DOMRect(0, top, 400, 600);
+  const cursor = document.querySelector<HTMLElement>('.live-cursor[data-person="sam"]')!;
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const frames = vi.spyOn(window, "requestAnimationFrame");
+  const restsThen = async () => {
+    await wait(500);
+    frames.mockClear();
+    await wait(200);
+    expect(frames).not.toHaveBeenCalled();
+  };
+  send(socket, { type: "cursor", id: "sam", cursor: { over: "panel", x: .5, y: 50 } });
+  await waitFor(() => expect(cursor.style.transform).toBe("translate(200px, 150px)"));
+  await restsThen();
+
+  // The page is resized, scrolled, or the panel changes: the cursor glides to where the same point is now, and rests.
+  top = 300;
+  window.dispatchEvent(new Event("resize"));
+  await waitFor(() => expect(cursor.style.transform).toBe("translate(200px, 350px)"));
+  await restsThen();
+  top = 0;
+  panel.dispatchEvent(new Event("scroll"));
+  await waitFor(() => expect(cursor.style.transform).toBe("translate(200px, 50px)"));
+  await restsThen();
+  top = 200;
+  panel.append(document.createElement("div"));
+  await waitFor(() => expect(cursor.style.transform).toBe("translate(200px, 250px)"));
+  await restsThen();
+}, 15_000);
+
 it("puts the name beside a cursor on the side that has room, at the window's right and bottom edges", async () => {
   openShared();
   const socket = await joined([sam({ spot: spot() })]);
