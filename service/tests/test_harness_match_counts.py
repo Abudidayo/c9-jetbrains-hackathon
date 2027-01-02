@@ -469,6 +469,27 @@ def test_ranking_matches_team_and_rounds_despite_different_round_set_names():
     assert len(answer.claims) == 2
 
 
+@pytest.mark.parametrize("rows", [["C1.1", "C2.1", "C3.1"], ["C1.1", "C3.1"], ["C1.1", "C2.1"], ["C1.1"]])
+@pytest.mark.parametrize("again", [{"round_set": "R6", "team": "Sentinels"}, {"round_set": "R3"}])
+def test_a_total_counted_twice_is_shown_once_with_the_players_own_team(rows, again):
+    # The hosted site showed Juno twice, the first time as counted over Cloud9's rounds.
+    other = {"round_set": "R3"} if "team" in again else {"round_set": "R6", "team": "Sentinels"}
+    model = ScriptedModel(
+        [
+            call("kill_totals", round_set="R6", kind="kills"),
+            call("kill_totals", kind="kills", **again),
+            call("kill_totals", kind="kills", **other),
+            call("write_answer", rows=rows),
+        ]
+    )
+    answer = ask(model, question="Who got the most kills?")
+    assert answer.status == "answered" and not answer.notes
+    assert [(fact.text, fact.counted_over) for fact in answer.claims] == [
+        ("Quill got 18 kills over 22 rounds.", "Cloud9"),
+        ("Juno got 18 kills over 22 rounds.", "Sentinels"),
+    ]
+
+
 def test_ties_over_the_claim_limit_get_a_note(full_match):
     _, (detail, data) = full_match
     source = CatalogGameSource(sample_catalog(), lambda _: (detail, {n: with_kills(info) for n, info in data.items()}))

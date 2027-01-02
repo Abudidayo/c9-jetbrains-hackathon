@@ -498,7 +498,7 @@ class _Question:
             tool=result.tool,
             opens_in=result.opens_in,
             filters=result.filters,
-            counted_over=self._for_the_coach(rounds.definition, rounds.team_id),
+            counted_over=self._counted_over(row, rounds),
             not_counted=not_counted(row.left_out, result, rounds),
             count=row.count,
             out_of=row.out_of,
@@ -516,6 +516,24 @@ class _Question:
             marks=fact_marks(row, self.map_places, self.runner.open_game_id),
             scope=item.scope,
         )
+
+    def _counted_over(self, row: CountRow, rounds: RoundSet) -> str:
+        """The rounds in the coach's words. A player's total names their own team's rounds, even when counted over the
+        same rounds of the other team."""
+        if isinstance(row, KillTotalRow) and row.team_id != rounds.team_id:
+            counted = set(rounds.rounds)
+            rounds = next(
+                (
+                    item
+                    for item in self.runner.results
+                    if isinstance(item, RoundSet)
+                    and item.team_id == row.team_id
+                    and set(item.rounds) == counted
+                    and not (item.buy_level or item.pistol is not None or item.winner or item.plant_site or item.like)
+                ),
+                rounds,
+            )
+        return self._for_the_coach(rounds.definition, rounds.team_id)
 
     def planned(self, option: Option) -> AnswerOption:
         """The option with its plan for the place the answer is about: the first place a fact names, else the first one
@@ -812,6 +830,21 @@ class _Question:
             raise ValueError("This row has no sentence to show. Pick another row.")
         return self.spread(CitedClaim(Claim(text=text, result=result.name, rounds=claim_rounds(row)), result, row))
 
+    def _first_key(self, key: str, counts: dict[str, CountResult]) -> str:
+        """The first row that gives the same total as this one, so a total counted twice is shown once."""
+        rows = {f"{name}.{i}": (result, row) for name, result in counts.items() for i, row in enumerate(result.rows, 1)}
+        if key not in rows:
+            return key
+        tool, row = rows[key][0].tool, rows[key][1]
+        return next(
+            (
+                other
+                for other, (result, same) in rows.items()
+                if result.tool == tool and same == row and not self._match_row_problem(result, same)
+            ),
+            key,
+        )
+
     def _match_row_problem(self, result: CountResult, row: CountRow) -> str | None:
         intent = self.match_question
         if intent and intent.tool == "rounds_won" != result.tool:
@@ -1067,6 +1100,7 @@ class _Question:
         requested = list(dict.fromkeys(args.get("rows", [])))
         tops, missing = [], []
         if self.match_question:
+            requested = list(dict.fromkeys(self._first_key(key, counts) for key in requested))
             tops, missing = self._match_evidence(counts)
             extra = [
                 key for group in tops if set(requested).intersection(group) for key in group if key not in requested
