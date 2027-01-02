@@ -10,6 +10,7 @@ import { AppearanceContext } from "../../map/appearance";
 import { emptyFrame, indexRound } from "../../map/frame";
 import { mapProjection, type MapProjection } from "../../map/projection";
 import { useMapImage } from "../../map/useMapImage";
+import { indexAbilityStates } from "../abilityTimers";
 import { StillDrawings } from "../draw/CoachDrawings";
 import { busiestText, heatTone, leftOutMayHold, noTeamNote, plural as heatPlural, thinPicture } from "../heatmap/heatDrawing";
 import { HeatFoot } from "../heatmap/HeatmapMap";
@@ -74,7 +75,7 @@ function Missing({ children, title }: { children: ReactNode; title?: string }) {
 /** Says why the data behind a picture is not drawn: on its way, or not loaded. */
 function Waiting({ error, what }: { error: Error | null; what: string }) {
   return error
-    ? <Missing>Couldn't load {what}. {error.message}</Missing>
+    ? <p className="snapshot-missing form-error" role="alert">Couldn't load {what}. {error.message}</p>
     : <LoadingPlaceholder label={`Loading ${what}...`} variant="rows" />;
 }
 
@@ -287,8 +288,9 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
   if (noPicks) return <Missing>No rounds picked</Missing>;
   if (!answer.data) return <Waiting error={answer.error} what="the heat map" />;
   // Nothing drawn is never shown as an empty map: it says why.
-  const message = choice.player_id && !shown.player ? "Player not recorded"
-    : words.empty ?? (art.status === "failed" ? "Map picture missing" : null);
+  const empty = choice.player_id && !shown.player ? "Player not recorded" : words.empty;
+  const pictureMissing = !empty && art.status === "failed";
+  const message = empty ?? (pictureMissing ? "Map picture missing" : null);
   return (
     <>
       <MapFrame mapName={detail.game.map} view={view}>
@@ -301,7 +303,7 @@ function HeatPicture({ view, game }: { view: Extract<SnapshotView, { kind: "heat
                 : null}>
               {(at) => <StillDrawings drawings={drawings} view={at} mapName={detail.game.map} />}
             </MapView>
-            {message && <p className="snapshot-map-note">{message}</p>}
+            {message && <p className={`snapshot-map-note${pictureMissing ? " form-error" : ""}`}>{message}</p>}
           </>
         )}
       </MapFrame>
@@ -352,7 +354,7 @@ function HeatPlayerPicture({ view, game }: { view: Extract<SnapshotView, { kind:
         stale={false} unsure={unsure} art={art.image ?? null} view={projection ?? null} layerKey="snapshot"
         tone={heatTone(teamId ? game.colours.get(teamId) : undefined)} />
       {counted && <p className="snapshot-counted">{counted}</p>}
-      {art.status === "failed" && <span className="snapshot-map-note">Map picture missing</span>}
+      {art.status === "failed" && <span className="snapshot-map-note form-error">Map picture missing</span>}
     </div>
   );
 }
@@ -591,16 +593,22 @@ function RoundTeamPicture({ view, game }: { view: Extract<SnapshotView, { kind: 
   const request = usePictureData(game.cache, roundKey(gameId, round?.number ?? ""),
     (signal) => round ? getRound(gameId, round.number, signal) : noLoad());
   const frameAt = useMemo(() => request.data ? indexRound(request.data) : null, [request.data]);
+  const time = start + Math.round(seconds * 1_000_000);
+  const abilities = useMemo(() => Number.isFinite(time) ? indexAbilityStates(request.data?.abilities)(time) : null,
+    [request.data?.abilities, time]);
   if (!round) return <Missing>Round {view.round_number} not recorded</Missing>;
   if (!team) return <Missing>Team not recorded</Missing>;
   if (!request.data) return <Waiting error={request.error} what="the round" />;
-  const frame = frameAt && Number.isFinite(start) ? frameAt(start + Math.round(seconds * 1_000_000)) : emptyFrame;
+  const frame = frameAt && Number.isFinite(time) ? frameAt(time) : emptyFrame;
   const roster = frame.players.filter((player) => player.team_id === team.id);
   const carrier = frame.spike.kind === "carried" ? frame.spike.playerId : null;
   return (
     <div className="review-side snapshot-panel">
       <RosterTeam team={team} round={round} roster={roster} colours={colours} carrier={carrier}
-        alive={frame.alive.get(team.id)} stars={frame.stars} loading={false} />
+        alive={frame.alive.get(team.id)} stars={frame.stars} loading={false} timers={abilities?.size ? playerId => {
+          const states = abilities.get(playerId);
+          return states && { abilities: states, time, start };
+        } : undefined} />
       {!roster.length && <Missing>Players not recorded</Missing>}
     </div>
   );

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { namesMatch, noMatch, type SharedMatch } from "./EvaluationShareMatch";
 import type { Evaluation } from "./useEvaluation";
 import "./share.css";
@@ -52,6 +52,7 @@ export function EvaluationShare({ evaluation, match = noMatch }: { evaluation: E
   }
 
   const titleNamesMatch = namesMatch(title, match);
+  const titleProblem = useId();
   const notes = lines.filter((_, i) => !excluded.has(i));
   const empty = !notes.length && !title.trim();
   const selected: [string, string][] = [["h1", title.trim() || "Evaluation"], ...notes];
@@ -78,10 +79,10 @@ export function EvaluationShare({ evaluation, match = noMatch }: { evaluation: E
   let status: ReactNode = null;
   if (empty && !titleHint) {
     status = "Nothing to share yet";
-  } else if (tooLong) status = "Link too long: uncheck some text";
+  } else if (tooLong) status = <span className="form-error">Link too long: uncheck some text</span>;
   else if (result === "copied") status = "Link copied";
   else if (result === "manual") {
-    status = <label>Couldn't copy. Copy it from here:
+    status = <label><span className="form-error">Couldn't copy. Copy it from here:</span>
       <input readOnly value={link} onFocus={event => event.target.select()} />
     </label>;
   }
@@ -105,9 +106,10 @@ export function EvaluationShare({ evaluation, match = noMatch }: { evaluation: E
         answers stay here.</p>
       <label className="share-title">Public title
         <input type="text" value={title} placeholder="Evaluation" maxLength={200}
+          aria-invalid={titleNamesMatch || undefined} aria-describedby={titleNamesMatch ? titleProblem : undefined}
           onChange={event => { setTitle(event.target.value); setResult("ready"); }} />
       </label>
-      {titleNamesMatch && <p>Names the match: leave out the other team, the date and the score</p>}
+      {titleNamesMatch && <p id={titleProblem} className="form-error">Names the match: leave out the other team, the date and the score</p>}
       {titleHint && <p>{titleHint}</p>}
       {lines.length ? <div className="share-lines">
         {lines.map(([kind, text], i) => (
