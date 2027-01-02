@@ -348,6 +348,22 @@ it("shows the owner's list as their other window changed it", async () => {
   await waitFor(() => expect(screen.getByTestId("members")).toHaveTextContent("Sam joined, lee@example.test invited"));
 });
 
+it.each([
+  ["theirs says again where it is", spot({ round_number: 12 })],
+  ["theirs starts following someone else there", spot({ round_number: 12, following: "kim" })],
+])("ends take control when the page moves itself, also after %s", async (_, next) => {
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 12 }) }), sam({ id: "kim", name: "Kim" })]);
+  await user.click(bubbleOf("Sam"));
+  expect(document.querySelector(".live-frame")).toBeInTheDocument();
+  // Nothing on this page moves for it, so nothing is drawn again before the person's own move.
+  send(socket, { type: "spot", id: "sam", spot: next });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await pickRound(user, /^Round 13\b/);
+  await waitFor(() => expect(document.querySelector(".live-frame")).toBeNull());
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ round_number: 13, following: null }));
+});
+
 it("ends take control with a short notice when the person leaves", async () => {
   const user = openShared();
   const socket = await joined([sam({ spot: spot({ round_number: 13 }) })]);

@@ -60,8 +60,8 @@ export interface LiveReviewState {
 }
 
 type Sent = { spot: LiveSpot; at: number };
-/** The page as it was on the render before, with the leader's spot then, by this page's clock. */
-type Before = { spot: LiveSpot; leaderAt: number | null; at: number };
+/** The page as it was on the render before, by this page's clock. */
+type Before = { spot: LiveSpot; at: number };
 type Applied = { id: string; at: number };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -326,7 +326,7 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
 
     const leader = live.leader();
     const previous = before.current;
-    before.current = { spot, leaderAt: leader?.spotAt ?? null, at: clock };
+    before.current = { spot, at: clock };
     const own = clock - lastInput.current < ownMoveWithin && lastInput.current > lastApplied.current;
     if (!leader?.spot) {
       // Taking control of someone in a circle where this page is the one that stays: a move of its own ends it here
@@ -336,8 +336,8 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
       return;
     }
     const theirs = leader.spot;
-    // A part of the page that moved away from where the leader is, while the leader stayed, was moved by the person.
-    if (previous && previous.leaderAt === leader.spotAt && own) {
+    // A part of the page that moved away from where the leader is now was moved by the person.
+    if (previous && own) {
       const moved = (pick: (spot: LiveSpot) => unknown) =>
         !same(pick(previous.spot), pick(spot)) && !same(pick(spot), pick(theirs));
       const sameTab = spot.tab === theirs.tab;
