@@ -4081,6 +4081,17 @@
             "title": "Evaluation",
             "type": "string"
           },
+          "following": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemberId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose page this one follows with take control, so following round in a circle never loops."
+          },
           "heatmap": {
             "anyOf": [
               {

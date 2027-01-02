@@ -14,7 +14,13 @@ import { getMapByName } from "../map";
 import type { MapLayer } from "../map";
 import { AppearanceContext, useStoredAppearance } from "../map/appearance";
 import type { Appearance } from "../map/appearance";
-import { MAP_SIZE } from "../map/projection";
+import { MAP_SIZE, mapProjection } from "../map/projection";
+import { LiveCursors } from "../live/Cursors";
+import { LiveContext } from "../live/LiveContext";
+import { LivePeople } from "../live/People";
+import { placeOf } from "../live/spot";
+import { useLiveReview } from "../live/useLiveReview";
+import { useRoom } from "../share/room";
 import { MapZoomContext } from "../map/zoom";
 import { useMapFloor } from "../map/useMapFloor";
 import { AskPanel } from "./ask/AskPanel";
@@ -263,6 +269,14 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   // with the Move tool; with a drawing tool, Space or the middle button does.
   const mapStage = useRef<HTMLDivElement>(null);
   const zoom = useMapZoom(mapStage, !editor.enabled || editor.tool === "Move");
+  // The drawings shown and edited are those of the place on screen: the round on the Replay, else the tab (D-068).
+  const { setPlace } = editor;
+  useLayoutEffect(() => setPlace(placeOf(tab, round?.number)), [setPlace, tab, round?.number]);
+  const projection = useMemo(() => {
+    const map = getMapByName(detail.game.map);
+    return map ? mapProjection(map, viewFrom) : null;
+  }, [detail.game.map, viewFrom]);
+  const { canEdit } = useRoom();
   // A press of Space while it moves the map plays or pauses when let go, unless the map was moved.
   const spaceToggle = useRef(false);
   const reviewBody = useRef<HTMLDivElement>(null);
@@ -271,6 +285,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const [pictureCache] = useState(newPictureCache);
   useEffect(() => () => endPictureVisit(pictureCache), [pictureCache]);
   const { flush: flushEvaluation } = evaluation;
+  // Reads the evaluation again when someone else in a shared game saved it. The evaluation's own refresh goes here.
+  const refreshEvaluation = useCallback(() => {}, []);
   const evaluationButton = useRef<HTMLButtonElement>(null);
   const evaluationPanel = useRef<HTMLDivElement>(null);
   const askTab = useRef<HTMLButtonElement>(null);
@@ -346,6 +362,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const focusTab = useRef<ReviewTab | null>(visit.back ? "Replay" : null);
   // The side panel of the Utility, Stats or Heatmap tab: only one is on screen at a time.
   const sidePanel = useRef<HTMLElement>(null);
+  const sideColumn = useRef<HTMLDivElement>(null);
   const economy = tab === "Stats" && stats.view === "Economy";
   const retryView = tab === "Heatmap" ? heat.retry
     : tab === "Utility" ? utility.retry
@@ -721,6 +738,30 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       toggle={() => highlightStep.step === "picking" ? stopHighlighting() : startHighlighting()} />
   );
 
+  // In a shared game: this page's spot goes to the others, and take control brings the review to theirs.
+  const utilityTeamId = opponentTeam?.id ?? coachTeam?.id;
+  const utilityChoice = useMemo(() => utilityChoiceOf(utility, utilityTeamId).choice, [utility, utilityTeamId]);
+  const heatChoice = useMemo(() => heatChoiceOf(heat), [heat]);
+  const live = useLiveReview({
+    gameId: detail.game.id, rounds: detail.rounds, tab, roundIndex: index, roundNumber: round?.number ?? null, seconds,
+    duration, playing: playback.playing, speed: playback.speed, evaluation: side === "Evaluation" ? "open" : "closed",
+    askOpen: side === "Ask", utility: tab === "Utility" ? utilityChoice : null, heatmap: tab === "Heatmap" ? heatChoice : null,
+    stats: tab === "Stats" ? {
+      view: stats.view, pair: stats.openPair ? { row_player_id: stats.openPair.row, col_player_id: stats.openPair.col } : null,
+    } : null,
+    zoom: zoom.store, mapStage, projection, refreshEvaluation,
+    apply: {
+      tab: (next) => { if (next !== "Replay") pause(); setTab(next); },
+      moment: playback.follow, speed: playback.setSpeed, nudge: playback.setNudge,
+      utility: utility.restore, heatmap: heat.restore,
+      stats: ({ view, pair }) => {
+        stats.setView(view);
+        stats.setOpenPair(pair ? { row: pair.row_player_id, col: pair.col_player_id } : undefined);
+      },
+      evaluation: (mode) => changeSide(mode === "closed" ? null : "Evaluation"),
+    },
+  });
+
   const sideShown = showEvaluation ? "Evaluation" : showAsk ? "Ask" : null;
   const covered = sideShown !== null;
   const settingsMenu = (
@@ -731,8 +772,11 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   );
 
   return (
+    <LiveContext value={live}>
     <div className="game-review" onKeyDown={onKeyDown}>
       <MatchHeader key={detail.game.id} detail={detail} colours={colours} back={visit.back} />
+      {live && <LivePeople room={live} />}
+      {live && <LiveCursors room={live} places={{ map: mapArea, stage: mapStage, side: sideColumn, zoom: zoom.store, projection }} />}
       <StableTabs view={tab} side={side} selectView={selectTab} selectSide={selectSide}
         evaluationButton={evaluationButton} askButton={askTab} />
       <div ref={reviewBody} className="review-body">
@@ -768,12 +812,12 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
               </MapZoomContext>
             </div>
             <ZoomControls zoom={zoom} />
-            <StableDrawingTools editor={editor} returnToMap={returnToMap} />
+            {canEdit && <StableDrawingTools editor={editor} returnToMap={returnToMap} />}
             <ClearHomieDrawing layer={homieLayer} clear={() => { clearHomie(); returnToMap(); }} />
-            <EraseArea editor={editor} area={eraseArea} />
+            {canEdit && <EraseArea editor={editor} area={eraseArea} />}
             <AskDock ref={askOpener} open={showAsk} toggle={showAsk ? closeAsk : () => changeSide("Ask")}
               state={questions.homie({ revealed, asksSoon: highlightStep.step !== "idle" || (showAsk && typing) })}>
-              {cameraButton}
+              {canEdit && cameraButton}
               {pencilButton}
             </AskDock>
           </section>
@@ -784,7 +828,7 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
           </ViewBoundary>
           {teamError && <p className="review-team-error form-error" role="alert">Team colours didn't load. {teamError.message}</p>}
         </div>
-        <div className="review-side-column">
+        <div ref={sideColumn} className="review-side-column">
           <div className="review-view-panel" hidden={covered} inert={covered}>
             <ViewBoundary key={tab} onRetry={retryView}>
               {tab === "Heatmap" ? (
@@ -871,12 +915,15 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
       )}
       </div>
     </div>
+    </LiveContext>
   );
 }
 
 function ReviewWithDrawings({ detail, team }: ReviewProps) {
-  // The playback clock updates the child without re-running the drawing editor or the other tabs' filters.
-  const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)));
+  // The playback clock updates the child without re-running the drawing editor or the other tabs' filters. Someone who
+  // can only view a shared game draws nothing and saves nothing.
+  const { canEdit } = useRoom();
+  const editor = useDrawingEditor(detail.game.id, Boolean(getMapByName(detail.game.map)), canEdit);
   const questions = useQuestions(detail.game.id);
   const [tab, setTab] = useState<ReviewTab>("Replay");
   // Stats are kept here, so a trip to the Replay and back finds the Stats tab as it was left.

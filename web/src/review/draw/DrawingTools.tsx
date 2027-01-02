@@ -33,6 +33,12 @@ function TextEntry({ editor, returnToMap }: { editor: DrawingEditor; returnToMap
   );
 }
 
+/** Where new drawings stay (D-068): on the round on the Replay, else on the tab. */
+function placeWords(place: string | null) {
+  if (place === null) return "Drawings stay on every round and tab.";
+  return place.startsWith("Replay") ? "Drawings stay on this round." : "Drawings stay on this tab.";
+}
+
 /** Up and down move along the rail, as in any toolbar. */
 function moveAlong(event: KeyboardEvent<HTMLDivElement>) {
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -103,7 +109,7 @@ export function DrawingTools({ editor, returnToMap }: { editor: DrawingEditor; r
   return (
     <div className="draw-editor">
       <div className="draw-rail" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical"
-        aria-description={editor.enabled ? "Drawings stay on every round and tab." : undefined} onKeyDown={moveAlong}>
+        aria-description={editor.enabled ? placeWords(editor.place) : undefined} onKeyDown={moveAlong}>
         {(["Move", "Pen", "Arrow", "Text"] as const).map(tool)}
         <button ref={markerButton} type="button" className="draw-tool" aria-label="Marker" aria-haspopup="dialog"
           aria-expanded={open === "marker"} aria-pressed={isMarker(editor.tool)} title="Marker" disabled={off}

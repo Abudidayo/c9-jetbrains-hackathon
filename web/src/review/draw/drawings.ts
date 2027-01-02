@@ -23,7 +23,11 @@ type DrawingContent = {
   points: Points;
 } & ({ kind: Shape } | { kind: Placement; label: string });
 
-export type Drawing = DrawingContent & { id: string };
+/**
+ * `place` is where it was drawn: `Replay:7` for round 7 on the Replay, else the tab (D-068). A drawing saved before
+ * places has none and shows everywhere, as it did.
+ */
+export type Drawing = DrawingContent & { id: string; place?: string };
 
 export const markerLabelLimit = 24;
 export const textLimit = 80;
@@ -64,7 +68,36 @@ function isDrawingContent(value: unknown): value is DrawingContent {
 }
 
 export function isDrawing(value: unknown): value is Drawing {
-  return isDrawingContent(value) && "id" in value && typeof value.id === "string" && value.id.length > 0;
+  return isDrawingContent(value) && "id" in value && typeof value.id === "string" && value.id.length > 0
+    && (!("place" in value) || (typeof value.place === "string" && value.place.length > 0));
+}
+
+/** Shown at `place`: drawn there, or before drawings had places. Null shows everything. */
+export function shownAt(drawing: Drawing, place: string | null) {
+  return place === null || drawing.place === undefined || drawing.place === place;
+}
+
+/**
+ * The whole list with the part shown at `place` put in place of what it was: the drawings of other places stay as
+ * they are, and in their order. A drawing new to the list gets the place.
+ */
+export function withPlaceShown(all: Drawing[], shown: Drawing[], place: string | null, stamp = true): Drawing[] {
+  if (place === null) return shown;
+  const known = new Set(all.map(drawing => drawing.id));
+  const placed = stamp
+    ? shown.map(drawing => known.has(drawing.id) || drawing.place !== undefined ? drawing : { ...drawing, place })
+    : shown.filter(drawing => shownAt(drawing, place));
+  const result: Drawing[] = [];
+  let added = false;
+  for (const drawing of all) {
+    if (!shownAt(drawing, place)) result.push(drawing);
+    else if (!added) {
+      result.push(...placed);
+      added = true;
+    }
+  }
+  if (!added) result.push(...placed);
+  return result;
 }
 
 function sameDrawing(a: Drawing, b: Drawing) {

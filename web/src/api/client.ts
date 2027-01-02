@@ -898,6 +898,11 @@ function postJson(body: unknown, signal?: AbortSignal): RequestInit {
   return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal };
 }
 
+/** A ticket that opens the live connection of a shared game once, within half a minute (docs/LIVE_SHARING.md). */
+export function getLiveTicket(roomId: string) {
+  return request<"getLiveTicket">(`/rooms/${encodeURIComponent(roomId)}/ticket`, { method: "POST" });
+}
+
 /** Little homie's note on a snapshot of the open game. Nothing is saved by it. */
 export function writeSnapshotNote(gameId: string, body: components["schemas"]["SnapshotNoteRequest"], signal?: AbortSignal) {
   return request<"writeSnapshotNote">(`/games/${encodeURIComponent(gameId)}/snapshot-note`, postJson(body, signal));

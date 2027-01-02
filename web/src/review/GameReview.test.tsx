@@ -1833,10 +1833,13 @@ it("lets the coach pick how players move, and remembers the look in this browser
   expect(chosenAppearance().at(-1)).toBe("Defender side");
 });
 
-it("tells a screen reader on the drawing tools that drawings stay on every round and tab, as the board does", async () => {
-  const { tools } = await openEditor();
-  expect(screen.getByRole("toolbar", { name: "Drawing tools" })).toHaveAccessibleDescription("Drawings stay on every round and tab.");
+it("tells a screen reader on the drawing tools that drawings stay on the round, or on the tab (D-068)", async () => {
+  const { tools, user } = await openEditor();
+  const toolbar = () => screen.getByRole("toolbar", { name: "Drawing tools" });
+  expect(toolbar()).toHaveAccessibleDescription("Drawings stay on this round.");
   expect(tools.getByRole("button", { name: "Pen" })).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Utility" }));
+  expect(toolbar()).toHaveAccessibleDescription("Drawings stay on this tab.");
 });
 
 it("closes the settings with the gear, Escape, or a click or the keyboard focus elsewhere", async () => {
@@ -1938,7 +1941,7 @@ it.each([
   const mark = layer.querySelector(`${element}[data-drawing="${tool}"]`);
   expect(mark).toHaveAttribute("stroke", "#13ebc9");
   expect(mark).toHaveAttribute("stroke-width", "9");
-  const content = [{ id: expect.any(String), kind: tool, colour: "Teal", size: "Thick", points: expect.any(Array) }];
+  const content = [{ id: expect.any(String), kind: tool, colour: "Teal", size: "Thick", points: expect.any(Array), place: "Replay:12" }];
   await waitFor(() => expect(lastSave(work)?.content).toEqual(content));
   expect(lastSave(work)?.content).toMatchObject([{ points: Array(pointCount).fill(expect.any(Object)) }]);
 });
@@ -3214,15 +3217,17 @@ it("holds the same world coordinates after resizing, seeking and changing round 
   await waitFor(() => expect(lastSave(work)?.content).toEqual([first, { ...first, id: expect.any(String) }]));
   expect((lastSave(work)?.content as { id: string }[])[1].id).not.toBe(first.id);
   fireEvent.change(screen.getByRole("slider", { name: "Time in round" }), { target: { value: 15 } });
-  await pickRound(user, "Round 13, North");
   expect(layer.querySelectorAll('[data-drawing="Arrow"]')).toHaveLength(2);
-  // Utility and Heatmap show the same drawings on their maps.
+  // A drawing belongs to its round (D-068): round 13, Utility and Heatmap have none of round 12's.
+  const arrows = () => screen.getByRole("group", { name: "Drawing area" }).parentElement!.querySelectorAll('[data-drawing="Arrow"]');
+  await pickRound(user, "Round 13, North");
+  expect(arrows()).toHaveLength(0);
   for (const name of ["Utility", "Heatmap"]) {
     await user.click(screen.getByRole("tab", { name }));
-    expect(screen.getByRole("group", { name: "Drawing area" }).parentElement!.querySelectorAll('[data-drawing="Arrow"]'))
-      .toHaveLength(2);
+    expect(arrows()).toHaveLength(0);
   }
   await user.click(screen.getByRole("tab", { name: "Replay" }));
+  await pickRound(user, "Round 12, North");
   const reopened = screen.getByRole("group", { name: "Drawing area" }).parentElement!;
   for (const line of reopened.querySelectorAll('[data-drawing="Arrow"]')) {
     expect(line).toHaveAttribute("points", drawn);

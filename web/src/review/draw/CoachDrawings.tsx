@@ -9,6 +9,8 @@ import type { GamePoint } from "../../map/types";
 import { useMapFloor } from "../../map/useMapFloor";
 import { useScreenUnit } from "../../map/useScreenUnit";
 import { useBoardScale } from "../../map/zoom";
+import { useLiveRoom, useLiveTopic } from "../../live/LiveContext";
+import { sketchesAt } from "../../live/sketches";
 import { DrawGlyph } from "./DrawIcon";
 import {
   distance, inset, keepOnMap, labelBox, markerCentre, markerRadius, outline, pickDistance, visionAimAt, visionAngle,
@@ -149,6 +151,15 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   const [preview, setPreview] = useState<{ before: Drawing[]; drawings: Drawing[]; tool: Tool }>();
   const unit = useScreenUnit(surface);
   const { project, unproject } = view;
+  // In a shared game, a drawing shows to the others at this place while it is made or carried (D-068).
+  const live = useLiveRoom();
+  useLiveTopic(live, "sketch");
+  const sketching = useRef(false);
+  function sketch(drawing: Drawing | null) {
+    if (!live || (!drawing && !sketching.current)) return;
+    sketching.current = drawing !== null;
+    live.setSketch(drawing && { ...drawing, place: drawing.place ?? editor.place ?? undefined });
+  }
 
   const clearGesture = useEffectEvent(() => {
     gesture.current = null;
@@ -293,6 +304,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
       if (drawing.kind === "Vision") drawing = aimed(drawing, -Math.PI / 2);
       next = { ...base, kind: "add", drawing };
       setPreview({ before: drawings, tool, drawings: [...drawings, drawing] });
+      sketch(drawing);
     }
     event.preventDefault();
     surface.current?.focus();
@@ -376,6 +388,8 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     if (!next) return;
     const moved = update(active, next);
     setPreview({ before: active.before, tool, drawings: moved });
+    if (active.kind === "add") sketch(active.drawing);
+    else if (active.kind !== "erase" && moved !== active.before) sketch(moved[active.index]);
     // The area shows once the drawing has been picked up, not for a click on it.
     if (active.kind === "edit") {
       active.moved ||= distance(next, active.start) > 0;
@@ -388,6 +402,7 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
     gesture.current = null;
     setPreview(undefined);
     setCarry(null);
+    sketch(null);
   }
 
   function pointerUp(event: PointerEvent<SVGGElement>) {
@@ -430,8 +445,12 @@ export function CoachDrawings({ editor, view, floor, surface, eraseArea }: Drawi
   }
 
   // Another tab's change can arrive mid-gesture; it shows under the gesture, as it will be saved.
-  const visible = preview?.tool !== tool ? drawings
+  const mine = preview?.tool !== tool ? drawings
     : preview.before === drawings ? preview.drawings : mergeDrawings(preview.before, preview.drawings, drawings);
+  // Someone else's drawing in the making takes the place of the saved one it changes, or is added, until it is saved.
+  const others = sketchesAt(live, editor.place, drawings);
+  const visible = others.size ? [...mine.map(drawing => others.get(drawing.id) ?? drawing),
+    ...[...others.values()].filter(drawing => !mine.some(item => item.id === drawing.id))] : mine;
   const aiming = enabled && tool === "Move";
   return (
     <g className="coach-drawings" data-move={aiming}

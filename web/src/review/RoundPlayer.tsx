@@ -7,6 +7,7 @@ import { markText, roundMarks, spreadOut, type RoundMark } from "./roundMarks";
 import { RoundChoices, type RoundPicks } from "./RoundChoices";
 import type { PlayerSettings } from "./playerSettings";
 import { TeamLogo } from "../teams/TeamLogo";
+import { TimelinePeople } from "../live/TimelinePeople";
 import type { TeamColours } from "./useCoachTeam";
 import type { useRoundPlayback } from "./useRoundPlayback";
 import "./player.css";
@@ -164,6 +165,8 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
 
   function pointAtTime(event: PointerEvent<HTMLDivElement>) {
     if (!enabled || (event.target as Element).closest(".round-player-mark")) return;
+    // Someone's bubble on the line names them beside it instead.
+    if ((event.target as Element).closest(".live-timeline-person")) return showTip(null);
     const box = bar.current?.getBoundingClientRect();
     if (!box?.width) return;
     const x = event.clientX - box.left;
@@ -241,6 +244,7 @@ const Timeline = memo(function Timeline({ playback, duration, marks, enabled, de
           ))}
         </div>
       )}
+      <TimelinePeople roundNumber={playback.round?.number} duration={duration} width={width} shown={enabled} />
       {named.length > 0 && (
         <div className="round-player-words" aria-hidden="true">
           {named.map(({ mark, x }, index) => (

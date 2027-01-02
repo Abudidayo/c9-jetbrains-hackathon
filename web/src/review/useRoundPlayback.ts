@@ -59,6 +59,8 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
   // coach goes, at the start of a round and on Play.
   const [position, setPosition] = useState(() => ({ ...openingPosition(rounds, address, options.skipBuy), playing: false, jumped: false }));
   const [speed, setSpeed] = useState<Speed>(1);
+  // With take control the clock runs a little faster or slower to catch up with the person followed (D-068).
+  const nudge = useRef(1);
   const [scrubbing, setScrubbing] = useState(false);
   const { index, seconds, playing, jumped } = position;
   const round = rounds?.[index];
@@ -124,6 +126,17 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
       playing: false, jumped: true });
   }
 
+  /** Someone else's moment, with take control: a round, a moment in it, and playing or not. */
+  const follow = useCallback((next: number, at: number, play: boolean) => {
+    const clock = clocks[next];
+    if (!clock || !Number.isFinite(at)) return;
+    setScrubbing(false);
+    const seconds = Math.max(0, clock.duration === null ? at : Math.min(clock.duration, at));
+    setPosition({ index: next, seconds, playing: play && Boolean(clock.duration) && !document.hidden, jumped: true });
+  }, [clocks]);
+
+  const setNudge = useCallback((rate: number) => { nudge.current = rate; }, []);
+
   useEffect(() => {
     const onVisibilityChange = () => { if (document.hidden) pause(); };
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -151,7 +164,7 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
     function tick(now: number) {
       if (document.hidden) return;
       if (previous !== undefined && now > previous) {
-        const step = Math.min((now - previous) / 1000, maxElapsedSeconds) * speed;
+        const step = Math.min((now - previous) / 1000, maxElapsedSeconds) * speed * nudge.current;
         setPosition(current => {
           if (!current.playing || current.index !== index) return current;
           const next = play.current.autoNext ? clocks[index + 1] : undefined;
@@ -175,7 +188,9 @@ export function useRoundPlayback(gameId: string, rounds: Round[] | null, address
     index, round, start, duration, seconds, playing, speed, scrubbing, frame, frameAt, request,
     // Crowded portraits ease into place only while the clock runs on by itself.
     glide: playing && !scrubbing && !jumped,
-    pause, toggle, selectRound, seek, jumpTo, setScrubbing,
+    pause, toggle, selectRound, seek, jumpTo, setScrubbing, follow,
+    setSpeed: setSpeed as (speed: Speed) => void,
+    setNudge,
     retryRound: () => setAttempt(current => current + 1),
     /** Slow motion on or off. */
     setSlow: (slow: boolean) => setSpeed(slow ? 0.5 : 1),

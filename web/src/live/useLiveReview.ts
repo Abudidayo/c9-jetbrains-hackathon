@@ -1,0 +1,308 @@
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { getLiveTicket } from "../api/client";
+import type { components } from "../api/schema";
+import type { MapProjection } from "../map/projection";
+import type { ZoomStore } from "../map/zoom";
+import { refreshDrawings } from "../review/draw/useDrawingEditor";
+import { useRoom } from "../share/room";
+import type { LiveSpot } from "./messages";
+import { LiveRoom } from "./room";
+import { liveZoomOf, momentNow, placeOf, playerSpeed, sameZoom, spotKey, zoomViewOf } from "./spot";
+
+type Round = components["schemas"]["Round"];
+type Evaluation = LiveSpot["evaluation"];
+
+/** How far apart two clocks may run before the follower jumps to the leader's moment, in seconds. */
+export const jumpOver = .5;
+/** A move counts as the person's own only soon after they pressed, clicked, scrolled or typed. */
+const ownMoveWithin = 1_000;
+/** At most this many spots a second: a drag of the timeline or the map sends the latest of them. */
+const spotEvery = 100;
+/** How much faster or slower the follower's clock runs to catch up a small drift. */
+const mostNudge = .2;
+
+/** How the review goes where someone else is: each part of the spot, set as the review sets it. */
+export interface LiveAppliers {
+  tab: (tab: LiveSpot["tab"]) => void;
+  /** Opens a round at a moment, playing or paused. */
+  moment: (roundIndex: number, seconds: number, playing: boolean) => void;
+  speed: (speed: 0.5 | 1 | 2 | 4) => void;
+  /** Runs the clock a little faster or slower, 1 for normal, to catch up a small drift. */
+  nudge: (rate: number) => void;
+  utility: (choice: NonNullable<LiveSpot["utility"]>) => void;
+  heatmap: (choice: NonNullable<LiveSpot["heatmap"]>) => void;
+  stats: (stats: NonNullable<LiveSpot["stats"]>) => void;
+  evaluation: (mode: Evaluation) => void;
+}
+
+export interface LiveReviewState {
+  gameId: string;
+  rounds: Round[] | null;
+  tab: LiveSpot["tab"];
+  roundIndex: number;
+  roundNumber: number | null;
+  seconds: number;
+  duration: number | null;
+  playing: boolean;
+  speed: number;
+  evaluation: Evaluation;
+  askOpen: boolean;
+  /** The filters of the tab on screen, as the service's shapes. */
+  utility: LiveSpot["utility"];
+  heatmap: LiveSpot["heatmap"];
+  stats: LiveSpot["stats"];
+  zoom: ZoomStore;
+  mapStage: RefObject<HTMLElement | null>;
+  projection: MapProjection | null;
+  apply: LiveAppliers;
+  /** Reads the evaluation again: someone else saved it. */
+  refreshEvaluation: () => void;
+}
+
+type Sent = { spot: LiveSpot; at: number };
+type Applied = { id: string; at: number };
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+function boardSize(stage: HTMLElement | null) {
+  const box = stage?.querySelector(".map-board")?.getBoundingClientRect();
+  return box?.width && box.height ? { width: box.width, height: box.height } : null;
+}
+
+/**
+ * The review in a shared game (docs/LIVE_SHARING.md): the live connection while the page is in a room, this page's
+ * spot sent when it changes, and take control, which puts the review where the person followed is and keeps it there.
+ * With no room nothing is opened and nothing changes. Returns the room for the bubbles, cursors and drawings.
+ */
+export function useLiveReview(state: LiveReviewState): LiveRoom | null {
+  const { room: shared, setRoom } = useRoom();
+  const roomId = shared?.id ?? null;
+  const live = useMemo(() => roomId ? new LiveRoom(roomId, { ticket: getLiveTicket }) : null, [roomId]);
+  // The latest of everything, for the listeners and timers.
+  const now = useRef(state);
+  useLayoutEffect(() => { now.current = state; });
+
+  const onRole = useEffectEvent((role: components["schemas"]["Role"]) => {
+    if (shared && shared.role !== role) setRoom({ ...shared, role });
+  });
+  const onClosed = useEffectEvent(() => setRoom(null));
+  const onWork = useEffectEvent((kind: components["schemas"]["WorkKind"]) => {
+    if (kind === "evaluation") {
+      state.refreshEvaluation();
+      return;
+    }
+    // Drawings let go of turn into the saved ones once these are read, a frame later so they never blink.
+    void refreshDrawings(state.gameId).finally(() => requestAnimationFrame(() => live?.clearLandings()));
+  });
+
+  useEffect(() => {
+    if (!live) return;
+    live.setHooks({ role: onRole, closed: onClosed, work: onWork });
+    live.start();
+    return () => live.stop();
+  }, [live]);
+
+  // This page's spot: sent when something in it changes, not on every tick of the clock.
+  const sent = useRef<Sent | null>(null);
+  const spotTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const spotOf = (from: LiveReviewState): LiveSpot => ({
+    tab: from.tab, round_number: from.roundNumber, seconds: Math.max(0, from.seconds), playing: from.playing,
+    speed: from.speed, evaluation: from.evaluation, utility: from.utility ?? null, heatmap: from.heatmap ?? null,
+    stats: from.stats ?? null, zoom: liveZoomOf(from.zoom.get(), from.projection), following: live?.following ?? null,
+  });
+  const sendSpot = useEffectEvent(() => {
+    if (!live) return;
+    const wait = sent.current ? sent.current.at + spotEvery - performance.now() : 0;
+    if (wait > 0) {
+      spotTimer.current ??= setTimeout(() => {
+        spotTimer.current = null;
+        sendSpot();
+      }, wait);
+      return;
+    }
+    const spot = spotOf(now.current);
+    sent.current = { spot, at: performance.now() };
+    live.setSpot(spot);
+  });
+  useEffect(() => () => {
+    if (spotTimer.current) clearTimeout(spotTimer.current);
+  }, []);
+
+  // Take control: what was applied last, and the page as it was on the render before, to tell the person's own moves
+  // from the ones take control made.
+  const applied = useRef<Applied | null>(null);
+  const before = useRef<{ spot: LiveSpot; leaderAt: number | null; askOpen: boolean } | null>(null);
+  const lastJump = useRef(0);
+  const lastInput = useRef(-Infinity);
+  const applyingZoom = useRef(false);
+
+  /** Puts the review where `spot` is. Only what differs is set, so nothing moves for nothing. */
+  const apply = useEffectEvent((spot: LiveSpot, at: number) => {
+    const page = now.current;
+    const { apply: set } = page;
+    if (spot.tab !== page.tab) set.tab(spot.tab);
+    const index = spot.round_number === null ? page.roundIndex
+      : page.rounds?.findIndex((round) => round.number === spot.round_number) ?? -1;
+    const duration = index === page.roundIndex ? page.duration : null;
+    const moment = momentNow(spot, at, performance.now(), duration);
+    if (index >= 0 && (index !== page.roundIndex || spot.playing !== page.playing
+      || Math.abs(moment - page.seconds) > jumpOver)) {
+      set.moment(index, moment, spot.playing);
+      lastJump.current = performance.now();
+    }
+    const speed = playerSpeed(spot.speed);
+    if (speed !== playerSpeed(page.speed)) set.speed(speed);
+    if (spot.utility && spot.tab === "Utility" && !same(spot.utility, page.utility)) set.utility(spot.utility);
+    if (spot.heatmap && spot.tab === "Heatmap" && !same(spot.heatmap, page.heatmap)) set.heatmap(spot.heatmap);
+    if (spot.stats && spot.tab === "Stats" && !same(spot.stats, page.stats)) set.stats(spot.stats);
+    if (!page.askOpen && spot.evaluation !== page.evaluation) set.evaluation(spot.evaluation);
+    const mine = liveZoomOf(page.zoom.get(), page.projection);
+    if (!sameZoom(mine, spot.zoom ?? null, page.projection)) {
+      applyingZoom.current = true;
+      try {
+        page.zoom.set(zoomViewOf(spot.zoom, page.projection, boardSize(page.mapStage.current)));
+      } finally {
+        applyingZoom.current = false;
+      }
+    }
+  });
+
+  const follow = useEffectEvent(() => {
+    const leader = live?.leader();
+    if (!leader?.spot) {
+      applied.current = null;
+      now.current.apply.nudge(1);
+      return;
+    }
+    if (applied.current?.id === leader.id && applied.current.at === leader.spotAt) return;
+    applied.current = { id: leader.id, at: leader.spotAt };
+    apply(leader.spot, leader.spotAt);
+  });
+
+  useEffect(() => {
+    if (!live) return;
+    const stopPeople = live.subscribe("people", follow);
+    const stopFollow = live.subscribe("follow", () => {
+      applied.current = null;
+      follow();
+      sendSpot();
+    });
+    return () => {
+      stopPeople();
+      stopFollow();
+    };
+  }, [live]);
+
+  // Pressing, clicking, scrolling and typing are what the person does themselves: a move soon after one is theirs.
+  useEffect(() => {
+    if (!live) return;
+    const noted = () => { lastInput.current = performance.now(); };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    events.forEach((name) => document.addEventListener(name, noted, { capture: true, passive: true }));
+    // Escape ends take control, unless it closes a pop-up first.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !live.following || event.defaultPrevented
+        || document.querySelector(".review-pop, [role='dialog']")) return;
+      live.stopControl();
+    };
+    document.addEventListener("keydown", escape);
+    // Back on the page, the review goes where the person followed is now.
+    const visible = () => {
+      if (document.visibilityState === "visible") {
+        applied.current = null;
+        follow();
+      }
+    };
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      events.forEach((name) => document.removeEventListener(name, noted, { capture: true }));
+      document.removeEventListener("keydown", escape);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [live]);
+
+  // Zooming or moving the map: a spot goes out, and zooming yourself ends take control. A turn of the map ("View from")
+  // shows the same part of the map, so it is no move.
+  useEffect(() => {
+    if (!live) return;
+    const page = now.current;
+    let last = liveZoomOf(page.zoom.get(), page.projection);
+    return page.zoom.subscribe(() => {
+      const mine = applyingZoom.current;
+      // After the map has drawn with its new turn, so the zoom is read with the turn it was set for.
+      queueMicrotask(() => {
+        const { zoom, projection } = now.current;
+        const next = liveZoomOf(zoom.get(), projection);
+        if (sameZoom(last, next, projection)) {
+          last = next;
+          return;
+        }
+        last = next;
+        if (!mine && live.following) live.stopControl();
+        sendSpot();
+      });
+    });
+  }, [live]);
+
+  // Every render: where this page is, the spot when it changed, and take control kept up.
+  useLayoutEffect(() => {
+    if (!live) return;
+    const page = now.current;
+    const place = placeOf(page.tab, page.roundNumber);
+    live.setHere({ place, tab: page.tab, roundNumber: page.roundNumber, evaluation: page.evaluation, askOpen: page.askOpen });
+    const spot = spotOf(page);
+    const last = sent.current;
+    const clock = performance.now();
+    if (!last || spotKey(last.spot) !== spotKey(spot)
+      || Math.abs(momentNow(last.spot, last.at, clock) - spot.seconds) > .35) sendSpot();
+
+    const leader = live.leader();
+    const previous = before.current;
+    before.current = { spot, leaderAt: leader?.spotAt ?? null, askOpen: page.askOpen };
+    if (!leader?.spot) {
+      page.apply.nudge(1);
+      return;
+    }
+    const theirs = leader.spot;
+    const own = clock - lastInput.current < ownMoveWithin;
+    // A part of the page that moved away from where the leader is, while the leader stayed, was moved by the person.
+    if (previous && previous.leaderAt === leader.spotAt && own) {
+      const moved = (pick: (spot: LiveSpot) => unknown) =>
+        !same(pick(previous.spot), pick(spot)) && !same(pick(spot), pick(theirs));
+      const sameTab = spot.tab === theirs.tab;
+      const duration = page.roundNumber === theirs.round_number ? page.duration : null;
+      const drift = Math.abs(spot.seconds - momentNow(theirs, leader.spotAt, clock, duration));
+      const driftBefore = Math.abs(previous.spot.seconds - momentNow(theirs, leader.spotAt, clock, duration));
+      // Ask covers the evaluation, and opening it is private, so the evaluation counts only with Ask closed throughout.
+      const evaluationShown = !page.askOpen && !previous.askOpen;
+      if (moved((s) => s.tab) || moved((s) => s.round_number) || moved((s) => s.playing)
+        || moved((s) => playerSpeed(s.speed)) || (evaluationShown && moved((s) => s.evaluation))
+        || (sameTab && moved((s) => s.utility)) || (sameTab && moved((s) => s.heatmap)) || (sameTab && moved((s) => s.stats))
+        || (spot.tab === "Replay" && drift > 1 && driftBefore <= 1 && clock - lastJump.current > 300)) {
+        live.stopControl();
+        page.apply.nudge(1);
+        return;
+      }
+    }
+    // The clocks: a small drift is caught up gently, a large one with a jump.
+    if (theirs.tab !== "Replay" || theirs.round_number !== page.roundNumber || !theirs.playing || !page.playing) {
+      page.apply.nudge(1);
+      if (theirs.playing !== page.playing && !own && clock - lastJump.current > 500) {
+        applied.current = null;
+        follow();
+      }
+      return;
+    }
+    const drift = page.seconds - momentNow(theirs, leader.spotAt, clock, page.duration);
+    if (Math.abs(drift) > jumpOver) {
+      if (clock - lastJump.current > 500) {
+        applied.current = null;
+        follow();
+      }
+      return;
+    }
+    page.apply.nudge(1 - Math.max(-mostNudge, Math.min(mostNudge, drift * .6)));
+  });
+
+  return live;
+}
