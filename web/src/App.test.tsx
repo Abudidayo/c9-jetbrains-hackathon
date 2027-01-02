@@ -3,11 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LIBRARY_PAGE_SIZE, saveGameWork, saveMyTeam } from "./api/client";
 import type { components } from "./api/schema";
-import { App } from "./App";
+import { App, AppShell } from "./App";
 import { hostedStartGame } from "./hostedStart";
 import { inventedGame as apiInventedGame, inventedGameList } from "./api/fixtures";
 import { agentPortraitUrl, mapImageUrl } from "./map";
@@ -350,6 +350,25 @@ it("reports a plain saved-team 404 on My team without asking the coach to choose
     "The local match service could not answer. Check that it is running, then try again.",
   );
   expect(screen.queryByRole("heading", { name: "Choose your team" })).not.toBeInTheDocument();
+});
+
+it("keeps the top bar and the other pages when a page can't be drawn", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  function Broken(): never { throw new Error("Invented render failure"); }
+  render(
+    <MemoryRouter initialEntries={["/library"]}>
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="library" element={<Broken />} />
+          <Route path="my-team" element={<p>The other page</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent("This view couldn't open.");
+  await userEvent.click(screen.getByRole("link", { name: "My team" }));
+  expect(screen.getByText("The other page")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("names both teams on a Library card when the coach's team is unavailable", async () => {

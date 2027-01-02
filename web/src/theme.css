@@ -216,14 +216,16 @@ body {
 }
 
 /* A notice that says something went wrong: red, with a small warning sign before its words. */
-.form-error {
+.form-error,
+.app-account-error {
   display: flex;
   align-items: flex-start;
   gap: 7px;
   color: var(--color-error);
 }
 
-.form-error::before {
+.form-error::before,
+.app-account-error::before {
   content: "";
   flex: none;
   width: 15px;
@@ -333,6 +335,14 @@ body {
   inset: auto 14px 0;
   height: 2px;
   background: var(--color-accent);
+}
+
+/* A choice is shown by its fill, which the browser's own colours take away. */
+@media (forced-colors: active) {
+  [aria-pressed="true"]:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 @media (forced-colors: active) {

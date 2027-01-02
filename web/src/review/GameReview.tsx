@@ -970,13 +970,18 @@ function GameReviewPage() {
   const load = useCallback((signal: AbortSignal) => getGame(gameId, signal), [gameId]);
   const { loading, error, data, retry } = useRetryableApi(load);
   const team = useCoachTeam(data?.game.teams ?? []);
+  // What stopped the game may have stopped the coach's team too, so both are asked for again.
+  function retryAll() {
+    retry();
+    if (team.error) team.retry();
+  }
   return (
     <>
       <PageTitle>Game review</PageTitle>
       {!error && (loading || team.loading) && <LoadingPlaceholder label="Loading game..." variant="review" />}
       {error && (error instanceof ApiError && error.status === 404
         ? <p role="alert" className="form-notice form-error">{error.message}</p>
-        : <GameListError message={error.message} onRetry={retry} />)}
+        : <GameListError message={error.message} onRetry={retryAll} />)}
       {error && back && <BackLink back={back} />}
       {data && !team.loading && <InRoom>{(copy) => <ReviewWithDrawings key={`${gameId}:${copy}`} detail={data} team={team} />}</InRoom>}
     </>

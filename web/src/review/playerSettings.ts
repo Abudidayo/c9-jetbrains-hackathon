@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useStoredChoices } from "../storedChoices";
 
 /** How the coach wants the round player to play, remembered in this browser like the map's look. */
 export interface PlayerSettings {
@@ -36,15 +36,4 @@ export function storedPlayerSettings(): PlayerSettings {
   return settings;
 }
 
-export function usePlayerSettings() {
-  const [settings, setSettings] = useState(storedPlayerSettings);
-  const change = useCallback((next: PlayerSettings) => {
-    setSettings(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Without storage the settings still apply for this visit.
-    }
-  }, []);
-  return [settings, change] as const;
-}
+export const usePlayerSettings = () => useStoredChoices(STORAGE_KEY, storedPlayerSettings);

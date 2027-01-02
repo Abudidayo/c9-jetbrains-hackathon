@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { PageTitle } from "./PageTitle";
-import { Navigate, Outlet, Route, Routes, useParams } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { AddGamePage } from "./games/AddGamePage";
 import { LibraryPage } from "./games/GamePages";
 import { MyTeamPage } from "./games/MyTeamPage";
@@ -11,6 +11,7 @@ import { Header } from "./Header";
 import { HeaderPeopleSlot, HeaderSlot } from "./headerSlot";
 import { hostedStartPath } from "./hostedStart";
 import { SampleWaitingNotice } from "./SampleWaitingNotice";
+import { ViewBoundary } from "./ViewBoundary";
 import { GameReview } from "./review/GameReview";
 import { GameRoom } from "./share/GameRoom";
 import { InvitePage } from "./share/InvitePage";
@@ -20,9 +21,10 @@ interface AppProps {
   hosted?: boolean;
 }
 
-function AppShell({ sampleDataLoaded = false, hosted = false }: AppProps) {
+export function AppShell({ sampleDataLoaded = false, hosted = false }: AppProps) {
   const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
   const [peopleSlot, setPeopleSlot] = useState<HTMLDivElement | null>(null);
+  const { pathname } = useLocation();
 
   return (
     <div className="app-shell">
@@ -33,7 +35,10 @@ function AppShell({ sampleDataLoaded = false, hosted = false }: AppProps) {
       <main id="main-content" tabIndex={-1} className="app-main px-gutter pt-section pb-gutter">
         <HeaderSlot value={headerSlot}>
           <HeaderPeopleSlot value={peopleSlot}>
-            <Outlet />
+            {/* A page that can't be drawn leaves the top bar, and the way to the other pages. */}
+            <ViewBoundary resetKey={pathname}>
+              <Outlet />
+            </ViewBoundary>
           </HeaderPeopleSlot>
         </HeaderSlot>
       </main>

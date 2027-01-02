@@ -65,8 +65,10 @@ function Choices({ label, items, selected, pick }: {
   </fieldset>;
 }
 
-export function GameFinder({ teams, coachTeamId, statuses }: {
+export function GameFinder({ teams, coachTeamId, statuses, onRetry }: {
   teams: Team[]; coachTeamId: string | null; statuses: Record<string, components["schemas"]["EvaluationStatus"] | null> | null;
+  /** Called with a retry of the games, to ask again for what the page itself couldn't load. */
+  onRetry?: () => void;
 }) {
   const [chosen, setChosen] = useState<string>();
   const home = homeTeamIn(teams, coachTeamId);
@@ -115,6 +117,10 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
     setFilters(next);
   }
   function choose(key: Choice, value: string) {
+    setOpen(null);
+    setQuery("");
+    // Choosing what is chosen already changes nothing, so the filters stay.
+    if (value === { team: team.id, year: selectedYear, map: selectedMap }[key]) return;
     if (key === "team") {
       setChosen(value);
       setYear(undefined);
@@ -122,8 +128,6 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
     } else if (key === "year") setYear(value);
     else setMap(value);
     filter({ order: filters.order });
-    setOpen(null);
-    setQuery("");
   }
   function trigger(key: Choice, text: string) {
     return <button type="button" ref={(button) => { triggers.current[key] = button; }}
@@ -169,7 +173,7 @@ export function GameFinder({ teams, coachTeamId, statuses }: {
       </div>
     </div>
     {loading && <p role="status">Loading games…</p>}
-    {error && <GameListError message={error.message} onRetry={retry} />}
+    {error && <GameListError message={error.message} onRetry={() => { retry(); onRetry?.(); }} />}
     {data && !games.length && <p role="status">No games for this team.</p>}
     {!!matches.length && <>
       <div className="finder-bar">
