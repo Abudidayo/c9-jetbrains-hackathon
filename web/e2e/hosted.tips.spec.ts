@@ -122,6 +122,8 @@ test.describe("round details on a phone", () => {
       else await page.keyboard.press("]");
       await expectRound(page, item === "guns" ? 19 : 2);
       await expect(tip).toBeHidden();
+      // The keyboard keeps its place, so the next detail is a key away.
+      if (item !== "guns") await expect(anchor).toBeFocused();
     });
   }
 });

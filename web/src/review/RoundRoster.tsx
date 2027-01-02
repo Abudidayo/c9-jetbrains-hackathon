@@ -346,7 +346,7 @@ function RoundLine({ round, teams, colours }: { round: Round; teams: Team[]; col
   const result = roundResult(round, teams);
   const how = [result.how.charAt(0).toUpperCase() + result.how.slice(1), result.title].filter(Boolean).join(". ");
   return (
-    <ReviewTip key={round.number} as="p" className="review-roster-line" text={how}>
+    <ReviewTip as="p" className="review-roster-line" round={round.number} text={how}>
       {result.winner
         ? <><span className="review-roster-word" data-team={colours.get(result.winner.id)}>{teamName(result.winner)}</span> won</>
         : result.winnerLabel}

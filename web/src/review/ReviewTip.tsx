@@ -45,18 +45,24 @@ export function TipBox({ anchor, card, cardPlace, children }: {
   );
 }
 
-/** Like a buy card detail, a tap keeps the words up until the next tap elsewhere. */
-export function ReviewTip({ as: Tag = "span", className, text, children }: {
-  as?: "span" | "p"; className: string; text: string; children: ReactNode;
+/**
+ * Like a buy card detail, a tap keeps the words up until the next tap elsewhere. They are about one round: another
+ * round closes them, and the keyboard keeps its place.
+ */
+export function ReviewTip({ as: Tag = "span", className, round, text, children }: {
+  as?: "span" | "p"; className: string; round: number; text: string; children: ReactNode;
 }) {
-  const [anchor, show] = useState<HTMLElement | null>(null);
+  const [opened, setOpened] = useState<{ anchor: HTMLElement; round: number } | null>(null);
+  if (opened && opened.round !== round) setOpened(null);
+  const anchor = opened?.round === round ? opened.anchor : null;
+  const show = (element: HTMLElement | null) => setOpened(element && { anchor: element, round });
   useEffect(() => {
     if (!anchor) return;
     const outside = (event: PointerEvent) => {
-      if (!anchor.contains(event.target as Node)) show(null);
+      if (!anchor.contains(event.target as Node)) setOpened(null);
     };
     const dismiss = (event: KeyboardEvent) => {
-      if (event.key === "Escape") show(null);
+      if (event.key === "Escape") setOpened(null);
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", dismiss, true);
