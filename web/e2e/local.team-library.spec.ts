@@ -290,3 +290,21 @@ test("finder search shows no matches and leaves room for its focus ring", async 
   expect(room.required).toBeGreaterThan(0);
   expect(room.available).toBeGreaterThanOrEqual(room.required);
 });
+
+test("picking the map that is already chosen keeps Add a game's filters", async ({ page }) => {
+  await page.goto("/library/add");
+  await expect(page.locator("a.game-card").first()).toBeVisible();
+  await button(page, /^Sort and filter/).click();
+  const events = page.getByRole("group", { name: "Tournament" }).getByRole("button");
+  await events.first().click();
+  await expect(events.first()).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  const tag = button(page, /^Remove /);
+  await expect(tag).toHaveCount(1);
+  const map = button(page, /^Choose map,/);
+  const chosen = (await map.getAttribute("aria-label"))!.replace("Choose map, ", "");
+  await map.click();
+  await page.locator(".finder-options").getByRole("button", { name: chosen }).click();
+  await expect(map).toHaveAttribute("aria-expanded", "false");
+  await expect(tag).toHaveCount(1);
+});

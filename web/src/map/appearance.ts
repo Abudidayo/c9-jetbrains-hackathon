@@ -1,4 +1,5 @@
-import { createContext, useCallback, useState } from "react";
+import { createContext } from "react";
+import { useStoredChoices } from "../storedChoices";
 import { movements } from "./movement";
 import type { Movement } from "./movement";
 import type { Side } from "./orientation";
@@ -60,15 +61,4 @@ export function storedAppearance(): Appearance {
 }
 
 /** The coach's look, remembered in this browser. */
-export function useStoredAppearance() {
-  const [appearance, setAppearance] = useState(storedAppearance);
-  const change = useCallback((next: Appearance) => {
-    setAppearance(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Without storage the look still applies for this visit.
-    }
-  }, []);
-  return [appearance, change] as const;
-}
+export const useStoredAppearance = () => useStoredChoices(STORAGE_KEY, storedAppearance);

@@ -218,8 +218,10 @@
 
 /* The uses of one mark, each a way into the Replay. Sized in screen pixels beside the mark. */
 .utility-uses-place { pointer-events: none; }
+/* Above little homie's dock (31), which would otherwise take the taps on a phone. */
 .utility-uses {
   position: absolute;
+  z-index: 32;
   display: flex;
   flex-direction: column;
   gap: 2px;

@@ -233,7 +233,6 @@ export function SnapshotNote({
         {notWritten && <p className="snapshot-note-problem form-error" role="alert">{notWritten}</p>}
         {failure && <p id={failureId} className="snapshot-note-problem form-error" role="alert">{failure}</p>}
         <div className="snapshot-note-foot">
-          <span className="snapshot-note-grow" />
           <button type="button" className="snapshot-button" aria-disabled={saving || undefined} title={waitWords}
             onClick={stop}>Cancel</button>
           {write ? (

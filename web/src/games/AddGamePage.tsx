@@ -220,10 +220,15 @@ function AddGameContent() {
   const input = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const previousStep = useRef(step.kind);
-  const team = useApi(getMyTeam);
+  const team = useRetryableApi(getMyTeam);
   const coachTeamId = team.data?.team_id;
   const [statusVersion, setStatusVersion] = useState(0);
   const evaluations = useReviewStatuses(statusVersion);
+  // What stopped the games may have stopped the cards' team and statuses too, so they are asked for again with them.
+  function retryCards() {
+    if (team.error) team.retry();
+    if (evaluations.error) setStatusVersion((version) => version + 1);
+  }
   const cardError = [team.error, evaluations.error].find(isUnreadableResponse);
   const busy = [...adds.values()].some(({ phase }) => phase === "checking" || phase === "copying");
   const hasPendingJob = [...adds.values()].some(({ phase }) => phase === "retry-start" || phase === "retry-progress");
@@ -428,9 +433,9 @@ function AddGameContent() {
                 {importing ? "Browse games" : "Import a file or folder"}
               </button>}
           </div>
-          {step.kind === "pick" && directory.error && <GameListError message={directory.error.message} onRetry={directory.retry} />}
+          {step.kind === "pick" && directory.error && <GameListError message={directory.error.message} onRetry={() => { directory.retry(); retryCards(); }} />}
           {step.kind === "pick" && !showImport && (teams.length ?
-            <GameFinder teams={teams} coachTeamId={coachTeamId ?? null} statuses={evaluations.data} />
+            <GameFinder teams={teams} coachTeamId={coachTeamId ?? null} statuses={evaluations.data} onRetry={retryCards} />
             : <p role="status">Loading teams…</p>)}
           {step.kind === "pick" && showImport && (
             <>

@@ -186,6 +186,8 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
   const afar = ability ? isPlacedFromAfar(ability.row.ability_id) : false;
   // The stack whose list is open, for the ability it was opened on.
   const [open, setOpen] = useState<{ row: UtilityAbility; key: number }>();
+  // Other marks close it for good, so it doesn't open by itself when the coach comes back to these.
+  if (open && open.row !== ability?.row) setOpen(undefined);
   // Each use keeps its place in the answer as its key: two uses can share a round and a moment. Only the uses with a
   // position are drawn, and while a place is pointed at or kept, only that place's uses.
   const placed = (ability?.row.uses ?? []).map((use, index) => ({ use, index }))
@@ -208,7 +210,7 @@ export function UtilityMap({ game, coachTeam, opponentTeam, state, watch, childr
   function marks(projection: MapProjection) {
     if (!ability) return null;
     const stacks = stacksOf(placed, projection, size);
-    const opened = open?.row === ability.row ? stacks.find((stack) => stack.key === open.key && stack.uses.length > 1) : undefined;
+    const opened = open && stacks.find((stack) => stack.key === open.key && stack.uses.length > 1);
     return (
       <g className="utility-marks" data-stale={state.stale || undefined} data-afar={afar || undefined}
         style={abilityStyle(ability.info.slot)}>

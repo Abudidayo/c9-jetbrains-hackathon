@@ -137,6 +137,14 @@
   }
 }
 
+/* Where the browser picks the colours, what is told by colour alone keeps its own: the round's line, the ability marks
+   and the heat's scale. The white pictures of abilities and guns keep the dark behind them, or they'd be lost. */
+@media (forced-colors: active) {
+  .round-player-bar, .utility-mark, .utility-swatch, .heat-legend i, .utility-icon, .round-buy-gun img, .economy-gun img,
+  .map-card-gun { forced-color-adjust: none; }
+  .round-player-bar, .utility-icon, .round-buy-gun img, .economy-gun img, .map-card-gun { background: var(--color-canvas); }
+}
+
 /* Everything under the tabs: the map with the player under it, and the panel at the right. */
 .review-body { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .review-grid {

@@ -221,11 +221,12 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   overscroll-behavior: contain;
   border-radius: var(--radius-box);
   background: var(--color-raised);
-  box-shadow: 0 0 0 1px var(--color-border-strong), 0 18px 48px rgb(0 0 0 / .55);
+  box-shadow: var(--shadow-pop);
+  scroll-padding-bottom: 64px;
   scrollbar-width: thin;
   animation: snapshot-pop .2s ease-out;
 }
-.snapshot-note-body { padding: 14px 16px 16px; }
+.snapshot-note-body { padding: 14px 16px 0; }
 .snapshot-note-head { display: flex; align-items: flex-start; gap: 10px; }
 .snapshot-note-head > div { flex: 1; min-width: 0; }
 .snapshot-eyebrow { display: block; color: var(--color-faint); font: 500 12px/1.4 var(--font-sans); }
@@ -277,6 +278,7 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   border: 0;
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
   color: var(--color-ink);
   font: 400 14px/1.45 var(--font-sans);
   transition: background-color .14s;
@@ -293,12 +295,30 @@ body.is-highlighting .snapshot-hint button, body.is-highlighting .snapshot-camer
   font-size: 13px;
 }
 .snapshot-note-problem.form-error { align-items: flex-start; gap: 7px; }
-.snapshot-note-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+/* Save stays in sight, however little of the note fits on the screen. */
+.snapshot-note-foot {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px; /* Clear of the note's focus ring. */
+  padding: 10px 0 16px;
+  background: var(--color-raised);
+}
+/* On a phone its three buttons fit on one line. */
+@media (max-width: 480px) {
+  .snapshot-note-foot { gap: 6px; padding-bottom: 12px; }
+  .snapshot-note-foot .snapshot-button { padding-inline: 8px; }
+}
 /* Little room beside the pick: the picture is left out, as the pick shows through beside the note. */
 .snapshot-note[data-cramped] .snapshot-preview { display: none; }
-.snapshot-note[data-cramped] .snapshot-note-body { padding: 12px; }
+.snapshot-note[data-cramped] .snapshot-note-body { padding: 12px 12px 0; }
+.snapshot-note[data-cramped] .snapshot-note-foot { padding-block: 8px 12px; }
 .snapshot-note[data-cramped] .snapshot-note-title { font-size: 16px; overflow-wrap: anywhere; }
-.snapshot-note-grow { flex: 1; }
 .snapshot-button {
   display: inline-flex;
   flex: none;

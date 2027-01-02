@@ -1,4 +1,4 @@
-import { useCallback, useContext, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { LoadingPlaceholder } from "../../LoadingPlaceholder";
 import { ApiError, listGames } from "../../api/client";
 import type { components } from "../../api/schema";
@@ -116,6 +116,14 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
   const tipId = useId();
 
   const { teamId, playerId, kind } = state;
+  // Details are for the picture they were opened on. Another one starts with none open.
+  const picture = JSON.stringify([teamId, playerId, kind, state.side, state.part, state.picked, state.otherGames]);
+  const [openedOn, setOpenedOn] = useState(picture);
+  if (openedOn !== picture) {
+    setOpenedOn(picture);
+    setHover(null);
+    setPinned(null);
+  }
   const shown = useMemo(() => shownOf(data, { teamId, playerId, kind }, game.teams),
     [data, teamId, playerId, kind, game.teams]);
   const { layer, who } = shown;
@@ -189,6 +197,20 @@ export function HeatmapMap({ game, state, coachTeamId, children }: HeatmapMapPro
     setHover(null);
     setPinned(null);
   }
+
+  // Open details were placed on the map at the size it had, so they close when a turned phone or a window of another
+  // size changes it.
+  const opened = hover !== null;
+  useEffect(() => {
+    const element = board.current;
+    if (!opened || !element || typeof ResizeObserver === "undefined") return;
+    const { clientWidth, clientHeight } = element;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth !== clientWidth || element.clientHeight !== clientHeight) close();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [opened]);
 
   // Point at the heat: the counted square whose drawn glow is under the pointer, the nearest one where glows overlap.
   // Off the floor no heat is drawn, so nothing is answered there. Its tip sits over the square, so moving within one

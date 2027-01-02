@@ -20,7 +20,11 @@ async function finger(page: Page) {
       }
       at = point;
     },
-    end: () => send("touchEnd"),
+    async end() {
+      await send("touchEnd");
+      // On Linux and Android a browser takes a tap this soon after a swipe for a stop to the scroll, and ignores it.
+      await page.waitForTimeout(300);
+    },
   };
 }
 
