@@ -37,12 +37,12 @@ function scrollerOf(panel: HTMLElement) {
 /** The rows of a panel outside the evaluation, counted in the same order on every page. */
 const rows = "li, tr";
 
-/** The first words of a row: its name, as a place, a player or a round. */
+/** The first words of a row: its name, as a place, a player or a round. Letters in place of a picture are none. */
 function firstWords(row: Element) {
   const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = node.textContent?.trim();
-    if (text) return text;
+    if (text && !node.parentElement?.closest("[aria-hidden='true']")) return text;
   }
   return "";
 }
@@ -50,14 +50,15 @@ function firstWords(row: Element) {
 /**
  * Which list a panel shows, in a few letters: the first words of each of its rows, and whether they are the last
  * answer, still shown while the next one loads. A row is named with them, so a page showing another list, as while
- * new counts load, shows no cursor there rather than one on another row.
+ * new counts load, shows no cursor there rather than one on another row. Of a row inside another, as a player's
+ * abilities, only its place counts: its words, as how many are left, change with the moment each page is at.
  */
 function listOf(panel: HTMLElement) {
   let hash = 0x811c9dc5;
   for (const row of panel.querySelectorAll(rows)) {
-    for (const letter of `${row.closest("[data-stale]") ? "~" : ""}${firstWords(row)}|`) {
-      hash = Math.imul(hash ^ letter.codePointAt(0)!, 0x01000193);
-    }
+    const inside = row.parentElement?.closest(rows);
+    const words = inside && panel.contains(inside) ? "+" : `${row.closest("[data-stale]") ? "~" : ""}${firstWords(row)}|`;
+    for (const letter of words) hash = Math.imul(hash ^ letter.codePointAt(0)!, 0x01000193);
   }
   return (hash >>> 0).toString(36);
 }

@@ -479,6 +479,30 @@ test("a bubble in the first row of the rounds names its person above the list", 
   expect(clipped).toBe(false);
 });
 
+test("someone's cursor stays on the same player when they are at another moment of the round", async ({ page }) => {
+  const live = await liveService(page, (mine) => [person("sam", "Sam", 2, { ...mine })]);
+  await openShared(page);
+  await live.welcome();
+  const row = page.locator(".review-roster-player").nth(3);
+  const name = row.locator(".review-roster-identity strong");
+  await name.hover();
+  const pointed = () => [...live.sent].reverse().find((message) => message.type === "cursor")?.cursor as
+    { over: string; item?: { key: string } | null } | undefined;
+  await expect.poll(() => pointed()?.item?.key ?? "").toMatch(/^item:\d+:/);
+  const cursor = pointed()!;
+  // My page goes to the end of the round, where players have died and abilities are used.
+  const abilities = page.locator(".review-roster-players").first();
+  const before = await abilities.textContent();
+  await page.mouse.move(5, 5);
+  await page.getByRole("slider", { name: "Time in round" }).press("End");
+  await expect.poll(() => abilities.textContent()).not.toBe(before);
+  live.send({ type: "cursor", id: "sam", cursor });
+  const tip = await tipOf(page, "sam");
+  const box = (await row.boundingBox())!;
+  expect(tip.y).toBeGreaterThan(box.y);
+  expect(tip.y).toBeLessThan(box.y + box.height);
+});
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, reducedMotion: "reduce" });
 

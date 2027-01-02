@@ -85,7 +85,9 @@ export function RecentCasts({ timeline, start, seconds, coachTeamId, view }: Rec
     const across = above ? point.y + gap : point.y - height - gap;
     const free = (at: { x: number; y: number }) => !occupied.some(other =>
       at.x < other.x + other.width && at.x + width > other.x && Math.abs(at.y - other.y) < height);
-    const stacked = occupied.map((_, n) => ({ x, y: start + n * step })).concat({ x, y: start + occupied.length * step });
+    // A tag covers at most two places of the stack, which are a little further apart than a tag is tall, so with two
+    // places for each tag and one more there is always a free one.
+    const stacked = Array.from({ length: 2 * occupied.length + 1 }, (_, n) => ({ x, y: start + n * step }));
     const inside = (at: { x: number; y: number }) => at.y >= top && at.y + height <= bottom && at.x >= left
       && at.x + width <= right;
     const spot = [

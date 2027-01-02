@@ -97,3 +97,28 @@ it("shows no cursor where the other page shows another list, as while the new co
   const shorter = page("rows", { left: 700, top: 60, width: 320, height: 540 }, [32], ["A Site"]);
   expect(cursorScreen({ ...cursor, item: { ...cursor.item!, key: "item:3" } }, shorter)).toBeNull();
 });
+
+it("lands on the same player when the two pages are at different moments of the round", () => {
+  const box = { left: 1020, top: 60, width: 420, height: 800 };
+  // Each player's row holds their abilities, whose words change with the moment, and letters where a picture didn't load.
+  const players = (left: string[], letters = "") => {
+    const places = page("rows", box, [48, 48, 48], ["Tamsin", "Quill", "Marlo"]);
+    for (const row of places.parts) {
+      if (letters) {
+        const portrait = document.createElement("span");
+        portrait.setAttribute("aria-hidden", "true");
+        portrait.textContent = letters;
+        row.prepend(portrait);
+      }
+      const abilities = row.appendChild(document.createElement("ul"));
+      for (const words of left) abilities.appendChild(document.createElement("li")).textContent = words;
+    }
+    return places;
+  };
+  const theirs = players(["2", "1", "0/6"]);
+  const cursor = cursorAt(1100, middleOf(theirs.parts[1]).y, theirs.parts[1].firstElementChild, theirs)!;
+  const later = players(["0", "1", "Ready"], "Ja");
+  expect(cursorScreen(cursor, later)?.y).toBe(middleOf(later.parts[1]).y);
+  // With another number of abilities, its place in the list is another row's.
+  expect(cursorScreen(cursor, players(["0", "1"]))).toBeNull();
+});

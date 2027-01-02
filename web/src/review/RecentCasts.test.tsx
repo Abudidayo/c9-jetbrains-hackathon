@@ -210,3 +210,18 @@ it("never puts two names on top of each other, also in a box too small to stack 
   expect(chips).toHaveLength(2);
   expect(chips[0].getAttribute("y")).not.toBe(chips[1].getAttribute("y"));
 });
+
+it("finds room for every name when two uses are close together in a small part of the map", () => {
+  const real = mapProjection(map, "attacker");
+  const spots = [{ x: 500, y: 700 }, { x: 500, y: 719 }];
+  const view = { ...real, project: (at: { x: number; y: number }) => spots[at.x] };
+  const box = { unit: 1, zoom: 4, mark: 1, visible: { x: 380, y: 560, width: 240, height: 200 } };
+  const uses = spots.map((_, x) => ({ ...cast, ability_id: "snake-bite", cast_position: { x, y: 0 } }));
+  for (const order of [uses, [...uses].reverse()]) {
+    const { container, unmount } = render(<BoardScaleContext value={box}>{markers(1, order, view)}</BoardScaleContext>);
+    const tops = [...container.querySelectorAll("foreignObject")].map(chip => Number(chip.getAttribute("y")));
+    expect(tops).toHaveLength(2);
+    expect(Math.abs(tops[0] - tops[1])).toBeGreaterThanOrEqual(36);
+    unmount();
+  }
+});

@@ -203,8 +203,9 @@
   box-shadow: inset 0 -1px 0 var(--color-border);
   animation: live-fade .16s ease-out both;
 }
-/* What the page scrolls into view, as the map when the evaluation closes, comes out below that bar. */
-html:has(> body > .live-way-out) { scroll-padding-top: 44px; }
+/* What the page scrolls into view while following, as the map when the evaluation closes, comes out below that bar, also
+   when it is this scroll that takes the top bar away and brings the bar out. */
+html:has(> body > .live-frame) { scroll-padding-top: 44px; }
 @media (pointer: coarse) {
   .live-way-out .live-bubble { position: relative; }
   .live-way-out .live-bubble::before { content: ""; position: absolute; inset: -8px; }

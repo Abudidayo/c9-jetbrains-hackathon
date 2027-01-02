@@ -942,7 +942,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
             {/* Changed to Can view, it is away with what was typed, as when the Replay is not open. */}
             <NoteBar gameId={detail.game.id} shown={canEdit && active} open={settings.noteBar}
               now={round ? { round_number: round.number, seconds } : null}
-              add={evaluation.addNote} loaded={evaluation.load.state === "ready"} save={evaluation.save} retry={evaluation.flush}
+              add={evaluation.addNote} blocks={evaluation.evaluation.blocks} loaded={evaluation.load.state === "ready"}
+              save={evaluation.save} retry={evaluation.flush}
               locked={evaluation.evaluation.status === "Done"} evaluationShown={showEvaluation} />
           </ViewBoundary>
           <ViewBoundary resetKey={tab === "Stats" ? stats.view : tab} onRetry={retryView}>

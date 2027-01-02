@@ -25,7 +25,7 @@ const momentWords = (moment: RoundMoment) => `Round ${moment.round_number}, ${cl
  * keys typed here never reach the review's shortcuts. Esc leaves the field and keeps what was typed, and so does
  * looking at another tab or another page.
  */
-export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false, save, retry, evaluationShown = false }: {
+export function NoteBar({ gameId, shown, open, now, add, blocks, loaded, locked = false, save, retry, evaluationShown = false }: {
   gameId: string;
   /** Whether the Replay is open. Elsewhere the bar is away, with what was typed kept. */
   shown: boolean;
@@ -33,6 +33,8 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false,
   /** The round and moment on the player now. */
   now: RoundMoment | null;
   add: (text: string, moment: RoundMoment | null) => NoteAdd;
+  /** What is in the evaluation now. */
+  blocks: EvaluationEditor["evaluation"]["blocks"];
   /** Whether the evaluation has been read. */
   loaded: boolean;
   /** Whether the evaluation is locked in. */
@@ -67,8 +69,13 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false,
     setSent([]);
   } else if (sent.length && save.state === "dropped") {
     // Changed to Can view before they were saved: the notes are back in the bar, unsent, for when they can edit again.
-    setText([...sent.map(note => note.text), text].filter(Boolean).join(" "));
-    setStarted(sent[0].started ?? started);
+    // One that was saved before the change that was not is in the evaluation the page went back to, and stays there.
+    const back = sent.filter(note => !blocks.some(block => block.kind === "text" && block.text === note.text
+      && block.moment?.round_number === note.started?.round_number && block.moment?.seconds === note.started?.seconds));
+    if (back.length) {
+      setText([...back.map(note => note.text), text].filter(Boolean).join(" "));
+      setStarted(back[0].started ?? started);
+    }
     setSent([]);
   }
   const unsaved = sent.length > 0 && (save.state === "failed" || save.state === "refused" || save.state === "held");
