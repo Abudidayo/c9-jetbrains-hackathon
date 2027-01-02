@@ -11,9 +11,11 @@ export default defineConfig({
   cacheDir: process.env.SCOUTER_VITE_CACHE || undefined,
   server: {
     proxy: {
+      // `ws` carries the live connection too: /api/live reaches the service's /live (docs/LIVE_SHARING.md).
       "^/api(?:/|$)": {
         target: `http://127.0.0.1:${apiPort}`,
         changeOrigin: true,
+        ws: true,
         rewrite: (path) => path.replace(/^\/api/, ""),
       },
     },

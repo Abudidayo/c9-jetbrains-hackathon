@@ -108,9 +108,10 @@ SCOUTER_HOSTED=1 SCOUTER_ASK_EMAILS=judge@example.com \
   uv run --locked --directory service python server.py
 ```
 
-Without `OPENAI_API_KEY` or `SCOUTER_ASK_EMAILS` the site has no ask route and no sign-in. On Render, set the values in
-the service's **Environment** page. Render [ignores new `sync: false` entries](https://render.com/docs/blueprint-spec)
-in `render.yaml` for a site that already exists, so add them there by hand.
+Without `OPENAI_API_KEY` or `SCOUTER_ASK_EMAILS` the site has no ask route. Sign-in is there whenever the Auth0 settings
+are, for working on a game together (DECISIONS D-068). On Render, set the values in the service's **Environment**
+page. Render [ignores new `sync: false` entries](https://render.com/docs/blueprint-spec) in `render.yaml` for a site
+that already exists, so add them there by hand.
 
 | Setting | What it is |
 |---|---|
@@ -120,6 +121,26 @@ in `render.yaml` for a site that already exists, so add them there by hand.
 | `SCOUTER_OPENAI_MODEL` | `gpt-6-luna` by default. |
 | `SCOUTER_OPENAI_REASONING` | `low` by default. |
 | `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CONNECTION` | The same as for the coach's own sign-in. |
+| `SCOUTER_SECRET` | Signs sessions, invites and grants, so they outlive a restart. At least 32 characters. Render makes it (`generateValue`). Without it they end when the service does. |
+| `SCOUTER_PUBLIC_URL` | The web app's address, where invite links open: `https://c9-team-scouter-demo.onrender.com`. |
+| `BREVO_API_KEY` | A Brevo API key, for invite emails. |
+| `SCOUTER_MAIL_FROM` | Who the invites are from, such as `Team Scouter <invites@example.com>`. The address must be a sender Brevo accepts. |
+
+Without `BREVO_API_KEY` and `SCOUTER_MAIL_FROM` no email is sent and the owner copies the invite link instead. The
+service runs as one process with one worker, and must stay on one instance: shared games, tickets and live connections
+are kept in its memory. The live connection goes straight to the API service at `wss://` its own address, as the static
+site's rewrite is for HTTP only. While someone has a shared game open, its pings every 25 seconds count as visits, so
+the free service doesn't spin down under them.
+
+To turn this on for the existing Render site, after this is merged and the Blueprint syncs:
+
+1. `SCOUTER_SECRET` and `SCOUTER_PUBLIC_URL` are added by the sync. Check both are on the API service's
+   **Environment** page. Sessions signed before the secret existed end once, and people sign in again.
+2. Add `BREVO_API_KEY` and `SCOUTER_MAIL_FROM` there by hand, then **Save, rebuild, and deploy**.
+3. In Brevo, add and verify the sending address, or authenticate its domain.
+
+The coach's own service also signs invites. With no `SCOUTER_SECRET` it makes one once in the store folder
+(`data/coach-work/secret.key`), readable by the coach's account alone.
 
 To compare OpenAI models on the invented questions, with `OPENAI_API_KEY` set (each run uses paid tokens):
 

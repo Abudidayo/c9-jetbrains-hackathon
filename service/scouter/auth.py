@@ -1,11 +1,11 @@
-"""Local sessions and the default-deny gate for HTTP routes."""
+"""Sessions and the default-deny gate for HTTP routes. The live connection has its own check (live.py)."""
 
 import re
 import secrets
 import time
 from hashlib import sha256
 from threading import Lock
-from typing import Annotated
+from typing import Annotated, Protocol
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -15,7 +15,9 @@ from pydantic import BaseModel, Field, RootModel, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
 from .auth0 import Auth0, Coach, Identity
+from .limits import Window
 from .models import ErrorResponse
+from .signing import Signer
 from .store import CoachStore
 
 COOKIE = "scouter_session"
@@ -23,9 +25,18 @@ LIFETIME = 30 * 24 * 60 * 60
 SIGN_IN_REQUIRED = "Sign in to use Team Scouter."
 RESET_NOTICE = "If there is an account for this email, we sent a link to reset the password."
 PUBLIC_POSTS = {"/auth/sign-in", "/auth/create-account", "/auth/forgot-password"}
-# All that needs a session on the hosted sample site. Like the routes' own patterns, `$` also matches before a final
-# newline, so no form of these paths gets past the gate.
-HOSTED_PROTECTED = re.compile(r"(?:/auth/session|/auth/sign-out|/games/[^/]+/ask)$")
+# Reading an invite needs no session anywhere: the signed token is the proof (docs/LIVE_SHARING.md).
+OPEN_POSTS = {"/invites/open"}
+# Their bodies hold a signed token, which a validation error must never repeat.
+TOKEN_POSTS = {"/invites/open", "/invites/accept", "/rooms/restore"}
+# All that needs a session on the hosted sample site: asking little homie, and working on a game together. Like the
+# routes' own patterns, a final newline is allowed, and a room ID may hold any character, so no form of these paths
+# gets past the gate.
+HOSTED_PROTECTED = re.compile(
+    r"(?:/auth/session|/auth/sign-out|/games/[^/]+/ask|/rooms(?:/.*)?|/invites/accept)\n?", re.DOTALL
+)
+TOO_MANY_ACCOUNTS = "Too many new accounts on the sample site right now. Try again in an hour."
+TOO_MANY_RESETS = "Too many password resets on the sample site right now. Try again in an hour."
 
 
 class EmailInput(BaseModel):
@@ -43,6 +54,15 @@ class CreateAccount(SignIn):
     team: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
+def signed_in(request: Request) -> Identity:
+    """The signed-in person. The gate sees to it; this also refuses anyone it didn't see, such as on a site without
+    sign-in, where the gate isn't there."""
+    found = getattr(request.state, "coach", None)
+    if found is None:
+        raise HTTPException(401, SIGN_IN_REQUIRED)
+    return found
+
+
 class Notice(BaseModel):
     message: str
 
@@ -53,6 +73,16 @@ class Session(Identity):
 
 class SessionFile(RootModel[dict[str, Session]]):
     pass
+
+
+class SessionKeeper(Protocol):
+    def start(self, coach: Identity, response: Response) -> None: ...
+
+    def lookup(self, token: str | None, *, remove: bool = False) -> Session | None: ...
+
+
+def set_session_cookie(response: Response, token: str, secure: bool):
+    response.set_cookie(COOKIE, token, max_age=LIFETIME, httponly=True, samesite="strict", path="/", secure=secure)
 
 
 class Sessions:
@@ -91,9 +121,7 @@ class Sessions:
                 **coach.model_dump(), expires_at=time.time() + LIFETIME
             )
             self._save(sessions)
-        response.set_cookie(
-            COOKIE, token, max_age=LIFETIME, httponly=True, samesite="strict", path="/", secure=self.secure
-        )
+        set_session_cookie(response, token, self.secure)
 
     def lookup(self, token: str | None, *, remove=False) -> Session | None:
         if not token:
@@ -107,18 +135,68 @@ class Sessions:
             return found
 
 
-def install_auth(app: FastAPI, provider: Auth0, store: CoachStore | None, *, secure: bool = False):
+class SignedSessions:
+    """The hosted site's sessions when it has `SCOUTER_SECRET`: the cookie is a signed session, so it outlives a
+    restart. A session signed out is remembered until it would have expired, so it ends at once in the running
+    service. After a restart that memory is gone, but the browser deleted the cookie when it signed out."""
+
+    def __init__(self, signer: Signer, *, secure: bool = False):
+        self.signer = signer
+        self.secure = secure
+        self._lock = Lock()
+        self._ended: dict[str, float] = {}
+
+    def start(self, coach: Identity, response: Response):
+        payload = {"sid": secrets.token_urlsafe(16), **coach.model_dump(include={"sub", "name", "email"})}
+        set_session_cookie(response, self.signer.sign("session", payload, LIFETIME), self.secure)
+
+    def lookup(self, token: str | None, *, remove=False) -> Session | None:
+        payload = self.signer.read("session", token)
+        if payload is None:
+            return None
+        fields = [payload.get(key) for key in ("sid", "sub", "name", "email")]
+        if not all(isinstance(value, str) and value for value in fields):
+            return None
+        sid, sub, name, email = fields
+        now = time.time()
+        with self._lock:
+            self._ended = {key: until for key, until in self._ended.items() if until > now}
+            if sid in self._ended:
+                return None
+            if remove:
+                self._ended[sid] = payload["exp"]
+        return Session(sub=sub, name=name, email=email, expires_at=payload["exp"])
+
+
+def install_auth(
+    app: FastAPI,
+    provider: Auth0,
+    store: CoachStore | None,
+    *,
+    secure: bool = False,
+    signer: Signer | None = None,
+):
     """Sign-in for the coach's own service, where every route needs it. Without a store it is the hosted sample
-    site's (DECISIONS D-060): only asking little homie needs a session, sessions are kept in memory, and no account can
-    be created."""
+    site's (DECISIONS D-060, D-068): only asking little homie and working on a game together need a session there.
+    Its sessions are signed with `signer` when one is given, and kept in memory otherwise."""
     hosted = store is None
-    sessions = Sessions(store, secure=secure)
+    sessions: SessionKeeper = (
+        SignedSessions(signer, secure=secure) if hosted and signer else Sessions(store, secure=secure)
+    )
+    # The hosted site takes new accounts for people invited to a game (D-068), but never in bulk.
+    new_accounts = [Window(20, 600, TOO_MANY_ACCOUNTS), Window(100, 86_400, TOO_MANY_ACCOUNTS)] if hosted else []
+    resets = [Window(20, 600, TOO_MANY_RESETS), Window(200, 86_400, TOO_MANY_RESETS)] if hosted else []
     router = APIRouter(prefix="/auth", tags=["Sign in"])
 
     @app.middleware("http")
     async def require_session(request: Request, call_next):
         path = request.scope["path"]
-        if request.method == "POST" and path in PUBLIC_POSTS or hosted and not HOSTED_PROTECTED.match(path):
+        if (
+            request.method == "POST"
+            and (path in PUBLIC_POSTS or path in OPEN_POSTS)
+            or hosted
+            and not HOSTED_PROTECTED.fullmatch(path)
+        ):
             return await call_next(request)
         # The public session check needs the same local lookup and 401 as a protected route.
         try:
@@ -136,6 +214,12 @@ def install_auth(app: FastAPI, provider: Auth0, store: CoachStore | None, *, sec
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError):
+        if request.scope["path"] in TOKEN_POSTS:
+            # Where and why, never what was sent: the body holds a signed token.
+            detail = [{key: problem[key] for key in ("type", "loc", "msg")} for problem in error.errors()]
+            if any(problem["loc"][-1] in ("token", "grant") for problem in detail):
+                detail = "This link doesn't work. Ask for a new one."
+            return JSONResponse({"detail": detail}, status_code=422)
         if request.scope["path"] not in PUBLIC_POSTS:
             return await request_validation_exception_handler(request, error)
         # Validation errors can contain the original input. Never echo a password.
@@ -160,19 +244,28 @@ def install_auth(app: FastAPI, provider: Auth0, store: CoachStore | None, *, sec
         response.headers["Cache-Control"] = "no-store"
         return coach
 
-    if not hosted:
+    @router.post(
+        "/create-account",
+        operation_id="createAccount",
+        responses={**signed_out, **errors, 400: {"model": ErrorResponse}},
+    )
+    def create_account(details: CreateAccount, response: Response) -> Coach:
+        # Every try counts, so a script can't keep trying either.
+        for window in new_accounts:
+            window.check()
+        for window in new_accounts:
+            window.count()
+        provider.create_account(details.email, details.password, details.team)
+        return sign_in(details, response)
 
-        @router.post(
-            "/create-account", operation_id="createAccount", responses={**errors, 400: {"model": ErrorResponse}}
-        )
-        def create_account(details: CreateAccount, response: Response) -> Coach:
-            provider.create_account(details.email, details.password, details.team)
-            return sign_in(details, response)
-
-        @router.post("/forgot-password", operation_id="forgotPassword", responses=errors)
-        def forgot_password(details: EmailInput) -> Notice:
-            provider.forgot_password(details.email)
-            return Notice(message=RESET_NOTICE)
+    @router.post("/forgot-password", operation_id="forgotPassword", responses=errors)
+    def forgot_password(details: EmailInput) -> Notice:
+        for window in resets:
+            window.check()
+        for window in resets:
+            window.count()
+        provider.forgot_password(details.email)
+        return Notice(message=RESET_NOTICE)
 
     @router.get("/session", operation_id="getSession", responses=signed_out)
     def current_session(request: Request) -> Coach:

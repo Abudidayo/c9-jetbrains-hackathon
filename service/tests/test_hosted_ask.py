@@ -73,18 +73,31 @@ def test_everything_else_stays_open_without_sign_in(judging, monkeypatch):
     for path in ("/games", f"/games/{GAME}", f"/games/{GAME}/rounds/1", f"/games/{GAME}/stats/duels", "/openapi.json"):
         assert client.get(path).status_code == 200, path
     assert client.post("/library/games", json={"source": "invented"}).status_code == 200
-    for path in ("/auth/create-account", "/auth/forgot-password"):
-        details = {"email": JUDGE, "password": PASSWORD, "team": "Invented"}
-        assert client.post(path, json=details).status_code == 404
+    # Since D-068 the hosted site takes new accounts, for people invited to a game.
     paths = client.get("/openapi.json").json()["paths"]
-    assert {path for path in paths if path.startswith("/auth/")} == {"/auth/sign-in", "/auth/session", "/auth/sign-out"}
+    assert {path for path in paths if path.startswith("/auth/")} == {
+        "/auth/sign-in",
+        "/auth/create-account",
+        "/auth/forgot-password",
+        "/auth/session",
+        "/auth/sign-out",
+    }
     needs_sign_in = {
         path
         for path, ops in paths.items()
         for op in ops.values()
         if SIGN_IN_REQUIRED in str(op["responses"].get("401"))
     }
-    assert needs_sign_in == {"/auth/sign-in", "/auth/session", "/auth/sign-out", "/games/{game_id}/ask"}
+    assert needs_sign_in == {
+        "/auth/sign-in",
+        "/auth/create-account",
+        "/auth/session",
+        "/auth/sign-out",
+        "/games/{game_id}/ask",
+    }
+    for path in ("/rooms", "/rooms/some-room/ticket", "/rooms/some-room/evaluation", "/invites/accept"):
+        response = client.request("GET" if path in ("/rooms", "/rooms/some-room/evaluation") else "POST", path)
+        assert (response.status_code, response.json()) == (401, {"detail": SIGN_IN_REQUIRED}), path
     assert {"401", "403", "404", "409", "429", "503"} <= paths["/games/{game_id}/ask"]["post"]["responses"].keys()
 
 
@@ -116,9 +129,10 @@ def test_no_ask_route_until_both_settings_are_there(judging, monkeypatch, missin
     else:
         monkeypatch.setenv(missing, value)
     client = browser(site(RouteModel()))
-    assert client.post(ROUTE, json=BODY).status_code == 404
-    assert client.post("/auth/sign-in", json={"email": JUDGE, "password": PASSWORD}).status_code == 404
     assert client.get("/games").status_code == 200
+    # Sign-in is there for working on a game together (D-068); asking isn't.
+    assert client.post("/auth/sign-in", json={"email": JUDGE, "password": PASSWORD}).status_code == 200
+    assert client.post(ROUTE, json=BODY).status_code == 404
 
 
 class UnsetAuth0:
