@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useWorkCopy } from "../../share/room";
 import { textLimit } from "../../api/limits";
 import { clockLabel } from "../roundClock";
@@ -77,6 +77,22 @@ export function NoteBar({ gameId, shown, open, now, add, loaded, locked = false,
     if (open && !wasOpen.current && !underPopUp) field.current?.focus({ preventScroll: true });
     wasOpen.current = open;
   }, [open]);
+
+  // Sent away while typing here, as when changed to Can view, the keyboard goes to the review as with Esc, and comes
+  // back here with the bar, unless it was taken somewhere else meanwhile.
+  const typingWhenAway = useRef(false);
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (!shown || !input) return;
+    const review = document.getElementById("review-panel");
+    const waiting = document.activeElement === document.body || document.activeElement === review;
+    if (typingWhenAway.current && waiting) input.focus({ preventScroll: true });
+    typingWhenAway.current = false;
+    return () => {
+      typingWhenAway.current = document.activeElement === input;
+      if (typingWhenAway.current) review?.focus({ preventScroll: true });
+    };
+  }, [shown]);
 
   useEffect(() => {
     if (!added) return;

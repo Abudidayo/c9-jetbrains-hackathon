@@ -1596,7 +1596,7 @@ describe("someone who can only view", () => {
     expect(within(page).getByRole("button", { name: "Full page" })).toBeVisible();
     // No note bar.
     expect(screen.queryByRole("button", { name: "Write while you watch" })).not.toBeInTheDocument();
-    expect(document.querySelector(".note-bar")).toBeNull();
+    expect(document.querySelector(".note-bar")).not.toBeVisible();
     await act(() => new Promise(resolve => setTimeout(resolve, 700)));
     expect(service.requests.filter(request => request.startsWith("PUT"))).toEqual([]);
   });
