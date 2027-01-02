@@ -178,7 +178,9 @@ def test_removing_added_game_during_question_is_told_to_the_model_not_the_coach_
     assert response.json()["status"] == "no_answer"
 
 
-def test_hosted_app_has_no_ask_route():
+@pytest.mark.parametrize("render_host", ["", "scouter-api.example.test"])
+def test_hosted_app_has_no_ask_route(monkeypatch, render_host):
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", render_host)
     client = TestClient(create_app(hosted=True), base_url="http://127.0.0.1")
     assert client.post(ROUTE, json=BODY).status_code == 404
     assert "/games/{game_id}/ask" not in client.app.openapi()["paths"]

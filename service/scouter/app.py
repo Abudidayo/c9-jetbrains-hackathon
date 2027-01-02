@@ -174,7 +174,9 @@ def create_app(
         app.add_middleware(BodyLimit, most=4_500_000, prefix="/rooms", elsewhere=256 * 1024)
         provider = auth0 or Auth0.from_environment()
         signer, lasting = hosted_signer()
-        if provider.configured:
+        # On someone's own computer, signing in without the Auth0 settings says what to add, as the coach's app does.
+        # On the sample site itself a judge would be told to edit a .env file, so there it has no sign-in.
+        if provider.configured or not render_host:
             install_auth(
                 app,
                 provider,
@@ -183,9 +185,8 @@ def create_app(
                 signer=signer if lasting else None,
                 reserved=ask_emails(),
             )
-        else:
-            # A judge would be told to edit a .env file. Without sign-in the site doesn't take questions, and shared
-            # games answer that sign-in is needed.
+        if not provider.configured:
+            # Without sign-in the site doesn't take questions, and shared games answer that sign-in is needed.
             logger.error("Sign-in, little homie's ask route and sharing are off: the Auth0 settings are missing.")
             ask_turns = None
     else:

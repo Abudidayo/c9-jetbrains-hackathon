@@ -142,8 +142,9 @@ class UnsetAuth0:
     configured = False
 
 
-def test_no_ask_route_without_the_sign_in_settings(judging, caplog):
-    # A judge would otherwise be told to edit a .env file.
+def test_no_ask_route_without_the_sign_in_settings(judging, caplog, monkeypatch):
+    # On the sample site, a judge would otherwise be told to edit a .env file.
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "scouter-api.example.com")
     client = browser(create_app(hosted=True, auth0=UnsetAuth0(), model=RouteModel()))
     assert client.post(ROUTE, json=BODY).status_code == 404
     assert client.post("/auth/sign-in", json={"email": JUDGE, "password": PASSWORD}).status_code == 404

@@ -181,6 +181,8 @@ class Person:
     cursor: dict | None = None
     typing: str | None = None
     last: Connection | None = None
+    # The tab each of the cursor, typing and sketch came from, so a tab that takes its own away never takes another's.
+    shown_by: dict[str, Connection] = field(default_factory=dict)
 
     def public(self) -> dict:
         return {
@@ -242,6 +244,7 @@ class Hub:
                 oldest = conns.pop(0)
                 if person.last is oldest:
                     person.last = None
+                self._take_away(room, person, oldest)
                 oldest.finish(Close.REPLACED)
             conns.append(conn)
             people = [other.public() for other in room.people.values() if other.id != conn.member_id]
@@ -263,34 +266,62 @@ class Hub:
                     other.deliver(None, text({"type": "left", "id": conn.member_id}))
                 if not room.people:
                     del self._rooms[conn.room_id]
-            elif person is not None and person.last is conn:
-                # The tab used last has gone: what it pointed at and was writing goes with it, and the person is where
-                # the tab they used before it is.
-                person.last = conns[-1]
-                if conns[-1].spot is not None:
-                    self._update(room, person, "spot", conns[-1].spot)
-                self._update(room, person, "cursor", None)
-                self._update(room, person, "typing", None)
-                self._send_others(room, person.id, ("sketch", person.id), {"type": "sketch", "drawing": None})
+            elif person is not None:
+                if person.last is conn:
+                    # The tab used last has gone: the person is where the tab they used before it is.
+                    person.last = conns[-1]
+                    if conns[-1].spot is not None:
+                        self._update(room, person, "spot", conns[-1].spot)
+                self._take_away(room, person, conn)
+
+    def _take_away(self, room: RoomLive, person: Person, conn: Connection) -> None:
+        """What a tab that has gone pointed at, was writing in or drawing goes with it."""
+        for kind in [kind for kind, by in person.shown_by.items() if by is conn]:
+            if kind == "sketch":
+                self._sketch(room, person, None)
+            else:
+                self._update(room, person, kind, None)
 
     def _send_others(self, room: RoomLive, member_id: str, key: Hashable, message: dict) -> None:
         line = text({**message, "id": member_id})
         for other in self._others(room, member_id):
             other.deliver(key, line)
 
-    def _update(self, room: RoomLive, person: Person, kind: str, value) -> None:
+    def _update(self, room: RoomLive, person: Person, kind: str, value, by: Connection | None = None) -> None:
         setattr(person, kind, value)
-        if kind == "spot" and person.last is not None:
-            # Switching back to an older tab keeps the time its spot first arrived.
-            person.spot_at = person.last.spot_at
-        name = {"cursor": "cursor", "typing": "block", "spot": "spot"}[kind]
-        self._send_others(room, person.id, (kind, person.id), {"type": kind, name: value})
+        message = {"type": kind, {"cursor": "cursor", "typing": "block", "spot": "spot"}[kind]: value}
+        if kind == "spot":
+            if person.last is not None:
+                # Switching back to an older tab keeps the time its spot first arrived, and says how long ago that
+                # was, so a page following the person runs its clock on from then and not from now.
+                person.spot_at = person.last.spot_at
+            message["spot_age"] = round((time.monotonic() - person.spot_at) * 1000)
+        else:
+            self._shown(person, kind, value, by)
+        self._send_others(room, person.id, (kind, person.id), message)
+
+    def _sketch(self, room: RoomLive, person: Person, drawing, by: Connection | None = None) -> None:
+        self._shown(person, "sketch", drawing, by)
+        self._send_others(room, person.id, ("sketch", person.id), {"type": "sketch", "drawing": drawing})
+
+    @staticmethod
+    def _shown(person: Person, kind: str, value, by: Connection | None) -> None:
+        if value is None or by is None:
+            person.shown_by.pop(kind, None)
+        else:
+            person.shown_by[kind] = by
 
     def said(self, conn: Connection, kind: str, value) -> None:
         with self._lock:
             room = self._rooms.get(conn.room_id)
             person = room.people.get(conn.member_id) if room else None
             if person is None:
+                return
+            if value is None and kind != "spot":
+                # Taking a pointer, a line or a drawing away is no use of a tab: a window the pointer left, or a line
+                # no longer written in, says so by itself. It takes away only what that same tab showed.
+                if person.shown_by.get(kind, conn) is conn:
+                    self._said(room, person, conn, kind, None)
                 return
             switched = person.last is not None and person.last is not conn
             person.last = conn
@@ -309,10 +340,13 @@ class Hub:
                     self._update(room, person, "spot", conn.spot)
                 if kind != "cursor" and person.cursor is not None:
                     self._update(room, person, "cursor", None)
-            if kind == "sketch":
-                self._send_others(room, person.id, ("sketch", person.id), {"type": "sketch", "drawing": value})
-            else:
-                self._update(room, person, kind, value)
+            self._said(room, person, conn, kind, value)
+
+    def _said(self, room: RoomLive, person: Person, conn: Connection, kind: str, value) -> None:
+        if kind == "sketch":
+            self._sketch(room, person, value, conn)
+        else:
+            self._update(room, person, kind, value, conn)
 
     # From the HTTP routes.
 
@@ -334,7 +368,7 @@ class Hub:
                 conn.deliver(None, text({"type": "role", "role": role}))
             if role == "view":
                 self._update(room, person, "typing", None)
-                self._send_others(room, member_id, ("sketch", member_id), {"type": "sketch", "drawing": None})
+                self._sketch(room, person, None)
             for other in self._others(room, member_id):
                 other.deliver(None, text({"type": "person", "person": person.public()}))
 

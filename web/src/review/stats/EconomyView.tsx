@@ -208,7 +208,12 @@ function Chart({ economy, rounds, top, selectedRound, selectRound, known }: {
   const tipOpen = tip !== null;
   useEffect(() => {
     if (!tipOpen) return;
-    const dismiss = (event: KeyboardEvent) => { if (event.key === "Escape") setTip(null); };
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // Used: a note open beside the chart stays, for the next Escape.
+      event.preventDefault();
+      setTip(null);
+    };
     document.addEventListener("keydown", dismiss);
     return () => document.removeEventListener("keydown", dismiss);
   }, [tipOpen]);

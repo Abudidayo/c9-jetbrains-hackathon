@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { inventedGame } from "../api/fixtures";
@@ -64,6 +64,19 @@ it("keeps the keyboard in a round's card when the mouse passes over another roun
   await user.keyboard("{ArrowRight}");
   expect(selectRound).not.toHaveBeenCalled();
   expect(screen.getByRole("region", { name: "Round 1 player loadouts" })).toContainElement(document.activeElement as HTMLElement);
+});
+
+it("uses the Escape that closes a round's card, so nothing else closes on the same key", async () => {
+  const user = userEvent.setup();
+  render(<RoundChoices detail={detail} colours={new Map([["north", "coach"], ["south", "opponent"]])} selected={1}
+    showResult selectRound={vi.fn()} economy={economy} />);
+  const [first] = screen.getAllByRole("radio");
+  await user.hover(first.parentElement!);
+  expect(await screen.findByRole("region", { name: "Round 1 player loadouts" })).toBeVisible();
+  // False when something used the key.
+  expect(fireEvent.keyDown(first, { key: "Escape" })).toBe(false);
+  expect(screen.queryByRole("region", { name: "Round 1 player loadouts" })).toBeNull();
+  expect(fireEvent.keyDown(first, { key: "Escape" })).toBe(true);
 });
 
 it("scrolls the list to the round the focus goes along to, when another round is chosen by a key", () => {

@@ -62,7 +62,10 @@ export function ReviewTip({ as: Tag = "span", className, round, text, children }
       if (!anchor.contains(event.target as Node)) setOpened(null);
     };
     const dismiss = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpened(null);
+      if (event.key !== "Escape") return;
+      // Used: a note open beside the map stays, for the next Escape.
+      event.preventDefault();
+      setOpened(null);
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", dismiss, true);

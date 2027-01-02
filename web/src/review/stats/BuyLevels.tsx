@@ -80,7 +80,10 @@ function useCard<T>() {
   useEffect(() => {
     if (!open) return;
     const close = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(null);
+      if (event.key !== "Escape") return;
+      // Used: a note open beside it stays, for the next Escape.
+      event.preventDefault();
+      setOpen(null);
     };
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);

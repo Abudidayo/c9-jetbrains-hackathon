@@ -188,6 +188,11 @@
   animation: live-fade .2s ease-out both;
 }
 @keyframes live-fade { from { opacity: 0; } }
+/* The browser's own colours take the shadow away, so the frame and the bar's edge are drawn as lines instead. */
+@media (forced-colors: active) {
+  .live-frame { box-shadow: none; border: 3px solid Highlight; }
+  .live-way-out { box-shadow: none; border-bottom: 1px solid CanvasText; }
+}
 /* The bubble of the person followed, in the frame's top right corner, once the top bar has scrolled away. It sits on a
    slim bar of its own, so a tap meant for the page never lands on it, whatever has scrolled up to the corner. */
 .live-way-out {

@@ -5,7 +5,8 @@ const focusable = "button:not([disabled]), [href], input:not([disabled]), select
 
 /**
  * Keeps the Tab key inside `box` while it is on screen: from its last control to its first, and back. Whatever is
- * under it can't be reached until it closes, and where the focus goes then is up to whoever closes it.
+ * under it can't be reached until it closes, and where the focus goes then is up to whoever closes it. A pop-up opened
+ * over it, as Settings', keeps Tab until it closes.
  */
 export function useFocusTrap(box: RefObject<HTMLElement | null>) {
   useEffect(() => {
@@ -18,6 +19,7 @@ export function useFocusTrap(box: RefObject<HTMLElement | null>) {
       const last = controls[controls.length - 1];
       const at = document.activeElement;
       const inside = at instanceof Node && element.contains(at);
+      if (!inside && at?.closest("[role=dialog]")) return;
       if (event.shiftKey ? !inside || at === first : !inside || at === last) {
         event.preventDefault();
         (event.shiftKey ? last : first).focus({ preventScroll: true });
