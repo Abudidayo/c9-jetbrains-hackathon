@@ -7,6 +7,13 @@ import type { LiveRoom } from "./room";
 
 /** How quickly a cursor glides to where it was last seen, in milliseconds to go most of the way. */
 const GLIDE_MS = 70;
+/** Where the name starts from the arrow's tip, in pixels, as `live.css` places it. */
+const NAME_FROM = { x: 18, y: 14 };
+
+const flag = (node: HTMLElement, name: string, on: boolean) => {
+  if (on) node.dataset[name] = "";
+  else delete node.dataset[name];
+};
 
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
 
@@ -61,6 +68,7 @@ export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPl
     const element = layer.current;
     if (!element) return;
     const drawn = new Map<string, { x: number; y: number }>();
+    const names = new Map<string, { name: string; width: number; height: number }>();
     let frame = 0;
     let last = performance.now();
     const draw = (now: number) => {
@@ -81,9 +89,17 @@ export function LiveCursors({ room, places }: { room: LiveRoom; places: CursorPl
         drawn.set(person.id, at);
         node.style.transform = `translate(${at.x}px, ${at.y}px)`;
         delete node.dataset.hidden;
-        // Over the tabs and other controls the name would cover them, so only the arrow shows.
-        if (person.cursor!.over === "page") node.dataset.bare = "";
-        else delete node.dataset.bare;
+        // Over the tabs, the round player and other controls the name would cover them, so only the arrow shows.
+        flag(node, "bare", person.cursor!.over === "page" || person.cursor!.over === "player");
+        // At the window's right or bottom edge the name goes to the left of the arrow, or above it, to be read whole.
+        let name = names.get(person.id);
+        if (name?.name !== person.name) {
+          const label = node.querySelector("span")!;
+          name = { name: person.name, width: label.offsetWidth, height: label.offsetHeight };
+          names.set(person.id, name);
+        }
+        flag(node, "left", at.x + NAME_FROM.x + name.width > window.innerWidth);
+        flag(node, "up", at.y + NAME_FROM.y + name.height > window.innerHeight);
         if (now - person.cursorAt > stillFor) node.dataset.still = "";
         else delete node.dataset.still;
       }

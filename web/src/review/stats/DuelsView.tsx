@@ -83,10 +83,10 @@ const agentName = (player: Contender) => agentDisplayName(player.agent) ?? "Agen
  * A player's portrait, ringed in their team's colour as in the Replay's round panel (D-027), and their name. The face
  * says the agent, so the agent's name is only on hover and for screen readers.
  */
-function PlayerLabel({ player, side }: { player: Contender; side: Side }) {
+function PlayerLabel({ player, side, title }: { player: Contender; side: Side; title?: string }) {
   const portrait = agentPortraitUrl(player.agent);
   return (
-    <span className="duels-player" data-ring={side}>
+    <span className="duels-player" data-ring={side} title={title}>
       {portrait && <img className="duels-portrait" src={portrait} alt="" />}
       <span>
         <b>{playerName(player)}</b>
@@ -346,9 +346,9 @@ export function DuelCard({ grid, rowId, colId }: { grid: DuelsGrid; rowId: strin
   return (
     <div className="duel-card">
       <div className="duel-card-head">
-        <PlayerLabel player={row} side="coach" />
+        <PlayerLabel player={row} side="coach" title={playerTitle(row)} />
         <b className="duel-card-score" data-lead={cellLead(cell)}>{cellText(cell)}</b>
-        <PlayerLabel player={col} side="opponent" />
+        <PlayerLabel player={col} side="opponent" title={playerTitle(col)} />
       </div>
       {cell.kind === "fights" ? (
         <ul className="duel-card-fights">

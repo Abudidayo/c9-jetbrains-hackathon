@@ -117,6 +117,10 @@ def test_people_see_each_other(site):
     assert spot == {"type": "spot", "id": came["id"], "spot": {**SPOT, **spot["spot"]}}
     editor.send_json({"type": "cursor", "cursor": CURSOR})
     assert next_of(owner, "cursor") == {"type": "cursor", "id": came["id"], "cursor": CURSOR}
+    # Over a block of the evaluation, where in it, and the older page's pixels for a page from before that.
+    over_block = {"over": "panel", "x": 0.2, "y": 340, "item": {"key": "block:b1", "x": 0.2, "y": 0.5}}
+    editor.send_json({"type": "cursor", "cursor": over_block})
+    assert next_of(owner, "cursor")["cursor"] == over_block
     editor.send_json({"type": "sketch", "drawing": {"id": "d1", "points": [1, 2]}})
     assert next_of(owner, "sketch")["drawing"] == {"id": "d1", "points": [1, 2]}
     editor.send_json({"type": "typing", "block": "b1"})
@@ -322,6 +326,11 @@ def test_limits_on_the_connection(site, monkeypatch):
     for _ in range(200):
         socket.send_json({"type": "cursor", "cursor": CURSOR})
     assert closed_with(socket) == Close.TOO_FAST
+
+    socket = connect(coach, room["id"])
+    socket.receive_json()
+    socket.send_json({"type": "cursor", "cursor": {**CURSOR, "item": {"key": "row 2", "x": 0, "y": 0}}})
+    assert closed_with(socket) == Close.UNREADABLE
 
     socket = connect(coach, room["id"])
     socket.receive_json()

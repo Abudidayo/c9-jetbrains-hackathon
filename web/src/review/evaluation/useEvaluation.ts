@@ -6,6 +6,7 @@ import {
 import { blockLimit, snapshotDrawingCount, textLimit } from "../../api/limits";
 import type { components } from "../../api/schema";
 import { useRoom, useWorkCopy } from "../../share/room";
+import { holdsNote } from "../littleHomieNote";
 import { mergeEvaluations } from "./mergeEvaluation";
 
 export type EvaluationBlock = components["schemas"]["EvaluationBlock"];
@@ -38,11 +39,16 @@ export type SnapshotSave =
   | { saved: false; reason: "failed"; words: string | null }
   | { saved: false; reason: "locked" | "refused" | "too_long" | "full" | "too_big" | "too_much_drawing" };
 
-/** A removed block and where it stood, so Undo can put it back. */
+/** A removed block and where it stood, so Undo can put it back: after the block it followed, or at its place. */
 export interface RemovedBlock {
   block: EvaluationBlock;
   index: number;
+  /** The ID of the block before it. Null when it was the first. */
+  after: string | null;
 }
+
+/** Where a block goes, next to another found by its ID, so a change someone else saved meanwhile moves nothing else. */
+export type BlockPlace = { before: string } | { after: string };
 
 export const evaluationStatuses: EvaluationStatus[] = ["Not started", "In progress", "Done"];
 
@@ -97,6 +103,8 @@ interface Kept {
   saved: Saved;
   state: "failed" | "refused" | "held";
   message: string;
+  /** A failed save the service refused for good: it is tried again only when the coach asks. */
+  waits?: boolean;
 }
 
 /**
@@ -177,15 +185,15 @@ export function newBlockId() {
   return globalThis.crypto?.randomUUID?.() ?? `block-${Date.now()}-${++fallbackId}`;
 }
 
-export function moveItem<T>(items: T[], from: number, to: number) {
-  const next = items.slice();
-  const [item] = next.splice(from, 1);
-  next.splice(to, 0, item);
-  return next;
-}
-
-function editedText(block: EvaluationBlock, text: string): EvaluationBlock {
-  return block.kind === "snapshot" ? { ...block, note: text } : { ...block, text };
+/**
+ * A block's new text. A snapshot's note stays little homie's while it holds enough of the note little homie wrote, as in
+ * the camera's note (`holdsNote`). `written` keeps that note for each snapshot, from the coach's first change here.
+ */
+function editedText(block: EvaluationBlock, text: string, written: Map<string, string>): EvaluationBlock {
+  if (block.kind !== "snapshot") return { ...block, text };
+  if (block.note_by_little_homie && !written.has(block.id)) written.set(block.id, block.note);
+  const homie = written.get(block.id);
+  return { ...block, note: text, note_by_little_homie: homie !== undefined && holdsNote(text, homie) };
 }
 
 const notSaved = "Your evaluation could not be saved.";
@@ -195,6 +203,11 @@ const tooBig = "The evaluation is too big. Shorten or remove something.";
 const refusedVersion = "The local match service would not take this version. Your next change is tried again.";
 export const heldWords = "Locked in elsewhere. Your changes are not saved.";
 export const droppedWords = "Not saved: you can only view now.";
+
+// Answers that say the same save will be refused again. After a sign-in that ended, the save goes out once the coach is back.
+const statusesThatLast = (status: number) => status >= 400 && status < 500 && ![401, 408, 409, 412, 425, 429].includes(status);
+const refusedForGood = (error: unknown) =>
+  error instanceof ApiError && error.fromService && error.status !== null && statusesThatLast(error.status);
 
 /** Why the service would refuse the same document again, in the coach's words. Null when trying again may save it. */
 export function refusedWords(error: unknown) {
@@ -372,7 +385,9 @@ export function useEvaluation(gameId: string, active: boolean) {
           const refused = refusedWords(error);
           const state = refused ? "refused" : "failed";
           const message = refused ?? plainMessage(error, notSaved);
-          unsaved.set(key, { evaluation: latest.current, saved: saved.current, state, message });
+          unsaved.set(key, {
+            evaluation: latest.current, saved: saved.current, state, message, waits: refusedForGood(error),
+          });
           setSave({ state, message });
           return;
         }
@@ -409,9 +424,10 @@ export function useEvaluation(gameId: string, active: boolean) {
 
   const setTitle = useCallback((title: string) => change(current => ({ ...current, title }), typingPause), [change]);
 
+  const homieNotes = useRef(new Map<string, string>());
   const setText = useCallback((id: string, text: string) => change(current => ({
     ...current,
-    blocks: current.blocks.map(block => block.id === id ? editedText(block, text) : block),
+    blocks: current.blocks.map(block => block.id === id ? editedText(block, text, homieNotes.current) : block),
   }), typingPause), [change]);
 
   const setSnapshotTitle = useCallback((id: string, title: string) => change(current => ({
@@ -419,12 +435,14 @@ export function useEvaluation(gameId: string, active: boolean) {
     blocks: current.blocks.map(block => block.id === id && block.kind === "snapshot" ? { ...block, title } : block),
   }), typingPause), [change]);
 
-  const add = useCallback((kind: NewBlockKind, index: number) => {
-    if (latest.current.blocks.length >= blockLimit) return null;
+  /** Adds a block before the one with the ID `before`, or at the end without it or once that block is gone. */
+  const add = useCallback((kind: NewBlockKind, before?: string) => {
+    if (latest.current.blocks.length >= blockLimit || latest.current.status === "Done") return null;
     const block: EvaluationBlock = { id: newBlockId(), kind, text: "" };
     change(current => {
       const blocks = current.blocks.slice();
-      blocks.splice(index, 0, block);
+      const at = blocks.findIndex(item => item.id === before);
+      blocks.splice(at < 0 ? blocks.length : at, 0, block);
       return { ...current, blocks };
     });
     return block.id;
@@ -545,24 +563,34 @@ export function useEvaluation(gameId: string, active: boolean) {
     return outcome;
   }, [flush, copy, key, gone, hold]);
 
-  const moveTo = useCallback((from: number, to: number) => change(current => {
-    if (from === to || from < 0 || to < 0 || from >= current.blocks.length || to >= current.blocks.length) return current;
-    return { ...current, blocks: moveItem(current.blocks, from, to) };
+  // Nothing moves, comes or goes in an evaluation that is locked in, also when the lock came from someone else during a
+  // drag or a click.
+  const move = useCallback((id: string, place: BlockPlace) => change(current => {
+    const block = current.blocks.find(item => item.id === id);
+    const blocks = current.blocks.filter(item => item.id !== id);
+    const next = "before" in place ? place.before : place.after;
+    const at = blocks.findIndex(item => item.id === next);
+    if (current.status === "Done" || !block || at < 0) return current;
+    blocks.splice("before" in place ? at : at + 1, 0, block);
+    return blocks.every((item, index) => item === current.blocks[index]) ? current : { ...current, blocks };
   }), [change]);
 
   const remove = useCallback((id: string): RemovedBlock | null => {
-    const index = latest.current.blocks.findIndex(block => block.id === id);
-    if (index < 0) return null;
-    const removed = { block: latest.current.blocks[index], index };
+    const { blocks, status } = latest.current;
+    const index = blocks.findIndex(block => block.id === id);
+    if (index < 0 || status === "Done") return null;
+    const removed = { block: blocks[index], index, after: index > 0 ? blocks[index - 1].id : null };
     change(current => ({ ...current, blocks: current.blocks.filter(block => block.id !== id) }));
     return removed;
   }, [change]);
 
   // A removed block goes back only while there is room for it.
-  const restore = useCallback(({ block, index }: RemovedBlock) => change(current => {
-    if (current.blocks.length >= blockLimit || current.blocks.some(item => item.id === block.id)) return current;
+  const restore = useCallback(({ block, index, after }: RemovedBlock) => change(current => {
+    if (current.status === "Done" || current.blocks.length >= blockLimit
+      || current.blocks.some(item => item.id === block.id)) return current;
     const blocks = current.blocks.slice();
-    blocks.splice(Math.min(index, blocks.length), 0, block);
+    const previous = after === null ? -1 : blocks.findIndex(item => item.id === after);
+    blocks.splice(after === null ? 0 : previous < 0 ? Math.min(index, blocks.length) : previous + 1, 0, block);
     return { ...current, blocks };
   }), [change]);
 
@@ -695,11 +723,17 @@ export function useEvaluation(gameId: string, active: boolean) {
     if (!could && canEdit) setSave(now => now.state === "dropped" ? { state: "idle", message: null } : now);
   }, [canEdit, viewOnly]);
 
+  /** A save that failed for now, which goes out again by itself. One the service refused for good waits for the coach. */
+  const retriesItself = useCallback(() => {
+    const kept = unsaved.get(key);
+    return kept?.state === "failed" && !kept.waits;
+  }, [key]);
+
   /** As `refresh`, when the service can be reached again: a save that failed meanwhile goes out by itself. */
   const catchUp = useCallback(async () => {
     await refresh();
-    if (unsaved.get(key)?.state === "failed") flush();
-  }, [flush, key, refresh]);
+    if (retriesItself()) flush();
+  }, [flush, refresh, retriesItself]);
 
   useEffect(() => beforeSignOut(() => {
     if (timer.current !== undefined || unsaved.get(key)?.state === "failed") flush();
@@ -715,16 +749,16 @@ export function useEvaluation(gameId: string, active: boolean) {
   }, [refresh]);
 
   // A save that failed for now goes out again by itself, as drawings do: when the browser says the internet is back,
-  // and after a wait that grows to a minute. One the service refused waits for the coach's next change.
+  // and after a wait that grows to a minute. One the service refused waits for the coach: Try again or a change.
   const failed = save.state === "failed";
   const retryWait = useRef(firstRetry);
   useEffect(() => {
     if (save.state === "saved") retryWait.current = firstRetry;
   }, [save.state]);
   useEffect(() => {
-    if (!failed) return;
+    if (!failed || !retriesItself()) return;
     const again = () => {
-      if (unsaved.get(key)?.state === "failed") flush();
+      if (retriesItself()) flush();
     };
     const timer = setTimeout(() => {
       retryWait.current = Math.min(retryWait.current * 2, longestRetry);
@@ -735,7 +769,7 @@ export function useEvaluation(gameId: string, active: boolean) {
       clearTimeout(timer);
       window.removeEventListener("online", again);
     };
-  }, [failed, flush, key]);
+  }, [failed, flush, retriesItself]);
 
   /** The version of the saved evaluation this page has, as its ETag. Null before anything is saved. */
   const etag = useCallback(() => saved.current.etag, []);
@@ -746,7 +780,7 @@ export function useEvaluation(gameId: string, active: boolean) {
   }, []);
 
   return {
-    load, evaluation, save, flush, retryLoad, setTitle, setText, setSnapshotTitle, add, addSnapshot, moveTo, remove,
+    load, evaluation, save, flush, retryLoad, setTitle, setText, setSnapshotTitle, add, addSnapshot, move, remove,
     restore, setStatus, addNote, refresh, catchUp, etag, canEdit,
   };
 }

@@ -475,14 +475,17 @@ export function MapView({ mapName, timeline, at, frame, hasSamples, coachTeamId,
 
   // The map's notes about itself. What is estimated, missing or not installed is always on the line. Only the static
   // explanations of how the map draws things wait behind the marker when a key shares the line.
+  // A picture of a box explains how players are drawn only when one is in it.
+  const drawnHere = region ? shown.some(({ x, y }) => x >= region.x && x <= region.x + region.width
+    && y >= region.y && y <= region.y + region.height) : players.length > 0;
   const howDrawn = present([
-    showPlayers && players.length > 0 && movement !== "smooth" && movementNotices[movement],
-    showPlayers && players.length > 0 && movement === "smooth"
+    showPlayers && drawnHere && movement !== "smooth" && movementNotices[movement],
+    showPlayers && drawnHere && movement === "smooth"
       && "Arrow on a face: the way the player is moving, not where they look",
     showPlayers && floor && "Cones show the way of travel, not aim",
   ]);
   const explanations = [...howDrawn, ...drawn];
-  const estimated = showPlayers && players.length > 0 && movement === "smooth" && movementNotices.smooth;
+  const estimated = showPlayers && drawnHere && movement === "smooth" && movementNotices.smooth;
   const spikeNote = showPlayers && spikeLabel && <span className={spike.kind === "planted" ? "map-planted" : undefined}>
     {spike.kind === "planted" && <SpikeIcon planted />}{spikeLabel}
   </span>;

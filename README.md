@@ -36,7 +36,7 @@ More:
 | `service/` | Local match service: reads the games, does all the counting, runs little homie, and has two invented games |
 | `scripts/` | The restricted-data check, the check for missing data shown as zero, and the Junie review script |
 | `render.yaml` | The hosted sample site |
-| `fixtures/synthetic/` | Hand-made data for development and tests |
+| `fixtures/synthetic/` | Rules for hand-made test data (none is there yet) |
 | `data/` | Local only, git-ignored: everything built from the licensed data |
 
 ## Getting started
@@ -67,7 +67,8 @@ SCOUTER_HOSTED=1 uv run --locked --directory service python server.py
 VITE_SCOUTER_HOSTED=1 VITE_SCOUTER_DEMO=1 npm --prefix web run dev
 ```
 
-With no local dataset, the service shows two invented games: a short practice drill and a full match. Little homie needs a local model of about 12 GB; the
+The sample site shows two invented games: a short practice drill and a full match. Signed in, the Library shows only
+the games on this computer, so it is empty until you add one. Little homie needs a local model of about 12 GB; the
 [service README](service/README.md#little-homies-model) says how to get it.
 See [service setup and tests](service/README.md) and the [API contract](docs/API_CONTRACT.md).
 
@@ -91,9 +92,10 @@ Working with real match data needs the licensed GRID starter repository cloned *
 6. Open `http://localhost:5173` with Vite and the service running. Choose **Create account** the first time.
    After signing in, the coach lands on **My team**.
 
-The local service sends Auth0 only the coach's email, password and, when creating an account, team name as
-personal data. Match data and saved work stay on the machine. Signing in needs internet access. An existing local
-session works offline for up to 30 days and can be signed out offline.
+The local service sends Auth0 only the coach's email, password and, when creating an account, team name (or, for
+someone who came to join a game, the name they type) as personal data. Match data and saved work stay on the
+machine. Signing in needs internet access. An existing local session works offline for up to 30 days and can be
+signed out offline.
 
 ## Data
 

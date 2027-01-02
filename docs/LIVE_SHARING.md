@@ -41,9 +41,10 @@ A shared game is a *room* in the code, never on screen. A person has at most one
   on their grant until then, with the role it names. When the owner's list arrives, whatever kind of work someone it no
   longer lets edit filled or saved since the restart is replaced by the owner's copy, or taken away when the owner's tab
   has none. An invite accepted after a restart starts the room again, empty, in the same way.
-- **Limits on the hosted site:** 20 people a game, 10 shared games for each owner, 300 in all, 2 MB for each document,
-  300,000 values in its free-form content, and 150 MB of work in all. Of that, one owner's games hold up to 12 MB, and
-  the games opened from one computer up to 40 MB and 60 games. A save that makes the work smaller always goes in.
+- **Limits on the hosted site:** 20 people a game besides the owner, 10 shared games for each owner, 300 in all, 2 MB
+  for each document, 300,000 values in its free-form content, and 150 MB of work in all. Of that, one owner's games hold
+  up to 12 MB, and the games opened from one computer up to 40 MB and 60 games. A save that makes the work smaller
+  always goes in.
 - **A body** is at most 4.5 MB on the room routes, about two full documents, and 256 KB on the others. Nothing of it is
   read before the person is signed in, where the route needs that. Of those over 64 KB, 12 are taken in at a time and 4
   from one computer (503 past that), each in a minute at most (408), and then read one after another.
@@ -84,6 +85,11 @@ sends `work` with the new ETag to everyone in the room, and a page that doesn't 
 ETag is empty when the work was taken away. A page reads one version at a time. When `work` comes during a read, or
 during a save of its own, it reads once more after it, as the answer on its way can be older than that `work`.
 
+The Library is not in a room, so it hears no `work`. While the person shares a game or was invited to one, it reads its
+cards' evaluation states again every 5 seconds the page is in sight, and when the page comes back into sight. On the
+hosted site a game shared with the person is a card of its own, searched, filtered, sorted and counted with the rest.
+Once they are taken out of it, its card goes.
+
 ## Invites
 
 - Inviting someone already on the list sends their invite again. They keep the access they have, unless the owner
@@ -112,6 +118,9 @@ during a save of its own, it reads once more after it, as the answer on its way 
   In `welcome` and `person`, each person has `spot_age`, the milliseconds since the service received their spot, or null
   without one. A page joining during play runs the clock from then. Without the field it runs from receipt as before.
   A spot sent again, after a drop or when take control starts or ends, has its clock run on to now.
+- Over a block of the evaluation or a row of the panel, `cursor` has `item`: which one, and where in it from 0 to 1,
+  so it lands on the same one in a window laid out otherwise. `y` still gives the pixels down the panel, for a page
+  from before `item`, and a cursor without `item` is shown by them as before.
 - `cursor` goes out at most 20 times a second, `sketch` at most 15, and `ping` every 25 seconds. The service drops a
   connection that sends far more, or a message over 64 KB (`sketch`: 200 KB).
 - A page that loses the connection tries again after 1, 2, 4, 8 and then every 15 seconds, with a new ticket. On every
@@ -168,24 +177,29 @@ during a save of its own, it reads once more after it, as the answer on its way 
   each copy, and sends it only to the copy it was made in, whenever the save runs: after the typing pause, on a retry,
   or on a later visit.
 - **Taken out** of someone else's game, what the page could not save there yet is dropped, and nothing more is sent
-  there.
+  there. A note the person was still writing in the note bar while on another page stays in their tab, unsent, and is
+  there again if they are invited back: it is only their own words.
 - **Changed to Can view**, what was written or drawn just before is sent if the service still takes it. Otherwise the
   saved evaluation or drawings come back with "Not saved: you can only view now.", and it is never sent later.
 - **A drawing someone is carrying** shows where they carry it, and is erased there. It then drops from their hand, and
   letting go brings nothing back. Nobody else can pick it up meanwhile.
 - **Who sees whose cursor.** Only people at the same place: the same tab, and on the Replay the same round. A cursor
-  over the evaluation shows to those who have it open. Over the tabs and other controls the arrow shows without the
-  name, which would cover them.
+  over the evaluation shows to those who have it open. Over the tabs, the round player and other controls the arrow
+  shows without the name, which would cover them. At the window's right or bottom edge the name goes to the left of the
+  arrow or above it.
 - **Bubbles** are at the right of the top bar, beside Share. On the round player, the bubble of someone in the same
   round sits on the line at their moment and moves with it, right beside your own handle when you are at the same
   moment. In the list of rounds, bubbles sit on the round each person is in, and in the evaluation beside the note they
-  are writing. Every one of them can be clicked to take control. A phone shows one bubble in the top bar and the rest
-  behind "+2", where a long name is cut short, with all of it in its tip, and the round always shows. Beside a note two
-  show, and the rest as a number.
+  are writing. Every one of them can be clicked to take control. Someone arriving is said to a screen reader, not
+  those already there as the game opens, nor someone back from a refresh. A phone shows one bubble in the top bar and
+  the rest behind "+2", where a long name is cut short, with all of it in its tip, and the round always shows. Beside a
+  note two show, and the rest as a number.
 - **Take control** puts your page where theirs is and keeps it there: tab, round, moment, play and pause, filters, zoom,
-  and the evaluation closed, open or full page. A thin frame in their colour goes round the page. Pointing at their
-  bubble then shows an X, and clicking it, pressing Escape, or going somewhere else yourself ends it, also for the one
-  who stays where they are when take control goes round in a circle. Drawing, erasing, writing, and opening or closing
-  the evaluation yourself don't. When the other person refreshes their page or drops out for a moment, it goes on once
-  they are back. After five seconds it ends, and says they left.
+  and the evaluation closed, open or full page. The filters are the ones asked for, also while their picture is still
+  counted. When the evaluation closes, a phone brings the map back into view. A thin frame in their colour goes round
+  the page. Pointing at their bubble then shows an X, and clicking it, pressing Escape, or going somewhere else yourself
+  ends it, also for the one who stays where they are when take control goes round in a circle. Where the top bar has
+  scrolled away, as on a phone, that bubble stays in the frame's corner. Drawing, erasing, writing, and opening or
+  closing the evaluation yourself don't. When the other person refreshes their page or drops out for a moment, it goes
+  on once they are back. After five seconds it ends, and says they left.
 - **Colours of people** are never the teams' teal or red, or little homie's purple.

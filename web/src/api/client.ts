@@ -397,7 +397,7 @@ const evaluationStatuses = new Set<unknown>(["Not started", "In progress", "Done
 function isLibraryGames(list: unknown) {
   return isRecord(list) && Array.isArray(list.games) && list.games.every((item: unknown) =>
     isRecord(item) && isGameCard(item.game) && (item.status === null || evaluationStatuses.has(item.status))
-      && isMissingMap(item.missing))
+      && isMissingMap(item.missing) && (item.room === undefined || item.room === null || nonemptyText(item.room)))
     && Array.isArray(list.teams) && list.teams.every((team: unknown) => isLibraryTeam(team) && isCount(team.games))
     && Array.isArray(list.maps) && list.maps.every((name: unknown) => typeof name === "string")
     && Array.isArray(list.unreadable) && list.unreadable.every(isUnreadableGame)

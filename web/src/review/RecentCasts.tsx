@@ -4,13 +4,14 @@ import { timestampMicros } from "../api/timestamps";
 import { abilityInfo } from "../map";
 import type { Timeline } from "../map/frame";
 import { playerName } from "../map/playerDisplay";
-import type { MapProjection } from "../map/projection";
+import { MAP_SIZE, type MapProjection } from "../map/projection";
 import { useBoardScale } from "../map/zoom";
 import { AbilityIcon } from "./utility/AbilityIcon";
 import { isTurret } from "./turret/turrets";
 import { CastDirection } from "./utility/CastDirection";
 
-const SECONDS_VISIBLE = 3;
+// How long a cast's tag stays, in seconds. Only a Toxic Screen sent out stays for the round.
+export const SECONDS_VISIBLE = 3;
 const HEIGHT = 36;
 
 interface RecentCastsProps {
@@ -60,12 +61,16 @@ export function RecentCasts({ timeline, start, seconds, coachTeamId, view }: Rec
   const top = edges.y;
   const right = edges.x + edges.width;
   const bottom = edges.y + edges.height;
+  const part = edges.width < MAP_SIZE || edges.height < MAP_SIZE;
   const now = start + Math.round(seconds * 1_000_000);
   const occupied: { x: number; y: number; width: number }[] = [];
   const visible = casts.flatMap(({ index, cast, name, team, info, point, at, persistent }) => {
     const age = (now - at) / 1_000_000;
     const compact = age >= SECONDS_VISIBLE;
     if (age < 0 || (compact && !persistent)) return [];
+    // A cast out of sight (outside a snapshot's box, or off the part of a zoomed map shown) has no tag: pulled in to
+    // the edge, it would name a use where it never happened.
+    if (part && (point.x < left || point.x > right || point.y < top || point.y > bottom)) return [];
     const width = (compact ? HEIGHT : Math.min(208, 52 + info.name.length * 9)) * mark;
     const x = Math.min(right - width, Math.max(left, point.x - width / 2));
     // Stack simultaneous uses at the same spot instead of drawing them over one another.

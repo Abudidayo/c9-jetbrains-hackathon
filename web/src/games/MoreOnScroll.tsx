@@ -79,6 +79,10 @@ export function ListEnd({ shown, total, pageSize, state, onMore, filtered = fals
   );
 }
 
+type Card = { game: { id: string }; room?: string | null };
+// A game someone shared is a card of its own beside the coach's card of the same game.
+const cardKey = ({ game, room }: Card) => room ? `${game.id} ${room}` : game.id;
+
 /** One page of a list of game cards, with the count of every game that matches. */
 export interface GamePage<Item> {
   games: Item[];
@@ -89,7 +93,7 @@ export interface GamePage<Item> {
  * The cards of one answer, such as one choice of filters: the first page, then the next as the coach scrolls near the
  * end of the list. Give each answer its own `key`, so a new one starts again from its first page.
  */
-export function GameCardPages<Item extends { game: { id: string } }>({
+export function GameCardPages<Item extends Card>({
   first, loadPage, pageSize, filtered, card, className, query, lead, busy, paused = false, readyToRestore = true,
 }: {
   first: GamePage<Item>;
@@ -142,8 +146,8 @@ export function GameCardPages<Item extends { game: { id: string } }>({
         setState("ready");
         return;
       }
-      const shown = new Set(games.map(({ game }) => game.id));
-      const added = page.games.filter(({ game }) => !shown.has(game.id));
+      const shown = new Set(games.map(cardKey));
+      const added = page.games.filter((item) => !shown.has(cardKey(item)));
       setLater((previous) => [...previous, ...added]);
       // The Library can lose games while the coach scrolls. An empty page is the end of the list.
       if (!added.length) setExhausted(true);
@@ -190,7 +194,7 @@ export function GameCardPages<Item extends { game: { id: string } }>({
       <ul ref={list} className={className} aria-label="Games" role="list" aria-busy={busy}
         data-returned={Boolean(returning) || undefined} onClickCapture={remember}>
         {lead}
-        {games.map((item) => <li key={item.game.id}>{card(item)}</li>)}
+        {games.map((item) => <li key={cardKey(item)}>{card(item)}</li>)}
       </ul>
       <ListEnd
         shown={games.length} total={total} pageSize={pageSize} state={state}

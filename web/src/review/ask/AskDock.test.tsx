@@ -14,9 +14,14 @@ function setup() {
   const button = screen.getByRole("button", { name: "Ask little homie" });
   const dock = button.parentElement!;
   container.getBoundingClientRect = () => new DOMRect(100, 100, 600, 500);
-  dock.getBoundingClientRect = () => new DOMRect(588, 444, 104, 52);
+  // Where it stands aside to is drawn on top of its place.
+  dock.getBoundingClientRect = () => {
+    const [x = 0, y = 0] = dock.style.translate.split(" ").map(value => parseFloat(value) || 0);
+    return new DOMRect(588 + x, 444 + y, 104, 52);
+  };
   return { container, toggle, dock, button };
 }
+const shownAt = (dock: HTMLElement) => dock.style.transform + dock.style.translate;
 
 it("keeps little homie and the camera inside the map without opening Ask after a drag", async () => {
   const { toggle, dock, button } = setup();
@@ -103,7 +108,28 @@ it("moves off a control that appears where it stands", async () => {
   const retry = document.createElement("button");
   retry.getBoundingClientRect = () => new DOMRect(600, 460, 80, 30);
   container.append(retry);
-  await vi.waitFor(() => expect(dock.style.transform).not.toBe(""));
+  await vi.waitFor(() => expect(dock.style.translate).not.toBe(""));
+});
+
+it("goes back to where the coach put it once the control in the way has gone", async () => {
+  const { container, dock, button } = setup();
+  const pointer = { pointerId: 8, button: 0 };
+  fireEvent.pointerDown(button, { ...pointer, clientX: 640, clientY: 470 });
+  fireEvent.pointerMove(button, { ...pointer, clientX: 600, clientY: 440 });
+  fireEvent.pointerUp(button, pointer);
+  const put = dock.style.transform;
+  expect(put).not.toBe("");
+  // A list opened on the map, over where little homie stands.
+  const list = document.createElement("div");
+  const item = document.createElement("button");
+  item.getBoundingClientRect = () => new DOMRect(560, 430, 160, 60);
+  list.append(item);
+  container.append(list);
+  await vi.waitFor(() => expect(dock.style.translate).not.toBe(""));
+  expect(dock.style.transform).toBe(put);
+  list.remove();
+  await vi.waitFor(() => expect(dock.style.translate).toBe(""));
+  expect(dock.style.transform).toBe(put);
 });
 
 it("does nothing when the map changes size as the dock is taken away", () => {
@@ -133,11 +159,11 @@ it("moves off a control at its resting place when Home puts it back there", asyn
   svg.append(retry);
   container.append(svg);
   await user.keyboard("{Home}");
-  expect(dock.style.transform).toBe("");
+  expect(shownAt(dock)).toBe("");
   await user.keyboard("{ArrowUp}");
   svg.replaceWith(retry);
   await user.keyboard("{Home}");
-  await vi.waitFor(() => expect(dock.style.transform).not.toBe(""));
+  await vi.waitFor(() => expect(shownAt(dock)).not.toBe(""));
 });
 
 it("listens towards Ask when it is open, or else towards the middle of the map", () => {
@@ -165,7 +191,7 @@ it("moves off a control that appeared where it is let go", async () => {
   retry.getBoundingClientRect = () => new DOMRect(600, 460, 80, 30);
   container.append(retry);
   await act(async () => undefined);
-  const carried = dock.style.transform;
+  const carried = shownAt(dock);
   fireEvent.pointerUp(button, pointer);
-  await vi.waitFor(() => expect(dock.style.transform).not.toBe(carried));
+  await vi.waitFor(() => expect(shownAt(dock)).not.toBe(carried));
 });

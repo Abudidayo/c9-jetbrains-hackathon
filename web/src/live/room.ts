@@ -65,6 +65,8 @@ export class LiveRoom {
   following: string | null = null;
   /** A few words after take control ended without the person ending it: "Sam left". */
   notice: string | null = null;
+  /** Who came into the game last, for a screen reader: "Kit is here". Not those already there as this page opened. */
+  arrival: string | null = null;
   here: Here | null = null;
   private readonly listeners = new Map<Topic, Set<() => void>>();
   private readonly versions = new Map<Topic, number>();
@@ -77,6 +79,8 @@ export class LiveRoom {
   private spotAt = 0;
   private cursor: LiveCursor | null = null;
   private stopped = false;
+  /** When each person last left, by this page's clock: back within a few seconds, they only refreshed their page. */
+  private leftAt = new Map<string, number>();
 
   constructor(readonly roomId: string, deps: LiveDeps, private hooks: RoomHooks = {}) {
     this.connection = new LiveConnection(roomId, deps, {
@@ -219,6 +223,12 @@ export class LiveRoom {
     if (changed) this.emit("sketch");
   }
 
+  clearArrival() {
+    if (this.arrival === null) return;
+    this.arrival = null;
+    this.emit("people");
+  }
+
   clearNotice() {
     if (this.notice === null) return;
     this.notice = null;
@@ -298,7 +308,11 @@ export class LiveRoom {
         this.role = message.role;
         const here = new Set(message.people.map((person) => person.id));
         const followed = this.following === null ? undefined : this.people.get(this.following);
-        for (const id of this.people.keys()) if (!here.has(id)) this.people.delete(id);
+        for (const id of this.people.keys()) {
+          if (here.has(id)) continue;
+          this.people.delete(id);
+          this.leftAt.set(id, now);
+        }
         for (const person of message.people) if (person.id !== message.you) this.upsert(person, now);
         if (followed && !here.has(followed.id)) this.waitForReturn(followed);
         // What this page had before the connection dropped goes out again.
@@ -309,15 +323,19 @@ export class LiveRoom {
         this.hooks.arrived?.();
         return;
       }
-      case "person":
-        if (message.person.id === this.you) return;
+      case "person": {
+        const { id, name } = message.person;
+        if (id === this.you) return;
+        if (!this.people.has(id) && now - (this.leftAt.get(id) ?? -Infinity) > lostAfter) this.arrival = `${name} is here`;
         this.upsert(message.person, now);
         this.emit("people", "cursor", "typing");
         return;
+      }
       case "left": {
         const person = this.people.get(message.id);
         if (!person) return;
         this.people.delete(message.id);
+        this.leftAt.set(message.id, now);
         if (this.following === message.id) this.waitForReturn(person);
         this.emit("people", "cursor", "sketch", "typing");
         return;
