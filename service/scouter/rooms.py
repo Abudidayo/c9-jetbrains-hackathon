@@ -110,6 +110,9 @@ class Listeners:
     def removed(self, room_id: str, member_id: str) -> None:
         pass
 
+    def members_changed(self, room_id: str, owner_id: str, members: list[dict]) -> None:
+        """Someone was invited, changed, removed or joined: the owner's other tabs keep their Share list right."""
+
     def present(self) -> set[str]:
         """The rooms someone has open right now."""
         return set()
@@ -179,6 +182,23 @@ class Rooms:
             record = state.record
             return {record.owner.id, *(member.id for member in record.members if member.joined)}
 
+    @staticmethod
+    def listed(record: RoomRecord) -> list[dict]:
+        """Everyone in the room, as the owner's Share list shows them (sharing.Member)."""
+        return [
+            {"id": member.id, "email": member.email, "name": member.name, "role": member.role, "joined": member.joined}
+            for member in (record.owner, *record.members)
+        ]
+
+    def give_members(self, room_id: str, deliver: Callable[[list[dict]], None]) -> None:
+        """Hands over the Share list, before any change made after it is told."""
+        with self._lock:
+            if state := self._rooms.get(room_id):
+                deliver(self.listed(state.record))
+
+    def _tell_members(self, record: RoomRecord) -> None:
+        self.listeners.members_changed(record.id, record.owner.id, self.listed(record))
+
     def _editor(self, room_id: str, person: Identity) -> MemberRecord:
         """The person's place in the room, while they may still save there. Asked again at the moment of writing."""
         with self._lock:
@@ -231,6 +251,7 @@ class Rooms:
                 member.role = role
                 self.listeners.role_changed(room_id, member.id, role)
             self._persist()
+            self._tell_members(record)
             return record.model_copy(deep=True), member.model_copy()
 
     def change(self, room_id: str, person: Identity, member_id: str, role: GivenRole) -> RoomRecord:
@@ -241,6 +262,7 @@ class Rooms:
                 member.role = role
                 self._persist()
                 self.listeners.role_changed(room_id, member_id, role)
+                self._tell_members(state.record)
             return state.record.model_copy(deep=True)
 
     def remove(self, room_id: str, person: Identity, member_id: str) -> RoomRecord:
@@ -250,6 +272,7 @@ class Rooms:
             state.record.members.remove(member)
             self._persist()
             self.listeners.removed(room_id, member_id)
+            self._tell_members(state.record)
             return state.record.model_copy(deep=True)
 
     @staticmethod
@@ -296,6 +319,7 @@ class Rooms:
             member.joined, member.sub, member.name = True, person.sub, person.name
             self._joined(person)
             self._persist()
+            self._tell_members(record)
             return record.model_copy(deep=True), member.model_copy()
 
     def _from_token(self, token: dict, place: str) -> RoomState:
@@ -709,6 +733,7 @@ class HostedRooms(Rooms):
             if member.role in ("owner", "edit"):
                 offered = [kind for kind in KINDS if kind in payloads and kind not in replaced]
                 not_taken = [kind for kind in offered if not self._offer(state, kind, payloads[kind], member.id)]
+            self._tell_members(record)
             return record.model_copy(deep=True), member.model_copy(), not_taken
 
     @staticmethod

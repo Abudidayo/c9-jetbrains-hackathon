@@ -187,6 +187,43 @@ it("shows someone by name, no longer as invited, once they join while the list i
   expect(within(pop).getByRole("listitem")).not.toHaveTextContent("Invited");
 });
 
+it("follows what the owner's other window changes, while open and when opened again", async () => {
+  const { user, pop } = await openShare([room({ members: [...room().members, guest] })]);
+  fireEvent.click(screen.getByRole("button", { name: "Other window changes the list" }));
+  await waitFor(() => expect(within(pop).getByRole("combobox", { name: "Access for guest@example.test" })).toHaveValue("view"));
+  expect(within(pop).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+    expect.stringContaining("guest@example.test"), expect.stringContaining("new@example.test"),
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "Other window removes everyone" }));
+  await waitFor(() => expect(within(pop).queryByRole("listitem")).toBeNull());
+  await user.click(screen.getByRole("button", { name: "Share" }));
+  fireEvent.click(screen.getByRole("button", { name: "Other window changes the list" }));
+  await user.click(screen.getByRole("button", { name: "Share" }));
+  const again = await screen.findByRole("dialog", { name: "Share" });
+  expect(within(again).getByRole("listitem")).toHaveTextContent("new@example.test");
+});
+
+it("sends an invite again with the access picked, never the one the list showed", async () => {
+  // The list still says Can edit, as another window made them a viewer meanwhile.
+  const { user, service, pop, field } = await openShare([room({ members: [...room().members, guest] })]);
+  service.on("POST", "/rooms/room-1/members", { member: { ...guest, role: "view" }, link: link("guest"), sent: true });
+  await user.selectOptions(within(pop).getByRole("combobox", { name: "Access" }), "Can view");
+  await user.type(field, "guest@example.test{Enter}");
+  expect(await within(pop).findByRole("status")).toHaveTextContent("Invite sent again");
+  expect(service.called("POST", "/rooms/room-1/members")[0].body).toEqual({ email: "guest@example.test", role: "view" });
+  expect(within(pop).getByRole("combobox", { name: "Access for guest@example.test" })).toHaveValue("view");
+  expect(within(pop).getAllByRole("listitem")).toHaveLength(1);
+});
+
+it("sends an invite again without changing the access when none was picked", async () => {
+  const viewer = { ...guest, role: "view" as const };
+  const { user, service, pop, field } = await openShare([room({ members: [...room().members, viewer] })]);
+  service.on("POST", "/rooms/room-1/members", { member: viewer, link: link("guest"), sent: true });
+  await user.type(field, "guest@example.test{Enter}");
+  expect(await within(pop).findByRole("status")).toHaveTextContent("Invite sent again");
+  expect(service.called("POST", "/rooms/room-1/members")[0].body).toEqual({ email: "guest@example.test", role: "view" });
+});
+
 it("gets the link of an earlier invite without sending another email", async () => {
   // Nobody this page invited itself, so it has no link for them.
   const earlier = { ...guest, id: "m-earlier" };

@@ -110,9 +110,15 @@ function SharePopover({ anchor, gameId, coach, close }: {
   useEffect(() => { latest.current = room; }, [room]);
   // Sharing starts with the first invite. Two invites sent quickly share the game once.
   const sharing = useRef<Promise<Room> | null>(null);
-  const [people, setPeople] = useState<Person[]>(() => room?.members.filter((member) => member.role !== "owner") ?? []);
+  // The list is the room's, kept up by the service also when the owner changes it in another tab. On top of it, what
+  // this pop-up is doing shows at once until the service answers: invites on their way, access being changed, people
+  // being removed.
+  const [waiting, setWaiting] = useState<Person[]>([]);
+  const [changing, setChanging] = useState<ReadonlyMap<string, GivenRole>>(new Map());
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<GivenRole>("edit");
+  // Null until the owner picks: Can edit for someone new, and the access they have for someone already on the list.
+  const [picked, setPicked] = useState<GivenRole | null>(null);
   const [fieldError, setFieldError] = useState("");
   const [rowError, setRowError] = useState<{ email: string; text: string; access?: boolean } | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
@@ -128,10 +134,23 @@ function SharePopover({ anchor, gameId, coach, close }: {
     return () => document.removeEventListener("focusin", moveIn);
   }, []);
 
-  // Someone who joins while the list is open shows by name, no longer as invited.
-  const listed = people.map((person) => {
-    const now = person.joined ? undefined : room?.members.find((member) => member.id === person.id);
-    return now?.joined ? { ...person, joined: true, name: now.name } : person;
+  const members = room?.members.filter((member) => member.role !== "owner") ?? [];
+  const listed: Person[] = [
+    ...members.filter((member) => !removing.has(member.id))
+      .map((member) => changing.has(member.id) ? { ...member, role: changing.get(member.id)! } : member),
+    ...waiting.filter((person) => !members.some((member) => same(member.email, person.email))),
+  ];
+  const withChange = (id: string, role: GivenRole | null) => setChanging((now) => {
+    const next = new Map(now);
+    if (role === null) next.delete(id);
+    else next.set(id, role);
+    return next;
+  });
+  const withRemoving = (id: string, on: boolean) => setRemoving((now) => {
+    const next = new Set(now);
+    if (on) next.add(id);
+    else next.delete(id);
+    return next;
   });
 
   function ownRoom() {
@@ -144,9 +163,14 @@ function SharePopover({ anchor, gameId, coach, close }: {
     return sharing.current;
   }
 
-  /** The room with this person's latest details, so the list kept for a restart stays right. */
+  /** The room with this person's latest details, in their place on the list, so the list kept for a restart stays
+   * right. */
   function withMember(shared: Room, member: Member): Room {
-    return { ...shared, members: [...shared.members.filter((other) => other.id !== member.id && !same(other.email, member.email)), member] };
+    const mine = (other: Member) => other.id === member.id || same(other.email, member.email);
+    return {
+      ...shared,
+      members: shared.members.some(mine) ? shared.members.map((other) => mine(other) ? member : other) : [...shared.members, member],
+    };
   }
 
   async function copy(link: string) {
@@ -167,27 +191,28 @@ function SharePopover({ anchor, gameId, coach, close }: {
     if (!emailPattern.test(address)) return setFieldError("Check the email address.");
     if (same(address, coach.email)) return setFieldError("That's your own email.");
     setFieldError("");
-    const known = people.find((person) => same(person.email, address));
-    const given = known && known.role !== "owner" ? known.role : role;
-    const placeholder: Person = { id: `waiting:${address}`, email: address, name: null, role: given, joined: false, waiting: true };
-    if (!known) setPeople((shown) => [...shown, placeholder]);
+    // Inviting someone already on the list sends their invite again. Their access changes only when one was picked.
+    const known = members.find((person) => same(person.email, address));
+    const role = picked ?? (known && known.role !== "owner" ? known.role : "edit");
+    const placeholder: Person = { id: `waiting:${address}`, email: address, name: null, role, joined: false, waiting: true };
+    if (known) withChange(known.id, role);
+    else setWaiting((shown) => [...shown, placeholder]);
     setEmail("");
     field.current?.focus();
     try {
       const shared = await ownRoom();
-      const sent = await inviteMember(shared.id, address, given);
+      const sent = await inviteMember(shared.id, address, role);
       links.set(sent.member.id, sent.link);
-      setPeople((shown) => shown.some((person) => person === placeholder || same(person.email, address))
-        ? shown.map((person) => person === placeholder || same(person.email, address) ? sent.member : person)
-        : [...shown, sent.member]);
       setRoom(withMember(latest.current ?? shared, sent.member));
       if (!sent.sent) await copy(sent.link);
       else if (known) setNotice({ text: "Invite sent again", error: false });
     } catch (cause) {
-      setPeople((shown) => shown.filter((person) => person !== placeholder));
       setEmail((typed) => typed || address);
       setFieldError(problem(cause, "The invite could not be sent. Try again."));
       field.current?.focus();
+    } finally {
+      if (known) withChange(known.id, null);
+      setWaiting((shown) => shown.filter((person) => person !== placeholder));
     }
   }
 
@@ -195,12 +220,13 @@ function SharePopover({ anchor, gameId, coach, close }: {
     const shared = latest.current;
     if (!shared || person.role === next) return;
     setRowError(null);
-    setPeople((shown) => shown.map((other) => other.id === person.id ? { ...other, role: next } : other));
+    withChange(person.id, next);
     try {
       setRoom(await changeMember(shared.id, person.id, next));
     } catch (cause) {
-      setPeople((shown) => shown.map((other) => other.id === person.id ? { ...other, role: person.role } : other));
       setRowError({ email: person.email, text: problem(cause, "Could not change that. Try again."), access: true });
+    } finally {
+      withChange(person.id, null);
     }
   }
 
@@ -212,14 +238,14 @@ function SharePopover({ anchor, gameId, coach, close }: {
     // The focus moves on to the next person, or back to the field.
     const buttons = list.current?.querySelectorAll<HTMLButtonElement>(".share-remove");
     (buttons?.[index + 1] ?? buttons?.[index - 1] ?? field.current)?.focus();
-    setPeople((shown) => shown.filter((other) => other.id !== person.id));
+    withRemoving(person.id, true);
     try {
       setRoom(await removeMember(shared.id, person.id));
       links.delete(person.id);
     } catch (cause) {
-      setPeople((shown) => shown.some((other) => other.id === person.id) ? shown
-        : [...shown.slice(0, index), person, ...shown.slice(index)]);
       setRowError({ email: person.email, text: problem(cause, "Could not remove them. Try again.") });
+    } finally {
+      withRemoving(person.id, false);
     }
   }
 
@@ -247,7 +273,7 @@ function SharePopover({ anchor, gameId, coach, close }: {
           aria-label="Invite by email" placeholder="Invite by email" maxLength={254} value={email}
           aria-invalid={fieldError ? true : undefined} aria-describedby={fieldError ? "share-field-error" : undefined}
           onChange={(event) => { setEmail(event.target.value); setFieldError(""); }} />
-        <select className="share-role" aria-label="Access" value={role} onChange={(event) => setRole(event.target.value as GivenRole)}>
+        <select className="share-role" aria-label="Access" value={picked ?? "edit"} onChange={(event) => setPicked(event.target.value as GivenRole)}>
           {roles.map(([value, words]) => <option key={value} value={value}>{words}</option>)}
         </select>
       </form>

@@ -38,6 +38,8 @@ export interface RoomHooks {
   work?: (kind: WorkKind, etag: string, by: string) => void;
   /** The connection is up, the first time or again: others may have saved while it was not. */
   arrived?: () => void;
+  /** The owner's Share list, when their tab connects and after each change from any of their tabs. */
+  members?: (members: components["schemas"]["Member"][]) => void;
 }
 
 type Topic = "people" | "cursor" | "sketch" | "follow" | "typing";
@@ -54,6 +56,8 @@ export const landingFor = 4_000;
  */
 export class LiveRoom {
   you: string | null = null;
+  /** This page's own name, as the others see it. */
+  yourName: string | null = null;
   role: Role | null = null;
   readonly people = new Map<string, Person>();
   connected = false;
@@ -101,6 +105,12 @@ export class LiveRoom {
     set.add(listener);
     this.listeners.set(topic, set);
     return () => { set.delete(listener); };
+  }
+
+  /** Everyone's names, this page's own too, so a bubble has the same letters on every page. */
+  names(): string[] {
+    const names = [...this.people.values()].map(({ name }) => name);
+    return this.yourName === null ? names : [this.yourName, ...names];
   }
 
   /** Counts up on every change of a part, for React's external stores. */
@@ -252,6 +262,7 @@ export class LiveRoom {
       case "welcome": {
         const roleChanged = this.role !== null && this.role !== message.role;
         this.you = message.you;
+        this.yourName = message.name;
         this.role = message.role;
         const here = new Set(message.people.map((person) => person.id));
         for (const id of this.people.keys()) if (!here.has(id)) this.people.delete(id);
@@ -317,6 +328,9 @@ export class LiveRoom {
       case "role":
         this.role = message.role;
         this.hooks.role?.(message.role);
+        return;
+      case "members":
+        this.hooks.members?.(message.members);
         return;
       case "closed":
         this.stop();

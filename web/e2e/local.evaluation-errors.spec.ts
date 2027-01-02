@@ -70,3 +70,27 @@ test("a snapshot picture that fails to load shows its error in red", async ({ pa
   await page.getByRole("tab", { name: "Evaluation" }).click();
   await expect(page.getByText(/^Couldn't load the round\./)).toHaveCSS("color", red);
 });
+
+test("a failed save's line leaves the title of a long evaluation clear", async ({ page }) => {
+  const blocks = Array.from({ length: 40 }, (_, index) => ({ kind: "text", id: `t${index}`, text: `Invented note ${index + 1}.` }));
+  await page.route(evaluationPath, (route) => route.request().method() === "PUT"
+    ? route.fulfill({ status: 503, json: { detail: "The saved work could not be written." } })
+    : route.fulfill({
+      headers: { ETag: '"fixture"' },
+      json: { schema_version: 1, updated_at: "2027-01-01T12:00:00Z", status: "In progress", content: { title: "First push", blocks } },
+    }));
+  await page.getByRole("tab", { name: "Evaluation" }).click();
+  const evaluation = page.getByRole("region", { name: "Evaluation" });
+  const title = evaluation.getByRole("textbox", { name: "Title", exact: true });
+  await title.fill("First push, again");
+  const failed = evaluation.locator(".evaluation-saved.is-failed");
+  await expect(failed).toBeVisible();
+  for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 600 }]) {
+    await page.setViewportSize(size);
+    await expect(async () => {
+      const [line, field] = [(await failed.boundingBox())!, (await title.boundingBox())!];
+      expect(line.y + line.height, `${size.width} wide`).toBeLessThanOrEqual(field.y);
+    }).toPass();
+    if (process.env.E2E_TOGETHER_SHOTS) await page.screenshot({ path: `${process.env.E2E_TOGETHER_SHOTS}/evaluation-failed-${size.width}.png` });
+  }
+});

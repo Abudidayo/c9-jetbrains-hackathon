@@ -438,6 +438,9 @@ def test_snapshots_of_every_kind_come_back_after_a_restart(tmp_path):
         },
         # The round bar's place is kept with the tabs that show it, and only a real round and moment.
         {"kind": "heat_map", "region": None, "drawings": [], "heatmap": INVENTED_HEAT},
+        {"kind": "utility_map", "region": None, "drawings": [], "utility": INVENTED_UTILITY},
+        {"kind": "heat_player", "heatmap": INVENTED_HEAT},
+        {"kind": "duel", "row_player_id": "a", "col_player_id": "b"},
         {"kind": "duel", "row_player_id": "a", "col_player_id": "b", "moment": {"round_number": 0, "seconds": 0}},
         {"kind": "duel", "row_player_id": "a", "col_player_id": "b", "moment": {"round_number": 1, "seconds": -1}},
         {"kind": "duel", "row_player_id": "", "col_player_id": "invented-red-1", "moment": None},
@@ -707,3 +710,82 @@ def test_a_snapshot_saved_over_the_drawing_limit_still_opens_and_saves_as_it_is(
     )
     assert answer.status_code == 422
     assert answer.json() == {"detail": TOO_MUCH_DRAWING}
+
+
+# What the first camera (82066ac5) saved: the views it had, none of them with the round bar's moment.
+FIRST_CAMERA_VIEWS = [
+    {"kind": "replay_map", "round_number": 4, "seconds": 12.5, "region": None, "drawings": [INVENTED_PEN]},
+    {
+        "kind": "utility_map",
+        "region": {"x_min": 0, "y_min": -10, "x_max": 20, "y_max": 0},
+        "drawings": [INVENTED_PEN],
+        "utility": INVENTED_UTILITY,
+    },
+    {"kind": "heat_map", "region": None, "drawings": [INVENTED_PEN], "heatmap": INVENTED_HEAT},
+    {"kind": "heat_player", "heatmap": INVENTED_HEAT},
+    {"kind": "duel", "row_player_id": "invented-blue-1", "col_player_id": "invented-red-1"},
+    {"kind": "economy_team", "team_id": "red", "round_number": 2},
+]
+
+
+def test_snapshots_of_the_first_camera_keep_their_picture_and_choices_when_edited(tmp_path):
+    """The first camera kept no moment for its views. Each keeps its picture, opens with no moment, and an edit of the
+    rest of the evaluation saves it back with its filters, players and drawings."""
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "evaluation.json"
+    on_disk.parent.mkdir(parents=True)
+    blocks = [snapshot(view, f"b-first-{index}") for index, view in enumerate(FIRST_CAMERA_VIEWS)]
+    on_disk.write_text(json.dumps(document({"title": "Invented", "blocks": blocks}, status="In progress")))
+
+    read = api.get(path)
+    assert read.status_code == 200
+    expected = [
+        block | {"view": block["view"] if block["view"]["kind"] == "replay_map" else block["view"] | {"moment": None}}
+        for block in blocks
+    ]
+    assert read.json()["content"]["blocks"] == expected
+    edited = read.json() | {"content": {"title": "Invented, edited", "blocks": read.json()["content"]["blocks"]}}
+    assert api.put(path, json=edited, headers={"If-Match": read.headers["ETag"]}).status_code == 204
+    assert api.get(path).json()["content"]["blocks"] == expected
+
+
+def many_pens(strokes, points):
+    return [long_pen(points) | {"id": f"invented-pen-{index}"} for index in range(strokes)]
+
+
+def test_an_old_snapshot_with_a_lot_of_ink_leaves_the_evaluation_editable(tmp_path):
+    """300 pen lines of 112 points are over both of a snapshot's limits today. Saved before them, the snapshot is saved
+    again as it is; new ink over either limit is still refused."""
+    api = client(tmp_path)
+    path = f"{WORK}/evaluation"
+    view = {"kind": "replay_map", "round_number": 1, "seconds": 0, "region": None, "drawings": many_pens(300, 112)}
+    blocks = [snapshot(view), {"id": "b-text", "kind": "text", "text": "Invented paragraph."}]
+    saved = document({"title": "Invented", "blocks": blocks}, status="In progress")
+    on_disk = CoachStore(tmp_path).game_dir(GAME_ID) / "evaluation.json"
+    on_disk.parent.mkdir(parents=True)
+    on_disk.write_text(json.dumps(saved))
+
+    read = api.get(path)
+    assert read.json() == saved
+    title = read.json() | {"content": {"title": "Invented, edited", "blocks": blocks}}
+    assert api.put(path, json=title, headers={"If-Match": read.headers["ETag"]}).status_code == 204
+    again = api.get(path)
+    text = blocks[1] | {"text": "Invented paragraph, edited."}
+    paragraph = title | {"content": {"title": "Invented, edited", "blocks": [blocks[0], text]}}
+    assert api.put(path, json=paragraph, headers={"If-Match": again.headers["ETag"]}).status_code == 204
+    assert api.get(path).json() == paragraph
+
+    # The same ink as a new snapshot, or one more line on the old one, is refused.
+    latest = api.get(path)
+    for changed in (
+        [blocks[0], text, snapshot(view, "b-new")],
+        [snapshot(view | {"drawings": view["drawings"] + [INVENTED_PEN]}), text],
+    ):
+        answer = api.put(
+            path,
+            json=paragraph | {"content": {"title": "Invented", "blocks": changed}},
+            headers={"If-Match": latest.headers["ETag"]},
+        )
+        assert answer.status_code == 422
+    assert api.get(path).json() == paragraph

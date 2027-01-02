@@ -217,6 +217,7 @@ class FromPage(RootModel):
 class Welcome(BaseModel):
     type: Literal["welcome"]
     you: MemberId
+    name: str = Field(description="Your own name as the others see it, so everyone's bubbles have the same letters.")
     role: Role
     people: list[LivePerson] = Field(description="Everyone else who is here.")
 
@@ -271,6 +272,14 @@ class RoleChanged(BaseModel):
     role: Role
 
 
+class MembersChanged(BaseModel):
+    """The Share list changed: someone was invited, changed, taken out or joined. Only the owner is sent this, when
+    their tab connects and after each change, so a list open in another of their tabs stays right."""
+
+    type: Literal["members"]
+    members: list[Member] = Field(description="Everyone in the game, as `Room.members`.")
+
+
 class RoomClosed(BaseModel):
     """You were taken out of the game. The connection closes after this."""
 
@@ -294,6 +303,7 @@ class ToPage(RootModel):
         | PersonTyping
         | WorkChanged
         | RoleChanged
+        | MembersChanged
         | RoomClosed
         | Pong,
         Field(discriminator="type"),

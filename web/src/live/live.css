@@ -82,11 +82,12 @@
   font: 600 12px/1 var(--font-number);
 }
 .live-more:hover, .live-more[aria-expanded="true"] { background: var(--color-border-strong); }
-.live-more-pop { min-width: 200px; padding: 6px; }
+.live-more-pop { min-width: 200px; max-width: min(360px, calc(100vw - 16px)); padding: 6px; }
 .live-more-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+/* A long name is cut short, with the whole of it in its tip, so the round always shows. */
 .live-more-row {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   width: 100%;
@@ -97,7 +98,8 @@
   text-align: left;
 }
 .live-more-row:hover, .live-more-row[aria-pressed="true"] { background: var(--color-selected); }
-.live-more-row b { color: var(--color-ink); font-weight: 600; }
+.live-more-row b { overflow: hidden; color: var(--color-ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.live-more-row > span:last-child { white-space: nowrap; }
 .live-more-row .live-bubble { --size: 22px; font-size: 11px; box-shadow: none; cursor: inherit; }
 
 /* On the round player: on the line at each person's moment, like a second handle. It stays clear of the kills above

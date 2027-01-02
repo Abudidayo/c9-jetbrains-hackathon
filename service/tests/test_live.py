@@ -90,6 +90,7 @@ def test_people_see_each_other(site):
     owner = connect(coach, room["id"])
     welcome = owner.receive_json()
     assert welcome["type"] == "welcome" and welcome["role"] == "owner" and welcome["people"] == []
+    assert welcome["name"] == "Practice Coach"
     me = welcome["you"]
 
     editor = connect(assistant, room["id"])
@@ -354,6 +355,74 @@ def test_the_person_is_where_their_other_tab_is_once_the_last_used_one_closes(si
     assert next_of(owner, "spot")["spot"]["round_number"] == 9
     second.close()
     assert next_of(owner, "spot")["spot"]["round_number"] == 3
+
+
+def test_the_person_is_where_the_device_they_use_now_is(site):
+    """A laptop on round 1 and a phone on round 8: moving the pointer or drawing on the laptop puts the person back on
+    round 1 for everyone, before the pointer or the drawing, so it never shows on round 8."""
+    _, coach, assistant, _ = site
+    room, _ = join(coach, assistant, ASSISTANT)
+    owner = connect(coach, room["id"])
+    owner.receive_json()
+    laptop, phone = connect(assistant, room["id"]), connect(assistant, room["id"])
+    laptop.send_json({"type": "spot", "spot": {**SPOT, "round_number": 1}})
+    assert next_of(owner, "spot")["spot"]["round_number"] == 1
+    phone.send_json({"type": "spot", "spot": {**SPOT, "round_number": 8}})
+    phone.send_json({"type": "cursor", "cursor": CURSOR})
+    assert next_of(owner, "spot")["spot"]["round_number"] == 8
+    assert next_of(owner, "cursor")["cursor"] == CURSOR
+
+    laptop.send_json({"type": "sketch", "drawing": {"id": "d1", "points": [1, 2]}})
+    # Each message is checked as it comes: a wrong one fails at once rather than waiting for the next.
+    first = owner.receive_json()
+    assert first["type"] == "spot" and first["spot"]["round_number"] == 1
+    # The phone's pointer is not on round 1, so it goes.
+    assert owner.receive_json() == {"type": "cursor", "id": first["id"], "cursor": None}
+    assert owner.receive_json() == {"type": "sketch", "id": first["id"], "drawing": {"id": "d1", "points": [1, 2]}}
+    laptop.send_json({"type": "cursor", "cursor": CURSOR})
+    assert owner.receive_json() == {"type": "cursor", "id": first["id"], "cursor": CURSOR}
+    # Back on the phone: round 8 again, first.
+    phone.send_json({"type": "typing", "block": "b1"})
+    back = owner.receive_json()
+    assert back["type"] == "spot" and back["spot"]["round_number"] == 8
+    assert owner.receive_json()["cursor"] is None
+    assert owner.receive_json() == {"type": "typing", "id": first["id"], "block": "b1"}
+
+
+def test_every_tab_of_the_owner_keeps_the_share_list_and_only_the_owner(site):
+    """Two windows of the owner: what one changes in the list reaches the other, and only the owner is told."""
+    _, coach, assistant, analyst = site
+    room, _ = join(coach, assistant, ASSISTANT)
+    first, second = connect(coach, room["id"]), connect(coach, room["id"])
+    for window in (first, second):
+        assert window.receive_json()["type"] == "welcome"
+        listed = window.receive_json()
+        assert listed["type"] == "members"
+        assert [(member["email"], member["role"], member["joined"]) for member in listed["members"]] == [
+            (COACH, "owner", True),
+            (ASSISTANT, "edit", True),
+        ]
+    editor = connect(assistant, room["id"])
+    editor_id = editor.receive_json()["you"]
+
+    def roles(window):
+        return {member["email"]: (member["role"], member["joined"]) for member in next_of(window, "members")["members"]}
+
+    coach.patch(f"/rooms/{room['id']}/members/{editor_id}", json={"role": "view"})
+    assert roles(first)[ASSISTANT] == roles(second)[ASSISTANT] == ("view", True)
+    invite = coach.post(f"/rooms/{room['id']}/members", json={"email": ANALYST, "role": "edit"}).json()
+    assert roles(first)[ANALYST] == roles(second)[ANALYST] == ("edit", False)
+    analyst.post("/invites/accept", json={"token": invite["link"].split("#")[1]})
+    assert roles(first)[ANALYST] == roles(second)[ANALYST] == ("edit", True)
+    coach.delete(f"/rooms/{room['id']}/members/{invite['member']['id']}")
+    assert ANALYST not in roles(first) and ANALYST not in roles(second)
+
+    # The editor heard the role change, but never the list.
+    editor.send_json({"type": "ping"})
+    heard = []
+    while (message := editor.receive_json())["type"] != "pong":
+        heard.append(message["type"])
+    assert "members" not in heard and "role" in heard
 
 
 def test_the_tab_left_alone_longest_is_the_one_closed(site):

@@ -60,9 +60,22 @@ export interface LiveReviewState {
 }
 
 type Sent = { spot: LiveSpot; at: number };
+/** The page as it was on the render before, with the leader's spot then, by this page's clock. */
+type Before = { spot: LiveSpot; leaderAt: number | null; at: number };
 type Applied = { id: string; at: number };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** Whether the page went somewhere since the render before: another tab, round, filter, play or pause, speed, or a
+ * seek on the Replay. Run by the person, as take control moved nothing. */
+function movedItself(previous: Before, spot: LiveSpot, clock: number) {
+  const was = previous.spot;
+  const expected = momentNow(was, previous.at, clock);
+  return was.tab !== spot.tab || was.round_number !== spot.round_number || was.playing !== spot.playing
+    || playerSpeed(was.speed) !== playerSpeed(spot.speed) || !same(was.utility, spot.utility)
+    || !same(was.heatmap, spot.heatmap) || !same(was.stats, spot.stats)
+    || (spot.tab === "Replay" && Math.abs(spot.seconds - expected) > 1);
+}
 
 function boardSize(stage: HTMLElement | null) {
   const box = stage?.querySelector(".map-board")?.getBoundingClientRect();
@@ -122,9 +135,15 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
     });
   });
 
+  // The owner's list, as their other tabs changed it: the Share pop-up shows it, open or opened again.
+  const onMembers = useEffectEvent((members: components["schemas"]["Member"][]) => {
+    if (shared?.role !== "owner" || same(shared.members, members)) return;
+    setRoom({ ...shared, members });
+  });
+
   useEffect(() => {
     if (!live) return;
-    live.setHooks({ role: onRole, closed: onClosed, work: onWork, arrived: onArrived });
+    live.setHooks({ role: onRole, closed: onClosed, work: onWork, arrived: onArrived, members: onMembers });
     const stopPeople = live.subscribe("people", onPeople);
     live.start();
     window.addEventListener("online", onBack);
@@ -166,7 +185,7 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
   // Take control: what was applied last, and the page as it was on the render before, to tell the person's own moves
   // from the ones take control made.
   const applied = useRef<Applied | null>(null);
-  const before = useRef<{ spot: LiveSpot; leaderAt: number | null } | null>(null);
+  const before = useRef<Before | null>(null);
   const lastJump = useRef(0);
   // How the person followed has the evaluation, as last put here. Opening or closing your own doesn't end take control,
   // so you can add to it while you follow, and it only moves again when theirs does.
@@ -307,13 +326,16 @@ export function useLiveReview(state: LiveReviewState): LiveRoom | null {
 
     const leader = live.leader();
     const previous = before.current;
-    before.current = { spot, leaderAt: leader?.spotAt ?? null };
+    before.current = { spot, leaderAt: leader?.spotAt ?? null, at: clock };
+    const own = clock - lastInput.current < ownMoveWithin && lastInput.current > lastApplied.current;
     if (!leader?.spot) {
+      // Taking control of someone in a circle where this page is the one that stays: a move of its own ends it here
+      // too, as for everyone else.
+      if (live.following && previous && own && movedItself(previous, spot, clock)) live.stopControl();
       page.apply.nudge(1);
       return;
     }
     const theirs = leader.spot;
-    const own = clock - lastInput.current < ownMoveWithin && lastInput.current > lastApplied.current;
     // A part of the page that moved away from where the leader is, while the leader stayed, was moved by the person.
     if (previous && previous.leaderAt === leader.spotAt && own) {
       const moved = (pick: (spot: LiveSpot) => unknown) =>
