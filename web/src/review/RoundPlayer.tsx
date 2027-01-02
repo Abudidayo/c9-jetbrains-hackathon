@@ -265,11 +265,12 @@ function ControlButton({ label, keys, shortcut, className, pressed, disabled, di
  * the time and the gear for the settings. Off the Replay the timeline, playing and the time change nothing, so they
  * are left out and keep their room. With the Heatmap's Pick rounds on, the rounds pop-up picks rounds for the heat.
  */
-export function RoundPlayer({ detail, colours, playback, settings, tab, showResult, pick, economy, selectRoundNumber, settingsMenu }: {
+export function RoundPlayer({ detail, colours, playback, settings, tab, showResult, pick, askedToPick, economy, selectRoundNumber, settingsMenu }: {
   detail: GameDetail; colours: TeamColours; playback: RoundPlayback; settings: PlayerSettings;
   tab: string; showResult: boolean; economy: ApiResult<Economy>; selectRoundNumber: (number: number) => void;
   /** The Heatmap's Pick rounds: the rounds pop-up picks rounds for the heat. It opens each time `askedToPick` counts up. */
-  pick?: RoundPicks & { pickable: number[]; setPicks: (rounds: number[]) => void; askedToPick: number };
+  pick?: RoundPicks & { pickable: number[]; setPicks: (rounds: number[]) => void };
+  askedToPick: number;
   /** The settings pop-up's contents. */
   settingsMenu: ReactNode;
 }) {
@@ -285,18 +286,17 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
   const gear = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<"rounds" | "settings" | null>(null);
   // Pick rounds opens the rounds pop-up, and turning it off closes a pop-up that was picking.
-  const asked = pick?.askedToPick;
-  const [seen, setSeen] = useState({ asked, picking: Boolean(pick) });
-  if (seen.asked !== asked || seen.picking !== Boolean(pick)) {
-    setSeen({ asked, picking: Boolean(pick) });
-    if (pick && asked !== seen.asked && asked) setOpen("rounds");
-    else if (seen.picking && !pick && open === "rounds") setOpen(null);
+  const [seen, setSeen] = useState({ asked: askedToPick, picking: Boolean(pick) });
+  if (seen.asked !== askedToPick || seen.picking !== Boolean(pick)) {
+    setSeen({ asked: askedToPick, picking: Boolean(pick) });
+    if (pick && askedToPick !== seen.asked) setOpen("rounds");
+    else if (seen.picking !== Boolean(pick) && open === "rounds") setOpen(null);
   }
   // Esc in a pop-up that Pick rounds opened goes back to Pick rounds.
   const askedFrom = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    askedFrom.current = asked && document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  }, [asked]);
+    askedFrom.current = askedToPick && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, [askedToPick]);
   const pickedBy = useRef<string | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
   if (tip?.marks && (!active || tip.marks !== marks)) setTip(null);
@@ -389,7 +389,7 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
           keepWith=".round-buy-card">
           {/* Picking leaves the pop-up open, so several rounds can be picked. */}
           <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber}
-            showScore={false} pick={pick} economy={economy} />
+            showResult={showResult} pick={pick} economy={economy} />
           <div className="round-player-pop-foot">
             {showResult ? <RoundKey detail={detail} colours={colours} /> : <span />}
             <span className="round-player-pick-actions">
@@ -415,7 +415,7 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
           }}>
             {/* Each round says how it ended to a screen reader where the result may be seen. */}
             <RoundChoices detail={detail} colours={colours} selected={round?.number} selectRound={selectRoundNumber}
-              showScore={showResult} economy={economy} />
+              showResult={showResult} economy={economy} />
           </div>
           {showResult && <RoundKey detail={detail} colours={colours} />}
         </Popover>

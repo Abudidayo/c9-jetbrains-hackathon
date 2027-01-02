@@ -6,7 +6,7 @@ import { abilityInfo, agentAbilities, isStars, type AbilityInfo } from "../map/a
 import { agentDisplayName } from "../map/catalog";
 import type { RoundFrame, StarUses, TeamAlive } from "../map/frame";
 import { agentPortraitUrl } from "../map/mapImages";
-import { playerName } from "../map/playerDisplay";
+import { healthNotRecorded, playerName } from "../map/playerDisplay";
 import { SpikeIcon } from "../map/SpikeIcon";
 import { abilityKey, abilityTimerView, indexAbilityStates, type AbilityNow, type AbilityTimerView } from "./abilityTimers";
 import { roundResult } from "./roundResult";
@@ -89,7 +89,7 @@ function Health({ health, alive, missing }: { health: Player["health"]; alive: P
     : missing.health ?? "The player's health was not recorded.";
   return (
     <span className="review-roster-health" data-unknown={known ? undefined : true} title={title}>
-      {known ? <><b>{health}</b> HP</> : "HP unknown"}
+      {known ? <><b>{health}</b> HP</> : healthNotRecorded}
     </span>
   );
 }
