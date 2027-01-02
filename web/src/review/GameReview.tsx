@@ -741,7 +741,11 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
               <aside className="review-side" aria-label="Round details">
                 <RoundRoster round={round} rounds={detail.rounds?.length} frame={frame} teams={detail.game.teams}
                   colours={colours} seconds={seconds} hasSamples={Boolean(request.data?.players?.length)}
-                  loading={request.loading} abilities={request.loading ? null : request.data?.abilities} />
+                  loading={request.loading} abilities={request.data?.abilities}
+                  retry={request.error ? () => {
+                    document.getElementById("review-panel")?.focus({ preventScroll: true });
+                    playback.retryRound();
+                  } : undefined} />
               </aside>
             )}
           </div>

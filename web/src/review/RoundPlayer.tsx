@@ -279,8 +279,7 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
   const timeline = request.data;
   const marks = useMemo(() => roundMarks({ timeline, frameAt, start, duration, clock: round?.clock, colours,
     settings, showResult }), [timeline, frameAt, start, duration, round?.clock, colours, settings, showResult]);
-  // A round that failed to load, or came without its events, must not look like one where nothing happened.
-  const eventsUnavailable = request.error !== null || timeline?.events === null;
+  const eventsUnavailable = timeline?.events === null;
   const frame = useRef<HTMLElement>(null);
   const roundButton = useRef<HTMLButtonElement>(null);
   const gear = useRef<HTMLButtonElement>(null);
@@ -336,12 +335,15 @@ export function RoundPlayer({ detail, colours, playback, settings, tab, showResu
       )}
       {(eventsUnavailable || (Boolean(count) && detail.missing.rounds)) && (
         <p className="round-player-note">
-          {eventsUnavailable && <span id="review-events-unavailable" title={request.error?.message ?? timeline?.missing.events}>
+          {eventsUnavailable && <span id="review-events-unavailable" title={timeline?.missing.events}>
             Kills and spike missing
           </span>}
           {Boolean(count) && detail.missing.rounds && <span title={detail.missing.rounds}>Some rounds missing</span>}
         </p>
       )}
+      {!active && round && request.error && <p className="round-player-note">
+        <span className="form-error" title={request.error.message}>Round {round.number} didn't load.</span>
+      </p>}
       <div className="round-player-controls">
         <div className="round-player-rounds">
           {!pick && button({ label: "Previous round", shortcut: "[", keys: "[", disabled: index <= 0 || !count,

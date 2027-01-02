@@ -228,11 +228,13 @@ it("explains loading, a failed round request and a round without positions", asy
   expect(roster.getByText("Loading players for North...")).toBeInTheDocument();
   expect(roster.getByText("Loading players for South...")).toBeInTheDocument();
   finishRequest(Response.json({ detail: "Round not found." }, { status: 404 }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Round 12 didn't load. Round not found.");
+  expect(await roster.findByRole("alert")).toHaveTextContent("Round 12 didn't load.");
+  expect(roster.queryByText("Players not recorded")).not.toBeInTheDocument();
   expect(screen.queryByText("Loading round 12...")).not.toBeInTheDocument();
   expect(roster.queryByRole("status")).not.toBeInTheDocument();
   await pickRound(user, "Round 13, North");
   expect(await screen.findByText("No positions recorded")).toBeVisible();
+  expect(roster.getByText("Players not recorded")).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   // With nobody on the map there are no colours to explain.
   expect(screen.queryByText(/^Teal: /)).not.toBeInTheDocument();
@@ -1218,7 +1220,7 @@ it("explains missing kills and spike events beside the slider only when events a
   expect(scrubber()).not.toHaveAccessibleDescription();
 });
 
-it.each(["Replay", "Utility", "Stats", "Heatmap"])("says the kills and spike events are unavailable on %s once the round fails to load", async name => {
+it.each(["Replay", "Utility", "Stats", "Heatmap"])("reports a failed round load in %s", async name => {
   const reason = "The match data can't be read right now.";
   let finishRequest!: (response: Response) => void;
   const pending = new Promise<Response>(resolve => { finishRequest = resolve; });
@@ -1227,9 +1229,12 @@ it.each(["Replay", "Utility", "Stats", "Heatmap"])("says the kills and spike eve
   expect(screen.queryByText("Kills and spike missing")).not.toBeInTheDocument();
 
   finishRequest(Response.json({ detail: reason }, { status: 503 }));
-  const notice = await screen.findByText("Kills and spike missing");
-  expect(notice).toHaveAttribute("title", expect.stringContaining(reason));
-  expect(scrubber()).toHaveAccessibleDescription("Kills and spike missing");
+  const area = name === "Replay" ? screen.getByRole("complementary", { name: "Round details" })
+    : screen.getByRole("region", { name: "Round player" });
+  const notice = await within(area).findByText("Round 12 didn't load.");
+  expect(notice).toHaveClass("form-error");
+  expect(screen.queryByText("Kills and spike missing")).not.toBeInTheDocument();
+  expect(scrubber()).not.toHaveAccessibleDescription();
 
   await pickRound(user, "Round 13, North");
   await waitFor(() => expect(notice).not.toBeInTheDocument());

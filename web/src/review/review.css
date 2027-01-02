@@ -204,6 +204,7 @@
 .review-roster-plant svg, .review-spike-carrier svg { width: 14px; height: 14px; }
 .review-spike-carrier { display: inline-flex; flex: none; color: var(--color-ink); }
 .review-roster-empty { margin-top: 10px; color: var(--color-muted); font-size: 13px; }
+.review-roster-error { display: grid; justify-items: start; gap: 4px; margin-top: 10px; font-size: 13px; }
 
 .review-roster-team { margin-top: 16px; }
 .review-roster-team + .review-roster-team { margin-top: 12px; }
