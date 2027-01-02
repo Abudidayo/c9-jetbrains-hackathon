@@ -96,9 +96,12 @@ function useTimelines(gameId: string, wanted: readonly number[], known: { round:
   readRound: ReadRound) {
   const [answers, setAnswers] = useState<{ gameId: string; rounds: ReadonlyMap<number, Loaded> }>(
     { gameId, rounds: new Map() });
-  // Rounds asked for or answered, so a round is read only once.
+  const [retried, setRetried] = useState<{ gameId: string; rounds: ReadonlySet<number> }>();
+  const retriedRounds = retried?.gameId === gameId ? retried.rounds : undefined;
+  const retryKnown = known?.error && retriedRounds?.has(known.round);
+  // Keep successful reads. Only the failed rounds named by a retry need to be read again.
   const asked = useRef(new Set<string>());
-  const key = wanted.filter((round) => round !== known?.round).join(",");
+  const key = wanted.filter((round) => round !== known?.round || retryKnown).join(",");
   const reader = useRef(readRound);
   useLayoutEffect(() => {
     reader.current = readRound;
@@ -132,15 +135,28 @@ function useTimelines(gameId: string, wanted: readonly number[], known: { round:
       controller.abort();
       for (const id of pending) askedNow.delete(id);
     };
-  }, [gameId, key]);
+  }, [gameId, key, retried]);
 
-  return (round: number): Loaded | undefined => {
+  function timelineOf(round: number): Loaded | undefined {
     if (known?.round === round) {
       if (known.data) return { data: known.data };
-      return known.error ? { error: known.error.message } : undefined;
+      if (!retryKnown) return known.error ? { error: known.error.message } : undefined;
     }
     return answers.gameId === gameId ? answers.rounds.get(round) : undefined;
-  };
+  }
+
+  function retry(rounds: number[]) {
+    for (const round of rounds) asked.current.delete(`${gameId}:${round}`);
+    setAnswers((previous) => {
+      if (previous.gameId !== gameId) return previous;
+      const kept = new Map(previous.rounds);
+      for (const round of rounds) kept.delete(round);
+      return { gameId, rounds: kept };
+    });
+    setRetried({ gameId, rounds: new Set([...(retriedRounds ?? []), ...rounds]) });
+  }
+
+  return { timelineOf, retry };
 }
 
 function Face({ agent, size, at, team }: { agent: string | null; size: number; at: { x: number; y: number }; team?: Colour }) {
@@ -311,7 +327,7 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
   const fights = duels ? duelKills(state, game, rounds, coachTeamId, opponentTeamId) : undefined;
   const wanted = fights ? [...new Set(fights.kills.map((kill) => kill.roundNumber))].sort((a, b) => a - b)
     : round ? [round.number] : [];
-  const timelineOf = useTimelines(game.id, wanted, round && { round: round.number, ...request },
+  const { timelineOf, retry } = useTimelines(game.id, wanted, round && { round: round.number, ...request },
     readRound ?? ((number, signal) => getRound(game.id, number, signal)));
 
   const roundAnswer = !duels && round ? timelineOf(round.number) : undefined;
@@ -362,7 +378,12 @@ export function StatsMap({ game, rounds, coachTeamId, opponentTeamId, state, rou
     <>
       {hint && !noKills && !killsUnavailable && <span className="review-map-key">{hint}</span>}
       {loading.length > 0 && <LoadingPlaceholder variant="line" label={`Loading ${roundList(loading)}...`} />}
-      {failed.length > 0 && <span className="form-error" role="alert">Could not load {roundList(failed)}. {reasons.join(" ")}</span>}
+      {failed.length > 0 && (
+        <>
+          <span className="form-error" role="alert">Could not load {roundList(failed)}. {reasons.join(" ")}</span>
+          <button type="button" className="button-quiet" onClick={() => retry(failed)}>Try again</button>
+        </>
+      )}
       {killsUnavailable && <span>The kills of round {round?.number} are unavailable.</span>}
       {noKills && <span>No kill was recorded in round {round?.number}.</span>}
       {unplaced > 0 && (

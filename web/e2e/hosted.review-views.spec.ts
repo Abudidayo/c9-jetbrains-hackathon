@@ -198,3 +198,19 @@ for (const { name, endpoint, loaded } of failures) {
     await expect(page.locator(loaded).first()).toBeVisible();
   });
 }
+
+test("a failed Stats map round can be retried on the same round", async ({ page }) => {
+  const endpoint = "**/api/games/showmatch.1.ascent/rounds/7";
+  await page.route(endpoint, (route) => route.fulfill({ status: 503, json: { detail: "Temporary outage" } }));
+  await showEconomy(page, game + "?round=7");
+  const map = page.getByRole("region", { name: "Stats map" });
+  const error = map.getByRole("alert").filter({ hasText: "Temporary outage" });
+  await expect(error).toHaveCSS("color", "rgb(255, 107, 107)");
+  const retry = map.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible({ timeout: 2_000 });
+  await page.unroute(endpoint);
+  await retry.click();
+  await expect(error).toBeHidden();
+  await expect(map.locator(".stats-kill-face").first()).toBeVisible();
+  await expect(round(page, 7)).toHaveAttribute("aria-pressed", "true");
+});
