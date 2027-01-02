@@ -222,7 +222,6 @@ function AddGameContent() {
   const previousStep = useRef(step.kind);
   const team = useApi(getMyTeam);
   const coachTeamId = team.data?.team_id;
-  const coachTeam = homeTeamIn(teams, coachTeamId);
   const [statusVersion, setStatusVersion] = useState(0);
   const evaluations = useReviewStatuses(statusVersion);
   const cardError = [team.error, evaluations.error].find(isUnreadableResponse);
@@ -406,7 +405,7 @@ function AddGameContent() {
                 <li key={game.id}>
                   <GameCard
                     game={shown}
-                    coachTeam={coachTeam ?? homeTeamIn(shown.teams, coachTeamId)}
+                    coachTeam={homeTeamIn(shown.teams, coachTeamId)}
                     linked={canOpen}
                     status={evaluations.error ? null : (evaluations.data?.[game.id] ?? defaultStatus)}
                   />

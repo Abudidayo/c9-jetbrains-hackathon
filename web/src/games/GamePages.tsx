@@ -104,8 +104,6 @@ function GameList({ source, canAddGames }: {
       || mapInAddress(address.get("map"), data.list.maps) !== data.query.map_name);
   }
 
-  // The coach's team comes first on each card and keeps its teal (D-063).
-  const coachTeam = homeTeamIn(teams, savedTeam.data?.team_id);
   const problem = waiting ? null : error;
   const shown = problem || unfiltered ? null : library;
   const activeFilters = [chosenKey, map, evaluation, order === "oldest"].filter(Boolean).length;
@@ -239,7 +237,10 @@ function GameList({ source, canAddGames }: {
           paused={waiting}
           query={JSON.stringify(answer.query)}
           readyToRestore={!savedTeam.loading}
-          card={({ game, status }) => <GameCard game={game} status={status} coachTeam={coachTeam} />}
+          card={({ game, status }) => (
+            // The coach's team comes first and keeps its teal (D-063). Who that is depends on who played (D-041).
+            <GameCard game={game} status={status} coachTeam={homeTeamIn(game.teams, savedTeam.data?.team_id)} />
+          )}
         />
       ) : !empty && (canAddGames || (waiting && !shown) || problem) && (
         <ul className="game-grid" aria-label="Games" role="list" aria-busy={waiting && Boolean(library)}>
