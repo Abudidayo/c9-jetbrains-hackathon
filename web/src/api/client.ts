@@ -840,6 +840,9 @@ export const copyKey = ({ gameId, room }: WorkCopy) => room === null ? `own:${ga
 
 // The person's own shared game for each game: their own work is kept there while they share it.
 const ownRooms = new Map<string, string>();
+// While the first invite is on its way, keep the version it sent as the base for both editors.
+// Their next save goes to the room, or stays in the tab if sharing failed.
+const sharing = new Map<string, Promise<Room>>();
 // Someone else's shared games this page was taken out of. Their work is never read or saved again.
 const closedRooms = new Set<string>();
 const closedListeners = new Set<(copy: WorkCopy) => void>();
@@ -937,6 +940,7 @@ export async function getEvaluation(copy: WorkCopy, signal?: AbortSignal) {
  * version. If it was saved from another tab since, the service answers 412 and nothing is written.
  */
 export async function saveEvaluation(copy: WorkCopy, document: WorkDocument<"evaluation">, etag: string | null) {
+  if (copy.room === null && sharing.has(copy.gameId)) await sharing.get(copy.gameId)?.catch(() => {});
   const place = workPlace(copy, "evaluation");
   if (place.inTab) {
     await saveGameWork(copy.gameId, "evaluation", document);
@@ -963,6 +967,7 @@ export async function getDrawings(copy: WorkCopy, signal?: AbortSignal) {
 }
 
 export async function saveDrawings(copy: WorkCopy, document: WorkDocument<"drawings">, etag: string | null) {
+  if (copy.room === null && sharing.has(copy.gameId)) await sharing.get(copy.gameId)?.catch(() => {});
   const place = workPlace(copy, "drawings");
   if (place.inTab) return saveGameWork(copy.gameId, "drawings", document);
   const options = jsonPut(document);
@@ -1155,8 +1160,19 @@ export async function listRooms(signal?: AbortSignal) {
 
 /** Shares a game, or gives back the person's share of it. The hosted site's work is in the tab, so it comes along. */
 export async function shareGame(gameId: string) {
+  const pending = sharing.get(gameId);
+  if (pending) return pending;
   const work = isHosted() ? workInTab(gameId) : { evaluation: null, drawings: null };
-  return requireRoom(await request<"shareGame">("/rooms", postJson({ game_id: gameId, ...work })));
+  const start = request<"shareGame">("/rooms", postJson({ game_id: gameId, ...work })).then(requireRoom);
+  if (!isHosted()) return start;
+  sharing.set(gameId, start);
+  try {
+    const room = await start;
+    keepOwnWorkIn(gameId, room.id);
+    return room;
+  } finally {
+    sharing.delete(gameId);
+  }
 }
 
 export async function restoreRoom(body: operations["restoreRoom"]["requestBody"]["content"]["application/json"]) {
