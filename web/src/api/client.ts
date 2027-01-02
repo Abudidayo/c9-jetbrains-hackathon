@@ -395,13 +395,22 @@ function isLibraryGames(list: unknown) {
     && isCount(list.unreadable_games);
 }
 
-export async function listLibraryGames(query: LibraryQuery, signal?: AbortSignal) {
+export async function listLibraryGames(query: LibraryQuery, signal?: AbortSignal, shared?: EvaluationStatuses) {
   // The cards show each game's status, so the listing waits for an evaluation save still on its way.
   await evaluationSavesSettled();
   signal?.throwIfAborted();
   const statuses = isHosted() ? tabEvaluationStatuses() : undefined;
+  // The service uses these for both the card and the evaluation filter, before paging.
+  if (statuses && shared) {
+    for (const [game, status] of Object.entries(shared)) {
+      if (status !== null) statuses[game] = status;
+    }
+  }
   const list = await request<"listLibraryGames">("/library/games", postJson({ ...query, statuses } satisfies LibraryQueryBody, signal));
   if (!isLibraryGames(list)) throw new ApiError(unreadableResponse, 200);
+  for (const entry of list.games) {
+    if (shared?.[entry.game.id] === null) entry.status = null;
+  }
   return list;
 }
 
