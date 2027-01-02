@@ -43,6 +43,8 @@ const fetched: string[] = [];
 let down = false;
 // The service refuses every save of the drawings, as it does for someone who can only view.
 let refused = false;
+// The service is too busy to send a round's frames.
+let roundsBusy = false;
 // A round's frames arrive once this settles.
 let roundsWait: Promise<unknown> = Promise.resolve();
 // A heat map on attack arrives once this settles.
@@ -70,6 +72,7 @@ beforeEach(() => {
   fetched.length = 0;
   down = false;
   refused = false;
+  roundsBusy = false;
   roundsWait = Promise.resolve();
   attackWait = Promise.resolve();
   vi.stubGlobal("WebSocket", FakeSocket);
@@ -94,6 +97,7 @@ beforeEach(() => {
     }
     if (url.startsWith(`/api${gamePath}/rounds/`)) {
       await roundsWait;
+      if (roundsBusy) return Response.json({ detail: "Busy." }, { status: 503 });
       return Response.json({ game_id: inventedGame.id, round_number: Number(url.split("/").at(-1)), players: [], events: [],
         missing: {}, alive: [], star_uses: [] });
     }
@@ -406,6 +410,21 @@ it("ends take control when the page goes one second on by itself, and stays ther
   expect(clock()).toHaveValue("31");
 });
 
+it("ends take control when the line is dragged back slowly, in steps too small to be a jump each", async () => {
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30 }) })]);
+  await user.click(bubbleOf("Sam"));
+  await waitFor(() => expect(clock()).toHaveValue("30"));
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  fireEvent.pointerDown(clock(), { button: 0 });
+  for (let seconds = 29.8; seconds > 26.9; seconds -= .2) fireEvent.change(clock(), { target: { value: seconds.toFixed(1) } });
+  fireEvent.pointerUp(window);
+  await waitFor(() => expect(document.querySelector(".live-frame")).toBeNull());
+  send(socket, { type: "spot", id: "sam", spot: spot({ round_number: 13, seconds: 40 }) });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(clock()).toHaveValue("27");
+});
+
 it("keeps take control when the page is hidden just after typing, and catches up when it is back", async () => {
   const user = openShared();
   const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30, playing: true }) })]);
@@ -430,6 +449,20 @@ it("keeps take control when the page is hidden just after typing, and catches up
     Reflect.deleteProperty(document, "hidden");
     Reflect.deleteProperty(document, "visibilityState");
   }
+});
+
+it("plays on with the person followed once their round loads after Try again", async () => {
+  roundsBusy = true;
+  const user = openShared();
+  const socket = await joined([sam({ spot: spot({ round_number: 13, seconds: 30, playing: true }) })]);
+  await user.click(bubbleOf("Sam"));
+  await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+  roundsBusy = false;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument());
+  expect(document.querySelector(".live-frame")).toBeInTheDocument();
+  await waitFor(() => expect(socket.of("spot").at(-1)?.spot).toMatchObject({ round_number: 13, playing: true, following: "sam" }));
 });
 
 it("says it is paused while its round loads, so those following wait with it", async () => {

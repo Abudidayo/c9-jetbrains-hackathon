@@ -126,6 +126,28 @@ it("keeps a mark from before places erased at another place gone when the move m
   await waitFor(() => expect(store.saved()).toEqual([]));
 });
 
+it("keeps a later move of a mark from before places, made at another place, when the earlier move is undone", async () => {
+  const store = savedDrawings([line("old")]);
+  const { result } = renderHook(() => useDrawingEditor("invented-undo-moved-again", true));
+  await waitFor(() => expect(result.current.enabled).toBe(true));
+  const at = (x: number): Drawing["points"] => [{ x, y: 0 }, { x, y: 9 }];
+  act(() => result.current.setPlace("Replay:1"));
+  const [old] = result.current.drawings;
+  act(() => result.current.commit([{ ...old, points: at(50) }]));
+  act(() => result.current.setPlace("Replay:2"));
+  act(() => result.current.commit([{ ...old, points: at(90) }]));
+  act(() => result.current.setPlace("Replay:1"));
+  act(() => result.current.undo());
+  // Round 2 moved it since, so it stays where round 2 put it, here and there.
+  expect(result.current.drawings).toEqual([{ ...old, points: at(90) }]);
+  act(() => result.current.onKeyDown(new KeyboardEvent("keydown", { key: "y", ctrlKey: true })));
+  expect(result.current.drawings).toEqual([{ ...old, points: at(90) }]);
+  act(() => result.current.setPlace("Replay:2"));
+  act(() => result.current.undo());
+  expect(result.current.drawings).toEqual([{ ...old, points: at(50) }]);
+  await waitFor(() => expect(store.saved()).toEqual([{ ...old, points: at(50) }]));
+});
+
 it("saves nothing and draws nothing for someone who can only view", async () => {
   const store = savedDrawings([line("r", "Replay:1")]);
   const { result, rerender } = renderHook(({ canEdit }) => useDrawingEditor("invented-view-only", true, canEdit),

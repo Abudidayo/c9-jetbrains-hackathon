@@ -803,7 +803,8 @@ function ReviewFrame({ detail, team, editor, tab, setTab, setAppearance, stats, 
   const heatChoice = useMemo(() => heatAskedOf(heat), [heat]);
   const live = useLiveReview({
     gameId: detail.game.id, rounds: detail.rounds, tab, roundIndex: index, roundNumber: round?.number ?? null, seconds,
-    duration, playing: playback.playing, running: playback.running, speed: playback.speed, evaluation: evaluationPlace.place,
+    duration, playing: playback.playing, running: playback.running, roundFailed: request.error !== null,
+    speed: playback.speed, evaluation: evaluationPlace.place,
     askOpen: side === "Ask", utility: tab === "Utility" ? utilityChoice : null, heatmap: tab === "Heatmap" ? heatChoice : null,
     stats: tab === "Stats" ? {
       view: stats.view, pair: stats.openPair ? { row_player_id: stats.openPair.row, col_player_id: stats.openPair.col } : null,

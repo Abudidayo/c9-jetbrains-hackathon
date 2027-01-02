@@ -53,6 +53,21 @@ function cardAt(chip: Element, round: number, note: string | undefined, button: 
   };
 }
 
+/** Room kept between a round and the edge of the list, so its focus ring shows whole. */
+const listEdge = 6;
+
+/** Scrolls the list a round is in just far enough to show it, and never the page. */
+function showInList(item: HTMLElement) {
+  for (let box = item.parentElement; box && box !== document.body; box = box.parentElement) {
+    if (box.scrollHeight <= box.clientHeight || !/auto|scroll/.test(getComputedStyle(box).overflowY)) continue;
+    const top = box.getBoundingClientRect().top + box.clientTop;
+    const own = item.getBoundingClientRect();
+    if (own.top - listEdge < top) box.scrollTop -= top - own.top + listEdge;
+    else if (own.bottom + listEdge > top + box.clientHeight) box.scrollTop += own.bottom + listEdge - top - box.clientHeight;
+    return;
+  }
+}
+
 /** Whether the keyboard is in the card: it then stays, on its round, whatever the mouse passes over. */
 const hasFocus = (cardId: string) => Boolean(document.getElementById(cardId)?.contains(document.activeElement));
 
@@ -146,10 +161,12 @@ export const RoundChoices = memo(function RoundChoices({ detail, colours, select
   }, [chip, cardId, button]);
 
   // Playback and the [ and ] keys change the round too. Focus on a round button goes along, so the next key starts from
-  // the round that is shown.
+  // the round that is shown, and the list scrolls only as far as it takes to show that round.
   useEffect(() => {
     const input = list.current?.querySelector<HTMLInputElement>("input[type=radio]:checked");
-    if (input && list.current?.contains(document.activeElement)) input.focus({ preventScroll: true });
+    if (!input || !list.current?.contains(document.activeElement)) return;
+    input.focus({ preventScroll: true });
+    if (input.parentElement) showInList(input.parentElement);
   }, [selected]);
 
   return (
